@@ -342,12 +342,39 @@ func _keep_clusters(walks: Array) -> void:
 		return
 
 
+## Never more than two of the same look within 10 m: re-dress the extras.
+func _break_up_twins() -> void:
+	var peds: Array = actors.filter(func(a: Actor) -> bool: return a is PedT)
+	for a: PedT in peds:
+		if _twins(a, a.look_id, peds) <= 1:
+			continue
+		var best: int = a.look_id
+		var low := _twins(a, best, peds)
+		for id in PedT.HUES.size():
+			var n := _twins(a, id, peds)
+			if n < low:
+				best = id
+				low = n
+		if best != a.look_id:
+			a.dress(best)
+
+
+## Others of this model and hue within 10 m.
+func _twins(who: PedT, id: int, peds: Array) -> int:
+	var n := 0
+	for o: PedT in peds:
+		if o != who and o.kind == who.kind and o.look_id == id and o.global_position.distance_squared_to(who.global_position) < 100.0:
+			n += 1
+	return n
+
+
 func _keep_peds() -> void:
 	var walks_v: Variant = G.city.get("walks")
 	if not walks_v is Array or (walks_v as Array).is_empty():
 		return
 	var walks: Array = walks_v
 	_keep_clusters(walks)
+	_break_up_twins()
 	var have := 0
 	var p := U.player_pos()
 	for a: Actor in actors:

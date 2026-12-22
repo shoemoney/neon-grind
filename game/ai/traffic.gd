@@ -275,12 +275,14 @@ func _check_player(c: CarT, p: Vector3, delta: float) -> void:
 	if (-rel).dot(away) <= 0.0:
 		return
 	c.hit_cool = 1.5
+	if not U.can_hurt():
+		return
 	var fling := c.forward * c.speed * 0.8 + away * 4.0 + Vector3.UP * 6.0
 	if G.player.has_method("launch"):
 		G.player.call("launch", fling)
 	elif G.player.has_method("force_bail"):
 		G.player.call("force_bail", "car")
-	G.damage_player(15.0, c.global_position)
+	U.hurt(15.0, c.global_position)
 	U.sfx_at("hit", c.global_position, 3.0, 0.7)
 	Juice.shake(0.6)
 	c.take_hit(0.0, rel, "player")

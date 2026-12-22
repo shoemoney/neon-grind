@@ -20,6 +20,10 @@ var think_accum := 0.0
 var knock := Vector3.ZERO
 var dead_t := 0.0
 var _lean := Vector2.ZERO
+var _axis := Vector3.RIGHT
+var _twist := 0.0
+var _yaw := 0.0
+var _down_pose := "fall"
 var _freeze := 0.0
 var _spin := 0.0
 var _tumble := 0.0
@@ -115,11 +119,21 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		knock += impulse * 0.45
 		# lean in the direction the blow pushes, in the body's own frame
 		var local := global_basis.inverse() * impulse.normalized()
-		_lean = Vector2(local.z, -local.x) * 0.5
-		anim("hit")
+		_lean = Vector2(local.z, -local.x) * 0.35
+		anim(reaction(impulse))
 
 
 ## Knocked out: three frames of squash, then a tumbling arc that bounces off walls and bowls mates over.
+## Which flinch fits the blow: struck from the left, the right, behind or in front.
+func reaction(impulse: Vector3) -> String:
+	var local := global_basis.inverse() * impulse.normalized()
+	if absf(local.x) > absf(local.z):
+		return "hit_l" if local.x > 0.0 else "hit_r"
+	if local.z < 0.0:
+		return "hit_back"
+	return "hit" if randf() < 0.6 else "stagger"
+
+
 func hit_color() -> Color:
 	var c: Variant = get("color")
 	return c if c is Color else U.AMBER
@@ -135,14 +149,20 @@ func die(impulse: Vector3, source: String) -> void:
 	knock = fling
 	# reel on the spot for a few frames, then launch along the blow
 	_freeze = 0.07
-	_spin = randf_range(9.0, 13.0)
+	_spin = randf_range(7.0, 13.0) * (1.0 if randf() < 0.75 else -1.0)
+	var flinch := reaction(impulse)
+	# no two go down the same way: turn the body, tumble about its own axis, curl or lie flat
+	var local := global_basis.inverse() * Vector3(impulse.x, 0, impulse.z).normalized()
+	_axis = Vector3.UP.cross(local).normalized() if local.length_squared() > 0.1 else Vector3.RIGHT
+	_axis = _axis.rotated(Vector3.UP, randf_range(-0.6, 0.6))
+	_twist = randf_range(-5.0, 5.0)
+	_down_pose = ["fall", "fall", "dive"][randi() % 3]
+	rotation.y += [0.0, PI * 0.5, -PI * 0.5, PI][randi() % 4]
 	if vis.has_method("play_action"):
 		vis.set("update_rate", 1)
 		vis.process_mode = Node.PROCESS_MODE_INHERIT
 		vis.visible = true
-		anim("hit")
-	var local := global_basis.inverse() * impulse.normalized()
-	vis.rotation = Vector3(local.z * 0.7, 0, -local.x * 0.7)
+		anim(flinch)
 	_on_death(source)
 	if crowd:
 		crowd.call("notify_down", self, source)
@@ -163,7 +183,7 @@ func _fly(delta: float) -> void:
 	if _freeze > 0.0:
 		_freeze -= delta
 		if _freeze <= 0.0:
-			anim("fall")
+			anim(_down_pose)
 		return
 	dead_t += delta
 	if not _landed:
@@ -193,9 +213,15 @@ func _fly(delta: float) -> void:
 		_tumble = lerp_angle(_tumble, 0.0, 1.0 - exp(-12.0 * delta))
 	# spin about the hips rather than the soles
 	var c := Vector3(0, 0.9, 0)
-	var turn := Basis(Vector3.RIGHT, _tumble)
+	if not _landed:
+		_yaw += _twist * delta
+	var turn := Basis(Vector3.UP, _yaw) * Basis(_axis, _tumble)
 	vis.basis = turn.scaled_local(Vector3.ONE * vis.scale.y)
 	vis.position = c - turn * c
+	if _landed and _down_pose == "dive" and vis.has_method("current_action") and vis.call("current_action") == "getup":
+		vis.set("downed", true)
+		vis.set("_action", "")
+		anim("fall")
 	if dead_t > 2.2:
 		_set_fade(clampf(dead_t - 2.2, 0.0, 1.0))
 	if dead_t > 3.2:

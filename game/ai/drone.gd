@@ -88,8 +88,18 @@ func _set_mode(m: int) -> void:
 	_mark.visible = m == WARN
 
 
+func winding() -> bool:
+	return alive and mode == WARN
+
+
+func urgency() -> float:
+	return clampf(mode_t / 0.7, 0.0, 1.0)
+
+
 func think(dt: float) -> void:
 	cool -= dt
+	if U.player_down_now():
+		return
 	if mode != HOVER or cool > 0.0:
 		return
 	var p := U.player_pos()
@@ -126,7 +136,7 @@ func step(delta: float) -> void:
 		DASH:
 			global_position = global_position.move_toward(dash_to - Vector3.UP * 0.3, 18.0 * delta)
 			if aim_point().distance_to(p + Vector3.UP * 0.9) < 1.5:
-				G.damage_player(10.0, global_position)
+				U.hurt(10.0, global_position, "melee")
 				U.burst(aim_point(), "ricochet")
 				_finish_dash()
 			elif mode_t > 0.9:

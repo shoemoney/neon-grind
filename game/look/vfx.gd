@@ -74,13 +74,12 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_splash_crown(n, 40, 0.55, 3.0)
 			_puffs(n, 20, 1.1, Color(0.3, 0.3, 0.36, 0.6), 3.0, 80.0, 0.7, 0.2)
 		"coin":
-			life = 1.3
-			_tumble(n, 9, 0, 4.2)
-			_streaks(n, 12, 0.3, Color(1.0, 0.8, 0.35, 1.0), 3.5, 180.0, 0.012, 0.1, 2.0)
-			_flash(n, Color(1.0, 0.75, 0.3), 0.9, 3.0, 0.2)
+			life = 1.0
+			_tumble(n, 4, 0, 2.6)
+			_streaks(n, 8, 0.25, Color(1.0, 0.78, 0.38, 0.8), 2.6, 180.0, 0.008, 0.06, 1.2)
 		"cash":
 			life = 2.6
-			_tumble(n, 5, 18, 4.6)
+			_tumble(n, 3, 14, 3.8)
 			_flash(n, Color(0.6, 1.0, 0.65), 0.7, 3.0, 0.25)
 		"explosion":
 			life = 3.5
@@ -279,26 +278,26 @@ static func _tumble(n: Node3D, coins: int, bills: int, speed: float) -> void:
 static func _coin() -> Node3D:
 	if not _meshes.has("coin"):
 		var disc := CylinderMesh.new()
-		disc.top_radius = 0.12
-		disc.bottom_radius = 0.12
-		disc.height = 0.026
+		disc.top_radius = 0.075
+		disc.bottom_radius = 0.075
+		disc.height = 0.018
 		disc.radial_segments = 20
 		disc.rings = 0
 		var gold := StandardMaterial3D.new()
-		gold.albedo_color = Color(1.0, 0.72, 0.22)
+		gold.albedo_color = Color(0.8, 0.66, 0.36)
 		gold.metallic = 0.55
 		gold.roughness = 0.28
 		gold.emission_enabled = true
-		gold.emission = Color(0.9, 0.55, 0.08)
-		gold.emission_energy_multiplier = 0.45
+		gold.emission = Color(0.55, 0.42, 0.18)
+		gold.emission_energy_multiplier = 0.2
 		disc.material = gold
 		var face := QuadMesh.new()
-		face.size = Vector2(0.17, 0.17)
+		face.size = Vector2(0.108, 0.108)
 		var m := StandardMaterial3D.new()
 		m.albedo_texture = load("res://assets/tex/logo.png")
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
-		m.albedo_color = Color(0.9, 0.9, 0.9)
+		m.albedo_color = Color(0.75, 0.75, 0.75)
 		face.material = m
 		_meshes["coin"] = disc
 		_meshes["coin_face"] = face
@@ -310,7 +309,7 @@ static func _coin() -> Node3D:
 	for side: float in [-1.0, 1.0]:
 		var f := MeshInstance3D.new()
 		f.mesh = _meshes["coin_face"]
-		f.position.z = side * 0.0145
+		f.position.z = side * 0.0105
 		f.rotation.y = 0.0 if side > 0.0 else PI
 		root.add_child(f)
 	return root
@@ -351,6 +350,7 @@ class Tumble extends Node3D:
 
 	func _process(delta: float) -> void:
 		_age += delta
+		var cam := get_viewport().get_camera_3d()
 		for it in _items:
 			var node: Node3D = it.node
 			var v: Vector3 = it.v
@@ -366,22 +366,25 @@ class Tumble extends Node3D:
 				node.position.y = floor_y
 				v = Vector3(v.x * 0.6, absf(v.y) * 0.4, v.z * 0.6)
 			it.v = v
-			node.scale = Vector3.ONE * clampf((2.4 if flutter else 1.25) - _age, 0.0, 0.25) * 4.0
+			# shrink out rather than ever filling the frame when a burst happens near the camera
+			var near := clampf((node.global_position.distance_to(cam.global_position) - 1.6) / 3.0, 0.0, 1.0) if cam else 1.0
+			node.scale = Vector3.ONE * maxf(0.001, near * clampf((2.4 if flutter else 0.95) - _age, 0.0, 0.25) * 4.0)
 
 
 class Sparks extends GPUParticles3D:
 	var _light: OmniLight3D
+	var _core: MeshInstance3D
 	var _mat: ShaderMaterial
 
 	func setup(color: Color) -> void:
-		_mat = VFX._shader("spark", {"tint": color, "hot": color.lerp(Color.WHITE, 0.75)})
+		_mat = VFX._shader("spark", {"tint": color})
 		process_material = _mat
 		var q := QuadMesh.new()
-		q.size = Vector2(0.018, 0.22)
-		q.material = VFX._shader("streak", {"energy": 7.0, "near_fade": 0.6})
+		q.size = Vector2(0.0085, 1.0) # the particle shader sets the length from its speed
+		q.material = VFX._shader("streak", {"energy": 3.2, "near_fade": 0.6})
 		draw_pass_1 = q
-		amount = 190
-		lifetime = 0.8
+		amount = 300
+		lifetime = 0.6
 		randomness = 1.0
 		local_coords = false
 		fixed_fps = 0
@@ -389,18 +392,31 @@ class Sparks extends GPUParticles3D:
 		transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
 		cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		visibility_aabb = AABB(Vector3(-8, -6, -8), Vector3(16, 12, 16))
+		# the small white-hot point where metal meets metal
+		_core = MeshInstance3D.new()
+		var dot := QuadMesh.new()
+		dot.size = Vector2.ONE
+		_core.mesh = dot
+		_core.material_override = VFX._shader("star", {"color": Color(1.0, 0.72, 0.34), "fade": 0.55})
+		_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_core.visible = false
+		add_child(_core)
 		_light = OmniLight3D.new()
 		_light.light_color = color
-		_light.omni_range = 5.5
-		_light.omni_attenuation = 1.4
-		_light.position = Vector3(0.0, 0.3, 0.25)
+		_light.omni_range = 2.6
+		_light.omni_attenuation = 1.6
+		_light.light_specular = 0.15
+		_light.position = Vector3(0.0, 0.18, 0.15)
 		_light.visible = false
 		add_child(_light)
 
 	func _process(_delta: float) -> void:
 		_light.visible = emitting
+		_core.visible = emitting
 		if emitting:
-			_light.light_energy = randf_range(1.2, 3.0)
+			_light.light_energy = randf_range(0.3, 0.75)
+			_core.scale = Vector3.ONE * randf_range(0.09, 0.17)
+			(_core.material_override as ShaderMaterial).set_shader_parameter("roll", randf() * TAU)
 			_mat.set_shader_parameter("floor_y", global_position.y - 0.9)
 
 

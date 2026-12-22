@@ -378,6 +378,20 @@ def bind(obj, ao, names: list, W: np.ndarray) -> None:
     m.object = ao
 
 
+def shrink_images(obj) -> None:
+    """Only the albedo keeps 4096; normal, roughness/metal and emission go to 2048."""
+    for mat in obj.data.materials:
+        if mat is None:
+            continue
+        bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+        links = bsdf.inputs["Base Color"].links
+        albedo = links[0].from_node.image if links else None
+        for node in mat.node_tree.nodes:
+            if node.type == "TEX_IMAGE" and node.image != albedo and node.image.size[0] > 2048:
+                node.image.scale(2048, 2048)
+                node.image.pack()
+
+
 def tri_count(me) -> int:
     me.calc_loop_triangles()
     return len(me.loop_triangles)
@@ -824,20 +838,60 @@ def vertex_colors(obj, base) -> np.ndarray:
     return col
 
 
-def cut_head(obj, j: dict) -> tuple:
-    """Remove the body's own head and bare neck; the collar stays. Returns where the nose tip was."""
+def smooth_hand(obj, j: dict, H: float) -> None:
+    """Taubin smoothing of the flesh hand: takes the lumps out without shrinking the fingers."""
+    me = obj.data
+    co = coords(me)
+    E, W = j["elbow_r"], j["wrist_r"]
+    axis = (W - E) / np.linalg.norm(W - E)
+    move = (((co - W) @ axis) > -0.01) & (co[:, 0] > 0.14 * H) & (np.linalg.norm(co - W, axis=1) < 0.22)
+    edges = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", edges)
+    edges = edges.reshape(-1, 2)
+    deg = np.maximum(np.bincount(edges.ravel(), minlength=len(co)), 1)[:, None]
+    for n in range(8):
+        total = np.stack([np.bincount(edges[:, 0], co[edges[:, 1], k], len(co)) + np.bincount(edges[:, 1], co[edges[:, 0], k], len(co)) for k in range(3)], axis=1)
+        step = 0.5 if n % 2 == 0 else -0.52
+        co[move] += step * (total / deg - co)[move]
+    me.vertices.foreach_set("co", co.astype(np.float32).ravel())
+    me.update()
+
+
+def head_region(obj, j: dict) -> np.ndarray:
+    """Vertices of the body's own head and bare neck; the jacket collar stays."""
     mat = obj.data.materials[0]
     bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
     col = vertex_colors(obj, bsdf.inputs["Base Color"].links[0].from_node.image)
     co = coords(obj.data)
     x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    near = np.hypot(x, y - float(j["neck"][1])) < 0.088
+    skin = (col[:, 0] > col[:, 2] * 1.12) & (col[:, 0] > 0.2) & (np.abs(x) < 0.1) & (z > 1.45)
+    # the old chin and goatee hang forward of the neck: all of the throat goes, whatever its colour
+    throat = (z > 1.4721) & (np.abs(x) < 0.0619) & (y > float(j["neck"][1]) - 0.02)
+    return ((z > 1.548) & near) | ((z > 1.6) & (np.abs(x) < 0.15)) | skin | throat
+
+
+def cut_head(obj, j: dict) -> tuple:
+    """Remove the body's own head and bare neck. Returns where the nose tip was."""
+    co = coords(obj.data)
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
     face = (np.abs(x) < 0.08) & (z > 1.6) & (z < 1.69)
     nose = (float(y[face].max()), float(y[(np.abs(x) < 0.1) & (z > 1.68)].min()))
-    skin = (col[:, 0] > col[:, 2] * 1.12) & (col[:, 0] > 0.2) & (np.abs(x) < 0.1) & (z > 1.45)
-    near = np.hypot(x, y - float(j["neck"][1])) < 0.088
-    # only what stands inside the neck goes; the jacket's own collar is left whole
-    kill = ((z > 1.548) & near) | ((z > 1.6) & (np.abs(x) < 0.15)) | skin
     bpy.context.view_layer.objects.active = obj
+    # slice first, so the deleted throat ends on straight edges
+    for point, normal in (((0, 0, 1.472), (0, 0, 1)), ((-0.062, 0, 0), (1, 0, 0)), ((0.062, 0, 0), (1, 0, 0))):
+        me = obj.data
+        c = coords(me)
+        near_cut = (c[:, 2] > 1.44) & (c[:, 2] < 1.56) & (np.abs(c[:, 0]) < 0.085) & (c[:, 1] > float(j["neck"][1]) - 0.02)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="DESELECT")
+        bpy.ops.mesh.select_mode(type="VERT")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        me.vertices.foreach_set("select", near_cut)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.bisect(plane_co=point, plane_no=normal)
+        bpy.ops.object.mode_set(mode="OBJECT")
+    kill = head_region(obj, j)
     bpy.ops.object.mode_set(mode="EDIT")
     bpy.ops.mesh.select_all(action="DESELECT")
     bpy.ops.mesh.select_mode(type="VERT")
@@ -881,6 +935,7 @@ def build_head(body, j: dict, src: str, nose: tuple):
     me.vertices.foreach_get("normal", no)
     head_uv_space = {"raw": raw, "facing": -no.reshape(-1, 3)[:, 1]}
     retouch_head(head, src, head_uv_space)
+    shape_head(head)
 
     # fit: eye line and width to the body, nose tip where the old nose tip was
     eye_z_raw = 1.058 - 0.4045
@@ -900,17 +955,37 @@ def build_head(body, j: dict, src: str, nose: tuple):
     co[:, 1] = axis_y + (co[:, 1] - axis_y) * squeeze
     me.vertices.foreach_set("co", co.astype(np.float32).ravel())
     bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.select_all(action="DESELECT")
-    bpy.ops.mesh.select_mode(type="VERT")
-    bpy.ops.object.mode_set(mode="OBJECT")
-    me.vertices.foreach_set("select", co[:, 2] < 1.502)
-    bpy.ops.object.mode_set(mode="EDIT")
-    bpy.ops.mesh.delete(type="VERT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.bisect(plane_co=(0, 0, 1.5), plane_no=(0, 0, 1), clear_inner=True)
     bpy.ops.object.mode_set(mode="OBJECT")
     me.materials[0].name = "hero_head"
     me.uv_layers[0].name = body.data.uv_layers[0].name
     print("  new head: %d tris" % tri_count(me))
     return head
+
+
+def shape_head(head) -> None:
+    """Raw bust space (faces -Y, crown near z = 1.015): round off the pointed crown, take the ears in."""
+    me = head.data
+    co = coords(me)
+    x, y, z = co[:, 0].copy(), co[:, 1].copy(), co[:, 2].copy()
+    top = z.max()
+    mid_y = float(np.median(y[(z > 0.75) & (z < 0.9)]))
+    t = np.clip((z - 0.70) / (top - 0.70), 0.0, 1.0)
+    fill = np.sin(np.pi * np.clip(t, 0.0, 1.0) * 0.92) * smoothstep(0.0, 0.35, t) * t ** 0.5
+    co[:, 0] = x * (1.0 + 0.075 * fill)
+    co[:, 1] = mid_y + (y - mid_y) * (1.0 + 0.03 * fill)
+    near_apex = np.clip(1.0 - np.hypot(x, y - mid_y) / 0.3, 0.0, 1.0)
+    co[:, 2] = z - 0.011 * near_apex ** 1.5 * smoothstep(0.7, 1.0, t)
+    ear = smoothstep(0.197, 0.232, np.abs(x)) * smoothstep(0.44, 0.49, z) * smoothstep(0.73, 0.68, z)
+    if ear.max() > 0:
+        root_y = float(np.median(y[ear > 0.5]))
+        k = 1.0 - 0.13 * ear
+        co[:, 0] = np.sign(x) * np.where(ear > 0, 0.205 + (np.abs(co[:, 0]) - 0.205) * k, np.abs(co[:, 0]))
+        co[:, 1] = np.where(ear > 0, root_y + (co[:, 1] - root_y) * k, co[:, 1])
+        co[:, 2] = np.where(ear > 0, 0.59 + (co[:, 2] - 0.59) * k, co[:, 2])
+    me.vertices.foreach_set("co", co.astype(np.float32).ravel())
+    me.update()
 
 
 def retouch_head(head, src: str, space: dict) -> None:
@@ -974,13 +1049,13 @@ def retouch_head(head, src: str, space: dict) -> None:
     for ex in (453, 646):
         eyes |= (np.hypot(q[:, 0] - ex, (q[:, 1] - 405) * 1.7) < 34) & (facing > 0.3)
     hair = (col.mean(axis=1) < 0.24) & ~eyes
-    sheen = smoothstep(380.0, 250.0, q[:, 1]) + (np.hypot(q[:, 0] - 549, q[:, 1] - 500) < 45)
+    sheen = smoothstep(120.0, 40.0, np.abs(q[:, 0] - 549)) * smoothstep(90.0, 30.0, np.abs(q[:, 1] - 255)) * (facing > 0.2)
     for node in mat.node_tree.nodes:
         if node.type != "TEX_IMAGE" or node.image == base:
             continue
         data = pixels(node.image)
         if "rough" in node.image.name:
-            rough = 0.6 - 0.14 * np.clip(sheen, 0, 1) + (noise3(p, 90.0) - 0.5) * 0.14 + 0.2 * hair
+            rough = 0.49 - 0.07 * sheen + (noise3(p, 90.0) - 0.5) * 0.05 + 0.12 * hair
             rough[eyes] = 0.06
             data[yy, xx, 1] = np.clip(rough, 0.04, 1.0)
             data[yy, xx, 2] = 0.0
@@ -1057,9 +1132,9 @@ def popped_collar(j: dict):
             verts.append((math.sin(t) * radius, axis_y + math.cos(t) * radius * 1.02, z))
         return start
 
-    neck_top, neck_rib, neck_out = loop(0.056, 1.514), loop(0.068, 1.512), loop(0.092, 1.462)
-    band(neck_top, neck_rib, 2)
-    band(neck_rib, neck_out, 2)
+    rib = [loop(*ring_at) for ring_at in ((0.056, 1.505), (0.058, 1.519), (0.064, 1.5245), (0.071, 1.522), (0.075, 1.515), (0.083, 1.488), (0.084, 1.43))]
+    for a, b in zip(rib, rib[1:]):
+        band(a, b, 2)
     me = bpy.data.meshes.new("collar")
     me.from_pydata(verts, [], faces)
     me.materials.append(flat_material("collar_leather", (0.012, 0.013, 0.016), 0.55))
@@ -1154,8 +1229,7 @@ def surface_detail(obj, kind: str, j: dict, H: float, base) -> np.ndarray:
     # shoes: rubber low down, suede above
     put(shoes, fine * 0.8 + grain * 0.4, np.where(z < 0.03, 0.55, 0.85) + (fine - 0.5) * 0.15)
     # skin: pores, with a sheen on forehead and nose
-    sheen = smoothstep(0.93, 0.96, z) * (p[:, 1] > 0.03)
-    put(skin, np.maximum(0.0, 0.55 - pore) * 0.9 + fine * 0.2, 0.55 - 0.17 * sheen + (broad - 0.5) * 0.14)
+    put(skin, np.maximum(0.0, 0.55 - pore) * 0.9 + fine * 0.2, 0.52 + (broad - 0.5) * 0.08)
 
     if chrome.any():
         along = (p - E) @ axis
@@ -1174,6 +1248,14 @@ def surface_detail(obj, kind: str, j: dict, H: float, base) -> np.ndarray:
         led = chrome & outer & (np.abs(np.mod(along, 0.047) - 0.0235) < 0.0045) & (along > 0.02) & (along < np.linalg.norm(W - E) - 0.02)
         col[led] = (0.2, 0.7, 1.0)
         extra_glow[yy[led], xx[led]] = 1.0
+    if kind == "hero":
+        E, W = j["elbow_r"], j["wrist_r"]
+        axis = (W - E) / np.linalg.norm(W - E)
+        along = (p - W) @ axis
+        hand = skin & (p[:, 0] > 0.14 * H) & (along > 0.0) & (along < 0.2)
+        knuckle = np.exp(-((along - 0.088) / 0.008) ** 2) * (0.5 + 0.5 * np.cos((p[:, 1] - W[1]) * 2 * np.pi / 0.022))
+        crease = sum(np.exp(-((along - d) / 0.0016) ** 2) for d in (0.082, 0.094, 0.118, 0.124, 0.146))
+        height[hand] += (knuckle * 2.6 - crease * 1.1)[hand]
     if kind == "boss":
         hue_deg = 60.0 * (col[:, 1] - col[:, 2]) / np.maximum(col[:, 0] - col[:, 2], 1e-5)
         gold = (col[:, 0] >= col[:, 1]) & (col[:, 1] > col[:, 2]) & (hue_deg > 31) & (hue_deg < 56) & (sat > 0.45) & (mx > 0.3)
@@ -1352,6 +1434,8 @@ def rig(kind: str, src: str, overlay_dir: str) -> None:
     obj = import_mesh(path, H)
     j = detect_joints(coords(obj.data), H)
     apply_overrides(kind, j, H)
+    if kind == "hero":
+        smooth_hand(obj, j, H)
     transplant = kind == "hero" and os.path.exists(os.path.join(src, HEAD_FILE))
     nose = cut_head(obj, j) if transplant else None
     decimate(obj, budget, j["neck"][2])
@@ -1372,6 +1456,7 @@ def rig(kind: str, src: str, overlay_dir: str) -> None:
     names, W = proxy_weights(obj, ao)
     W = clean_weights(obj, names, W, j, H)
     bind(obj, ao, names, W)
+    shrink_images(obj)
     if transplant:
         collar = popped_collar(j)
         bpy.ops.object.select_all(action="DESELECT")
@@ -1382,7 +1467,7 @@ def rig(kind: str, src: str, overlay_dir: str) -> None:
     dst = os.path.join(GAME, "assets", "models", kind + ".glb")
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_yup=True, export_animations=False,
-                              export_skins=True, export_image_format="AUTO", export_normals=True)
+                              export_skins=True, export_image_format="WEBP", export_image_quality=92, export_normals=True)
     write_import(dst, kind in ("hero", "boss"))  # auto LODs smear the printed art
     print("  wrote %s (%.1f MB, %d tris)" % (dst, os.path.getsize(dst) / 1e6, tri_count(obj.data)))
 

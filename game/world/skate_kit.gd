@@ -68,7 +68,7 @@ func commit() -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = id
 		mi.mesh = mesh
-		if id.begins_with("neon") or id.begins_with("ad:") or id.begins_with("tag:") or id == "logo" or id == "water" or id == "pool":
+		if id.begins_with("neon") or id.begins_with("ad:") or id.begins_with("tag:") or id == "logo" or id == "water" or id == "pool" or id.begins_with("px:") or id.begins_with("tint_"):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_chunk.add_child(mi)
 	if not _col.is_empty():
@@ -97,6 +97,8 @@ func material(id: String) -> Material:
 		lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		lm.alpha_scissor_threshold = 0.6
 		m = lm
+	elif id.begins_with("px:"):
+		m = _painted(id.substr(3))
 	elif id.begins_with("ad:") or id.begins_with("tag:") or id == "deck":
 		m = _art(id)
 	elif id == "pool":
@@ -148,6 +150,33 @@ func _art(id: String) -> Material:
 	return m
 
 
+## Textures drawn by tools/parks_tex.py: grime, murals and floor wear (alpha blended), and the arena floor.
+func _painted(name: String) -> Material:
+	var file := "res://assets/tex/parks/%s.png" % name
+	if not ResourceLoader.exists(file):
+		return _fallback("concrete_dark")
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(file) as Texture2D
+	if name == "voss":
+		var mr: Texture2D = load("res://assets/tex/parks/voss_mr.png")
+		m.metallic = 1.0
+		m.metallic_texture = mr
+		m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+		m.roughness_texture = mr
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		return m
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	m.roughness = 0.04 if name == "puddle" else 0.8
+	m.render_priority = -2 if name in ["patch", "stain", "silt"] else -1
+	if name.begins_with("mural"):
+		m.emission_enabled = true
+		m.emission_texture = m.albedo_texture
+		m.emission_energy_multiplier = 0.07
+	return m
+
+
 ## Additive radial glow for the patch of light under a work lamp.
 func _pool() -> Material:
 	var m := StandardMaterial3D.new()
@@ -168,9 +197,20 @@ func _pool() -> Material:
 
 
 func _accent(id: String) -> Material:
+	# thin washes for slab-to-slab variation and worn floor paint
+	var washes: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.26), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
+			"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
+	if washes.has(id):
+		var w := StandardMaterial3D.new()
+		w.albedo_color = washes[id]
+		w.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		w.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+		w.roughness = 0.6
+		w.render_priority = -3 if id in ["tint_dark", "tint_light", "tint_warm"] else 0
+		return w
 	# [albedo, emission energy, metallic, roughness]
 	var table: Dictionary = {
-		"brass": [Color(0.78, 0.56, 0.2), 0.6, 0.75, 0.3], "banner": [Color(0.3, 0.01, 0.05), 0.35, 0.0, 0.8],
+		"brass": [Color(0.55, 0.42, 0.2), 0.16, 0.75, 0.3], "banner": [Color(0.3, 0.01, 0.05), 0.35, 0.0, 0.8],
 		"leaf": [Color(0.08, 0.55, 0.4), 0.8, 0.0, 0.7], "grass": [Color(0.2, 0.75, 0.55), 0.7, 0.0, 0.8],
 		"paint_white": [Color(0.75, 0.78, 0.85), 0.25, 0.0, 0.7], "paint_blue": [Color(0.05, 0.45, 0.85), 0.35, 0.0, 0.7],
 		"paint_magenta": [Color(0.8, 0.1, 0.42), 0.35, 0.0, 0.7], "paint_amber": [Color(0.85, 0.55, 0.08), 0.3, 0.0, 0.7],

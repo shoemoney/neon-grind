@@ -161,6 +161,54 @@ static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: floa
 	return root
 
 
+const ARC := preload("shaders/arc.gdshader")
+
+static var _arc_mats: Dictionary = {}
+
+
+## Thin closing arc on the ground; drive it with set_arc().
+static func arc(parent: Node, color: Color, radius: float) -> MeshInstance3D:
+	var key := color.to_html()
+	if not _arc_mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = ARC
+		m.set_shader_parameter("tint", color)
+		_arc_mats[key] = m
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * (radius + 0.05) * 2.0
+	var mi := mesh_node(plane, _arc_mats[key], parent)
+	mi.top_level = true
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.set_instance_shader_parameter("radius", radius)
+	mi.visible = false
+	return mi
+
+
+static func set_arc(mi: MeshInstance3D, at: Vector3, progress: float) -> void:
+	mi.visible = true
+	mi.global_position = at + Vector3.UP * 0.05
+	mi.set_instance_shader_parameter("progress", progress)
+
+
+## Hurt the skater through Combat's fairness rules. kind: melee | shot | heavy. False when he is immune.
+static func hurt(damage: float, from: Vector3, kind: String = "heavy") -> bool:
+	var combat := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("combat")
+	if combat:
+		return combat.call("hurt", damage, from, kind)
+	G.damage_player(damage, from)
+	return true
+
+
+static func can_hurt() -> bool:
+	var combat := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("combat")
+	return combat == null or combat.call("can_hurt")
+
+
+static func player_down_now() -> bool:
+	var combat := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("combat")
+	return combat != null and combat.call("is_down")
+
+
 static func place(n: Node3D, pos: Vector3) -> void:
 	n.global_position = pos
 	n.reset_physics_interpolation()

@@ -51,6 +51,15 @@ const VIEWS: Dictionary = {
 	"f_den_north": [Vector3(114, 2.3, 136.8), Vector3(113, 1.9, 156), 82.0],
 	"f_den_west": [Vector3(103, 2.3, 146), Vector3(122, 1.6, 148), 82.0],
 	"f_den_back": [Vector3(122, 2.6, 150), Vector3(104, 1.2, 138), 82.0],
+	"g_cut": [Vector3(-119, -1.0, -20), Vector3(-134, -3.2, -40), 75.0],
+	"g_cut_long": [Vector3(-124, -2.4, 46), Vector3(-126, -4, -10), 78.0],
+	"g_cut_pipe": [Vector3(-125, -2.0, -86), Vector3(-116, -3.4, -76), 70.0],
+	"g_cut_bridge": [Vector3(-125, -2.6, 38), Vector3(-127, -2.5, 66), 78.0],
+	"g_arena": [Vector3(98, 17, -113), Vector3(98, 6, -137), 68.0],
+	"g_arena_low": [Vector3(98, 8.4, -125), Vector3(98, 6, -140), 75.0],
+	"g_hq": [Vector3(-30, 9, 78), Vector3(8, 0, 118), 72.0],
+	"g_yard": [Vector3(80, 7, 76), Vector3(108, 0, 108), 72.0],
+	"g_heights": [Vector3(78, 7, -76), Vector3(116, 0, -100), 72.0],
 	"d_yardwall": [Vector3(110, 4, 100), Vector3(124, 2, 116), 75.0],
 }
 

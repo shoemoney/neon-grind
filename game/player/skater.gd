@@ -86,8 +86,9 @@ const WALLRIDE_TIME := 1.1
 const WALLRIDE_REACH := 0.9
 const WALLRIDE_GRAVITY := 6.0
 # Misc
-const BAIL_TIME := 1.1
-const BAIL_MIN := 0.45
+const BAIL_TIME := 0.88
+const BAIL_MIN := 0.36
+const BAIL_CLEAR := 0.7 ## the sprawled body's radius: keep that far off walls
 const INVULN := 0.8
 const OVERCLOCK_COST_MIN := 0.35
 const OVERCLOCK_DRAIN := 0.2
@@ -202,6 +203,7 @@ var _predicted := Vector3.UP
 var _rolled := false ## air came from rolling off an edge, not from a pop
 var _magnet_rail: Rail
 var _magnet := false
+var _bail_steered := false
 var _switching := false
 var _flow_run := 0
 var _flow_idle := 0.0
@@ -340,6 +342,7 @@ func force_bail(reason: String) -> void:
 	vert = false
 	bail_t = BAIL_TIME
 	_bail_elapsed = 0.0
+	_bail_steered = false
 	crouch = 0.0
 	balance = 0.0
 	boosting = false
@@ -1840,18 +1843,69 @@ func _bail(dt: float) -> void:
 		velocity = velocity.slide(n)
 		velocity = velocity.move_toward(Vector3.ZERO, 7.0 * dt)
 		_rotate_frame(up_normal, _blend_up(up_normal, n, 1.0 - exp(-12.0 * dt)))
+	_clear_walls(dt)
+	_steer_get_up()
 	if bail_t <= 0.0:
 		bail_t = 0.0
 		_invuln = INVULN
 		var flat := Vector3(velocity.x, 0.0, velocity.z)
-		heading = _flat(flat if flat.length() > 1.0 else heading, _safe_heading)
+		heading = _flat(flat if flat.length() > 1.0 and not _bail_steered else heading, _safe_heading)
 		up_normal = Vector3.UP
-		velocity = heading * maxf(flat.length(), 2.0)
+		velocity = heading * maxf(flat.length(), 4.0 if _bail_steered else 2.0)
 		crouch = 0.0
 		if grounded:
 			_set_state(State.GROUND)
 		else:
 			_start_air()
+
+
+## Keep limbs and board out of walls: ease the body off anything closer than its radius and
+## let it slide along.
+func _clear_walls(dt: float) -> void:
+	var from := global_position + Vector3.UP * 0.5
+	var push := Vector3.ZERO
+	for i in 8:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+		var hit := _cast(from, from + dir * BAIL_CLEAR)
+		if hit.is_empty() or absf((hit.normal as Vector3).y) > 0.5:
+			continue
+		var n := _flat(hit.normal, -dir)
+		var gap := (from - (hit.position as Vector3)).dot(n)
+		var need := n * maxf(0.0, BAIL_CLEAR - gap)
+		if need.length_squared() > push.length_squared():
+			push = need
+		if velocity.dot(n) < 0.0:
+			velocity = velocity.slide(n)
+	if push != Vector3.ZERO:
+		_move_clear(push.limit_length(6.0 * dt))
+
+
+func _move_clear(offset: Vector3) -> void:
+	move_and_collide(offset)
+
+
+## A direction pressed while getting up is where the rider sets off, relative to the screen.
+## Holding forward alone (the usual state) keeps the line of travel.
+func _steer_get_up() -> void:
+	var x := _strength("right") - _strength("left")
+	if absf(x) < 0.3 and _strength("back") < 0.3:
+		return
+	var y := _strength("fwd") - _strength("back")
+	var ahead := heading
+	var cam: Camera3D = G.camera
+	if cam != null and is_instance_valid(cam) and cam.is_inside_tree():
+		ahead = _flat(-cam.global_basis.z, heading)
+	if _bail_steered and cam == null:
+		return
+	var right := ahead.cross(Vector3.UP)
+	var want := _flat(ahead * y + right * x, ahead)
+	# never set off into the wall the body is lying beside
+	var from := global_position + Vector3.UP * 0.5
+	var hit := _cast(from, from + want * 1.4)
+	if not hit.is_empty() and absf((hit.normal as Vector3).y) < 0.5:
+		want = _flat(want.slide(hit.normal), want)
+	heading = want
+	_bail_steered = true
 
 
 func _respawn() -> void:

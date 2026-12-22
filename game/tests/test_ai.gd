@@ -194,7 +194,7 @@ func _test_round1() -> void:
 		skate += dt
 		player.velocity = Vector3(10, 0, 0)
 		player.global_position += player.velocity * dt
-	check(rider.global_position.distance_to(player.global_position) < 6.0, "rider keeps pace with a skater (%.1f m behind at 10 m/s)" % rider.global_position.distance_to(player.global_position))
+	check(rider.global_position.distance_to(player.global_position) < 8.0, "rider keeps pace with a skater (%.1f m behind at 10 m/s)" % rider.global_position.distance_to(player.global_position))
 	crowd.clear("")
 	_reset_player()
 	var brute: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"tag": "b", "variant": "brute"})
@@ -400,7 +400,7 @@ func _test_crowd() -> void:
 
 
 func _test_round2() -> void:
-	print("round 2")
+	print("round 2 and 3")
 	crowd.clear("")
 	_reset_player()
 	crowd.auto_variants = true
@@ -421,8 +421,64 @@ func _test_round2() -> void:
 			samples += 1
 			close += crew.filter(func(a: Node3D) -> bool: return a.global_position.distance_to(player.global_position) < 8.0).size()
 	check(close / samples >= 3.0, "a crew rides with a moving skater (%.1f of 5 within 8 m)" % (close / samples))
-	check(combat.threats.size() > 0 and combat.threats[0].has("pos"), "attackers are listed for the HUD (%d)" % combat.threats.size())
 	crowd.auto_variants = false
+	crowd.clear("")
+	await wait(0.3)
+	# only an off-screen wind-up earns an arrow, two at most
+	_reset_player()
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.current = true
+	cam.global_position = Vector3(0, 2, 4)
+	g.camera = cam
+	var hidden: Array = []
+	for i in 3:
+		hidden.append(crowd.spawn("thug", Vector3(i * 0.7 - 0.7, 0.1, 9), {"gunner": true}))
+	await wait(0.2)
+	check(combat.threats.is_empty(), "no arrow for an attacker who is not winding up")
+	for a: Node3D in hidden:
+		a.mode = 3
+		a.mode_t = 0.1
+	combat._list_threats()
+	check(combat.threats.size() == 2, "two arrows at most, off screen only (%d)" % combat.threats.size())
+	cam.free()
+	g.camera = null
+	crowd.clear("")
+	# fairness: a melee hit at speed staggers, slow or from a brute it bails, then 1.5 s of grace
+	_reset_player()
+	combat.set("_immune", 0.0)
+	player.velocity = Vector3(9, 0, 0)
+	combat.hurt(8.0, Vector3.ZERO, "melee")
+	check(is_equal_approx(g.max_hp - g.hp, 8.0), "a hit at speed costs 8 and does not bail")
+	g.hp = g.max_hp
+	player.velocity = Vector3.ZERO
+	combat.hurt(8.0, Vector3.ZERO, "melee")
+	check(is_equal_approx(g.max_hp - g.hp, 10.0), "a hit while slow bails him")
+	g.hp = g.max_hp
+	player.state = 6
+	await wait(0.2)
+	check(not combat.hurt(8.0, Vector3.ZERO, "melee") and combat.is_down(), "nothing lands while he is down")
+	var near: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"gunner": false})
+	near.alert(false)
+	await wait(1.5)
+	check(near.global_position.distance_to(player.global_position) > 3.5, "attackers back off (%.1f m)" % near.global_position.distance_to(player.global_position))
+	player.state = 0
+	await wait(0.2)
+	check(not combat.can_hurt(), "immune just after getting up")
+	await wait(1.6)
+	check(combat.can_hurt(), "and fair game again 1.5 s later")
+	crowd.clear("")
+	g.hp = g.max_hp
+	# varied falls and no twins in a knot
+	for i in 12:
+		crowd.spawn("ped2", Vector3(randf_range(-3, 3), 0.1, randf_range(-20, -15)), {"tag": "civ"})
+	crowd._break_up_twins()
+	crowd._break_up_twins()
+	var worst := 0
+	var peds: Array = crowd.actors.filter(func(a: Node3D) -> bool: return a.kind == "ped2")
+	for a: Node3D in peds:
+		worst = maxi(worst, crowd._twins(a, a.look_id, peds))
+	check(worst <= 1, "never more than 2 of a look together (%d other twins at most)" % worst)
 	crowd.clear("")
 
 

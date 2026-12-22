@@ -10,18 +10,19 @@ const CHASE_SPEED := 6.5
 const WINDUP_TIME := 0.45
 const RIDER_WINDUP := 0.3
 const AIM_TIME := 0.7
-## Trim colours picked to stand out from the pink signage and from each other.
+## Role reads from the weapon and the size; the accent stays in the Razorback magenta family.
 const LOOKS := {
-	"": ["brawler", Color("ff4a2a"), 1.14],
-	"pistol": ["pistol", Color("ffd23e"), 1.12],
-	"rider": ["rider", Color("8dff2e"), 1.08],
-	"brute": ["brute", Color("9b6bff"), 1.42],
+	"": [Color("ff2e88"), 1.1],
+	"pistol": [Color("ff4fb0"), 1.08],
+	"rider": [Color("d62ed0"), 1.04],
+	"brute": [Color("c81e70"), 1.4],
 }
 ## Where each crew member holds station around a moving skater: [degrees off his line, metres].
 const SLOTS := [[0.0, 4.6], [42.0, 3.9], [-42.0, 3.9], [82.0, 3.3], [-82.0, 3.3], [20.0, 6.5]]
 const BARKS: PackedStringArray = ["There he is! Box him in!", "Baldy's in the yard! Cut him off!", "Get that board!", "Left side! Don't let him roll!"]
 
 static var _last_bark := -10000
+static var _last_block := -10000
 
 var mode := IDLE
 var mode_t := 0.0
@@ -39,10 +40,9 @@ var aim_at := Vector3.ZERO
 var strafe := 1.0
 var alert_in := -1.0
 var slot := 0
-var color := Color("ff4a2a")
+var color := Color("ff2e88")
 var mounted := false
 var _ring: MeshInstance3D
-var _fill: MeshInstance3D
 var _move := Vector3.ZERO
 var _idle_t := 0.0
 var _flash: MeshInstance3D
@@ -74,10 +74,8 @@ func _ready() -> void:
 	_glyph = Fx.glyph(self, "!", col, height + 0.55)
 	if kind == "thug":
 		var look: Array = LOOKS.get(variant, LOOKS[""])
-		color = look[1]
-		Gear.archetype(vis, look[0], color)
-		# after the archetype call, which sets a scale of its own
-		vis.scale = Vector3.ONE * look[2]
+		color = look[0]
+		vis.scale = Vector3.ONE * look[1]
 		match variant:
 			"pistol":
 				gunner = true
@@ -86,19 +84,16 @@ func _ready() -> void:
 				Gear.helmet(self, vis, color)
 				_mount(true)
 			"brute":
-				_shield = Gear.brute(self, vis, color)
+				_shield = Gear.brute(self, color)
 			_:
 				Gear.pipe(self, vis, color)
 		if activity == "spray":
 			_can = Gear.can(self, vis)
-		_flash.position.y = 1.8 * look[2] + 0.35
-		_glyph.position.y = 1.8 * look[2] + 0.55
+		_flash.position.y = 1.8 * look[1] + 0.35
+		_glyph.position.y = 1.8 * look[1] + 0.55
 	else:
 		color = U.AMBER
-	_ring = U.ring(self, color, 0.85, 0.09, 1.6)
-	_fill = U.disc(self, color, 0.85)
-	_ring.visible = false
-	_fill.visible = false
+	_ring = U.arc(self, color, 0.8)
 	if shield and not _shield:
 		_shield = U.mesh_node(U.box(Vector3(0.75, 1.15, 0.05)), U.glow(Color(U.AMBER, 0.2), 0.9, true), self, Vector3(0, 0.95, -0.55))
 
@@ -117,19 +112,16 @@ func _mount(on: bool) -> void:
 		vis.call("set_pose", "ride", 1.0 if on else 0.0)
 
 
-## Ground ring under anyone about to hurt you; it fills as the blow winds up.
+## A thin arc under anyone about to hurt you; it closes as the blow winds up.
 func _threat_ring() -> void:
-	var u := urgency()
-	var on := alive and (mode == WINDUP or mode == AIM or mode == SHOOT)
-	_ring.visible = on
-	_fill.visible = on
-	if on:
-		var at := global_position + Vector3.UP * 0.06
-		_ring.global_position = at
-		_fill.global_position = at
-		_fill.scale = Vector3(u, 1.0, u)
-		_ring.reset_physics_interpolation()
-		_fill.reset_physics_interpolation()
+	if winding():
+		U.set_arc(_ring, global_position, urgency())
+	else:
+		_ring.visible = false
+
+
+func winding() -> bool:
+	return alive and (mode == WINDUP or mode == AIM or mode == SHOOT)
 
 
 ## 0..1: how close this one is to landing something.
@@ -195,7 +187,10 @@ func think(dt: float) -> void:
 			if d > (guard_radius * 2.5 if guard else 60.0):
 				_set_mode(IDLE)
 				return
-			_plan(p, to, d)
+			if U.player_down_now():
+				_back_off(to, d)
+			else:
+				_plan(p, to, d)
 			if crowd:
 				var push: Vector3 = crowd.call("separation", self)
 				_move += push
@@ -281,6 +276,10 @@ func _cut_off(p: Vector3, ahead: Vector3) -> void:
 		Fx.pop(q + Vector3.UP, color)
 
 
+func _back_off(to: Vector3, d: float) -> void:
+	_move = -Vector3(to.x, 0, to.z).normalized() * 3.5 if d < 6.0 else Vector3.ZERO
+
+
 func _token() -> bool:
 	return crowd == null or crowd.call("request_token", self)
 
@@ -289,6 +288,10 @@ func step(delta: float) -> void:
 	mode_t += delta
 	var p := U.player_pos()
 	var to := p - global_position
+	# he is down: drop the swing and give him room
+	if (mode == WINDUP or mode == AIM or mode == SHOOT) and U.player_down_now():
+		cool = 1.0
+		_set_mode(CHASE)
 	if alert_in >= 0.0:
 		alert_in -= delta
 		if alert_in < 0.0:
@@ -420,7 +423,7 @@ func _swing(to: Vector3) -> void:
 	if combat and combat.call("try_matador", self):
 		return
 	if to.length() < reach:
-		G.damage_player(14.0 if variant == "brute" else 8.0, global_position)
+		U.hurt(14.0 if variant == "brute" else 8.0, global_position, "heavy" if variant == "brute" else "melee")
 
 
 func muzzle() -> Vector3:
@@ -443,7 +446,8 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		Fx.pop(global_position + Vector3.UP * 1.2 - global_transform.basis.z * 0.7, U.GOLD)
 		U.sfx_at("coin_hit", global_position, 0.0, 0.55)
 		knock += Vector3(impulse.x, 0, impulse.z) * 0.12
-		if source == "bash":
+		if source == "bash" and Time.get_ticks_msec() - _last_block > 8000:
+			_last_block = Time.get_ticks_msec()
 			G.toast.emit("BLOCKED - hit him from behind or from the air", "info")
 		if mode == IDLE:
 			alert(true)
@@ -457,6 +461,15 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		if mode == IDLE and crowd:
 			crowd.call("alert_crew", self)
 		_set_mode(STAGGER)
+		# a hard swing sometimes sends them stumbling or rolling instead of just flinching
+		if source == "bash":
+			var roll := randf()
+			if roll < 0.3:
+				anim("stagger")
+				mode_t = -0.6
+			elif roll < 0.5:
+				anim("tumble")
+				mode_t = -0.6
 
 
 func _on_death(source: String) -> void:
@@ -464,7 +477,6 @@ func _on_death(source: String) -> void:
 	_laser.visible = false
 	_glyph.visible = false
 	_ring.visible = false
-	_fill.visible = false
 	mounted = false
 	if _shield:
 		_shield.queue_free()
@@ -478,7 +490,7 @@ func _on_death(source: String) -> void:
 	if crowd:
 		crowd.call("release_token", self)
 		crowd.call("alert_crew", self)
-	Fx.number(aim_point() + Vector3.UP * 0.6, "KO!", Color.WHITE, 1.1)
+	Fx.number(aim_point() + Vector3.UP * 0.6, "KO!", Color.WHITE, 1.0)
 	U.sfx_at("money", global_position)
 	G.add_money(randi_range(15, 35))
 	G.add_special(0.08)

@@ -10,34 +10,34 @@ const NEON_COLORS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": C
 
 const MOODS: Dictionary = {
 	"title": {
-		"key_yaw": -38.0, "exposure": 1.02, "ambient": 0.8, "amb_c": Color(0.4, 0.34, 0.46), "glow": 0.85, "saturation": 1.12, "contrast": 1.08,
+		"key_yaw": -38.0, "exposure": 1.08, "ambient": 0.86, "amb_c": Color(0.4, 0.34, 0.46), "glow": 0.85, "saturation": 1.12, "contrast": 1.08,
 		"moon": Color(0.66, 0.66, 0.88), "moon_e": 0.6, "rim": Color(1.0, 0.36, 0.55), "rim_e": 0.45,
 		"zenith": Color(0.024, 0.02, 0.045), "horizon": Color(0.14, 0.085, 0.17), "glow_a": Color(0.75, 0.14, 0.45), "glow_b": Color(0.16, 0.36, 0.68),
 		"fog": Color(0.13, 0.11, 0.27), "fog_d": 0.0072, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.6},
 	"play": {
-		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.65, "saturation": 1.1, "contrast": 1.05,
+		"key_yaw": -38.0, "exposure": 1.32, "ambient": 1.18, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.65, "saturation": 1.1, "contrast": 1.05,
 		"moon": Color(0.74, 0.78, 0.94), "moon_e": 0.7, "rim": Color(1.0, 0.56, 0.36), "rim_e": 0.4,
 		"zenith": Color(0.026, 0.032, 0.06), "horizon": Color(0.13, 0.11, 0.18), "glow_a": Color(0.62, 0.2, 0.4), "glow_b": Color(0.18, 0.4, 0.62),
 		"fog": Color(0.085, 0.14, 0.27), "fog_d": 0.0058, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.42},
 	"overclock": {
-		"key_yaw": -38.0, "exposure": 1.1, "ambient": 1.0, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.0, "saturation": 0.9, "contrast": 1.14,
+		"key_yaw": -38.0, "exposure": 1.28, "ambient": 1.18, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.0, "saturation": 0.9, "contrast": 1.14,
 		"moon": Color(0.35, 0.8, 1.0), "moon_e": 1.0, "rim": Color(0.1, 0.71, 1.0), "rim_e": 0.6,
 		"zenith": Color(0.004, 0.018, 0.05), "horizon": Color(0.02, 0.12, 0.2), "glow_a": Color(0.05, 0.45, 0.75), "glow_b": Color(0.05, 0.55, 0.9),
 		"fog": Color(0.04, 0.2, 0.32), "fog_d": 0.0075, "haze": 0.02, "haze_c": Color(0.4, 0.75, 1.0), "haze_e": Color(0.0, 0.1, 0.18),
 		"overclock": 1.0, "chase": 0.0, "vignette": 0.65},
 	"chase": {
-		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.43, 0.41, 0.46), "glow": 0.7, "saturation": 1.08, "contrast": 1.08,
+		"key_yaw": -38.0, "exposure": 1.32, "ambient": 1.18, "amb_c": Color(0.43, 0.41, 0.46), "glow": 0.7, "saturation": 1.08, "contrast": 1.08,
 		"moon": Color(0.72, 0.74, 0.9), "moon_e": 0.65, "rim": Color(0.9, 0.3, 0.3), "rim_e": 0.3,
 		"zenith": Color(0.022, 0.024, 0.052), "horizon": Color(0.12, 0.08, 0.15), "glow_a": Color(0.7, 0.1, 0.14), "glow_b": Color(0.1, 0.2, 0.75),
 		"fog": Color(0.09, 0.11, 0.24), "fog_d": 0.0062, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
 		"overclock": 0.0, "chase": 1.0, "vignette": 0.5},
 	"boss": {
-		"key_yaw": -105.0, "exposure": 1.32, "ambient": 1.1, "amb_c": Color(0.36, 0.4, 0.5), "glow": 0.72, "saturation": 1.08, "contrast": 1.14,
-		"moon": Color(1.0, 0.36, 0.3), "moon_e": 0.7, "rim": Color(1.0, 0.76, 0.36), "rim_e": 0.55,
-		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.13, 0.03, 0.045), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.6, 0.38, 0.06),
-		"fog": Color(0.09, 0.075, 0.17), "fog_d": 0.006, "haze": 0.017, "haze_c": Color(0.62, 0.52, 0.6), "haze_e": Color(0.035, 0.012, 0.02),
+		"key_yaw": -105.0, "exposure": 1.53, "ambient": 1.30, "amb_c": Color(0.42, 0.43, 0.48), "glow": 0.45, "saturation": 1.02, "contrast": 1.06,
+		"moon": Color(1.0, 0.56, 0.5), "moon_e": 0.55, "rim": Color(1.0, 0.76, 0.36), "rim_e": 0.55,
+		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.09, 0.04, 0.08), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.6, 0.38, 0.06),
+		"fog": Color(0.08, 0.08, 0.14), "fog_d": 0.0048, "haze": 0.009, "haze_c": Color(0.58, 0.57, 0.66), "haze_e": Color(0.012, 0.008, 0.012),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.62},
 }
 
@@ -64,6 +64,7 @@ var _fog_mat: ShaderMaterial
 var _fog_volume: FogVolume
 var _post: ShaderMaterial
 var _speed := 0.0
+var _boost := 0.0
 var _speed_target := 0.0
 var _damage := 0.0
 var _healing := false
@@ -156,14 +157,15 @@ static func neon(color: Color, energy: float) -> Material:
 static func poster(tex: Texture2D, energy: float) -> Material:
 	return shader_mat("poster", {"tex": tex, "energy": energy})
 
-## Thin fresnel outline for character archetypes: assign to MeshInstance3D.material_overlay.
+## Barely-there fresnel edge for a character that needs lifting off its background:
+## assign to MeshInstance3D.material_overlay. Nothing applies it by default.
 static func rim_material(color: Color) -> Material:
 	var key := "rim " + color.to_html()
 	if not _cache.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = load(SHADERS + "hero_edge.gdshader")
 		m.set_shader_parameter("color", color)
-		m.set_shader_parameter("strength", 0.55)
+		m.set_shader_parameter("strength", 0.1)
 		_cache[key] = m
 	return _cache[key]
 
@@ -325,11 +327,12 @@ func _build_lights() -> void:
 	moon.shadow_enabled = true
 	moon.shadow_blur = 1.4
 	moon.light_angular_distance = 0.0
+	moon.light_specular = 0.4
 	moon.light_volumetric_fog_energy = 0.5
 	add_child(moon)
 	rim = DirectionalLight3D.new()
 	rim.rotation_degrees = Vector3(-14.0, 146.0, 0.0)
-	rim.light_specular = 0.25
+	rim.light_specular = 0.0 # grazing fill: any specular smears a hot bar across the wet floor
 	rim.light_volumetric_fog_energy = 0.15
 	rim.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	add_child(rim)
@@ -400,6 +403,9 @@ func _process(delta: float) -> void:
 	var player: Variant = g.get("player") if g else null
 	if player is Object and is_instance_valid(player) and player.get("overclock") == true:
 		over = 1.0
+	var boosting: bool = player is Object and is_instance_valid(player) and player.get("boosting") == true
+	_boost = move_toward(_boost, 1.0 if boosting else 0.0, real * 4.0)
+	_post.set_shader_parameter("boost", _boost)
 	_post.set_shader_parameter("speed", _speed)
 	_post.set_shader_parameter("overclock", over)
 	_post.set_shader_parameter("chase", _values.chase)

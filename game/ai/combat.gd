@@ -30,6 +30,8 @@ var _heat_music := false
 var _cop_car_cool := 0.0
 var _finish_ms := -100000
 var _manual_t := 0.0
+var _immune := 0.0
+var _was_down := false
 var _hurt: Dictionary = {}
 
 
@@ -271,6 +273,7 @@ func _pick_target() -> void:
 
 func _physics_process(delta: float) -> void:
 	_bind()
+	_track_down(delta)
 	for b: Dictionary in _coins:
 		if b.life > 0.0:
 			_step_coin(b, delta)
@@ -337,7 +340,7 @@ func _step_tracer(b: Dictionary, delta: float) -> void:
 	if is_instance_valid(G.player):
 		var c := U.player_pos() + Vector3.UP * 0.9
 		if Geometry3D.get_closest_point_to_segment(c, a, z).distance_to(c) < 0.55:
-			G.damage_player(b.damage, a - (b.vel as Vector3).normalized())
+			hurt(b.damage, a - (b.vel as Vector3).normalized(), "shot")
 			U.burst(c, "ricochet")
 			_end(b)
 			return
@@ -371,6 +374,41 @@ func _watch_nova() -> void:
 			_hurt[a.get_instance_id()] = true
 			unseen_t = 0.0
 			G.add_heat(1.0)
+
+
+const IMMUNE_AFTER_DOWN := 1.5
+
+
+func is_down() -> bool:
+	return U.player_state() == 6
+
+
+func can_hurt() -> bool:
+	return _immune <= 0.0 and not is_down()
+
+
+## Fairness: a melee blow staggers and costs health; it only knocks him off the board when he is
+## slow (under 5 m/s) or the hitter is heavy. Nothing lands while he is down or just back up.
+func hurt(damage: float, from: Vector3, kind: String = "heavy") -> bool:
+	if not can_hurt():
+		return false
+	var v := U.player_vel()
+	var amount := damage
+	# the skater bails at 10 and above
+	if kind == "melee":
+		amount = maxf(damage, 10.0) if Vector2(v.x, v.z).length() < 5.0 else minf(damage, 9.5)
+	elif kind == "heavy":
+		amount = maxf(damage, 10.0)
+	G.damage_player(amount, from)
+	return true
+
+
+func _track_down(delta: float) -> void:
+	var down := is_down()
+	if _was_down and not down:
+		_immune = IMMUNE_AFTER_DOWN
+	_was_down = down
+	_immune = maxf(0.0, _immune - delta)
 
 
 ## A perfectly timed ollie or manual makes the swing go by.
@@ -439,16 +477,19 @@ func _process(delta: float) -> void:
 	police_update(delta)
 
 
+## Only what the player cannot see and is about to land: two arrows at most.
 func _list_threats() -> void:
 	threats.clear()
 	var p := U.player_pos()
 	for a: Actor in _actors():
-		if not a.alive or not a.hostile or a.global_position.distance_to(p) > 30.0:
+		if not a.alive or not a.hostile or not a.has_method("winding") or not a.call("winding"):
 			continue
-		var u: float = a.call("urgency") if a.has_method("urgency") else 0.3
-		if u > 0.0:
-			threats.append({"pos": a.aim_point(), "urgency": u, "kind": a.kind})
+		if a.global_position.distance_to(p) > 30.0 or (G.camera and G.camera.is_position_in_frustum(a.aim_point())):
+			continue
+		threats.append({"pos": a.aim_point(), "urgency": a.call("urgency"), "kind": a.kind})
 	threats.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return x.urgency > y.urgency)
+	if threats.size() > 2:
+		threats.resize(2)
 
 
 func _police() -> Array:

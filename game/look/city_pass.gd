@@ -27,6 +27,9 @@ static func run(city: Node) -> void:
 			var sm := m as ShaderMaterial
 			if sm and sm.shader and sm.shader.resource_path.ends_with("poster.gdshader"):
 				_panels(mi, i, sm, boards)
+	# lamps light the floor; their mirror image must not outshine the rider
+	for node: Node in city.find_children("*", "Light3D", true, false):
+		(node as Light3D).light_specular = minf((node as Light3D).light_specular, 0.15)
 	boards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.area) > float(b.area))
 	var shader: Shader = load("res://look/shaders/shaft.gdshader")
 	var tints: Array[Color] = [Color("19b5ff"), Color("ff2e88"), Color("ffb020")]

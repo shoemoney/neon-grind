@@ -147,12 +147,10 @@ func _setup_material() -> void:
 		if (kind == "hero" or kind == "boss") and not title.begins_with("collar"):
 			m = source.duplicate() as StandardMaterial3D
 			_mesh.set_surface_override_material(surface, m)
-			# a film of rain on the skin; the cloth's wet look lives in its roughness map (a clear coat
-			# ignores the normal map and turns fabric into vinyl)
+			# the wet look lives in the roughness maps: a clear coat ignores the normal map and turns
+			# cloth into vinyl and skin into plastic
 			if is_head:
-				m.clearcoat_enabled = true
-				m.clearcoat = 0.05
-				m.clearcoat_roughness = 0.35
+				m.metallic_specular = 0.35
 			if ResourceLoader.exists(mask_path):
 				m.subsurf_scatter_enabled = true
 				m.subsurf_scatter_skin_mode = true

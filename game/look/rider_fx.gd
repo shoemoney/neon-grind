@@ -16,10 +16,6 @@ var _tail: Node3D
 var _ribbon: Node3D
 var _shadow: Decal
 var _rush: GPUParticles3D
-var _npc_wait := 0.0
-
-## Outline colour per NPC archetype.
-const RIMS: Dictionary = {"thug": Color("ff2e88"), "enforcer": Color("ffb020"), "drone": Color("ff5a20"), "boss": Color("ff1f3d")}
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -73,23 +69,6 @@ func _streaks() -> GPUParticles3D:
 	add_child(p)
 	return p
 
-func _outline_npcs(delta: float) -> void:
-	_npc_wait -= delta
-	if _npc_wait > 0.0:
-		return
-	_npc_wait = 0.8
-	var scene := get_tree().current_scene
-	var crowd: Variant = scene.get("crowd") if scene else null
-	if not (crowd is Node and is_instance_valid(crowd)):
-		return
-	for actor: Variant in crowd.get("actors"):
-		if is_instance_valid(actor) and actor is Node and RIMS.has(actor.get("kind")) and not actor.has_meta("look_rim"):
-			actor.set_meta("look_rim", true)
-			var mat := Look.rim_material(RIMS[actor.get("kind")])
-			for mesh: Node in (actor as Node).find_children("*", "MeshInstance3D", true, false):
-				if (mesh as MeshInstance3D).material_overlay == null:
-					(mesh as MeshInstance3D).material_overlay = mat
-
 static func _blob() -> GradientTexture2D:
 	var g := Gradient.new()
 	g.offsets = PackedFloat32Array([0.0, 0.55, 1.0])
@@ -119,7 +98,7 @@ func _process(_delta: float) -> void:
 	var back := Vector3(-travel.x, 0.0, -travel.z).normalized() if Vector2(travel.x, travel.z).length() > 0.05 else Vector3.BACK
 	var aim := Basis(Vector3.UP.cross(back), Vector3.UP, back)
 
-	_sparks.global_transform = Transform3D(aim, at + Vector3(0.0, 0.04, 0.0))
+	_sparks.global_transform = Transform3D(aim, at + back * 0.24 + Vector3(0.0, 0.04, 0.0))
 	_sparks.emitting = state == GRIND and speed > 1.5
 
 	var rolling := (state == GROUND or state == MANUAL) and speed > 3.0
@@ -135,7 +114,6 @@ func _process(_delta: float) -> void:
 	_tail.global_position = at + back * 0.4 + Vector3(0.0, 0.08, 0.0)
 	_ribbon.set("active", _player.get("boosting") == true or _player.get("overclock") == true)
 	_drop_shadow(at, state)
-	_outline_npcs(_delta)
 	var flow: Variant = _player.get("flow")
 	var cam := get_viewport().get_camera_3d()
 	_rush.emitting = cam != null and speed > 6.0 and ((flow != null and int(flow) >= 3) or _player.get("boosting") == true)

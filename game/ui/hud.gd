@@ -12,6 +12,9 @@ const TOAST_BUSY_TIME := 1.4 ## shorter while others wait
 const TOAST_QUEUE := 5
 const MILESTONES := [[5000, "CLEAN"], [20000, "FILTHY"], [50000, "DIAMOND"]]
 const CALLOUT_TIME := 1.5
+const SUB_WAIT := 4.0
+const READY_TEXT_TIME := 3.0
+const THREAT_MAX := 2
 
 var root := Control.new()
 var overlay := Control.new() ## balance arc, waypoint, reticle, prompt
@@ -47,12 +50,14 @@ var toast_t := 0.0
 var callout := ""
 var callout_t := 0.0
 var waypoint_name := ""
-var sub_bottom := 0.0
 var _tier := 0
 var _turf_pct: Dictionary = {}
 var sub_speaker := ""
 var sub_text := ""
 var sub_time := 0.0
+var _sub_shown := false ## the current line has been on screen
+var _sub_wait := 0.0 ## seconds a new line has waited for the combo to clear
+var _ready_t := 0.0 ## seconds Overclock has been ready
 var prompt_action := ""
 var prompt_text := ""
 
@@ -84,7 +89,7 @@ func _ready() -> void:
 	_place(vitals, Control.PRESET_TOP_LEFT, Rect2(M, M - 8, 420, 150))
 	_place(cash, Control.PRESET_TOP_RIGHT, Rect2(-440 - M, M - 8, 440, 150))
 	_place(mission, Control.PRESET_TOP_LEFT, Rect2(486, M, 480, 150))
-	_place(boss, Control.PRESET_CENTER_TOP, Rect2(-380, 204, 760, 70))
+	_place(boss, Control.PRESET_CENTER_TOP, Rect2(-380, 24, 760, 40))
 	_place(minimap, Control.PRESET_BOTTOM_LEFT, Rect2(M, -270 - M, 290, 270))
 	overlay.draw.connect(_draw_overlay)
 	vitals.draw.connect(_draw_vitals)
@@ -109,6 +114,10 @@ func _ready() -> void:
 		var book: Variant = G.player.get("tricks") if is_instance_valid(G.player) else null
 		var paid: Variant = (book as Object).get("entries") if is_instance_valid(book) else null
 		combo.set_combo(line, p, m, paid if paid is Array else [])
+		# The combo takes the bottom slot: a line already on screen goes at once.
+		if _sub_shown and sub_time > 0.0:
+			sub_time = 0.0
+			feed.queue_redraw()
 		_milestone(p * m))
 	G.combo_banked.connect(func(total: int, _line: String) -> void:
 		_milestone(total)
@@ -142,6 +151,8 @@ func _ready() -> void:
 		sub_speaker = speaker
 		sub_text = t
 		sub_time = maxf(1.0, duration)
+		_sub_shown = false
+		_sub_wait = 0.0
 		feed.queue_redraw())
 	G.mission_started.connect(func(_id: String, title: String) -> void:
 		mission_title = title
@@ -169,6 +180,9 @@ func _ready() -> void:
 	G.boss_hp.connect(func(title: String, f: float) -> void:
 		boss_title = title
 		boss_frac = f
+		# The boss bar owns the very top: the objective panel makes room under it.
+		mission.offset_top = M + 52.0 if f >= 0.0 else M
+		mission.offset_bottom = mission.offset_top + 150.0
 		boss.queue_redraw())
 	G.waypoint_changed.connect(func(on: bool, pos: Vector3) -> void:
 		minimap.waypoint_active = on
@@ -213,6 +227,8 @@ func reset() -> void:
 	mission_title = ""
 	objective = ""
 	boss_frac = -1.0
+	mission.offset_top = M
+	mission.offset_bottom = M + 150.0
 	combo.mode = "idle"
 	combo.tricks = PackedStringArray()
 	for c: Control in [combo, mission, boss, feed]:
@@ -316,6 +332,7 @@ func _process(delta: float) -> void:
 	_time += dt
 	combo.tick(dt)
 	_context(dt)
+	_ready_t = _ready_t + dt if special >= 0.999 and not overclock else 0.0
 	minimap.tick(dt)
 	overlay.queue_redraw()
 	var redraw_vitals := _hurt > 0.0 or overclock or special >= 0.999 or absf(hp_shown - hp_frac) > 0.002
@@ -356,14 +373,15 @@ func _process(delta: float) -> void:
 		if toast_t > _toast_life():
 			_next_toast()
 		feed_dirty = true
-	# Subtitles sit low, and rise above the combo stack while it is on screen.
-	var want := feed.size.y - (48.0 if combo.mode == "idle" else 160.0)
-	if sub_bottom <= 0.0 or want < sub_bottom:
-		sub_bottom = want
-	else:
-		sub_bottom = move_toward(sub_bottom, want, dt * 600.0)
 	if sub_time > 0.0:
-		sub_time -= dt
+		if combo.mode == "idle":
+			_sub_shown = true
+			sub_time -= dt
+		else:
+			# A line that has not shown yet waits for the slot, but not for ever.
+			_sub_wait += dt
+			if _sub_shown or _sub_wait > SUB_WAIT:
+				sub_time = 0.0
 		feed_dirty = true
 	if feed_dirty:
 		feed.queue_redraw()
@@ -382,7 +400,9 @@ func _context(dt: float) -> void:
 	var list: Variant = c.get("threats") if c else null
 	threats = list if list is Array else []
 	var fight := in_combat()
-	var hp_a := move_toward(_hp_a, 1.0 if fight or hp_frac < 0.999 else 0.0, dt * 4.0)
+	# Full is what the number reads, so a sliver of regen does not keep the bar up.
+	var hurt := hp_frac * G.max_hp <= G.max_hp - 1.0
+	var hp_a := move_toward(_hp_a, 1.0 if hurt or boss_frac >= 0.0 or not threats.is_empty() else 0.0, dt * 4.0)
 	var heat_a := move_toward(_heat_a, 1.0 if heat > 0 or _heat_flash > 0.0 else 0.0, dt * 4.0)
 	var cash_a := move_toward(_cash_a, 0.0 if fight and _money_delta_t <= 0.0 else 1.0, dt * 4.0)
 	if hp_a != _hp_a:
@@ -394,22 +414,31 @@ func _context(dt: float) -> void:
 		cash.queue_redraw()
 
 
-## Arrows on an ellipse near the screen edge for attackers that are off screen or behind.
+## The two most urgent off-screen attackers, on an ellipse out near the screen edge.
 func _draw_threats() -> void:
 	var view := overlay.size
 	var centre := view * 0.5
-	var radius := view * Vector2(0.4, 0.34)
-	for t: Variant in threats:
-		if not t is Dictionary or not (t as Dictionary).has("pos"):
-			continue
+	var radius := view * Vector2(0.43, 0.39)
+	var sorted := threats.filter(func(t: Variant) -> bool: return t is Dictionary and (t as Dictionary).has("pos"))
+	sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("urgency", 0.5)) > float(b.get("urgency", 0.5)))
+	var drawn := 0
+	for t: Dictionary in sorted:
+		if drawn >= THREAT_MAX:
+			break
 		var world: Vector3 = t.pos
 		var p := _screen(world + Vector3.UP)
 		if not G.camera.is_position_behind(world) and Rect2(Vector2.ZERO, view).grow(-40).has_point(p):
 			continue
+		drawn += 1
 		var dir := (p - centre).normalized()
 		var at := centre + dir / Vector2(dir.x / radius.x, dir.y / radius.y).length()
+		# Straight behind would land on the combo stack: slide along the ellipse past it.
+		if at.y > view.y * 0.78 and absf(at.x - centre.x) < 420.0:
+			var side_x := 420.0 if at.x >= centre.x else -420.0
+			at = centre + Vector2(side_x, radius.y * sqrt(1.0 - pow(side_x / radius.x, 2.0)))
+			dir = (at - centre).normalized()
 		var urgency := clampf(float(t.get("urgency", 0.5)), 0.0, 1.0)
-		var s := (22.0 + 14.0 * urgency) * (1.0 + 0.25 * urgency * sin(_time * (8.0 + 10.0 * urgency)))
+		var s := (20.0 + 12.0 * urgency) * (1.0 + 0.2 * urgency * sin(_time * (8.0 + 10.0 * urgency)))
 		var side := dir.orthogonal()
 		var arrow := PackedVector2Array([at + dir * s, at - dir * s * 0.55 + side * s * 0.85, at - dir * s * 0.15, at - dir * s * 0.55 - side * s * 0.85])
 		Kit.outline(overlay, arrow, Color(0, 0, 0, 0.85), 7.0)
@@ -455,6 +484,13 @@ func _draw_vitals() -> void:
 			ci.draw_arc(at, 9.0 + (1.0 - fresh) * 14.0, 0, TAU, 20, Color(Kit.BLUE, fresh), 2.0, true)
 	if overclock:
 		Kit.text(ci, Vector2(x, 87), "OVERCLOCK", 17, Kit.BLUE, Kit.NUM)
+	elif full and _ready_t >= READY_TEXT_TIME:
+		var at := Vector2(x + 6, 82)
+		var glow := 0.5 + 0.5 * sin(_time * 5.0)
+		ci.draw_circle(at, 10.0 + glow * 4.0, Color(Kit.BLUE, 0.18 + glow * 0.2))
+		var pip := PackedVector2Array([at + Vector2(0, -8), at + Vector2(7, -1), at + Vector2(0, 8), at + Vector2(-7, -1)])
+		ci.draw_colored_polygon(pip, Kit.BLUE.lerp(Kit.WHITE, glow))
+		Kit.outline(ci, pip, Kit.WHITE, 1.5)
 	elif full:
 		var gw := Kit.glyph(ci, Vector2(x, 82), "overclock", 24)
 		Kit.text(ci, Vector2(x + gw + 8, 88), "OVERCLOCK READY", 17, Kit.BLUE, Kit.NUM)
@@ -527,9 +563,10 @@ func _draw_boss() -> void:
 	var w := boss.size.x
 	var voss := boss_title.to_upper().contains("VOSS")
 	var col := Kit.CRIMSON if voss else Kit.MAGENTA
-	Kit.text(boss, Vector2(w * 0.5, 26), boss_title.to_upper(), 28, Kit.WHITE, Kit.NUM, 1)
-	Kit.bar(boss, Rect2(0, 38, w - 4, 18), boss_frac, col, Color(0.02, 0.03, 0.05, 0.8), 10)
-	Kit.outline(boss, Kit.bar_points(Rect2(0, 38, w - 4, 18)), Kit.GOLD if voss else col, 2.0)
+	var bar := Rect2(0, 24, w - 4, 9)
+	Kit.text(boss, Vector2(4, 17), boss_title.to_upper(), 20, Kit.WHITE, Kit.NUM)
+	Kit.bar(boss, bar, boss_frac, col, Color(0.02, 0.03, 0.05, 0.8), 10)
+	Kit.outline(boss, Kit.bar_points(bar), Kit.GOLD if voss else col, 1.5)
 
 
 func _toast_life() -> float:
@@ -567,9 +604,9 @@ func _draw_feed() -> void:
 		var at := Vector2(M + 4, feed.size.y - M - 270 - 24)
 		Kit.text(feed, at + Vector2(0, -26), "ENTERING", 16, Color(Kit.BLUE, a), Kit.NUM)
 		Kit.text(feed, at + Vector2(0, 6), minimap.district.to_upper(), 34, Color(Kit.WHITE, a), Kit.NUM)
-	if sub_time > 0.0 and G.settings.get("subtitles", true):
+	if sub_time > 0.0 and combo.mode == "idle" and G.settings.get("subtitles", true):
 		var lines := Kit.wrap(sub_text, 900, 24)
-		var bottom := sub_bottom - 10.0
+		var bottom := feed.size.y - 58.0
 		var top := bottom - lines.size() * 30.0
 		var a := minf(1.0, sub_time / 0.25)
 		var tw := Kit.text_size(sub_speaker, 22, Kit.NUM).x
@@ -608,28 +645,30 @@ func _draw_balance() -> void:
 	if state == null or not int(state) in [2, 3]: # GRIND, MANUAL
 		return
 	var bal := clampf(float(G.player.get("balance")), -1.0, 1.0)
-	var head := G.player.global_position + Vector3.UP * 1.25
+	var head := G.player.global_position + Vector3.UP * 1.85
 	if G.camera.is_position_behind(head):
 		return
-	var c := _screen(head)
-	var radius := 112.0
+	var radius := 58.0
+	# The arc's two ends sit 20 px above the head.
+	var c := _screen(head) + Vector2(0, -20.0 + radius * cos(0.85))
 	var a0 := -PI / 2 - 0.85
 	var a1 := -PI / 2 + 0.85
 	var crit := absf(bal) > 0.65
 	var col := Kit.MAGENTA if crit else Kit.BLUE.lerp(Kit.MAGENTA, clampf((absf(bal) - 0.4) / 0.25, 0.0, 1.0))
-	overlay.draw_arc(c, radius, a0, a1, 40, Color(0, 0.01, 0.03, 0.75), 16.0, true)
-	overlay.draw_arc(c, radius, -PI / 2 - 0.5, -PI / 2 + 0.5, 30, Color(Kit.BLUE, 0.3), 8.0, true)
-	for edge: float in [a0, a1]:
-		overlay.draw_arc(c, radius, edge - 0.08 if edge == a1 else edge, edge if edge == a1 else edge + 0.08, 6, Kit.MAGENTA, 8.0, true)
+	overlay.draw_arc(c, radius, a0, a1, 32, Color(0, 0.01, 0.03, 0.75), 8.0, true)
+	overlay.draw_arc(c, radius, -PI / 2 - 0.5, -PI / 2 + 0.5, 24, Color(Kit.BLUE, 0.3), 4.0, true)
+	for edge: float in [a0, a1 - 0.1]:
+		overlay.draw_arc(c, radius, edge, edge + 0.1, 6, Kit.MAGENTA, 4.0, true)
 	var ang := -PI / 2 + bal * 0.85
-	overlay.draw_arc(c, radius, minf(-PI / 2, ang), maxf(-PI / 2, ang), 24, col, 8.0, true)
-	var tip := c + Vector2.from_angle(ang) * radius
+	overlay.draw_arc(c, radius, minf(-PI / 2, ang), maxf(-PI / 2, ang), 20, col, 4.0, true)
 	var n := Vector2.from_angle(ang)
 	var t := n.orthogonal()
-	var d := PackedVector2Array([tip + n * 18, tip + t * 8, tip - n * 14, tip - t * 8])
+	var tip := c + n * radius
+	var d := PackedVector2Array([tip + n * 10, tip + t * 5, tip - n * 8, tip - t * 5])
 	overlay.draw_colored_polygon(d, col if crit else Kit.WHITE)
-	Kit.outline(overlay, d, col, 2.0)
-	Kit.text(overlay, c + Vector2(0, -radius - 22), "BALANCE!" if crit else ("GRIND" if int(state) == 2 else "MANUAL"), 18, col, Kit.NUM, 1)
+	Kit.outline(overlay, d, col, 1.5)
+	if crit:
+		Kit.text(overlay, c + Vector2(0, -radius - 14), "BALANCE!", 15, col, Kit.NUM, 1)
 
 
 ## Screen rect the hero covers, so the marker can stay off it.
@@ -673,8 +712,12 @@ func _draw_waypoint() -> void:
 		var dir := rel.normalized() * (-1.0 if behind and rel.y < 0 else 1.0)
 		var tip := p + dir * 30.0
 		overlay.draw_colored_polygon(PackedVector2Array([tip + dir * 10, tip + dir.orthogonal() * 9, tip - dir.orthogonal() * 9]), Color(Kit.WHITE, a))
+	var dist_text := "%d m" % roundi(dist)
+	var pw := maxf(Kit.text_size(waypoint_name, 18, Kit.NUM).x, Kit.text_size(dist_text, 22, Kit.NUM).x) + 24.0
+	var top := 21.0 if not waypoint_name.is_empty() else 45.0
+	overlay.draw_colored_polygon(Kit.panel_points(Rect2(p.x - pw * 0.5, p.y + top, pw, 71.0 - top), 9), Color(0.008, 0.015, 0.035, 0.6 * a))
 	Kit.text(overlay, p + Vector2(0, 40), waypoint_name, 18, Color(Kit.BLUE.lerp(Kit.WHITE, 0.4), a), Kit.NUM, 1)
-	Kit.text(overlay, p + Vector2(0, 64), "%d m" % roundi(dist), 22, Color(Kit.WHITE, a), Kit.NUM, 1)
+	Kit.text(overlay, p + Vector2(0, 64), dist_text, 22, Color(Kit.WHITE, a), Kit.NUM, 1)
 
 
 func _draw_reticle() -> void:

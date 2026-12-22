@@ -149,7 +149,7 @@ static func debris(pos: Vector3, dir: Vector3, color: Color) -> void:
 		p.amount = 14
 		p.lifetime = 0.55
 		var box := BoxMesh.new()
-		box.size = Vector3(0.05, 0.025, 0.08)
+		box.size = Vector3(0.035, 0.018, 0.06)
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.albedo_color = color

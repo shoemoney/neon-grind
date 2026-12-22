@@ -50,7 +50,7 @@ func _run() -> void:
 		await physics_frame
 	var only := OS.get_environment("LINE")
 	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
-			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_contact]:
+			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_contact, l_boss_frame]:
 		var name := line.get_method().trim_prefix("l_")
 		if only != "" and only != name:
 			continue
@@ -614,6 +614,86 @@ func l_contact() -> void:
 	check(best.size() >= 4, "kinds measured: %s" % str(best.keys()))
 	visual.free()
 	s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+
+
+## The real boss on the real terrace: rider and boss both wholly in frame while moving about.
+func l_boss_frame() -> void:
+	root.size = Vector2i(1920, 1080)
+	# the real Combat node is present in the game and has its own "threats" list: it must not blind the lens
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.set("auto_populate", false)
+	root.add_child(crowd)
+	var arena: Vector3 = mark("boss_arena")
+	var boss: Node3D = crowd.call("spawn", "boss", arena, {"center": arena})
+	var rig: Node3D = load("res://player/camera_rig.gd").new()
+	root.add_child(rig)
+	rig.call("setup", s)
+	var cam: Camera3D = rig.get("camera")
+	cam.make_current()
+	for i in 240:
+		await physics_frame
+	var total := 0
+	var both := 0
+	var hero_share := 0.0
+	var worst: Array = []
+	# six places rolling round the arena, six grinding its ledges and lips
+	var spots: Array = []
+	for i in 6:
+		var a := TAU * i / 6.0
+		var at := arena + Vector3(cos(a), 0, sin(a)) * 11.0
+		# every other one skates straight away from the middle, with the boss at his back
+		spots.append([at, Vector3(-sin(a), 0, cos(a)) if i % 2 == 0 else Vector3(cos(a), 0, sin(a)), false])
+	for g_at: Array in [[Vector3(79, 6.55, -148), Vector3.BACK], [Vector3(79, 6.55, -136), Vector3.BACK], [Vector3(117, 6.55, -148), Vector3.BACK],
+			[Vector3(117, 6.55, -136), Vector3.BACK], [Vector3(84, 6.15, -158), Vector3.RIGHT], [Vector3(104, 6.15, -158), Vector3.RIGHT]]:
+		spots.append([g_at[0], g_at[1], true])
+	for spot: Array in spots:
+		var at: Vector3 = spot[0]
+		var dir: Vector3 = spot[1]
+		var grind: bool = spot[2]
+		place(at + Vector3.UP * (0.5 if grind else 0.0), dir, 8.0)
+		if grind:
+			s.call("launch", dir * 8.0 + Vector3.UP)
+		rig.call("follow")
+		s.set_physics_process(true)
+		s.set("virtual_input", {"grind": 1.0} if grind else {"fwd": 1.0})
+		var ground_ticks := 0
+		for i in 192:
+			await physics_frame
+			if grind and st() == GRIND:
+				s.set("balance", 0.0)
+				ground_ticks += 1
+			# judge after the lens has had 0.6 s, then ten times a second
+			if i < 72 or i % 12 != 0:
+				continue
+			var tall: float = float(boss.get("height")) * (boss.get("vis") as Node3D).scale.y
+			var view := cam.get_viewport().get_visible_rect()
+			var hero := [pos() + Vector3.UP * 0.02, pos() + Vector3.UP * 1.75]
+			var voss := [boss.global_position, boss.global_position + Vector3.UP * tall]
+			var right := cam.global_basis.x
+			voss.append_array([voss[0] + Vector3.UP * tall * 0.5 + right * 0.8, voss[0] + Vector3.UP * tall * 0.5 - right * 0.8])
+			var inside := true
+			for p: Vector3 in hero + voss:
+				inside = inside and not cam.is_position_behind(p) and view.has_point(cam.unproject_position(p))
+			total += 1
+			both += 1 if inside else 0
+			if inside:
+				hero_share += absf(cam.unproject_position(hero[1]).y - cam.unproject_position(hero[0]).y) / view.size.y
+			elif worst.size() < 4:
+				worst.append("%s hero %s boss top %s fov %.0f" % [str(pos().snappedf(0.1)), str(cam.unproject_position(hero[0]).snappedf(1)), str(cam.unproject_position(voss[1]).snappedf(1)), cam.fov])
+		s.set_physics_process(false)
+		if grind:
+			check(ground_ticks > 20, "grinding at %s (%d ticks)" % [str(at.snappedf(1)), ground_ticks])
+	var share := float(both) / maxf(1.0, total)
+	print("  boss framing: both fully inside %d of %d samples (%.0f%%), rider %.0f%% of screen height" % [both, total, share * 100.0, 100.0 * hero_share / maxf(1.0, both)])
+	for line: String in worst:
+		print("    out: ", line)
+	check(share >= 0.95, "boss framing: %.0f%% of samples" % (share * 100.0))
+	check(hero_share / maxf(1.0, both) > 0.17 and hero_share / maxf(1.0, both) < 0.32, "rider size %.0f%%" % (100.0 * hero_share / maxf(1.0, both)))
+	rig.free()
+	crowd.free()
+	combat.free()
 
 
 # --- snag hunt ------------------------------------------------------------------

@@ -98,6 +98,7 @@ func _to_title() -> void:
 	look.set_mood("title")
 	Sfx.music("menu")
 	hud.visible = false
+	crowd.visible = false # fans crowd the hero otherwise
 	rig.reveal(skater, 4.2, 1.5, 0.12)
 	menus.show_title()
 
@@ -108,6 +109,7 @@ func _on_start(new_game: bool) -> void:
 	G.hp_changed.emit(G.hp, G.max_hp)
 	G.set_state("play")
 	hud.visible = true
+	crowd.visible = true
 	look.set_mood("play")
 	Sfx.music("skate")
 	skater.teleport(_mark("spawn", Vector3(0, 0.3, 38)), Vector3.FORWARD)

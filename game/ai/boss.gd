@@ -13,7 +13,8 @@ const HEX := preload("shaders/hex.gdshader")
 
 const TITLE := "BARON VOSS"
 const ARENA := 15.0
-const SIZE := 1.35
+const SIZE := 1.5 ## Voss himself
+const REACH := 6.0 ## metres ahead of the skater, along the lens
 ## Short unvoiced warnings only: Missions plays the voiced taunts.
 const WARNINGS := {2: "Jump the shockwave. Hit him when he is stunned.", 3: "Lasers and the limo. Keep moving."}
 
@@ -42,8 +43,9 @@ var _idle_total := 0.0
 var _swipe_cd := 1.0
 var _swiped := false
 var _gesture_t := 2.0
+var _ahead := Vector3.FORWARD
+var _bulk := 1.0
 var _swipe_ring: MeshInstance3D
-var _swipe_fill: MeshInstance3D
 var _ring: MeshInstance3D
 var _strip: Node3D
 var _limo_strip: Node3D
@@ -75,68 +77,63 @@ func _ready() -> void:
 		center = global_position
 	vis.scale = Vector3.ONE * SIZE
 	_throne = Node3D.new()
-	_throne.scale = Vector3.ONE * SIZE * 1.2
 	add_child(_throne)
 	var disc := CylinderMesh.new()
-	disc.top_radius = 1.5
-	disc.bottom_radius = 0.9
-	disc.height = 0.45
+	disc.top_radius = 0.8
+	disc.bottom_radius = 0.45
+	disc.height = 0.3
 	disc.radial_segments = 16
 	var metal := StandardMaterial3D.new()
 	metal.albedo_color = Color("7a5a18")
 	metal.metallic = 0.9
 	metal.roughness = 0.25
 	U.mesh_node(disc, metal, _throne, Vector3(0, -0.25, 0))
-	U.mesh_node(U.box(Vector3(1.3, 1.9, 0.2)), metal, _throne, Vector3(0, 0.95, 0.65))
-	var under := U.ring(_throne, U.CRIMSON, 1.35, 0.14, 1.1)
+	U.mesh_node(U.box(Vector3(0.8, 2.0, 0.12)), metal, _throne, Vector3(0, 1.0, 0.55))
+	var under := U.ring(_throne, U.CRIMSON, 0.72, 0.05, 0.9)
 	under.top_level = false
 	under.position.y = -0.5
 	var trim := U.glow(U.GOLD, 1.3)
-	for r: Array in [[1.55, -0.05], [1.05, -0.5]]:
-		var t := U.ring(_throne, U.GOLD, r[0], 0.12, 1.4)
-		t.top_level = false
-		t.position.y = r[1]
+	var rim_ring := U.ring(_throne, U.GOLD, 0.85, 0.05, 1.0)
+	rim_ring.top_level = false
+	rim_ring.position.y = -0.02
 	for x: float in [-1.0, 1.0]:
-		# swept wings and spikes give him a silhouette from across the arena
+		# swept blades behind him give a silhouette without out-shouting the man
 		for i in 3:
-			var wing := U.mesh_node(U.box(Vector3(0.16, 2.3 - i * 0.45, 0.12)), metal, _throne, Vector3(x * (0.95 + i * 0.38), 1.45 - i * 0.22, 0.75))
-			wing.rotation.z = -x * (0.3 + i * 0.22)
-			U.mesh_node(U.box(Vector3(0.19, 0.1, 0.14)), trim, wing, Vector3(0, (2.3 - i * 0.45) * 0.5, 0))
-		U.mesh_node(U.box(Vector3(0.1, 1.9, 0.24)), trim, _throne, Vector3(x * 0.68, 0.95, 0.65))
-		U.mesh_node(U.sphere(0.13), trim, _throne, Vector3(x * 1.3, 0.05, -0.4))
-	U.mesh_node(U.box(Vector3(1.5, 0.1, 0.26)), trim, _throne, Vector3(0, 1.95, 0.65))
-	# gold key light in front, crimson rim behind: he stays lit against the towers
-	for l: Array in [[Color(1.0, 0.78, 0.45), Vector3(0.8, 2.4, -2.0), 3.0], [Color(1.0, 0.05, 0.12), Vector3(-0.6, 2.6, 1.8), 6.0]]:
+			var tall := 1.9 - i * 0.4
+			var wing := U.mesh_node(U.box(Vector3(0.07, tall, 0.06)), metal, _throne, Vector3(x * (0.55 + i * 0.2), 1.35 - i * 0.2, 0.65))
+			wing.rotation.z = -x * (0.22 + i * 0.18)
+			U.mesh_node(U.box(Vector3(0.09, 0.07, 0.08)), trim, wing, Vector3(0, tall * 0.5, 0))
+		U.mesh_node(U.box(Vector3(0.04, 2.0, 0.14)), trim, _throne, Vector3(x * 0.42, 1.0, 0.55))
+	U.mesh_node(U.box(Vector3(0.9, 0.06, 0.16)), trim, _throne, Vector3(0, 2.02, 0.55))
+	# soft key on face and coat from the skater's side, a low crimson rim behind
+	for l: Array in [[Color(1.0, 0.9, 0.8), Vector3(0.9, 2.6, -2.0), 1.8], [Color(1.0, 0.08, 0.16), Vector3(-0.7, 2.6, 1.6), 2.5]]:
 		var lamp := OmniLight3D.new()
 		lamp.light_color = l[0]
 		lamp.position = l[1]
 		lamp.light_energy = l[2]
-		lamp.omni_range = 6.0
+		lamp.omni_range = 5.0
 		lamp.distance_fade_enabled = true
 		lamp.distance_fade_begin = 70.0
 		add_child(lamp)
 	# dramatic under-light: a hot column off the throne's belly and a lamp throwing it up at him
 	var jet := CylinderMesh.new()
-	jet.top_radius = 0.8
-	jet.bottom_radius = 0.15
-	jet.height = 1.3
+	jet.top_radius = 0.35
+	jet.bottom_radius = 0.08
+	jet.height = 0.9
 	jet.cap_top = false
 	jet.cap_bottom = false
-	U.mesh_node(jet, U.glow(Color(U.CRIMSON, 0.09), 1.2, true), _throne, Vector3(0, -1.2, 0))
+	U.mesh_node(jet, U.glow(Color(U.CRIMSON, 0.09), 1.2, true), _throne, Vector3(0, -0.65, 0))
 	var under_lamp := OmniLight3D.new()
 	under_lamp.light_color = Color(1.0, 0.25, 0.08)
-	under_lamp.light_energy = 4.0
-	under_lamp.omni_range = 7.0
+	under_lamp.light_energy = 1.5
+	under_lamp.omni_range = 4.0
 	under_lamp.position = Vector3(0, -1.0, -0.9)
 	_throne.add_child(under_lamp)
 	var hex := ShaderMaterial.new()
 	hex.shader = HEX
-	_shield_fx = U.mesh_node(U.sphere(2.0, 32), hex, self, Vector3(0, 1.3, 0))
+	_shield_fx = U.mesh_node(U.sphere(1.7, 32), hex, self, Vector3(0, 1.4, 0))
 	_shield_fx.visible = false
-	_swipe_ring = U.ring(self, U.CRIMSON, 3.3, 0.1, 1.5)
-	_swipe_fill = U.disc(self, U.CRIMSON, 3.3)
-	_swipe_ring.visible = false
-	_swipe_fill.visible = false
+	_swipe_ring = U.arc(self, U.CRIMSON, 3.3)
 	arena = ArenaT.new()
 	add_child(arena)
 	arena.build(center)
@@ -149,9 +146,9 @@ func _ready() -> void:
 		post.top_level = true
 		post.visible = false
 		_posts.append(post)
-	_sight = U.beam(self, U.GOLD, 0.025)
+	_sight = U.beam(self, U.GOLD, 0.018)
 	for i in 6:
-		_lasers.append(U.beam(self, U.CRIMSON, 0.09, 1.7))
+		_lasers.append(U.beam(self, U.CRIMSON, 0.035, 1.3))
 	_stun_star = U.ring(self, U.GOLD, 0.45, 0.1)
 	_stun_star.top_level = false
 	_stun_star.position.y = 2.7
@@ -178,7 +175,6 @@ func _set_mode(m: int) -> void:
 	mode_t = 0.0
 	_stun_star.visible = m == STUNNED
 	_swipe_ring.visible = m == SWIPE
-	_swipe_fill.visible = m == SWIPE
 	_ring.visible = false
 	_ring2.visible = false
 	for post in _posts:
@@ -221,6 +217,14 @@ func _next_attack() -> void:
 		sweep = atan2(p.z - global_position.z, p.x - global_position.x) - 1.6
 
 
+func winding() -> bool:
+	return alive and (mode == SWIPE and not _swiped or mode == DASH_WARN or mode == SLAM_WARN)
+
+
+func urgency() -> float:
+	return clampf(mode_t / 0.8, 0.0, 1.0)
+
+
 func think(_dt: float) -> void:
 	pass
 
@@ -255,9 +259,13 @@ func step(delta: float) -> void:
 			var pace := 6.5 if phase == 3 else 5.0
 			# stay in his face: close in, then circle at blade's reach
 			var v := dir * pace if d > 3.0 else Vector3(-dir.z, 0, dir.x) * 2.6
+			if U.player_down_now():
+				v = -dir * 3.0 if d < 6.0 else Vector3.ZERO
+				_swipe_cd = 0.8
+			else:
+				_idle_total += delta
 			_walk(v, delta)
 			pose_move(v.length(), delta)
-			_idle_total += delta
 			if d < 3.4 and _swipe_cd <= 0.0 and absf(to.y) < 1.5:
 				_set_mode(SWIPE)
 				_swiped = false
@@ -268,9 +276,7 @@ func step(delta: float) -> void:
 		SWIPE:
 			var wind := 0.55 * _speed_up()
 			var k := clampf(mode_t / wind, 0.0, 1.0)
-			U.place(_swipe_ring, global_position + Vector3.UP * 0.08)
-			U.place(_swipe_fill, global_position + Vector3.UP * 0.07)
-			_swipe_fill.scale = Vector3(k, 1.0, k)
+			U.set_arc(_swipe_ring, global_position, k)
 			pose_move(0.0, delta)
 			if not _swiped and k >= 1.0:
 				_swiped = true
@@ -278,11 +284,9 @@ func step(delta: float) -> void:
 				U.sfx_at("bash", global_position, 2.0, 0.6)
 				Fx.impact(global_position + Vector3.UP * 1.1 - global_basis.z * 1.6, -global_basis.z, U.CRIMSON, 1.6)
 				_swipe_ring.visible = false
-				_swipe_fill.visible = false
 				var combat := get_tree().get_first_node_in_group("combat")
 				if Vector2(to.x, to.z).length() < 3.4 and absf(to.y) < 1.2 and not (combat and combat.call("try_matador", self)):
-					_shove(Vector3(to.x, 0, to.z).normalized() * 7.0 + Vector3.UP * 3.0, "swipe")
-					G.damage_player(12.0, global_position)
+					U.hurt(12.0, global_position, "melee")
 			if mode_t > wind + 0.7:
 				_swipe_cd = 1.4 * _speed_up()
 				_set_mode(IDLE)
@@ -314,7 +318,7 @@ func step(delta: float) -> void:
 			if not _slam_hit and absf(d - ring_r) < 0.7 and p.y - center.y < 0.55:
 				_slam_hit = true
 				_shove(to.normalized() * 8.0 + Vector3.UP * 5.0, "slam")
-				G.damage_player(18.0, global_position)
+				U.hurt(18.0, global_position)
 			if not _slam_hit and absf(d - ring_r) < 0.7 and p.y - center.y >= 0.55:
 				_slam_hit = true
 				U.trick("Matador", 800)
@@ -333,7 +337,7 @@ func step(delta: float) -> void:
 			if not _dash_hit and Vector2(to.x, to.z).length() < 1.5 and absf(to.y) < 1.8:
 				_dash_hit = true
 				_shove(dash_dir * 10.0 + Vector3.UP * 5.0, "charge")
-				G.damage_player(20.0, global_position)
+				U.hurt(20.0, global_position)
 			if mode_t * speed >= dash_len or Vector2(global_position.x - center.x, global_position.z - center.z).length() > ARENA - 0.5:
 				_set_mode(STUNNED)
 				anim("cower")
@@ -364,7 +368,7 @@ func _walk(v: Vector3, delta: float) -> void:
 
 
 func _shove(vel: Vector3, reason: String) -> void:
-	if not is_instance_valid(G.player):
+	if not is_instance_valid(G.player) or not U.can_hurt():
 		return
 	if G.player.has_method("launch"):
 		G.player.call("launch", vel)
@@ -379,12 +383,23 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	look.y = 0.0
 	look = look.normalized()
 	# nine metres ahead of the lens, leading the skater so he never falls behind the screen
-	var pv := U.player_vel()
-	var want := p + look * 7.2 + Vector3(-look.z, 0, look.x) * sin(a * 3.0) * 1.8 + Vector3(pv.x, 0, pv.z) * 0.25
-	var off := Vector2(want.x - center.x, want.z - center.z).limit_length(ARENA * 1.75)
-	want = Vector3(center.x + off.x, center.y + 3.4 + sin(a * 4.0) * 0.4, center.z + off.y)
-	global_position = global_position.lerp(want, 1.0 - exp(-7.0 * delta))
-	_throne.rotation = Vector3(sin(a * 5.0) * 0.04, 0, sin(a * 3.3) * 0.08)
+	# smooth the lens direction, then hang him a fixed reach ahead of the skater: he can never lag
+	_ahead = _ahead.slerp(look, 1.0 - exp(-5.0 * delta)).normalized()
+	var flat := p + _ahead * REACH + Vector3(-_ahead.z, 0, _ahead.x) * sin(a * 3.0) * 0.7
+	var y := lerpf(global_position.y, center.y + 2.4 + sin(a * 4.0) * 0.25, 1.0 - exp(-3.0 * delta))
+	var want := Vector3(flat.x, y, flat.z)
+	# no wall between him and the lens: come closer until the line is clear
+	if cam:
+		var ray := PhysicsRayQueryParameters3D.create(cam.global_position, want + Vector3.UP * 1.8, 1)
+		if not get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+			want = Vector3(p.x + _ahead.x * 4.0, maxf(y, p.y + 3.0), p.z + _ahead.z * 4.0)
+	global_position = global_position.lerp(want, 1.0 - exp(-12.0 * delta))
+	# a lens that widens with speed shrinks him: grow to hold his size on screen
+	var wide := clampf(tan(deg_to_rad(cam.fov) * 0.5) / tan(deg_to_rad(36.0)), 1.0, 1.35) if cam else 1.0
+	_bulk = lerpf(_bulk, wide, 1.0 - exp(-4.0 * delta))
+	vis.scale = Vector3.ONE * SIZE * _bulk
+	_throne.scale = Vector3.ONE * _bulk
+	_throne.rotation = Vector3(sin(a * 5.0) * 0.03, 0, sin(a * 3.3) * 0.05)
 	_gesture_t -= delta
 	if _gesture_t <= 0.0 and shot_t > 1.0:
 		_gesture_t = 2.6
@@ -405,6 +420,8 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 		_sight.visible = false
 		if crowd:
 			crowd.call("enemy_shot", muzzle, dash_dir, 12.0, 34.0, U.GOLD)
+	if U.player_down_now():
+		shot_t = maxf(shot_t, 1.2)
 	wave_t -= delta
 	if wave_t <= 0.0:
 		wave_t = 4.0
@@ -431,7 +448,7 @@ func _laser_sweep(delta: float, p: Vector3) -> void:
 			var fwd := Vector2(dir.x, dir.z)
 			if rel.dot(fwd) > 0.8 and absf(rel.cross(fwd)) < 0.35 and _beam_cool <= 0.0:
 				_beam_cool = 1.0
-				G.damage_player(14.0, global_position)
+				U.hurt(14.0, global_position)
 	if mode_t > 4.6:
 		_next_after_attack()
 
@@ -468,7 +485,7 @@ func _limo_step(delta: float, p: Vector3) -> void:
 	if not _limo_hit and absf(rel.dot(limo_dir)) < 3.3 and absf(rel.dot(Vector3(-limo_dir.z, 0, limo_dir.x))) < 1.5 and rel.y < 1.5:
 		_limo_hit = true
 		_shove(limo_dir * 12.0 + Vector3.UP * 6.0, "limo")
-		G.damage_player(20.0, limo.global_position)
+		U.hurt(20.0, limo.global_position)
 	if travel > ARENA * 2.0 + 16.0:
 		_end_limo()
 

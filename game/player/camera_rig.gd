@@ -19,7 +19,16 @@ const FIGHT_RANGE := 14.0
 const FIGHT_DIST := 4.6
 const FIGHT_UP := 0.3
 const FIGHT_YAW := 0.61 ## 35 degrees toward the pack
-const BOSS_RANGE := 22.0
+const BOSS_RANGE := 48.0 ## across the whole terrace
+const BOSS_LEVEL := 14.0 ## but not from a storey far below
+const BOSS_FOV := 75.0 ## the rider is about a quarter of the screen at BOSS_DIST
+const BOSS_DIST := 5.2
+const BOSS_HEIGHT := 1.7
+const BOSS_HEADROOM := 0.08
+const FRAME_FOV_MAX := 88.0
+const FEET_AT := 0.84 ## rider's feet this far below centre (1 = bottom edge)
+const HERO_MIN := 3.4 ## in a fight the lens never comes closer than this
+const ATTACKER_CONE := 0.66 ## the nearest attacker stays this close to the view direction
 const GRIND_LOW := 1.1 ## first second of a grind: low and close
 const GRIND_CLOSE := 3.2
 const MOMENT_POINTS := 10000
@@ -74,9 +83,14 @@ var _action_t := 0.0 ## counts down through a big-air side angle
 var _action_sign := 1.0
 var _wide := 0.0
 var _probe := PhysicsRayQueryParameters3D.new()
-var _combat: Node
 var _centroid := Vector3.ZERO
 var _boss: Node3D
+var _nearest: Node3D
+var _hostile_near := false
+var _keep_yaw := 0.0 ## extra turn that keeps the nearest attacker on screen
+var _boss_yaw := 0.0
+var _boss_dist := BOSS_DIST
+var _fov := FOV
 var _boss_w := 0.0
 var _bias := 0.0 ## yaw toward the fight
 var _open := 0.0 ## yaw away from a wall at the rider's back
@@ -200,12 +214,9 @@ func _safe_landing(from: Vector3, vel: Vector3) -> bool:
 	return false
 
 
-## Whoever says they are a threat: Combat.threats, the "npcs" group, or the crowd's actors.
+## Everyone who could be a threat: the "npcs" group, else the crowd's actors. Combat.threats is not
+## used: it only lists off-screen attackers mid wind-up, as HUD arrow data.
 func _threats() -> Array:
-	if _combat == null or not is_instance_valid(_combat):
-		_combat = get_tree().get_first_node_in_group("combat")
-	if _combat != null and "threats" in _combat:
-		return _combat.get("threats")
 	var npcs := get_tree().get_nodes_in_group("npcs")
 	if not npcs.is_empty():
 		return npcs
@@ -219,6 +230,9 @@ func _scan_fight(hero: Vector3) -> void:
 	_fight_near = false
 	_cover_goal = 0.0
 	_boss = null
+	_nearest = null
+	_hostile_near = false
+	var closest := INF
 	var eye := camera.global_position
 	var to_hero := hero + Vector3.UP - eye
 	var depth := to_hero.length()
@@ -234,10 +248,14 @@ func _scan_fight(hero: Vector3) -> void:
 			continue
 		var at := a.global_position
 		var far := at.distance_to(hero)
-		if kind == "boss" and far < BOSS_RANGE:
+		if kind == "boss" and far < BOSS_RANGE and absf(at.y - hero.y) < BOSS_LEVEL:
 			_boss = a
 		if far > FIGHT_RANGE:
 			continue
+		_hostile_near = true
+		if far < closest:
+			closest = far
+			_nearest = a
 		near.append(at)
 		var rel := at + Vector3.UP - eye
 		var along := rel.dot(to_hero) / maxf(depth, 0.01)
@@ -448,6 +466,11 @@ func _chase(player: Node3D, dt: float) -> void:
 		_slide_goal = 0.0
 		_boss_w = 0.0
 		_grind_t = 9.0
+		_keep_yaw = 0.0
+		_boss_dist = BOSS_DIST
+		_fov = camera.fov
+		# look again at once: a snap may have left the fight behind, or landed in one
+		_scan_t = 0.0
 
 	# Lead by the spring's own lag so speed never pushes the rider away from the lens.
 	var lead := pos + flat * POS_TIME
@@ -494,6 +517,9 @@ func _chase(player: Node3D, dt: float) -> void:
 	if grind and _grind_t > 8.99:
 		_grind_t = 0.0
 	var drama := smoothstep(0.0, 0.25, _grind_t) * (1.0 - smoothstep(1.0, 1.5, _grind_t))
+	# no close-up with company: the fight and the boss need the wide view
+	if _hostile_near or _boss != null:
+		drama = 0.0
 	_side = lerpf(_side, GRIND_SIDE * _side_sign if grind else 0.0, 1.0 - exp(-3.5 * dt))
 
 	_scan_t -= dt
@@ -541,7 +567,8 @@ func _chase(player: Node3D, dt: float) -> void:
 	fov += FOV_PER_FLOW * level
 	if player.get("boosting"):
 		fov += 4.0
-	camera.fov = clampf(lerpf(camera.fov, fov + Juice.fov_kick, 1.0 - exp(-7.0 * dt)), 40.0, 110.0)
+	_fov = clampf(lerpf(_fov, fov + Juice.fov_kick, 1.0 - exp(-7.0 * dt)), 40.0, 110.0)
+	camera.fov = _fov
 
 	# Dolly in as the lens widens: speed reads in the background, the rider keeps their size.
 	var zoom := clampf(float(G.settings.get("camera_distance", 1.0)), 0.6, 1.6)
@@ -594,18 +621,16 @@ func _chase(player: Node3D, dt: float) -> void:
 
 	var basis := Basis.looking_at(look - want_pos, Vector3.UP)
 
-	# Boss: split the frame, rider in the lower third and the boss's upper half above.
+	if _hostile_near and _boss == null and not vert and _moment <= 0.0:
+		var framed := _fight_frame(pos, want_pos, basis, dt)
+		want_pos = framed.origin
+		basis = framed.basis
+	else:
+		_keep_yaw = lerpf(_keep_yaw, 0.0, 1.0 - exp(-3.0 * dt))
 	if _boss_w > 0.01 and is_instance_valid(_boss):
-		var tall: float = _boss.get("height") if "height" in _boss else 2.4
-		var mine := pos + Vector3.UP * 0.9 - want_pos
-		var theirs := _boss.global_position + Vector3.UP * tall * 0.75 - want_pos
-		var low := atan2(mine.y, Vector2(mine.x, mine.z).length())
-		var high := atan2(theirs.y, Vector2(theirs.x, theirs.z).length())
-		var half := deg_to_rad(camera.fov) * 0.5
-		var pitch := clampf((low + high) * 0.5, low + half * 0.24, low + half * 0.5)
-		var ahead := -basis.z
-		var flat_dir := Vector3(ahead.x, 0.0, ahead.z).normalized()
-		basis = basis.slerp(Basis.looking_at(flat_dir * cos(pitch) + Vector3.UP * sin(pitch), Vector3.UP), _boss_w)
+		var framed := _boss_frame(pos, dt)
+		want_pos = want_pos.lerp(framed.origin, _boss_w)
+		basis = basis.slerp(framed.basis, _boss_w)
 
 	# Vert air: rise over the lip on the deck side and look down at rider and coping together,
 	# keeping screen-up toward the deck so the view never spins.
@@ -613,7 +638,8 @@ func _chase(player: Node3D, dt: float) -> void:
 		_vert_normal = player.get("vert_normal")
 		var lip: Variant = player.get("_vert_point")
 		_vert_point = lip if lip is Vector3 else pos
-	_vert_w = move_toward(_vert_w, 1.0 if vert else 0.0, dt * (2.6 if vert else 2.0))
+	# a top-down vert view would lose the boss
+	_vert_w = move_toward(_vert_w, 1.0 if vert and _boss == null else 0.0, dt * (2.6 if vert else 2.0))
 	if _vert_w > 0.0:
 		var w := smoothstep(0.0, 1.0, _vert_w)
 		var rider := pos + Vector3.UP * 0.4
@@ -625,6 +651,9 @@ func _chase(player: Node3D, dt: float) -> void:
 			want_pos = want_pos.lerp(top, w)
 			basis = basis.slerp(down, w)
 
+	if _vert_w < 0.01 and _moment <= 0.0:
+		basis = _keep_rider(want_pos, basis, pos + Vector3.UP * 0.9)
+
 	_roll = lerpf(_roll, -lean * 0.055, 1.0 - exp(-6.0 * dt))
 	var shake := Juice.trauma * Juice.trauma
 	var t := _time * 28.0
@@ -633,6 +662,187 @@ func _chase(player: Node3D, dt: float) -> void:
 		_noise.get_noise_2d(t, 17.0) * shake * 0.09,
 		_roll + _noise.get_noise_2d(t, 41.0) * shake * 0.12))
 	camera.global_transform = Transform3D(basis, want_pos)
+
+
+## Pitch and FOV that put the rider's feet low and every point of `tops` under the headroom line,
+## with the view facing `ahead` (flat) from `eye`. Widens the lens before it ever tilts down.
+## Returns {pitch, fov, ok}.
+func _fit(eye: Vector3, ahead: Vector3, feet: Vector3, points: Array[Vector3], base_fov: float, headroom: float) -> Dictionary:
+	var right := ahead.cross(Vector3.UP)
+	var aspect := 1.777
+	var view := camera.get_viewport()
+	if view != null:
+		var size := view.get_visible_rect().size
+		aspect = size.x / maxf(size.y, 1.0)
+	var low := feet - eye
+	var low_angle := atan2(low.y, maxf(low.dot(ahead), 0.5))
+	var out := {"pitch": 0.0, "fov": base_fov, "ok": false}
+	var f := base_fov
+	while f <= FRAME_FOV_MAX + 0.01:
+		var t := tan(deg_to_rad(f) * 0.5)
+		var pitch := low_angle + atan(FEET_AT * t)
+		var ok := true
+		for p in points:
+			var d := p - eye
+			var depth := d.dot(ahead) * cos(pitch) + d.y * sin(pitch)
+			if depth < 0.3:
+				ok = false
+				break
+			var y := (d.y * cos(pitch) - d.dot(ahead) * sin(pitch)) / (depth * t)
+			var x := d.dot(right) / (depth * t * aspect)
+			if y > 1.0 - 2.0 * headroom or y < -0.97 or absf(x) > 0.94:
+				ok = false
+				break
+		out = {"pitch": pitch, "fov": f, "ok": ok}
+		if ok:
+			break
+		f += 2.0
+	if not out.ok:
+		# nothing puts the feet low and keeps everyone: centre the group in the widest lens
+		var lo := low_angle
+		var hi := low_angle
+		for p in points:
+			var d := p - eye
+			var angle := atan2(d.y, maxf(d.dot(ahead), 0.3))
+			lo = minf(lo, angle)
+			hi = maxf(hi, angle)
+		# but never at the price of the rider
+		var keep := low_angle + atan(0.9 * tan(deg_to_rad(FRAME_FOV_MAX) * 0.5))
+		out.pitch = clampf(minf((lo + hi) * 0.5, keep), -1.35, 1.35)
+	return out
+
+
+func _aim(eye: Vector3, ahead: Vector3, pitch: float) -> Transform3D:
+	return Transform3D(Basis.looking_at(ahead * cos(pitch) + Vector3.UP * sin(pitch), Vector3.UP), eye)
+
+
+## Where the lens can actually be: the wanted spot, pulled in front of whatever is in the way.
+func _reachable(from: Vector3, to: Vector3) -> Vector3:
+	return from.lerp(to, _clearance(from, to - from))
+
+
+## Lock-on: the camera sits behind the rider on the line to the boss, so both are always ahead.
+func _boss_frame(pos: Vector3, dt: float) -> Transform3D:
+	var at := _boss.global_position
+	var tall: float = _boss.get("height") if "height" in _boss else 2.4
+	var vis: Variant = _boss.get("vis")
+	if vis is Node3D:
+		tall *= (vis as Node3D).scale.y
+	var to := Vector3(at.x - pos.x, 0.0, at.z - pos.z)
+	if to.length() > 0.8:
+		var want := atan2(-to.x, -to.z)
+		if _boss_w < 0.05:
+			_boss_yaw = _yaw
+		_boss_yaw += clampf(angle_difference(_boss_yaw, want) * (1.0 - exp(-9.0 * dt)), -5.0 * dt, 5.0 * dt)
+	var yaw := _boss_yaw + _orbit_yaw
+	var ahead := Vector3(-sin(yaw), 0.0, -cos(yaw))
+	var across := ahead.cross(Vector3.UP) * 0.9
+	var points: Array[Vector3] = [at + Vector3.UP * tall, at + across + Vector3.UP * tall * 0.5,
+			at - across + Vector3.UP * tall * 0.5, at, pos + Vector3.UP * 1.75]
+	var chest := pos + Vector3.UP
+	# step back only when the widest lens cannot hold them both from here
+	var want_dist := BOSS_DIST
+	for d: float in [BOSS_DIST, 6.4, 7.8, 9.4]:
+		want_dist = d
+		var eye := _reachable(chest, pos - ahead * d + Vector3.UP * BOSS_HEIGHT)
+		if _fit(eye, ahead, pos, points, BOSS_FOV, BOSS_HEADROOM).ok:
+			break
+	_boss_dist = lerpf(_boss_dist, want_dist, 1.0 - exp(-6.0 * dt))
+	var eye := _reachable(chest, pos - ahead * _boss_dist + Vector3.UP * BOSS_HEIGHT)
+	if eye.distance_to(chest) < HERO_MIN:
+		eye = _make_room(chest, eye, ahead)
+		ahead = _face(eye, pos, ahead, _boss)
+	var fit := _fit(eye, ahead, pos, points, BOSS_FOV, BOSS_HEADROOM)
+	camera.fov = lerpf(_fov, fit.fov, _boss_w)
+	return _aim(eye, ahead, fit.pitch)
+
+
+## A spot at least HERO_MIN from the rider when something is at their back: higher, or round
+## to one side. Keeps `eye` if nowhere is better.
+func _make_room(chest: Vector3, eye: Vector3, ahead: Vector3) -> Vector3:
+	var best := eye
+	var room := eye.distance_to(chest)
+	for turn_up: Vector2 in [Vector2(0, 0.45), Vector2(0, 0.85), Vector2(0, 1.2), Vector2(1.1, 0.6), Vector2(-1.1, 0.6), Vector2(0, 1.5)]:
+		var behind := (-ahead).rotated(Vector3.UP, turn_up.x)
+		var at := chest + (behind * cos(turn_up.y) + Vector3.UP * sin(turn_up.y)) * (HERO_MIN + 0.05)
+		var got := _reachable(chest, at)
+		if got.distance_to(chest) > room:
+			room = got.distance_to(chest)
+			best = got
+		if room >= HERO_MIN:
+			break
+	return best
+
+
+## From a new perch: look at the rider, leaning toward the other party by no more than 35 degrees.
+func _face(eye: Vector3, pos: Vector3, ahead: Vector3, other: Node3D) -> Vector3:
+	var to_hero := Vector3(pos.x - eye.x, 0.0, pos.z - eye.z)
+	if to_hero.length() < 0.3:
+		return ahead
+	var facing := to_hero.normalized()
+	if other != null:
+		var to_other := Vector3(other.global_position.x - eye.x, 0.0, other.global_position.z - eye.z)
+		if to_other.length() > 0.3:
+			facing = facing.rotated(Vector3.UP, clampf(facing.signed_angle_to(to_other.normalized(), Vector3.UP) * 0.5, -0.6, 0.6))
+	return facing
+
+
+## Last word on every ground shot: if the rider would fall outside the frame, tilt just enough.
+func _keep_rider(eye: Vector3, basis: Basis, chest: Vector3) -> Basis:
+	var to := (chest - eye).normalized()
+	var look := -basis.z
+	var over := look.angle_to(to) - atan(0.82 * tan(deg_to_rad(camera.fov) * 0.5))
+	var axis := look.cross(to)
+	if over <= 0.0 or axis.length_squared() < 1e-8:
+		return basis
+	return Basis(axis.normalized(), over) * basis
+
+
+## With attackers about: never closer than HERO_MIN, and the nearest one stays on screen.
+func _fight_frame(pos: Vector3, eye: Vector3, basis: Basis, dt: float) -> Transform3D:
+	var chest := pos + Vector3.UP
+	var ahead := Vector3(-basis.z.x, 0.0, -basis.z.z).normalized()
+	var foe: Node3D = _nearest if is_instance_valid(_nearest) else null
+	var turn := 0.0
+	if foe != null:
+		var to := Vector3(foe.global_position.x - pos.x, 0.0, foe.global_position.z - pos.z)
+		if to.length() > 1.0:
+			var diff := ahead.signed_angle_to(to.normalized(), Vector3.UP)
+			turn = signf(diff) * maxf(0.0, absf(diff) - ATTACKER_CONE)
+	_keep_yaw += clampf(angle_difference(_keep_yaw, turn) * (1.0 - exp(-6.0 * dt)), -3.5 * dt, 3.5 * dt)
+	if absf(_keep_yaw) > 0.001:
+		# swing the lens round the rider, then face the new way
+		eye = chest + (eye - chest).rotated(Vector3.UP, _keep_yaw)
+		ahead = ahead.rotated(Vector3.UP, _keep_yaw).normalized()
+		eye = _reachable(chest, eye)
+	# Too close (a wall behind): climb around the rider until there is room.
+	if eye.distance_to(chest) < HERO_MIN:
+		eye = _make_room(chest, eye, ahead)
+		ahead = _face(eye, pos, ahead, foe)
+	var points: Array[Vector3] = [pos + Vector3.UP * 1.75]
+	if foe != null:
+		var tall: float = foe.get("height") if "height" in foe else 1.8
+		points.append(foe.global_position + Vector3.UP * tall)
+		points.append(foe.global_position + Vector3.UP * 0.4)
+	# Keep the chase tilt while everything fits; refit only when someone would be cut off.
+	var flat_len := Vector2(basis.z.x, basis.z.z).length()
+	var pitch := atan2(-basis.z.y, flat_len)
+	points.append(pos)
+	if not _inside(eye, ahead, pitch, camera.fov, points):
+		var fit := _fit(eye, ahead, pos, points, camera.fov, 0.04)
+		pitch = fit.pitch
+		camera.fov = fit.fov
+	return _aim(eye, ahead, pitch)
+
+
+func _inside(eye: Vector3, ahead: Vector3, pitch: float, fov: float, points: Array[Vector3]) -> bool:
+	var frame := _aim(eye, ahead, pitch).affine_inverse()
+	var t := tan(deg_to_rad(fov) * 0.5)
+	for p in points:
+		var local := frame * p
+		if local.z > -0.3 or absf(local.y / -local.z) > t * 0.95 or absf(local.x / -local.z) > t * 1.6:
+			return false
+	return true
 
 
 ## Fraction of `motion` a camera-sized ball can travel from `from` before touching geometry.

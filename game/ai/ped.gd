@@ -15,6 +15,14 @@ var loiter := false ## stands with a crowd at a stall or a stop instead of walki
 var post := Vector3.ZERO
 var _phone: Node3D
 var _act_t := 0.0
+var look_id := -1 ## clothing hue index, so twins never bunch up
+var stature := 1.0
+var _phone_walker := false
+var _knocked := false
+
+const HUES := [0.0, 0.11, 0.23, 0.36, 0.49, 0.62, 0.75, 0.88]
+const CLOTHES := preload("shaders/clothes.gdshader")
+static var _cloth: Dictionary = {}
 
 
 func _init() -> void:
@@ -23,6 +31,30 @@ func _init() -> void:
 	hp = 20.0
 	max_hp = 20.0
 	pace = randf_range(1.0, 1.7)
+
+
+func _ready() -> void:
+	super()
+	stature = randf_range(0.94, 1.06)
+	vis.scale = Vector3.ONE * stature
+	_phone_walker = randf() < 0.25
+	dress(look_id if look_id >= 0 else randi() % HUES.size())
+
+
+func dress(id: int) -> void:
+	look_id = id
+	for mi: MeshInstance3D in vis.find_children("*", "MeshInstance3D", true, false):
+		var src := mi.mesh.surface_get_material(0) as StandardMaterial3D
+		if src == null or src.albedo_texture == null:
+			continue
+		if not _cloth.has(src):
+			var m := ShaderMaterial.new()
+			m.shader = CLOTHES
+			m.set_shader_parameter("albedo_tex", src.albedo_texture)
+			_cloth[src] = m
+		mi.set_surface_override_material(0, _cloth[src])
+		mi.set_instance_shader_parameter("hue", HUES[id])
+		mi.set_instance_shader_parameter("value", 0.8 + 0.1 * (id % 3))
 
 
 func think(_dt: float) -> void:
@@ -46,21 +78,22 @@ func think(_dt: float) -> void:
 			_dive(to, v)
 
 
+## Step smartly out of the way: a dodge, never a fall.
 func _dive(to: Vector3, v: Vector3) -> void:
 	var side := Vector3(-v.z, 0, v.x).normalized()
 	if side.dot(to) < 0.0:
 		side = -side
 	mode = DIVE
 	mode_t = 0.0
-	dive_vel = side * 5.5
-	anim("fall")
+	dive_vel = side * 5.0
+	anim("hit_l" if side.dot(global_basis.x) > 0.0 else "hit_r")
 
 
 func cheer() -> void:
 	if mode == WALK and alive:
 		mode = CHEER
 		mode_t = 0.0
-		anim("taunt")
+		anim("cheer" if randf() < 0.6 else "taunt")
 
 
 func film() -> void:
@@ -105,7 +138,7 @@ func step(delta: float) -> void:
 				_act_t -= delta
 				if _act_t <= 0.0:
 					_act_t = randf_range(2.0, 5.0)
-					anim(["idle_phone", "taunt", "idle_phone"][randi() % 3])
+					anim(["idle_phone", "taunt", "cheer", "idle_phone", "hit_r"][randi() % 5])
 		elif walk:
 			dist = walk.wrap_dist(dist + pace * walk_dir * delta)
 			var target := walk.sample(dist)
@@ -114,27 +147,33 @@ func step(delta: float) -> void:
 			face(d if d.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
 			if not far:
 				pose_move(pace, delta)
+				if _phone_walker and vis.has_method("current_action") and vis.call("current_action") == "":
+					anim("idle_phone")
 		if global_position.distance_squared_to(p) < 0.55 and U.player_vel().length() > 3.0:
 			_bumped()
 	elif mode == DIVE:
 		dive_vel = dive_vel.move_toward(Vector3.ZERO, 9.0 * delta)
 		global_position += dive_vel * delta
 		face(-dive_vel, delta)
-		if mode_t > 1.6:
+		if mode_t > (2.3 if _knocked else 1.1):
 			mode = WALK
-			recover()
+			_knocked = false
 	elif mode == CHEER:
 		face(p - global_position, delta)
 		if mode_t > 2.2:
 			mode = WALK
 
 
+## Actually hit: goes over, rolls and gets back up.
 func _bumped() -> void:
+	if _knocked:
+		return
 	mode = DIVE
 	mode_t = 0.0
+	_knocked = true
 	dive_vel = U.player_vel() * 0.5
 	dive_vel.y = 0.0
-	anim("fall")
+	anim("dive")
 	U.sfx_at("hit", global_position, -8.0)
 	if randf() < 0.2:
 		G.add_money(randi_range(2, 12))

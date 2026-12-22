@@ -39,7 +39,7 @@ static func normal(yaw: float, profile: PackedVector2Array, s: float) -> Vector3
 
 ## A patch of the ramp surface from arc length s0..s1 and lateral a0..a1, `lift` above it.
 ## flip = image top at s0 (for a viewer looking back down the ramp direction).
-static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profile: PackedVector2Array, s0: float, s1: float, a0: float, a1: float, lift: float, flip: bool = false) -> void:
+static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profile: PackedVector2Array, s0: float, s1: float, a0: float, a1: float, lift: float, flip: bool = false, uv: Rect2 = Rect2(0, 0, 1, 1)) -> void:
 	var rows := maxi(1, ceili((s1 - s0) / 0.45))
 	for i in rows:
 		var t0 := float(i) / rows
@@ -56,8 +56,12 @@ static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profi
 		var u1 := 0.0 if flip else 1.0
 		var va := t0 if flip else 1.0 - t0
 		var vb := t1 if flip else 1.0 - t1
-		k.tri(mat, a, b, c, na, na, nb, false, Vector2(u0, va), Vector2(u1, va), Vector2(u1, vb))
-		k.tri(mat, a, c, d, na, nb, nb, false, Vector2(u0, va), Vector2(u1, vb), Vector2(u0, vb))
+		var ta := uv.position + Vector2(u0, va) * uv.size
+		var tb := uv.position + Vector2(u1, va) * uv.size
+		var tc := uv.position + Vector2(u1, vb) * uv.size
+		var td := uv.position + Vector2(u0, vb) * uv.size
+		k.tri(mat, a, b, c, na, na, nb, false, ta, tb, tc)
+		k.tri(mat, a, c, d, na, nb, nb, false, ta, tc, td)
 
 
 ## Panelised skin: alternating sheets, steel kick plate, seams and screw heads.

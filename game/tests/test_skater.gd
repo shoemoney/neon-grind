@@ -46,7 +46,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_moment, t_props, t_combo, t_overclock, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_moment, t_props, t_combo, t_overclock, t_fuzz]:
 		var before := fails
 		rig.set_process(false)
 		await test.call()
@@ -584,14 +584,35 @@ func t_camera() -> void:
 	var one: Vector3 = await settle.call()
 	check(one.distance_to(calm) < 0.05, "one straggler is not a fight")
 	add_foe.call(Vector3(6, 0, -7))
+	# Combat's HUD arrow list must not be mistaken for the roster
+	var combat_script := GDScript.new()
+	combat_script.source_code = "extends Node\nvar threats: Array[Dictionary] = []\n"
+	combat_script.reload()
+	var combat: Node = combat_script.new()
+	combat.add_to_group("combat")
+	root.add_child(combat)
 	var fight: Vector3 = await settle.call()
 	var yaw := atan2(fight.x, fight.z)
 	check(absf(Vector2(fight.x, fight.z).length() - 4.6) < 0.1 and absf((fight.y - calm.y) - 0.3) < 0.1, "fight pulls to 4.6 m and up 0.3 (%.2f %.2f)" % [Vector2(fight.x, fight.z).length(), fight.y - calm.y])
 	check(yaw < -0.4 and yaw > -0.63, "yaw leans toward the pack, 35 degrees at most (%.0f)" % rad_to_deg(yaw))
 	for foe: Node3D in near:
 		foe.global_position = pos() + Vector3(1, 0, 8)
-	var behind: Vector3 = await settle.call()
-	check(absf(behind.x) < 0.1, "no spin for a pack behind (%.2f)" % behind.x)
+	await settle.call()
+	var rect := cam.get_viewport().get_visible_rect()
+	var on_screen := func(at: Vector3) -> bool: return not cam.is_position_behind(at) and rect.has_point(cam.unproject_position(at))
+	var nearest: Vector3 = (near[0] as Node3D).global_position
+	check(on_screen.call(nearest + Vector3.UP) and on_screen.call(pos() + Vector3.UP), "an attacker behind is brought on screen with the hero")
+	# a wall at the rider's back must not bring the lens into their neck
+	var wall := Node3D.new()
+	Fixture._box(wall, Vector3(0, 2.0, 91.2), Vector3(12, 4, 0.4))
+	root.add_child(wall)
+	for foe: Node3D in near:
+		foe.global_position = pos() + Vector3(1, 0, -7)
+	await settle.call()
+	var range_m := cam.global_position.distance_to(pos() + Vector3.UP)
+	check(range_m >= 3.39, "fight camera never closer than 3.4 m (%.2f)" % range_m)
+	check(on_screen.call(pos() + Vector3.UP) and on_screen.call((near[0] as Node3D).global_position + Vector3.UP), "both on screen against the wall (cam %s hero %s foe %s fov %.0f)" % [str((cam.global_position - pos()).snappedf(0.1)), str(cam.unproject_position(pos() + Vector3.UP).snappedf(1)), str(cam.unproject_position((near[0] as Node3D).global_position + Vector3.UP).snappedf(1)), cam.fov])
+	wall.free()
 	# boss: rider low in frame, the boss's upper body above
 	for foe: Node3D in near:
 		foe.free()
@@ -603,7 +624,9 @@ func t_camera() -> void:
 	var feet: Vector2 = cam.unproject_position(pos() + Vector3.UP * 0.9)
 	var head: Vector2 = cam.unproject_position(boss.global_position + Vector3.UP * 1.8)
 	var h := cam.get_viewport().get_visible_rect().size.y
-	check(feet.y / h > 0.6 and head.y / h < 0.5 and head.y > 0.0, "boss framing: rider at %.2f, boss at %.2f of screen height" % [feet.y / h, head.y / h])
+	var top: Vector2 = cam.unproject_position(boss.global_position + Vector3.UP * 2.4)
+	check(feet.y / h > 0.66 and feet.y < h and top.y / h > 0.06 and head.y < feet.y, "boss framing: rider low (%.2f), boss top at %.2f" % [feet.y / h, top.y / h])
+	combat.free()
 	crowd.free()
 	reset(Vector3(0, 0, 90))
 	check(rig.call("action_shot", s) == false, "no side angle when the landing is not ahead in time")
@@ -707,6 +730,54 @@ func t_props() -> void:
 	check(absf(rel.x) > 0.8, "slides round a prop that has no collider (%s)" % str(rel.snappedf(0.01)))
 	sign_post.free()
 	rig.get("_props").clear()
+
+
+## No grind close-up with hostiles about.
+func t_company() -> void:
+	var cam: Camera3D = rig.get("camera")
+	var script := GDScript.new()
+	script.source_code = "extends Node3D\nvar kind := \"thug\"\nvar hostile := true\nvar alive := true\n"
+	script.reload()
+	var foe: Node3D = script.new()
+	foe.add_to_group("npcs")
+	root.add_child(foe)
+	foe.global_position = Vector3(2.6, 0, -16)
+	reset(Vector3(2.6, 0, -6))
+	rig.call("follow")
+	await _camera_run(0.3)
+	s.call("launch", Vector3(0, 3, -9))
+	await _camera_run(0.8, {"grind": 1.0})
+	var rel := cam.global_position - pos()
+	check(st() == GRIND and rel.y > 1.3 and rel.y < 1.8 and Vector2(rel.x, rel.z).length() > 3.4, "no close-up with a hostile near (%.2f up, %.2f out)" % [rel.y, Vector2(rel.x, rel.z).length()])
+	foe.free()
+
+
+func t_bails() -> void:
+	var cam_was: Camera3D = g.get("camera")
+	g.set("camera", null)
+	# beside the wall: eased clear of it, still sliding along
+	reset(Vector3(Fixture.WALL_X - 0.35, 0, 0), Vector3.FORWARD)
+	s.set("velocity", Vector3(1.5, 0, -7))
+	s.call("force_bail", "test")
+	run(0.35)
+	check(pos().x <= Fixture.WALL_X - 0.68, "tumbling body kept 0.7 m off the wall (%.2f)" % (Fixture.WALL_X - pos().x))
+	check(pos().z < -1.0, "and slides along it (%.2f)" % pos().z)
+	var up := until(func() -> bool: return st() == GROUND, 2.0)
+	check(up >= 0.0 and up + 0.35 < 0.92 and up + 0.35 > 0.8, "up in 0.88 s (%.2f)" % (up + 0.35))
+	# a direction held while getting up is where he goes, at once
+	reset(Vector3(0, 0, 60), Vector3.FORWARD)
+	s.set("velocity", Vector3(0, 0, -6))
+	s.call("force_bail", "test")
+	run(0.3)
+	run(DT, {"fwd": 1.0, "right": 1.0})
+	check((s.get("heading") as Vector3).x > 0.5, "new direction applies immediately (%s)" % str(s.get("heading")))
+	until(func() -> bool: return st() == GROUND, 2.0, {"fwd": 1.0})
+	check(vel_x() > 2.0, "and sets off that way (%.1f)" % vel_x())
+	g.set("camera", cam_was)
+
+
+func vel_x() -> float:
+	return (s.get("velocity") as Vector3).x
 
 
 func t_combo() -> void:

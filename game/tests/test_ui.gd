@@ -485,8 +485,18 @@ func _test_hud() -> void:
 	check(hud.heat == 3, "heat_changed")
 	G.toast.emit("hello", "info")
 	check(hud.has_toast("hello"), "toast")
+	hud.combo.mode = "idle"
 	G.subtitle.emit("DELLA", "Welcome home.", 2.0)
 	check(hud.sub_speaker == "DELLA" and hud.sub_time > 0.0, "subtitle")
+	await frames(4)
+	G.combo_updated.emit("Indy", 100, 1)
+	check(hud.sub_time == 0.0, "a shown subtitle goes when the combo takes the slot")
+	G.subtitle.emit("VOSS", "Cut him off!", 2.0)
+	await frames(4)
+	check(hud.sub_time == 2.0, "a new line waits for the slot")
+	hud.combo.mode = "idle"
+	await frames(4)
+	check(hud.sub_time < 2.0 and hud.sub_time > 0.0, "then it plays")
 	G.mission_started.emit("m1", "Homecoming")
 	G.mission_objective.emit("Push", 0.5)
 	G.mission_timer.emit(42.0)
@@ -532,6 +542,13 @@ func _test_hud() -> void:
 	hud._fight_t = 0.0
 	await create_timer(3.0).timeout
 	check(not hud.in_combat() and hud._hp_a == 0.0 and hud._heat_a == 0.0, "free skating hides full HP and zero heat")
+	hud._fight_t = 2.0
+	G.hp_changed.emit(99.5, 100.0)
+	await create_timer(0.4).timeout
+	check(hud._hp_a == 0.0, "full HP stays hidden in free skate")
+	G.special_changed.emit(1.0)
+	await create_timer(3.4).timeout
+	check(hud._ready_t >= hud.READY_TEXT_TIME, "overclock text gives way to the pip")
 	G.boss_hp.emit("Baron Voss", 0.5)
 	await create_timer(0.6).timeout
 	check(hud.in_combat() and hud._hp_a == 1.0 and hud._cash_a == 0.0, "boss fight shows HP and drops idle money")

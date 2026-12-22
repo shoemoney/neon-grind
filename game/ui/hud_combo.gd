@@ -164,25 +164,25 @@ func _draw_lost(base: Vector2) -> void:
 		draw_set_transform(s.p, s.r)
 		Kit.text(self, Vector2.ZERO, s.c, s.s, Color(Kit.WHITE, fade * clampf((_t - 0.3) / 0.1, 0.0, 1.0)), Kit.NUM)
 	draw_set_transform(Vector2.ZERO)
-	var c := base + Vector2(0, -62)
-	var shake := Vector2(sin(_t * 95.0), cos(_t * 71.0)) * 9.0 * maxf(0.0, 1.0 - _t / 0.3)
-	var w := maxf(330.0, Kit.text_size(lost_text, 62, Kit.NUM).x + 90.0)
-	var plate := Rect2(c.x - w * 0.5 + shake.x, c.y - 52 + shake.y, w, 100)
-	draw_colored_polygon(Kit.panel_points(plate.grow(6), 24), Color(LOSS, fade))
-	draw_colored_polygon(Kit.panel_points(plate, 20), Color(0.07, 0.0, 0.02, 0.95 * fade))
+	var c := base + Vector2(0, -50)
+	var shake := Vector2(sin(_t * 95.0), cos(_t * 71.0)) * 7.0 * maxf(0.0, 1.0 - _t / 0.3)
+	var w := maxf(330.0, Kit.text_size(lost_text, 62, Kit.NUM).x + 90.0) * 0.7
+	var plate := Rect2(c.x - w * 0.5 + shake.x, c.y - 36 + shake.y, w, 70)
+	draw_colored_polygon(Kit.panel_points(plate.grow(4), 17), Color(LOSS, fade))
+	draw_colored_polygon(Kit.panel_points(plate, 14), Color(0.07, 0.0, 0.02, 0.95 * fade))
 	var reach := clampf(_t / 0.1, 0.0, 1.0)
 	var crack := PackedVector2Array()
 	var steps := 9
 	for i in int(steps * reach) + 1:
-		var x := plate.position.x - 16 + (plate.size.x + 32) * i / steps
-		crack.append(Vector2(x, c.y - 12 + shake.y + (-14.0 if i % 2 == 0 else 12.0) + (i - steps * 0.5) * 2.0))
+		var x := plate.position.x - 11 + (plate.size.x + 22) * i / steps
+		crack.append(Vector2(x, c.y - 8 + shake.y + (-10.0 if i % 2 == 0 else 8.0) + (i - steps * 0.5) * 1.4))
 	if crack.size() > 1:
-		draw_polyline(crack, Color(LOSS, fade), 10.0, true)
-		draw_polyline(crack, Color(1, 1, 1, fade), 3.5, true)
-	Kit.text(self, c + shake + Vector2(0, 8), lost_text, 62, Color(Kit.WHITE, fade), Kit.NUM, 1, 1.0)
-	Kit.text(self, c + shake + Vector2(0, 40), "COMBO LOST", 27, Color(LOSS.lightened(0.25), fade), Kit.NUM, 1, 1.0)
+		draw_polyline(crack, Color(LOSS, fade), 7.0, true)
+		draw_polyline(crack, Color(1, 1, 1, fade), 2.5, true)
+	Kit.text(self, c + shake + Vector2(0, 6), lost_text, 44, Color(Kit.WHITE, fade), Kit.NUM, 1, 1.0)
+	Kit.text(self, c + shake + Vector2(0, 28), "COMBO LOST", 19, Color(LOSS.lightened(0.25), fade), Kit.NUM, 1, 1.0)
 	if _t < 0.12:
-		draw_colored_polygon(Kit.panel_points(plate.grow(14), 28), Color(1.0, 0.25, 0.3, 0.6 * (1.0 - _t / 0.12)))
+		draw_colored_polygon(Kit.panel_points(plate.grow(10), 20), Color(1.0, 0.25, 0.3, 0.6 * (1.0 - _t / 0.12)))
 
 
 func _draw_live(base: Vector2) -> void:

@@ -2,6 +2,7 @@ shader_type canvas_item;
 // One full screen pass: radial speed blur, chromatic aberration, overclock, damage, vignette, grain.
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 uniform float speed = 0.0;
+uniform float boost = 0.0;
 uniform float overclock = 0.0;
 uniform float damage = 0.0;
 uniform float chase = 0.0;
@@ -14,7 +15,7 @@ void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 dir = uv - 0.5;
 	float r2 = dot(dir, dir);
-	float ca = 0.0008 + speed * speed * 0.003 + overclock * 0.006 + damage * 0.012;
+	float ca = boost * 0.0028 + overclock * 0.006 + damage * 0.012;
 	vec2 off = dir * ca * (0.3 + r2 * 3.0);
 	vec3 col = vec3(texture(screen_tex, uv - off).r, texture(screen_tex, uv).g, texture(screen_tex, uv + off).b);
 	float blur = max(speed - 0.5, 0.0) * 0.06 + overclock * 0.012;

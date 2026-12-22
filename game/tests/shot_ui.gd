@@ -232,6 +232,19 @@ func _run() -> void:
 	await wait(0.3)
 	await shot("hud_threats")
 	combat.threats = []
+	# quiet free skate: full HP hidden, overclock as a pip, a low balance arc
+	hud.reset()
+	G.boss_hp.emit("", -1.0)
+	G.heat_changed.emit(0)
+	G.hp_changed.emit(100, 100)
+	G.special_changed.emit(1.0)
+	hud._fight_t = 0.0
+	player.state = 2
+	player.balance = 0.3
+	G.waypoint_changed.emit(true, Vector3(6, 0, -30))
+	await wait(3.6)
+	await shot("hud_free")
+	player.state = 0
 	# subtitle with pad glyphs
 	hud.reset()
 	G.heat_changed.emit(0)

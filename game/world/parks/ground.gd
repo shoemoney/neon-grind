@@ -1,0 +1,132 @@
+## Breaks up the big floors of HQ, the Yard and Heights: slab joints and tone, repairs, cracks, tyre
+## marks, drains and painted court and parking lines. All flat, all under 12 mm.
+const Kit := preload("res://world/skate_kit.gd")
+const Y := 0.15
+## Keep off interiors, the halfpipe flat and the pool.
+const SKIP: Array = [Rect2(102, 136, 24, 20), Rect2(122, 100, 20, 24), Rect2(136, -119, 12, 14)]
+
+
+static func build(k: Kit) -> void:
+	k.begin("GroundHQ")
+	_wear(k, Rect2(-48, 72, 96, 68), 101)
+	_court(k, Vector2(0, 105))
+	for x: float in [-41.0, 37.0]:
+		_bays(k, Vector2(x, 126), 4.0, 5.0, 2)
+	k.commit()
+	k.begin("GroundYard")
+	_wear(k, Rect2(72, 72, 88, 88), 202)
+	_bays(k, Vector2(76, 78), 3.0, 5.5, 7)
+	_bays(k, Vector2(143, 134), 3.0, 5.5, 5)
+	_hatch(k, Rect2(104, 128, 20, 5))
+	for p: Vector2 in [Vector2(96, 110), Vector2(115, 92), Vector2(148, 92)]:
+		_arrow(k, p, Vector2(1, 0))
+	k.commit()
+	k.begin("GroundHeights")
+	_wear(k, Rect2(72, -108, 88, 36), 303)
+	_wear(k, Rect2(132, -160, 28, 52), 404)
+	_bays(k, Vector2(134, -92), 3.2, 5.0, 6)
+	_hatch(k, Rect2(92, -101, 12, 4))
+	for p: Vector2 in [Vector2(84, -90), Vector2(120, -92), Vector2(146, -134)]:
+		_arrow(k, p, Vector2(-1, 0))
+	k.commit()
+
+
+static func _skipped(p: Vector2) -> bool:
+	for r: Rect2 in SKIP:
+		if r.has_point(p):
+			return true
+	return false
+
+
+static func _stripe(k: Kit, a: Vector2, b: Vector2, w: float, mat: String, lift: float = 0.0095) -> void:
+	k.ribbon(PackedVector3Array([Vector3(a.x, Y + lift, a.y), Vector3(b.x, Y + lift, b.y)]), w, mat)
+
+
+static func _wear(k: Kit, area: Rect2, seed_: int) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = seed_
+	var slab := 4.0
+	var nx := int(area.size.x / slab)
+	var nz := int(area.size.y / slab)
+	for i in nx:
+		for j in nz:
+			var c := area.position + Vector2(i + 0.5, j + 0.5) * slab
+			if _skipped(c):
+				continue
+			var r := rng.randf()
+			if r < 0.42:
+				var tone := "tint_dark" if r < 0.22 else ("tint_light" if r < 0.34 else "tint_warm")
+				var h := slab * 0.5 - 0.02
+				k.quad(tone, Vector3(c.x - h, Y + 0.002, c.y - h), Vector3(c.x + h, Y + 0.002, c.y - h), Vector3(c.x + h, Y + 0.002, c.y + h), Vector3(c.x - h, Y + 0.002, c.y + h), Vector3.UP, false)
+			# expansion joints on two edges of every slab
+			_stripe(k, c + Vector2(-2, -2), c + Vector2(2, -2), 0.035, "wax", 0.004)
+			_stripe(k, c + Vector2(-2, -2), c + Vector2(-2, 2), 0.035, "wax", 0.0042)
+	var count := int(area.get_area() / 55.0)
+	for i in count:
+		var p := area.position + Vector2(rng.randf_range(2.0, area.size.x - 2.0), rng.randf_range(2.0, area.size.y - 2.0))
+		if _skipped(p):
+			continue
+		var at := Vector3(p.x, Y, p.y)
+		var up := Vector3(0, 0, -1).rotated(Vector3.UP, rng.randf() * TAU)
+		match i % 6:
+			0:
+				k.decal("px:patch", at + Vector3(0, 0.005, 0), Vector3.UP, up, rng.randf_range(1.4, 3.6), rng.randf_range(1.2, 3.0))
+			1, 2:
+				k.decal("px:tyre", at + Vector3(0, 0.007 + i * 0.000002, 0), Vector3.UP, up, rng.randf_range(3.5, 6.5), rng.randf_range(0.9, 1.5))
+			3:
+				k.decal("px:cracks", at + Vector3(0, 0.006, 0), Vector3.UP, up, rng.randf_range(2.0, 4.5), rng.randf_range(2.0, 4.5))
+			4:
+				k.decal("px:puddle", at + Vector3(0, 0.0085, 0), Vector3.UP, up, rng.randf_range(1.0, 3.0), rng.randf_range(0.8, 2.2))
+			5:
+				if i % 4 == 1:
+					_drain(k, at)
+
+
+static func _drain(k: Kit, at: Vector3) -> void:
+	k.box(at + Vector3(0, 0.005, 0), Vector3(0.9, 0.008, 0.9), 0.0, "ramp_steel", false)
+	k.box(at + Vector3(0, 0.007, 0), Vector3(0.7, 0.008, 0.7), 0.0, "wax", false)
+	for i in 6:
+		k.box(at + Vector3(-0.29 + i * 0.116, 0.009, 0), Vector3(0.04, 0.008, 0.66), 0.0, "ramp_steel", false)
+
+
+## A worn streetball court painted under the HQ course.
+static func _court(k: Kit, c: Vector2) -> void:
+	var w := 15.0
+	var h := 26.0
+	for s: float in [-1.0, 1.0]:
+		_stripe(k, c + Vector2(s * w, -h), c + Vector2(s * w, h), 0.12, "tint_paint")
+		_stripe(k, c + Vector2(-w, s * h), c + Vector2(w, s * h), 0.12, "tint_paint")
+		for t: float in [-1.0, 1.0]:
+			_stripe(k, c + Vector2(t * 4.0, s * h), c + Vector2(t * 4.0, s * (h - 8.0)), 0.1, "tint_yellow", 0.0097)
+		_stripe(k, c + Vector2(-4.0, s * (h - 8.0)), c + Vector2(4.0, s * (h - 8.0)), 0.1, "tint_yellow", 0.0099)
+		var base := c + Vector2(0, s * (h - 1.5))
+		var from := PI if s > 0.0 else 0.0
+		k.ribbon(Kit.arc_points(Vector3(base.x, Y + 0.0101, base.y), 10.0, from, from + PI, 40), 0.12, "tint_paint")
+	_stripe(k, c + Vector2(-w, 0), c + Vector2(w, 0), 0.12, "tint_paint", 0.0103)
+	k.ribbon(Kit.arc_points(Vector3(c.x, Y + 0.0105, c.y), 4.2, 0.0, TAU, 40), 0.12, "tint_paint", true)
+
+
+static func _bays(k: Kit, at: Vector2, width: float, depth: float, count: int) -> void:
+	_stripe(k, at, at + Vector2(width * count, 0), 0.1, "tint_paint")
+	for i in count + 1:
+		_stripe(k, at + Vector2(i * width, 0), at + Vector2(i * width, depth), 0.1, "tint_paint", 0.0097)
+	for i in count:
+		k.label("%02d" % (i + 1), Vector3(at.x + (i + 0.5) * width, Y + 0.012, at.y + depth - 0.9), Vector3(-PI / 2, 0, 0), 0.0045, Color(0.55, 0.56, 0.6, 0.7))
+
+
+static func _hatch(k: Kit, r: Rect2) -> void:
+	for p: Array in [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.position.x, r.end.y), r.end], [r.position, Vector2(r.position.x, r.end.y)], [Vector2(r.end.x, r.position.y), r.end]]:
+		_stripe(k, p[0], p[1], 0.14, "tint_yellow")
+	var x := 0.6
+	while x < r.size.x + r.size.y:
+		var a := Vector2(r.position.x + minf(x, r.size.x), r.position.y + maxf(0.0, x - r.size.x))
+		var b := Vector2(r.position.x + maxf(0.0, x - r.size.y), r.position.y + minf(x, r.size.y))
+		_stripe(k, a, b, 0.18, "tint_yellow", 0.0097)
+		x += 1.2
+
+
+static func _arrow(k: Kit, p: Vector2, d: Vector2) -> void:
+	var s := Vector2(-d.y, d.x)
+	_stripe(k, p - d * 1.6, p + d * 0.9, 0.28, "tint_paint", 0.0101)
+	for sgn: float in [-1.0, 1.0]:
+		_stripe(k, p + d * 0.2 + s * sgn * 0.75, p + d * 1.55, 0.26, "tint_paint", 0.0103 + sgn * 0.0001)

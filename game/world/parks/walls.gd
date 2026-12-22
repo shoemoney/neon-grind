@@ -44,7 +44,7 @@ static func build(k: Kit) -> void:
 static func _cut_graffiti(k: Kit) -> void:
 	k.begin("CutGraffiti")
 	var bank := Kit.arc_profile(5.0, 5.15)
-	var spots: Array = [-145.0, -125.0, -84.0, -38.0, 2.0, 30.0, 80.0, 112.0, 140.0]
+	var spots: Array = [-145.0, -84.0, 2.0, 80.0, 140.0]
 	for side: float in [-1.0, 1.0]:
 		for j in spots.size():
 			var z: float = spots[j] + (9.0 if side < 0 else 0.0)

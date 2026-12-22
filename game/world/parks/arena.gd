@@ -13,41 +13,9 @@ static func build(k: Kit) -> void:
 	k.commit()
 
 
-static func _v(x: float, z: float, lift: float = 0.014) -> Vector3:
-	return C + Vector3(x, lift, z)
-
-
-## Flat polygon inlay (convex), in arena space.
-static func _poly(k: Kit, mat: String, pts: Array, lift: float) -> void:
-	for i in range(1, pts.size() - 1):
-		var a: Vector2 = pts[0]
-		var b: Vector2 = pts[i]
-		var c: Vector2 = pts[i + 1]
-		k.tri(mat, _v(a.x, a.y, lift), _v(b.x, b.y, lift), _v(c.x, c.y, lift), Vector3.UP, Vector3.UP, Vector3.UP, false)
-
-
+## Dark marble with the Voss crest engraved in brushed gold (drawn by tools/parks_tex.py).
 static func _floor(k: Kit) -> void:
-	for ring: Array in [[15.0, 0.22, "brass"], [14.3, 0.06, "neon_red"], [9.0, 0.16, "brass"], [8.4, 0.05, "brass"]]:
-		k.ribbon(Kit.arc_points(C + Vector3(0, 0.012, 0), ring[0], 0.0, TAU, 80), ring[1], ring[2], true)
-	for i in 24:
-		var a := TAU * i / 24.0
-		var d := Vector2(cos(a), sin(a))
-		var side := Vector2(-d.y, d.x)
-		_poly(k, "brass", [d * 14.0 + side * 0.22, d * (11.6 if i % 2 == 0 else 12.8), d * 14.0 - side * 0.22], 0.013)
-	# the crest: a three-point crown over a great V, a fanged jaw line beneath
-	_poly(k, "brass", [Vector2(-5.6, -4.6), Vector2(-3.4, -4.6), Vector2(0.0, 3.4), Vector2(0.0, 6.2)], 0.016)
-	_poly(k, "brass", [Vector2(5.6, -4.6), Vector2(3.4, -4.6), Vector2(0.0, 3.4), Vector2(0.0, 6.2)], 0.0162)
-	_poly(k, "banner", [Vector2(-3.4, -4.6), Vector2(3.4, -4.6), Vector2(0.0, 3.4)], 0.01)
-	for c: Array in [[-2.4, 1.7], [0.0, 2.9], [2.4, 1.7]]:
-		var x: float = c[0]
-		var h: float = c[1]
-		_poly(k, "brass", [Vector2(x - 0.85, -3.0), Vector2(x, -3.0 - h), Vector2(x + 0.85, -3.0)], 0.018)
-		_poly(k, "neon_red", [Vector2(x - 0.16, -3.05 - h), Vector2(x, -3.35 - h), Vector2(x + 0.16, -3.05 - h), Vector2(x, -2.75 - h)], 0.02)
-	_poly(k, "brass", [Vector2(-3.3, -3.0), Vector2(3.3, -3.0), Vector2(3.0, -2.2), Vector2(-3.0, -2.2)], 0.0185)
-	for i in 5:
-		var x := -1.4 + i * 0.7
-		_poly(k, "brass", [Vector2(x - 0.28, -2.2), Vector2(x + 0.28, -2.2), Vector2(x, -1.2)], 0.019)
-	k.label("V O S S", _v(0, 7.3, 0.03), Vector3(-PI / 2, 0, 0), 0.012, Color(1.5, 1.05, 0.35))
+	k.decal("px:voss", C + Vector3(0, 0.012, 0), Vector3.UP, Vector3(0, 0, -1), 31.0, 31.0)
 
 
 static func _pylons(k: Kit) -> void:
