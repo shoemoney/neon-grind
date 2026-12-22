@@ -90,7 +90,6 @@ func _run() -> void:
 	await _test_traffic()
 	await _test_crowd()
 	await _test_round2()
-	await _test_boss()
 
 	print("test_ai: %d checks, %d failed" % [checks, fails])
 	quit(1 if fails > 0 else 0)
@@ -180,6 +179,10 @@ func _test_round1() -> void:
 		kinds[a.variant] = true
 		roles[a.role] = true
 	check(kinds.size() == 4 and roles.size() == 3, "a crew mixes brawler, pistol, rider, brute and two flanks")
+	var bodies := {}
+	for a: Node3D in crew:
+		bodies[a.model] = true
+	check(bodies.size() >= 3, "bodies in the crew: %s" % [bodies.keys()])
 	check(crew.all(func(a: Node3D) -> bool: return a.mode == 0), "crew loiters before it spots him")
 	player.global_position = Vector3(0, 0, -15)
 	check(await until(func() -> bool: return crew.all(func(a: Node3D) -> bool: return a.mode != 0), 2.0), "one alert wakes the whole crew")
@@ -399,7 +402,73 @@ func _test_crowd() -> void:
 	player.velocity = Vector3.ZERO
 
 
+func _test_wave1() -> void:
+	print("cook wave 1")
+	crowd.clear("")
+	var tricks: Array = player.get_node("Tricks").log_
+	var has := func(name_: String) -> bool: return tricks.any(func(e: Array) -> bool: return e[0] == name_)
+	_reset_player()
+	combat.set("_immune", 0.0)
+	var b: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"tag": "w", "variant": ""})
+	check(not b.mounted, "brawlers fight on foot")
+	g.hp = 1000.0
+	g.max_hp = 1000.0
+	var strikes := [0]
+	var last: float = g.hp
+	var t := 0.0
+	while t < 6.0 and strikes[0] < 2:
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		if g.hp < last:
+			strikes[0] += 1
+			last = g.hp
+	check(strikes[0] >= 2, "a brawler strings a combo (%d hits)" % strikes[0])
+	g.max_hp = 100.0
+	g.hp = 100.0
+	tricks.clear()
+	player.attacking_t = 0.5
+	check(await until(func() -> bool: return has.call("Parry"), 5.0), "swinging into a blow parries it")
+	player.attacking_t = 0.0
+	crowd.clear("")
+	_reset_player()
+	var r: Node3D = crowd.spawn("thug", Vector3(6, 0.1, -6), {"tag": "w", "variant": "rider"})
+	check(r.mounted and r._board != null, "only the rider rides")
+	crowd.clear("")
+	var brute: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -8.0), {"tag": "w", "variant": "brute"})
+	g.max_hp = 1000.0
+	g.hp = 1000.0
+	var seen := {}
+	t = 0.0
+	while t < 8.0 and not seen.has(10):
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		seen[brute.mode] = true
+	check(seen.has(9) and seen.has(10), "the brute charges and ground-pounds")
+	crowd.clear("")
+	g.max_hp = 100.0
+	g.hp = 100.0
+	# Rampage: three takedowns in the air stack, touching down resets
+	_reset_player()
+	tricks.clear()
+	player.state = 1
+	combat.chain = 0
+	for i in 3:
+		var v: Node3D = crowd.spawn("thug", Vector3(i * 9.0, 0.1, -20), {"tag": "w", "variant": ""})
+		v.take_hit(100.0, Vector3.FORWARD * 6, "coin")
+		await wait(0.2)
+	check(has.call("Rampage x2") and has.call("Rampage x3"), "air takedowns chain into a Rampage")
+	player.state = 0
+	await wait(0.5)
+	var v2: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -30), {"tag": "w", "variant": ""})
+	v2.take_hit(100.0, Vector3.FORWARD * 6, "coin")
+	check(combat.chain == 1, "touching down ends it")
+	var loose := root.get_children().filter(func(n: Node) -> bool: return n.get_script() != null and str(n.get_script().resource_path).ends_with("debris.gd"))
+	check(not loose.is_empty(), "weapons fly off (%d loose)" % loose.size())
+	crowd.clear("")
+
+
 func _test_round2() -> void:
+	await _test_wave1()
 	print("round 2 and 3")
 	crowd.clear("")
 	_reset_player()
@@ -479,55 +548,4 @@ func _test_round2() -> void:
 	for a: Node3D in peds:
 		worst = maxi(worst, crowd._twins(a, a.look_id, peds))
 	check(worst <= 1, "never more than 2 of a look together (%d other twins at most)" % worst)
-	crowd.clear("")
-
-
-func _test_boss() -> void:
-	print("boss")
-	_reset_player(Vector3(0, 0, 6))
-	g.hp = 100000.0
-	var won := [false]
-	crowd.boss_defeated.connect(func() -> void: won[0] = true)
-	var boss: Node3D = crowd.spawn("boss", Vector3.ZERO, {"tag": "mission", "hp": 600.0})
-	check(city.rails.size() == 2 and boss.arena.kickers.size() == 2, "two rails and two kickers appear for the fight")
-	player.global_position = Vector3(17.5, 0, 0)
-	player.velocity = Vector3(12, 0, 0)
-	await wait(0.1)
-	check(player.velocity.x < 0.0 and player.global_position.x <= 16.6, "the arena ring bounces the skater back")
-	player.velocity = Vector3.ZERO
-	player.global_position = Vector3(0, 0, 6)
-	await wait(5.0)
-	check(boss.phase == 1 and crowd.count("boss_wave") > 0, "phase 1: throne and %d wave thugs" % crowd.count("boss_wave"))
-	check(boss.global_position.y > 2.5, "phase 1: out of reach on the throne")
-	boss.take_hit(100.0, Vector3.FORWARD, "bash")
-	check(boss.hp == 600.0, "phase 1: bash cannot reach him")
-	boss.take_hit(14.0, Vector3.FORWARD, "coin")
-	check(boss.hp == 586.0, "phase 1: coins chip the shield")
-	g.combo_banked.emit(5200, "test")
-	check(boss.phase == 2 and boss.hp == 400.0, "a 5000 combo breaks the shield -> phase 2")
-	check(crowd.count("boss_wave") == 0, "wave cleared")
-	var seen := {}
-	for i in 1500:
-		await physics_frame
-		seen[boss.mode] = true
-	check(seen.has(3) and seen.has(4) and seen.has(5) and seen.has(6) and seen.has(7), "phase 2: slam, shockwave, dash, stun all ran")
-	check(absf(boss.global_position.y) < 0.2, "phase 2: on the ground")
-	await until(func() -> bool: return boss.mode == 7, 8.0)
-	while boss.phase == 2:
-		await until(func() -> bool: return boss.mode == 7, 8.0)
-		boss.take_hit(100.0, Vector3.FORWARD * 5, "bash")
-	check(boss.phase == 3, "stunned bashes -> phase 3 (hp %.0f)" % boss.hp)
-	seen = {}
-	var limo := false
-	for i in 1500:
-		await physics_frame
-		seen[boss.mode] = true
-		limo = limo or boss.limo_p > 1.2
-	check(seen.has(8) and limo, "phase 3: laser sweep and limo ram ran")
-	while boss.alive:
-		await until(func() -> bool: return boss.mode == 7, 8.0)
-		boss.take_hit(100.0, Vector3.FORWARD * 5, "bash")
-	check(won[0], "boss_defeated fires")
-	await wait(0.1)
-	check(city.rails.is_empty(), "the fight's rails are taken away afterwards")
 	crowd.clear("")

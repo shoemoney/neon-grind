@@ -64,6 +64,10 @@ var _shop_i := 0
 var _blade_i := 0
 var _shape_i := 0
 var _vents := 0
+var _small := false ## street clutter: no shadows, culled at distance
+var _prop_count := 0
+var _edge_props: Dictionary = {}
+var _drones: Array[Node3D] = []
 var _parts: Dictionary = {} ## sector|kind -> [Array[Transform3D], PackedColorArray]
 
 func build(c: City) -> void:
@@ -89,6 +93,7 @@ func build(c: City) -> void:
 	_perimeter()
 	_districts()
 	_sidewalk_kit()
+	_mid_air()
 	_street_life()
 	_in_far(_landmarks)
 	_in_far(_freeway)
@@ -97,6 +102,7 @@ func build(c: City) -> void:
 	_routes()
 	_marks()
 	kit.commit(self)
+	print_verbose("city: %d street props, per block edge %s" % [_prop_count, str(_edge_props.values())])
 	far.commit(self, false)
 	_commit_parts()
 	_place_props()
@@ -108,6 +114,12 @@ func _process(delta: float) -> void:
 			n.rotate_z(delta * float(n.get_meta("roll")))
 		else:
 			n.rotate_y(delta * float(n.get_meta("spin", 0.6)))
+	for d in _drones:
+		var w: Array = d.get_meta("home")
+		var t := _time * float(w[3]) + float(w[2])
+		var r: float = w[1]
+		d.position = (w[0] as Vector3) + Vector3(sin(t) * r, sin(_time * 0.9 + float(w[2])) * 0.5, sin(t * 2.0) * r * 0.45)
+		d.rotation.y = atan2(cos(t), 2.0 * cos(t * 2.0) * 0.45) + PI * 0.5
 	for n in _sweep:
 		var w: Array = n.get_meta("sweep")
 		n.rotation.y = float(w[0]) + sin(_time * float(w[1])) * 1.1
@@ -964,7 +976,7 @@ func _west() -> void:
 				var wy := 7.4
 				while wy < h - 1.2:
 					if rng.randf() < 0.65:
-						signs.panel(_at(f, wu, wy, 0.04), Vector2(3.0, 1.1), "win:%s" % Color(tint).darkened(0.45).to_html(false))
+						_win(f, wu, wy, 0.04, 3.0, 1.15, Color(tint), 0.5 if rng.randf() < 0.5 else 0.0)
 						_fb(f, "metal_dark", wu, wy, 0.07, 3.1, 0.06, 0.04)
 						for m in 5:
 							_fb(f, "metal_dark", wu - 1.5 + m * 0.75, wy, 0.08, 0.07, 1.2, 0.06)
@@ -1020,7 +1032,7 @@ func _tag_quad(pos: Vector3, n: Vector3) -> void:
 	var right := up.cross(n).normalized()
 	mi.transform = Transform3D(Basis(right, n.cross(right), n), pos + n * 0.02)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = 120.0
+	mi.visibility_range_end = 75.0
 	add_child(mi)
 	_tag_nodes.append(mi)
 	set_tag(_tag_nodes.size() - 1, "rival")
@@ -1098,7 +1110,7 @@ func _perimeter_towers() -> void:
 			t += w + rng.randf_range(3.0, 11.0)
 	var front: Array[Vector3] = [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
 	for s: float in [-1.0, 1.0]:
-		_arch(far, DECO, Rect2(s * 54.0 - 14.0, -200.0, 28.0, 24.0), -8.0, 128.0 if s < 0 else 112.0, front, false)
+		_arch(far, DECO, Rect2(s * 54.0 - 14.0, -200.0, 28.0, 24.0), -8.0, 128.0 if s < 0 else 112.0, front, true)
 
 ## One distant tower. Districts choose its skin; the index its silhouette.
 func _tower(c: Vector3, n: Vector3, w: float, h: float, k: int) -> void:
@@ -1115,7 +1127,7 @@ func _tower(c: Vector3, n: Vector3, w: float, h: float, k: int) -> void:
 	var b := _skin(style if style == 4 else 3)
 	var mid := h * rng.randf_range(0.55, 0.75)
 	# within sight of play: real balconies, fins and struts instead of a window grid
-	var geo := n.x < 0.5 and not (k % 9 == 1 or k % 9 == 8)
+	var geo := n.x < 0.5
 	if geo:
 		var kind: int = [BALCONY, BRICK, DECO, DIAGRID, CAPSULE][k % 5]
 		if c.x > 60.0 and c.z < -60.0:
@@ -1123,7 +1135,8 @@ func _tower(c: Vector3, n: Vector3, w: float, h: float, k: int) -> void:
 		elif c.x > 60.0 and c.z > 60.0:
 			kind = [BRICK, CAPSULE, BRICK, BALCONY][k % 4]
 		var sides: Array[Vector3] = [n, Vector3.UP.cross(n), -Vector3.UP.cross(n)]
-		_arch(far, kind, r, -8.0, h, sides, false)
+		# the towers ringing the arena get the near level of detail
+		_arch(far, kind, r, -8.0, h, sides, Vector2(c.x - 98.0, c.z + 138.0).length() < 125.0)
 	match -1 if geo else k % 9:
 		0, 4:
 			_mass(far, a, r, -8.0, mid, "chamfer")
@@ -1663,7 +1676,8 @@ func _arch_building(f: Transform3D) -> void:
 
 ## North: a cowboy boot the size of a tower, with a spinning spur.
 func _boot_sign(c: Vector3) -> void:
-	kit.add_box("l:221630:0.45", Transform3D(Basis.IDENTITY, c + Vector3(0, 26, 0)), Vector3(40, 52, 24))
+	var boot_front: Array[Vector3] = [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
+	_arch(kit, DIAGRID, Rect2(c.x - 20.0, c.z - 12.0, 40.0, 24.0), c.y, 43.0, boot_front, false)
 	kit.add_box("l:221630:0.45", Transform3D(Basis.IDENTITY, c + Vector3(0, 58, 0)), Vector3(28, 14, 18))
 	var f := _face(c.x, c.z + 14.0, Vector3(0, 0, 1))
 	var base := 64.0
@@ -2036,9 +2050,12 @@ func _hover_traffic() -> void:
 
 # ------------------------------------------------------------------ parts (MultiMesh)
 
-## One instance of a unit box or cylinder; matte, gloss, glow (linear HDR colour) or cyl.
+## One instance of a part. kind: matte gloss glow leaf cyl win drip.
 func _part(kind: String, xf: Transform3D, color: Color) -> void:
-	var key := "%d,%d|%s" % [floori(xf.origin.x / 130.0 + 0.5), floori(xf.origin.z / 130.0 + 0.5), kind]
+	var cell := 90.0 if _small else 240.0
+	if _small and kind != "drip":
+		kind = "s" + kind
+	var key := "%d,%d|%s" % [floori(xf.origin.x / cell + 0.5), floori(xf.origin.z / cell + 0.5), kind]
 	if not _parts.has(key):
 		var list: Array[Transform3D] = []
 		_parts[key] = [list, PackedColorArray()]
@@ -2057,6 +2074,31 @@ func _g(f: Transform3D, u: float, v: float, w: float, du: float, dv: float, dw: 
 	var lin := color.srgb_to_linear() * (energy * lerpf(0.35, 1.0, smoothstep(6.0, 15.0, v)))
 	lin.a = 1.0
 	_p(f, u, v, w, du, dv, dw, lin, "glow")
+
+## A window pane in wall coordinates: lit is 0 for dark glass.
+func _win(f: Transform3D, u: float, v: float, w: float, du: float, dv: float, tint: Color, lit: float) -> void:
+	var c := tint
+	c.a = lit * lerpf(0.45, 1.0, smoothstep(6.0, 15.0, v))
+	_part("win", Transform3D(f.basis * Basis.from_scale(Vector3(du, dv, 1.0)), f * Vector3(u, v, w)), c)
+
+## A recessed bay: pane set back inside jambs, lintel and a projecting sill, often with a stain under it.
+func _bay(f: Transform3D, u: float, v: float, du: float, dv: float, tint: Color, lit: float, stone: Color, depth := 0.28) -> void:
+	_win(f, u, v, 0.025, du, dv, tint, lit)
+	for s: float in [-1.0, 1.0]:
+		_p(f, u + s * (du * 0.5 + 0.08), v, depth * 0.5, 0.16, dv + 0.1, depth, stone.darkened(0.15))
+	_p(f, u, v + dv * 0.5 + 0.12, depth * 0.55, du + 0.36, 0.2, depth * 1.1, stone)
+	_p(f, u, v - dv * 0.5 - 0.08, depth * 0.65, du + 0.46, 0.14, depth * 1.3, stone.lightened(0.12))
+	if rng.randf() < 0.3:
+		_drip(f, u + rng.randf_range(-0.3, 0.3) * du, v - dv * 0.5 - 0.15, rng.randf_range(0.5, du), rng.randf_range(0.6, 1.5), 0.02)
+
+## Grime running down from (u, top).
+func _drip(f: Transform3D, u: float, top: float, width: float, length: float, w: float, rust := false) -> void:
+	var tone := Color("5a2a10") if rust or rng.randf() < 0.3 else Color("0a0806")
+	tone.a = rng.randf_range(0.55, 0.95)
+	_part("drip", Transform3D(f.basis * Basis.from_scale(Vector3(width, length, 1.0)), f * Vector3(u, top - length * 0.5, w)), tone)
+
+func _lamp_tint() -> Color:
+	return [Color("ffb066"), Color("ffc98a"), Color("ffd9a8"), Color("9fd8ff"), Color("ffb066"), Color("ff9ac8")][rng.randi() % 6]
 
 func _strut(a: Vector3, b: Vector3, thick: float, color: Color, kind := "matte") -> void:
 	var d := b - a
@@ -2079,14 +2121,27 @@ func _commit_parts() -> void:
 	leaf.height = 1.24
 	leaf.radial_segments = 7
 	leaf.rings = 3
+	var pane := QuadMesh.new()
+	pane.size = Vector2.ONE
 	for key: String in _parts:
 		var kind := key.get_slice("|", 1)
+		var small := kind.begins_with("s")
+		if small:
+			kind = kind.substr(1)
 		var list: Array[Transform3D] = _parts[key][0]
 		var colors: PackedColorArray = _parts[key][1]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
 		mm.use_colors = true
-		mm.mesh = cyl if kind == "cyl" else (leaf if kind == "leaf" else box)
+		match kind:
+			"cyl":
+				mm.mesh = cyl
+			"leaf":
+				mm.mesh = leaf
+			"win", "drip":
+				mm.mesh = pane
+			_:
+				mm.mesh = box
 		mm.instance_count = list.size()
 		for i in list.size():
 			mm.set_instance_transform(i, list[i])
@@ -2096,8 +2151,11 @@ func _commit_parts() -> void:
 		node.multimesh = mm
 		node.material_override = signs.part_material(kind)
 		var sector := key.get_slice("|", 0).split(",")
-		if kind == "glow" or absi(int(sector[0])) > 1 or absi(int(sector[1])) > 1:
+		var far_off := absi(int(sector[0])) > 0 or absi(int(sector[1])) > 0
+		if small or not (kind == "matte" or kind == "gloss") or far_off:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		if small:
+			node.visibility_range_end = 115.0
 		add_child(node)
 	_parts.clear()
 
@@ -2149,9 +2207,14 @@ func _arch(k: Kit, kind: int, rect: Rect2, y0: float, y1: float, faces: Array[Ve
 			_brick_block(k, rect, y0, y1, faces, fine)
 		_:
 			_capsule_stack(k, rect, y0, y1, faces, fine)
+	_dress(k, rect, y0, y1, faces, fine)
 
 func _core(k: Kit, mat: String, r: Rect2, y0: float, y1: float) -> void:
-	k.add_box(mat, Transform3D(Basis.IDENTITY, Vector3(r.get_center().x, (y0 + y1) * 0.5, r.get_center().y)), Vector3(r.size.x, y1 - y0, r.size.y), 0.15)
+	var centre := Vector3(r.get_center().x, (y0 + y1) * 0.5, r.get_center().y)
+	if mat == "brick":
+		k.add_box(mat, Transform3D(Basis.IDENTITY, centre), Vector3(r.size.x, y1 - y0, r.size.y), 0.15)
+		return
+	_part("matte", Transform3D(Basis.from_scale(Vector3(r.size.x, y1 - y0, r.size.y)), centre), Color(mat.substr(2)))
 
 ## Lit state of the bays of one floor: a whole floor in use, a flat or two, or dark.
 func _floor_lights(bays: int) -> PackedByteArray:
@@ -2209,22 +2272,22 @@ func _balcony_block(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vect
 			var y := y0 + i * floor_h
 			var lit := _floor_lights(bays)
 			_p(f, 0, y + 0.1, 0.55, width, 0.2, 1.1, Color("5a5560"))
+			if fine and rng.randf() < 0.5:
+				_drip(f, rng.randf_range(-0.4, 0.4) * width, y, rng.randf_range(1.0, 3.0), 1.8, 1.12)
 			_p(f, 0, y + 1.15, 1.07, width, 0.09, 0.07, Color("8a93a6"))
 			_p(f, 0, y + 0.62, 1.06, width, 0.55, 0.04, Color("252a36"), "gloss")
 			for b in bays:
 				var u := -width * 0.5 + (b + 0.5) * bw
 				var door := Color("10141e")
-				_p(f, u - bw * 0.14, y + 1.45, 0.03, bw * 0.5, 2.45, 0.08, door, "gloss")
-				if lit[b] == 1:
-					var warm: Color = [Color("ffb066"), Color("ffc98a"), Color("9fd8ff")][rng.randi() % 3]
-					_g(f, u - bw * 0.14, y + 1.45, 0.085, bw * 0.46, 2.3, 0.02, warm, rng.randf_range(0.55, 0.95))
-					_p(f, u - bw * 0.14, y + 1.45, 0.11, 0.08, 2.3, 0.02, door)
+				_win(f, u - bw * 0.14, y + 1.45, 0.04, bw * 0.55, 2.4, _lamp_tint(), rng.randf_range(0.6, 0.95) if lit[b] == 1 else 0.0)
+				_p(f, u - bw * 0.14, y + 2.72, 0.09, bw * 0.6, 0.14, 0.18, Color("5a5560"))
 				if not fine:
 					continue
 				var roll := rng.randf()
 				if roll < 0.3:
 					_p(f, u + bw * 0.29, y + 0.62, 0.3, 0.95, 0.7, 0.55, Color("9aa0aa"))
 					_p(f, u + bw * 0.29, y + 0.62, 0.59, 0.5, 0.5, 0.03, Color("20232a"))
+					_drip(f, u + bw * 0.29, y, 0.5, 2.0, 1.12)
 				elif roll < 0.45:
 					_p(f, u + bw * 0.1, y + 2.55, 0.9, bw * 0.7, 0.03, 0.03, Color("101216"))
 					for c in 4:
@@ -2258,15 +2321,18 @@ func _deco_tower(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vector3
 				var u := clampf(-width * 0.5 + i * bw, -width * 0.5 + 0.3, width * 0.5 - 0.3)
 				_p(f, u, (a + b) * 0.5 + 0.6, 0.28, 0.55, b - a + 1.2, 0.56, stone)
 				_p(f, u, b + 1.6, 0.28, 0.28, 0.9, 0.34, stone)
-			for i in bays:
-				_p(f, -width * 0.5 + (i + 0.5) * bw, (a + b) * 0.5, 0.03, bw - 0.75, b - a - 0.8, 0.06, Color("0e1422"), "gloss")
-			var y := a + 4.0
-			while y < b - 2.0:
+			var y := a + 0.4
+			while y < b - 2.6:
 				var lit := _floor_lights(bays)
-				_p(f, 0, y - 0.35, 0.1, width, 0.35, 0.12, stone.darkened(0.1))
+				var floor_tint := _lamp_tint()
 				for i in bays:
-					if lit[i] == 1:
-						_g(f, -width * 0.5 + (i + 0.5) * bw, y + 1.1, 0.07, bw - 0.9, 2.2, 0.02, Color("ffd9a0"), 0.7)
+					var u := -width * 0.5 + (i + 0.5) * bw
+					_win(f, u, y + 2.25, 0.035, bw - 0.85, 2.3, floor_tint, 0.75 if lit[i] == 1 else 0.0)
+					_p(f, u, y + 0.55, 0.11, bw - 0.6, 1.0, 0.16, stone.darkened(0.05))
+					_p(f, u, y + 0.55, 0.22, bw - 1.1, 0.55, 0.08, Color("7a6030"), "gloss")
+					_p(f, u, y + 3.5, 0.18, bw - 0.6, 0.18, 0.32, stone.lightened(0.1))
+					if rng.randf() < 0.12:
+						_drip(f, u, y, bw * 0.6, 1.6, 0.21)
 				y += 4.0
 			_p(f, 0, b + 0.3, 0.2, width + 0.3, 0.7, 0.5, stone.lightened(0.08))
 			_g(f, 0, b + 0.72, 0.46, width, 0.12, 0.06, gold, 1.6)
@@ -2292,22 +2358,14 @@ func _diagrid_tower(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vect
 		var bays := maxi(2, roundi(width / (8.0 if fine else 10.0)))
 		var bw := width / bays
 		var panes := maxi(3, roundi(width / 3.4))
-		for i in panes:
-			_p(f, -width * 0.5 + (i + 0.5) * width / panes, (y0 + y1) * 0.5, 0.04, width / panes - 0.12, y1 - y0 - 0.4, 0.06, Color("14304a").darkened(rng.randf() * 0.35), "gloss")
-		var y := y0 + floor_h
-		while y < y1 - 1.0:
-			_p(f, 0, y, 0.12, width, 0.18, 0.18, Color("2a3448"))
-			var roll := rng.randf()
-			if roll < 0.16:
-				_g(f, 0, y + 1.75, 0.08, width - 1.0, 2.4, 0.02, Color("7fc4ff"), 0.42)
-				for i in panes:
-					_p(f, -width * 0.5 + i * width / panes, y + 1.75, 0.11, 0.12, 2.5, 0.02, Color("0c1826"))
-			elif roll < 0.4:
-				var at := rng.randf_range(-0.3, 0.3) * width
-				_g(f, at, y + 1.75, 0.08, width / panes * 2.0, 2.4, 0.02, Color("ffd8a8"), 0.3)
-				for i in 3:
-					_p(f, at + (i - 1) * width / panes * 0.66, y + 1.75, 0.11, 0.1, 2.5, 0.02, Color("0c1826"))
-				_p(f, at, y + 1.3, 0.11, width / panes * 2.0, 0.08, 0.02, Color("0c1826"))
+		var y := y0 + 0.2
+		var pw := width / panes
+		while y < y1 - floor_h:
+			_p(f, 0, y, 0.12, width, 0.22, 0.24, Color("2a3448"))
+			var lit := _floor_lights(panes)
+			var cool: Color = [Color("8fcaff"), Color("ffd8a8"), Color("bfe4ff")][rng.randi() % 3]
+			for i in panes:
+				_win(f, -width * 0.5 + (i + 0.5) * pw, y + 1.75, 0.05, pw - 0.1, 3.05, cool, 0.55 if lit[i] == 1 else 0.0)
 			y += floor_h
 		var base := y0
 		while base < y1 - 2.0:
@@ -2349,13 +2407,8 @@ func _brick_block(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vector
 				if ghost and b >= gfrom and i >= floors / 3:
 					continue
 				var u := -width * 0.5 + (b + 0.5) * bw
-				_p(f, u, y + 1.1, 0.04, bw * 0.55, 2.05, 0.08, Color("0c1018"), "gloss")
-				if lit[b] == 1:
-					_g(f, u, y + 1.1, 0.09, bw * 0.5, 1.9, 0.02, Color(["ffb05a", "ffd090", "8fd8c0"][rng.randi() % 3]), 0.65)
-				_p(f, u, y + 1.1, 0.11, 0.07, 2.0, 0.03, iron)
-				_p(f, u, y + 1.45, 0.11, bw * 0.55, 0.07, 0.03, iron)
-				_p(f, u, y - 0.04, 0.14, bw * 0.7, 0.16, 0.3, stone)
-				_p(f, u, y + 2.24, 0.1, bw * 0.68, 0.24, 0.2, stone.darkened(0.2))
+				var warm: Color = ["ffb05a", "ffd090", "8fd8c0"].map(func(c: String) -> Color: return Color(c))[rng.randi() % 3]
+				_bay(f, u, y + 1.15, bw * 0.55, 2.05, warm, 0.7 if lit[b] == 1 else 0.0, stone, 0.3)
 			if fine and i > 0:
 				var u := -width * 0.5 + (escape + 1) * bw
 				_p(f, u, y - 0.16, 0.65, bw * 1.8, 0.1, 1.3, iron)
@@ -2378,6 +2431,8 @@ func _brick_block(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vector
 			for l in 3:
 				signs.text(_at(f, gu, gv + 2.6 - l * 2.5, 0.08), lines[l], 1.7 if l < 2 else 0.9, "c:8d7c66", gw - 0.8, SignKit.FONT_BIG)
 			signs.kit = keep
+		for i in int(width / 4.0):
+			_drip(f, rng.randf_range(-0.46, 0.46) * width, y1 - 0.7, rng.randf_range(0.6, 2.2), rng.randf_range(2.0, 6.0), 0.06, true)
 		face_i += 1
 	_roof_gear(core, y1, true)
 
@@ -2405,9 +2460,10 @@ func _capsule_stack(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vect
 				_p(f, u, y + floor_h * 0.5, out * 0.5, cw - 0.4, floor_h - 0.35, out, paint)
 				for s: float in [-1.0, 1.0]:
 					_p(f, u, y + floor_h * 0.5 + s * (floor_h * 0.5 - 0.24), out + 0.04, cw - 0.35, 0.14, 0.12, paint.lightened(0.25))
-				_p(f, u - cw * 0.14, y + floor_h * 0.52, out + 0.04, cw * 0.46, floor_h * 0.45, 0.06, Color("0a0e18"), "gloss")
-				if lit[c] == 1:
-					_g(f, u - cw * 0.14, y + floor_h * 0.52, out + 0.08, cw * 0.42, floor_h * 0.4, 0.02, Color(["ffb066", "66d8ff", "ff6fb0"][rng.randi() % 3]), 0.75)
+				_win(f, u - cw * 0.14, y + floor_h * 0.52, out + 0.05, cw * 0.46, floor_h * 0.45, _lamp_tint(), 0.8 if lit[c] == 1 else 0.0)
+				_p(f, u - cw * 0.14, y + floor_h * 0.78, out + 0.18, cw * 0.52, 0.09, 0.3, paint.lightened(0.15))
+				if rng.randf() < 0.3:
+					_drip(f, u + cw * 0.15, y + floor_h - 0.3, cw * 0.4, floor_h * 0.8, out + 0.08, true)
 				if fine:
 					for r in 4:
 						_p(f, u + cw * 0.18 + r * 0.22, y + floor_h * 0.5, out + 0.03, 0.08, floor_h - 0.6, 0.05, paint.darkened(0.3))
@@ -2490,28 +2546,30 @@ func _frontage_bits(f: Transform3D, u: float, nid: String) -> void:
 		_p(f, u, 2.55, 0.2, 0.55, 0.45, 0.34, Color("6a707a"))
 		for i in 3:
 			_p(f, u, 2.42 + i * 0.13, 0.38, 0.44, 0.04, 0.02, Color("15171c"))
-		if _vents < 8:
+		if _vents < 5:
 			_vents += 1
 			_steam_puff(f * Vector3(u, 2.75, 0.45))
 
 ## Furniture on the strips either side of the 3 m skating lane of every sidewalk.
 func _sidewalk_kit() -> void:
 	var slot := 0
+	_small = true
 	for ns: bool in [true, false]:
 		for c: float in [-60.0, 60.0]:
 			for side: float in [-1.0, 1.0]:
 				var inner := side * signf(c) < 0.0
 				var along := -158.0
 				while along < 158.0:
-					along += 4.4
+					# the stretch broken by the Cut packs tighter to keep its count
+					along += 1.55 if not ns and along < -60.0 else (1.85 if not ns and along < 48.0 else 2.2)
 					slot += 1
 					# curb strip 0.2..1.2 m from the kerb, back strip against the block edge
 					var back := slot % 2 == 0
 					var off := 11.55 if back else 7.75
 					var p := Vector3(c + side * off, WALK, along) if ns else Vector3(along, WALK, c + side * off)
-					if absf(absf(along) - 60.0) < 13.5 or is_cut(p.x, p.z) or (not ns and along < -104.0 and along > -143.0):
+					if absf(absf(along) - 60.0) < 12.6 or is_cut(p.x, p.z) or (not ns and along < -104.0 and along > -143.0):
 						continue
-					if inner and absf(along) > 29.0 and absf(along) < 47.0:
+					if back and inner and absf(along) > 29.0 and absf(along) < 47.0:
 						continue # loop kickers and their run-ups
 					if not inner and back and absf(along) < 48.0:
 						var on_pylon := false
@@ -2522,11 +2580,11 @@ func _sidewalk_kit() -> void:
 							continue
 					var near := absf(along) < 9.0
 					for t: Array in TAGS:
-						if p.distance_to(t[0]) < 4.5:
+						if p.distance_to(t[0]) < 3.6:
 							near = true
 					var lamp := -153.0
 					while lamp <= 155.0:
-						if not back and absf(along - lamp) < 1.8:
+						if not back and absf(along - lamp) < 1.2:
 							near = true
 						lamp += 22.0
 					if near:
@@ -2534,7 +2592,10 @@ func _sidewalk_kit() -> void:
 					var toward := Vector3(-side, 0, 0) if ns else Vector3(0, 0, -side)
 					var face_in := toward if back else -toward
 					var f := Transform3D(Basis(Vector3.UP.cross(face_in), Vector3.UP, face_in), p)
-					_street_item(f, p, (slot / 2) % (5 if back else 4), back)
+					_street_item(f, p, (slot / 2) % (10 if back else 8), back)
+					_prop_count += 1
+					var edge := "%s %d %d %d" % ["x" if ns else "z", int(c), int(side), 0 if along < -60.0 else (1 if along < 60.0 else 2)]
+					_edge_props[edge] = int(_edge_props.get(edge, 0)) + 1
 				# painted kerb, in runs
 				var z := -150.0
 				var run := 0
@@ -2547,6 +2608,8 @@ func _sidewalk_kit() -> void:
 							_paint(col, ns, c + side * 7.3, z + d * 2.0, z + d * 2.0 + 1.4, -0.07, 0.07, WALK + 0.004)
 					run += 1
 					z += 9.0
+	_block_dressing()
+	_small = false
 
 ## back strip: utility box, vending, tree, newsstand, bin cluster. curb: tree, news racks, bike, bollards.
 func _street_item(f: Transform3D, p: Vector3, which: int, back: bool) -> void:
@@ -2583,6 +2646,16 @@ func _street_item(f: Transform3D, p: Vector3, which: int, back: bool) -> void:
 				_can(p + f.basis.x * 0.9, 0.3, 0.95, Color("23362e"))
 				_can(p + f.basis.x * 0.9 + Vector3(0, 0.95, 0), 0.33, 0.1, Color("14181e"))
 				kit.add_collider_box(_at(f, 0.3, 0.45, 0), Vector3(2.0, 0.9, 0.6))
+			5:
+				_crates(f)
+			6:
+				_bench_prop(f)
+			7:
+				_food_cart(f)
+			8:
+				_scaffold(f, p)
+			9:
+				_planter_box(f)
 	else:
 		match which:
 			0:
@@ -2604,6 +2677,14 @@ func _street_item(f: Transform3D, p: Vector3, which: int, back: bool) -> void:
 					lin.a = 1.0
 					_part("glow", Transform3D(Basis.from_scale(Vector3(0.23, 0.05, 0.23)), q + Vector3(0, 0.72, 0)), lin)
 					_solid(q - Vector3(0.1, 0, 0.1), q + Vector3(0.1, 0.8, 0.1))
+			4:
+				_barrier_prop(f)
+			5:
+				_hydrant_and_cones(f)
+			6:
+				_crates(f)
+			7:
+				_charge_post(f)
 
 func _street_tree(p: Vector3) -> void:
 	_can(p, 0.55, 0.12, Color("23262e"))
@@ -2622,3 +2703,390 @@ func _street_tree(p: Vector3) -> void:
 		lin.a = 1.0
 		_part("glow", Transform3D(Basis.from_scale(Vector3(0.05, 0.05, 0.05)), at + Vector3(cos(a) * s * 0.55, -s * 0.2, sin(a) * s * 0.55)), lin)
 	_solid(p - Vector3(0.15, 0, 0.15), p + Vector3(0.15, 2.4, 0.15))
+
+# ------------------------------------------------------------------ architectural dressing
+
+## What turns a mass into a building: piers, cornices, stair core, sky lobby, crown, entrance, sign frame.
+func _dress(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vector3], fine: bool) -> void:
+	var stone: Color = [Color("55505a"), Color("4a3f3a"), Color("3a4452"), Color("5a5048")][rng.randi() % 4]
+	var tall := y1 - y0
+	var lobby := y0 + tall * rng.randf_range(0.42, 0.6)
+	var accent: Color = [Color("19b5ff"), Color("ffb020"), Color("ff2e88"), Color("2effd0")][rng.randi() % 4]
+	var front := true
+	for n in faces:
+		var f := _face_of(rect, n)
+		var width := rect.size.y if n.x != 0.0 else rect.size.x
+		var half := width * 0.5
+		# chamfered corner piers, the full height
+		for s: float in [-1.0, 1.0]:
+			var at := f * Vector3(s * (half - 0.25), (y0 + y1) * 0.5, 0.05)
+			_part("matte", Transform3D(f.basis * Basis(Vector3.UP, PI * 0.25) * Basis.from_scale(Vector3(0.85, tall + 0.6, 0.85)), at), stone)
+		var y := y0 + 13.0
+		while y < y1 - 4.0:
+			_p(f, 0, y, 0.45, width + 0.3, 0.3, 0.9, stone.lightened(0.06))
+			_p(f, 0, y - 0.32, 0.3, width + 0.1, 0.34, 0.6, stone.darkened(0.2))
+			_drip(f, rng.randf_range(-0.3, 0.3) * width, y - 0.5, rng.randf_range(2.0, 5.0), rng.randf_range(2.0, 4.0), 1.0)
+			y += 13.0
+		if not front:
+			continue
+		front = false
+		if tall > 30.0:
+			_sky_lobby(f, width, lobby, stone, accent)
+		if width > 14.0 and tall > 24.0:
+			_stair_core(f, (half - 3.0) * (1.0 if rng.randf() < 0.5 else -1.0), maxf(y0, 0.15), y1, stone, accent)
+		if y0 < 1.0:
+			_entrance(f, width, stone, accent)
+		if fine and tall > 26.0:
+			_sign_frame(k, f, -half * 0.45, maxf(y0, 0.0) + rng.randf_range(12.0, 18.0), accent)
+	_crown(rect, y1, stone, accent)
+
+func _sky_lobby(f: Transform3D, width: float, v: float, stone: Color, accent: Color) -> void:
+	_p(f, 0, v - 0.3, 1.1, width + 1.6, 0.6, 2.2, stone)
+	_p(f, 0, v + 6.4, 1.1, width + 1.6, 0.6, 2.2, stone)
+	var bays := maxi(2, int(width / 4.5))
+	var bw := (width - 1.0) / bays
+	for i in bays:
+		_win(f, -width * 0.5 + 0.5 + (i + 0.5) * bw, v + 3.05, 1.05, bw - 0.3, 6.0, Color("ffcf96"), 0.9)
+	_p(f, 0, v + 3.05, 0.5, width - 0.4, 6.1, 1.0, Color("14161e"))
+	for i in bays + 1:
+		_p(f, -width * 0.5 + 0.5 + i * bw, v + 3.05, 1.9, 0.35, 6.1, 0.35, stone.lightened(0.15))
+	_p(f, 0, v + 0.9, 2.15, width + 1.4, 0.09, 0.09, Color("9aa4b8"))
+	for i in int(width / 1.2):
+		_p(f, -width * 0.5 + 0.6 + i * 1.2, v + 0.45, 2.15, 0.05, 0.9, 0.05, Color("5a6478"))
+	_g(f, 0, v - 0.64, 2.0, width + 1.2, 0.1, 0.1, accent, 2.2)
+
+## A glazed bay standing proud of the wall with the stair flights showing inside.
+func _stair_core(f: Transform3D, u: float, y0: float, y1: float, stone: Color, accent: Color) -> void:
+	var h := y1 - y0 + 2.4
+	_p(f, u, y0 + h * 0.5, 0.4, 4.2, h, 0.8, Color("11131a"))
+	for s: float in [-1.0, 1.0]:
+		_p(f, u + s * 2.25, y0 + h * 0.5, 1.0, 0.35, h, 2.0, stone)
+	var y := y0 + 3.2
+	var dir := 1.0
+	while y < y1 - 1.0:
+		_p(f, u, y, 1.3, 4.2, 0.16, 1.2, stone.darkened(0.25))
+		_strut(f * Vector3(u - dir * 1.7, y - 3.2, 1.35), f * Vector3(u + dir * 1.7, y, 1.35), 0.28, Color("4a505c"))
+		_strut(f * Vector3(u - dir * 1.7, y - 2.2, 1.85), f * Vector3(u + dir * 1.7, y + 1.0, 1.85), 0.06, Color("8a93a6"))
+		_g(f, u - dir * 1.5, y - 0.35, 1.0, 0.5, 0.22, 0.2, Color("ffd9a0"), 2.6)
+		dir = -dir
+		y += 3.2
+	_p(f, u, y1 + 1.6, 0.9, 4.8, 1.0, 2.2, stone)
+	_g(f, u, y1 + 2.15, 2.05, 4.6, 0.12, 0.08, accent, 2.0)
+
+## Double-height portal with a canopy on tie rods.
+func _entrance(f: Transform3D, width: float, stone: Color, accent: Color) -> void:
+	var w := minf(width * 0.55, 12.0)
+	_p(f, 0, 3.6, 0.25, w + 1.6, 7.4, 0.5, stone)
+	for i in 3:
+		_win(f, -w / 3.0 + i * w / 3.0, 2.3, 0.53, w / 3.0 - 0.25, 4.0, Color("ffd2a0"), 0.95)
+	for s: float in [-1.0, 1.0]:
+		_p(f, s * (w * 0.5 + 0.9), 4.0, 0.7, 0.9, 8.2, 1.4, stone.lightened(0.1))
+		_strut(f * Vector3(s * w * 0.45, 7.2, 0.5), f * Vector3(s * w * 0.45, 4.9, 3.1), 0.08, Color("8a93a6"))
+		_g(f, s * (w * 0.5 + 0.42), 2.5, 1.35, 0.09, 4.2, 0.09, accent, 2.0)
+	_p(f, 0, 4.75, 1.7, w + 1.0, 0.3, 3.2, Color("23262f"))
+	_g(f, 0, 4.58, 3.2, w + 0.8, 0.07, 0.12, accent, 2.4)
+	_g(f, 0, 4.58, 1.6, w - 1.0, 0.05, 0.9, Color("fff0d8"), 1.3)
+	for i in 3:
+		_p(f, 0, 0.3 - i * 0.14, 0.9 + i * 0.45, w + 1.2 - i * 0.3, 0.14, 0.5, stone.darkened(0.1))
+
+## A steel outrigger frame carrying a lit sign, bolted through the facade.
+func _sign_frame(k: Kit, f: Transform3D, u: float, v: float, accent: Color) -> void:
+	var steel := Color("3a4050")
+	for dv: float in [-1.6, 1.6]:
+		for du: float in [-3.6, 3.6]:
+			_strut(f * Vector3(u + du, v + dv, 0.0), f * Vector3(u + du, v + dv, 2.0), 0.16, steel)
+		_strut(f * Vector3(u - 3.6, v + dv, 2.0), f * Vector3(u + 3.6, v + dv, 2.0), 0.14, steel)
+	for du: float in [-3.6, 0.0, 3.6]:
+		_strut(f * Vector3(u + du, v - 1.6, 2.0), f * Vector3(u + du, v + 1.6, 2.0), 0.12, steel)
+		_strut(f * Vector3(u + du, v - 3.4, 0.0), f * Vector3(u + du, v - 1.6, 2.0), 0.1, steel)
+	_p(f, u, v, 2.12, 7.0, 2.5, 0.14, Color("0c0e16"))
+	var keep := signs.kit
+	signs.kit = k
+	signs.text(_at(f, u, v + 0.15, 2.22), _shop_name(), 1.1, _neon(), 6.4, SignKit.FONT_BIG)
+	signs.kit = keep
+	for du: float in [-3.5, 3.5]:
+		_g(f, u + du, v, 2.2, 0.1, 2.5, 0.08, accent, 2.2)
+	_g(f, u, v - 1.05, 2.22, 5.6, 0.09, 0.06, accent, 1.6)
+
+func _crown(rect: Rect2, y: float, stone: Color, accent: Color) -> void:
+	var c := Vector3(rect.get_center().x, y, rect.get_center().y)
+	var hx := rect.size.x * 0.5
+	var hz := rect.size.y * 0.5
+	var flat := _face(c.x, c.z, Vector3(0, 0, 1))
+	_p(flat, 0, y + 0.1, hz, rect.size.x + 1.4, 0.45, 0.9, stone.lightened(0.08))
+	_p(flat, 0, y + 0.1, -hz, rect.size.x + 1.4, 0.45, 0.9, stone.lightened(0.08))
+	_p(flat, hx, y + 0.1, 0, 0.9, 0.45, rect.size.y - 0.4, stone.lightened(0.08))
+	_p(flat, -hx, y + 0.1, 0, 0.9, 0.45, rect.size.y - 0.4, stone.lightened(0.08))
+	var lin := accent.srgb_to_linear() * 2.4
+	lin.a = 1.0
+	match rng.randi() % 3:
+		0:
+			# open steel lantern
+			var tip := c + Vector3(0, minf(hx, hz) * 0.9 + 3.0, 0)
+			for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+				var foot := c + Vector3(s.x * hx * 0.7, 0.6, s.y * hz * 0.7)
+				_strut(foot, tip, 0.35, Color("6a7488"))
+				_strut(foot.lerp(tip, 0.45), c + Vector3(s.x * hx * 0.7, 0.6, -s.y * hz * 0.7).lerp(tip, 0.45), 0.2, Color("6a7488"))
+				_part("glow", Transform3D(Basis.from_scale(Vector3(0.5, 0.5, 0.5)), foot.lerp(tip, 0.45)), lin)
+			_strut(tip, tip + Vector3(0, 6, 0), 0.18, Color("6a7488"))
+		1:
+			# ring of blades
+			for i in 16:
+				var a := TAU * i / 16.0
+				var at := c + Vector3(cos(a) * hx * 0.75, 2.4, sin(a) * hz * 0.75)
+				_part("matte", Transform3D(Basis(Vector3.UP, -a) * Basis.from_scale(Vector3(1.6, 4.4, 0.22)), at), stone.lightened(0.15))
+				_part("glow", Transform3D(Basis(Vector3.UP, -a) * Basis.from_scale(Vector3(1.7, 0.14, 0.26)), at + Vector3(0, 2.25, 0)), lin)
+		_:
+			# stepped penthouse
+			for i in 3:
+				var s := 0.75 - i * 0.2
+				_p(flat, 0, y + 1.2 + i * 2.2, 0, rect.size.x * s, 2.2, rect.size.y * s, stone.darkened(0.1 * i))
+				_part("glow", Transform3D(Basis.from_scale(Vector3(rect.size.x * s + 0.2, 0.12, rect.size.y * s + 0.2)), c + Vector3(0, 2.3 + i * 2.2, 0)), lin)
+
+# ------------------------------------------------------------------ mid-air
+
+## Cable cars, advertising drones and banners strung over the streets.
+func _mid_air() -> void:
+	# two ropeways crossing the district high above the loop
+	_ropeway(Vector3(-190, 33, 128), Vector3(190, 39, -52), 7, 5.0)
+	_ropeway(Vector3(118, 30, 190), Vector3(-34, 44, -190), 6, -4.0)
+	for b: Array in [[Vector3(96, 14, -5.2), Vector3(96, 14, 5.2), "BIG TEX SAYS HOWDY", "c:6a1036"], [Vector3(130, 12, -5.2), Vector3(130, 12, 5.2), "$ 2-FOR-1 BRISKET", "c:0e3a6a"],
+			[Vector3(-73, 15, -58), Vector3(-47, 13.6, -73), "NEON ROW MARKET  >>", "c:6a4a08"], [Vector3(73, 16, 47), Vector3(73, 16, 73), "VOSS OWNS NOTHING", "c:5a0c14"]]:
+		_banner_line(b[0], b[1], b[2], b[3])
+	var ads: PackedStringArray = ["ad_energy", "ad_noodle", "ad_chrome", "ad_skate", "ad_wanted", "ad_energy"]
+	var homes: Array = [[Vector3(0, 19, 20), 30.0], [Vector3(98, 22, -130), 26.0], [Vector3(-90, 17, 0), 34.0], [Vector3(30, 24, 100), 28.0], [Vector3(100, 20, -20), 40.0], [Vector3(-10, 27, -115), 24.0]]
+	for i in 6:
+		_drone(homes[i][0], homes[i][1], ads[i], i)
+
+func _ropeway(a: Vector3, b: Vector3, cars: int, speed: float) -> void:
+	var dir := (b - a).normalized()
+	var side := dir.cross(Vector3.UP).normalized()
+	for s: float in [-1.0, 1.0]:
+		_strut(a + side * s * 0.8, b + side * s * 0.8, 0.09, Color("20242e"))
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts: Array = [
+		[Vector3(0, -2.7, 0), Vector3(3.6, 0.2, 2.2), Color(0.05, 0.07, 0.12, 0.0)], [Vector3(0, -0.9, 0), Vector3(3.8, 0.25, 2.4), Color(0.09, 0.02, 0.05, 0.0)],
+		[Vector3(0, -1.8, 1.08), Vector3(3.4, 1.4, 0.06), Color(0.55, 0.36, 0.18, 0.12)], [Vector3(0, -1.8, -1.08), Vector3(3.4, 1.4, 0.06), Color(0.55, 0.36, 0.18, 0.12)],
+		[Vector3(0, -0.45, 0), Vector3(0.14, 0.9, 0.14), Color(0.08, 0.09, 0.12, 0.0)], [Vector3(0, -2.85, 0), Vector3(3.2, 0.08, 1.8), Color(0.1, 0.7, 1.0, 0.6)],
+	]
+	for x: float in [-1.75, -0.6, 0.6, 1.75]:
+		parts.append([Vector3(x, -1.8, 0), Vector3(0.12, 1.7, 2.25), Color(0.04, 0.05, 0.09, 0.0)])
+	for part: Array in parts:
+		var box := BoxMesh.new()
+		box.size = part[1]
+		var arr := box.get_mesh_arrays()
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for i: int in (arr[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			st.set_color(part[2])
+			st.add_vertex(verts[i] + (part[0] as Vector3))
+	var mesh := st.commit()
+	mesh.surface_set_material(0, signs.hover_material())
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = cars
+	var from := a if speed > 0.0 else b
+	var along := dir * signf(speed)
+	var right := along.cross(Vector3.UP).normalized()
+	var length := a.distance_to(b)
+	for i in cars:
+		mm.set_instance_transform(i, Transform3D(Basis(along, right.cross(along), right), from))
+		mm.set_instance_custom_data(i, Color(length, absf(speed), i * length / cars, 0.0))
+	var node := MultiMeshInstance3D.new()
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.custom_aabb = AABB(Vector3(-200, 20, -200), Vector3(400, 30, 400))
+	add_child(node)
+
+func _banner_line(a: Vector3, b: Vector3, words: String, tone: String) -> void:
+	var mid := (a + b) * 0.5
+	var across := b - a
+	var length := Vector2(across.x, across.z).length()
+	_strut(a + Vector3(0, 1.0, 0), b + Vector3(0, 1.0, 0), 0.05, Color("0a0b10"))
+	var n := Vector3(across.z, 0, -across.x).normalized()
+	for s: float in [1.0, -1.0]:
+		var face := _face(mid.x, mid.z, n * s)
+		face.origin += n * s * 0.03
+		_fb(face, tone, 0, mid.y, 0, length * 0.86, 1.6, 0.02)
+		signs.text(_at(face, 0, mid.y, 0.04), words, 0.85, "neon_white", length * 0.78, SignKit.FONT_BIG)
+		_fb(face, "neon_amber", 0, mid.y - 0.82, 0.02, length * 0.86, 0.06, 0.02)
+
+## A hovering billboard drone on a slow figure of eight.
+func _drone(home: Vector3, radius: float, ad: String, i: int) -> void:
+	var root := Node3D.new()
+	add_child(root)
+	var k := Kit.new(signs.material)
+	k.chunk_size = 5000.0
+	k.remap = signs.remap
+	k.flat_ids = func(_id: String) -> bool: return true
+	k.add_box("c:2a2e3a", Transform3D(Basis.IDENTITY, Vector3(0, 1.5, 0)), Vector3(2.6, 0.5, 0.9), 0.15)
+	for s: float in [-1.0, 1.0]:
+		k.add_box("c:14161e", Transform3D(Basis.IDENTITY, Vector3(s * 1.9, 1.7, 0)), Vector3(1.2, 0.08, 0.18))
+		k.add_cyl("neon_blue", Transform3D(Basis.IDENTITY, Vector3(s * 2.4, 1.72, 0)), 0.65, 0.65, 0.05, 12, false)
+		k.add_box("g:ff3040:3.0", Transform3D(Basis.IDENTITY, Vector3(s * 1.2, 1.5, 0.47)), Vector3(0.14, 0.14, 0.06))
+		k.add_box("c:14161e", Transform3D(Basis.IDENTITY, Vector3(s * 1.55, 0.6, 0)), Vector3(0.08, 1.6, 0.08))
+	var t := signs.tex(SignKit.ADS + ad + ".png")
+	var aspect := float(t.get_height()) / t.get_width() if t != null else 0.56
+	var w := 3.4 if aspect < 1.0 else 1.8
+	for s: float in [1.0, -1.0]:
+		var x := Vector3(w * 0.5 * s, 0, 0)
+		var z := Vector3(0, 0, 0.06 * s)
+		var top := Vector3(0, 0.9, 0)
+		var bot := Vector3(0, 0.9 - w * aspect, 0)
+		k.add_quad("p:" + ad, z - x + bot, z + x + bot, z + x + top, z - x + top)
+	k.commit(root, false)
+	root.set_meta("home", [home, radius, i * 1.7, 0.09 + i * 0.012])
+	root.position = home
+	_drones.append(root)
+
+func _crates(f: Transform3D) -> void:
+	for i in rng.randi_range(4, 6):
+		var row := i / 3
+		var u := (i % 3 - 1) * 0.55 + row * 0.25
+		var tone := Color(["5a4024", "24465a", "4a5a2a", "6a2a1c"][rng.randi() % 4])
+		var yaw := rng.randf_range(-0.2, 0.2)
+		var turned := _at(f, u, 0.25 + row * 0.5, 0) * Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO)
+		_p(turned, 0, 0, 0, 0.5, 0.46, 0.5, tone)
+		for s: float in [-1.0, 1.0]:
+			_p(turned, 0, s * 0.19, 0, 0.53, 0.05, 0.53, tone.darkened(0.35))
+	kit.add_collider_box(_at(f, 0, 0.4, 0), Vector3(1.7, 0.8, 0.55))
+
+func _bench_prop(f: Transform3D) -> void:
+	for u: float in [-0.8, 0.8]:
+		_p(f, u, 0.22, 0, 0.1, 0.44, 0.5, Color("23262e"))
+	for i in 3:
+		_p(f, 0, 0.46, -0.16 + i * 0.16, 2.0, 0.06, 0.13, Color("6a4a2a"))
+		_p(f, 0, 0.62 + i * 0.16, -0.3, 2.0, 0.12, 0.05, Color("6a4a2a"))
+	kit.add_collider_box(_at(f, 0, 0.25, 0), Vector3(2.0, 0.5, 0.5))
+
+## Cart with a canopy, hot plate, bottles and a lit menu strip.
+func _food_cart(f: Transform3D) -> void:
+	var paint := Color(["7a1a28", "0f5a6a", "8a6a10", "3a2a6a"][rng.randi() % 4])
+	_p(f, 0, 0.65, 0, 1.9, 0.75, 0.72, paint)
+	_p(f, 0, 1.06, 0.04, 2.0, 0.07, 0.82, Color("9aa0aa"))
+	for u: float in [-0.7, 0.7]:
+		_part("cyl", Transform3D(f.basis * Basis(Vector3.RIGHT, PI * 0.5) * Basis.from_scale(Vector3(0.52, 0.12, 0.52)), f * Vector3(u, 0.27, 0.4)), Color("101216"))
+	for u: float in [-0.92, 0.92]:
+		_p(f, u, 1.6, -0.3, 0.05, 1.1, 0.05, Color("8a93a6"))
+	for i in 7:
+		_p(f, -0.9 + i * 0.3, 2.18, 0.05, 0.3, 0.07, 1.05, paint if i % 2 == 0 else Color("c8ccd4"))
+	for i in 6:
+		_can(f * Vector3(-0.8 + i * 0.2, 1.1, -0.15), 0.045, 0.24, Color.from_hsv(rng.randf(), 0.7, 0.5))
+	_p(f, 0.5, 1.16, 0.12, 0.6, 0.12, 0.4, Color("2a2d35"))
+	_p(f, 0, 0.82, 0.37, 1.5, 0.22, 0.02, Color(1.8, 1.0, 0.35), "glow")
+	_p(f, 0, 2.11, -0.1, 1.6, 0.03, 0.12, Color(2.2, 1.7, 1.1), "glow")
+	kit.add_collider_box(_at(f, 0, 0.55, 0), Vector3(1.9, 1.1, 0.75))
+
+## Pole scaffold with plank decks and a hanging tarp against the frontage.
+func _scaffold(f: Transform3D, p: Vector3) -> void:
+	# only where there is a building behind to work on
+	if not ((absf(p.x) > 68.0 and p.x < -68.0 and absf(p.z) > 12.0) or (p.x > 68.0 and absf(p.z) < 47.0) or absf(p.z + 71.5) < 1.0):
+		_crates(f)
+		return
+	var pole := Color("8a93a6")
+	for u: float in [-1.5, 0.0, 1.5]:
+		for w: float in [-0.38, 0.22]:
+			_p(f, u, 2.6, w, 0.07, 5.2, 0.07, pole)
+	for y: float in [2.6, 5.0]:
+		_p(f, 0, y, -0.08, 3.2, 0.07, 0.72, Color("5a4630"))
+		_p(f, 0, y + 0.9, 0.22, 3.1, 0.05, 0.05, pole)
+	for u: float in [-0.75, 0.75]:
+		_strut(f * Vector3(u - 0.7, 0.1, 0.22), f * Vector3(u + 0.7, 2.55, 0.22), 0.04, pole)
+	var tarp := Color(["1c5a8a", "2a6a3a", "8a5a14"][rng.randi() % 3])
+	for i in 5:
+		_p(f, -1.2 + i * 0.6, 4.0 - (i % 2) * 0.08, 0.26 + (i % 2) * 0.05, 0.62, 2.1 + rng.randf_range(-0.15, 0.15), 0.03, tarp.darkened((i % 2) * 0.18))
+	kit.add_collider_box(_at(f, 0, 1.3, -0.1), Vector3(3.1, 2.6, 0.65))
+
+func _planter_box(f: Transform3D) -> void:
+	_p(f, 0, 0.3, 0, 1.8, 0.6, 0.6, Color("4a4650"))
+	for i in 9:
+		var at := f * Vector3(rng.randf_range(-0.75, 0.75), 0.72, rng.randf_range(-0.15, 0.15))
+		var r := rng.randf_range(0.2, 0.38)
+		_part("leaf", Transform3D(Basis.from_scale(Vector3(r, r * 1.3, r)), at), Color(["14463a", "1c5c46", "2a5a2a"][i % 3]))
+	_p(f, 0, 0.12, 0.31, 1.6, 0.04, 0.02, Color(0.1, 1.2, 2.2), "glow")
+	kit.add_collider_box(_at(f, 0, 0.3, 0), Vector3(1.8, 0.6, 0.6))
+
+func _barrier_prop(f: Transform3D) -> void:
+	for u: float in [-0.65, 0.65]:
+		_p(f, u, 0.45, 0, 0.09, 0.9, 0.09, Color("9aa0aa"))
+		_p(f, u, 0.05, 0, 0.14, 0.1, 0.55, Color("23262e"))
+	for i in 7:
+		_p(f, -0.66 + i * 0.22, 0.75, 0.02, 0.22, 0.22, 0.05, Color("c88a10") if i % 2 == 0 else Color("15171c"))
+		_p(f, -0.66 + i * 0.22, 0.42, 0.02, 0.22, 0.14, 0.05, Color("15171c") if i % 2 == 0 else Color("c88a10"))
+	_p(f, 0.65, 0.98, 0, 0.12, 0.12, 0.12, Color(3.0, 1.4, 0.1), "glow")
+	kit.add_collider_box(_at(f, 0, 0.45, 0), Vector3(1.45, 0.9, 0.3))
+
+func _hydrant_and_cones(f: Transform3D) -> void:
+	_can(f * Vector3(-0.7, 0, 0), 0.17, 0.6, Color("8c2a22"))
+	_can(f * Vector3(-0.7, 0.6, 0), 0.2, 0.14, Color("b0b6c0"))
+	for i in 3:
+		var u := i * 0.55
+		_p(f, u, 0.03, 0, 0.34, 0.06, 0.34, Color("15171c"))
+		_can(f * Vector3(u, 0.05, 0), 0.12, 0.22, Color("d0601a"))
+		_can(f * Vector3(u, 0.27, 0), 0.085, 0.1, Color("d8dce4"))
+		_can(f * Vector3(u, 0.37, 0), 0.055, 0.2, Color("d0601a"))
+	kit.add_collider_box(_at(f, -0.7, 0.35, 0), Vector3(0.36, 0.7, 0.36))
+
+func _charge_post(f: Transform3D) -> void:
+	_p(f, 0, 0.7, 0, 0.28, 1.4, 0.22, Color("2a303c"))
+	_p(f, 0, 1.15, 0.12, 0.18, 0.3, 0.02, Color(0.2, 1.6, 0.9), "glow")
+	_strut(f * Vector3(0.12, 0.95, 0.12), f * Vector3(0.45, 0.35, 0.2), 0.04, Color("0a0b10"))
+	_bike(f * Vector3(0.9, 0, 0), f.basis.x)
+
+## Per block edge: string lights over the pavement, posters and stickers low on the walls, washing overhead.
+func _block_dressing() -> void:
+	for ns: bool in [true, false]:
+		for c: float in [-60.0, 60.0]:
+			for side: float in [-1.0, 1.0]:
+				for seg: Array in [[-156.0, -76.0], [-44.0, 44.0], [76.0, 156.0]]:
+					var a: float = seg[0]
+					var z := a
+					while z < float(seg[1]) - 1.0:
+						var p0 := Vector3(c + side * 7.3, 4.7, z) if ns else Vector3(z, 4.7, c + side * 7.3)
+						var p1 := Vector3(c + side * 11.9, 4.4, z + 5.5) if ns else Vector3(z + 5.5, 4.4, c + side * 11.9)
+						if not is_cut(p0.x, p0.z) and not is_cut(p1.x, p1.z):
+							var prev := p0
+							for i in range(1, 7):
+								var t := i / 6.0
+								var q := p0.lerp(p1, t) + Vector3(0, -sin(t * PI) * 0.45, 0)
+								_strut(prev, q, 0.025, Color("0a0b10"))
+								if i < 6:
+									_part("glow", Transform3D(Basis.from_scale(Vector3(0.09, 0.12, 0.09)), q + Vector3(0, -0.09, 0)), Color(3.0, 1.9, 0.8))
+								prev = q
+						z += 17.0
+	# the faces that front a pavement: west strip, downtown, the Row's south fronts
+	var walls: Array = [[-73.98, Vector3(1, 0, 0), -154.0, 154.0], [73.98, Vector3(-1, 0, 0), -44.0, 44.0]]
+	for w: Array in walls:
+		var n: Vector3 = w[1]
+		var u: float = w[2]
+		while u < float(w[3]):
+			u += rng.randf_range(2.4, 5.2)
+			if (absf(u) > 46.0 and absf(u) < 76.0) or absf(u) < 5.0:
+				continue
+			var f := _face(w[0], u, n)
+			for i in rng.randi_range(2, 5):
+				var su := rng.randf_range(-0.6, 0.6)
+				var sv := rng.randf_range(0.7, 2.7)
+				var sw := rng.randf_range(0.14, 0.36)
+				var sh := rng.randf_range(0.18, 0.46)
+				var at := 0.075 + i * 0.003
+				_p(f, su, sv, at, sw, sh, 0.006, Color.from_hsv(rng.randf(), rng.randf_range(0.2, 0.55), rng.randf_range(0.2, 0.5)))
+				_p(f, su, sv + sh * 0.22, at + 0.005, sw * 0.8, sh * 0.18, 0.002, Color("c8c8c0"))
+				for line in 3:
+					_p(f, su - sw * 0.06 * line, sv - sh * (0.06 + line * 0.13), at + 0.005, sw * (0.7 - line * 0.14), sh * 0.04, 0.002, Color("101014"))
+			if rng.randf() < 0.22:
+				var small := _small
+				_small = false
+				signs.panel(_at(f, 0, 2.0, 0.1), Vector2(1.7, 0.95), "p:" + ADS[rng.randi() % ADS.size()])
+				_small = small
+	# washing strung across the gaps high over the west pavement and downtown
+	for z: float in [-140.0, -112.0, -88.0, -34.0, 6.0, 34.0, 92.0, 116.0, 146.0]:
+		var p0 := Vector3(-73.6, 7.6, z)
+		var p1 := Vector3(-68.0, 6.4, z + 3.0)
+		_strut(p0, p1, 0.03, Color("101216"))
+		for i in 6:
+			var q := p0.lerp(p1, (i + 0.5) / 6.0)
+			var h := rng.randf_range(0.55, 1.05)
+			_part("matte", Transform3D(Basis(Vector3.UP, atan2(-(p1.z - p0.z), p1.x - p0.x)) * Basis.from_scale(Vector3(0.62, h, 0.03)), q + Vector3(0, -h * 0.5, 0)), Color(["9a2a4a", "2a6a8a", "a8842a", "c8ccd4", "2a7a5a"][rng.randi() % 5]))

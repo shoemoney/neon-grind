@@ -60,6 +60,9 @@ const GESTURES: PackedStringArray = ["fist", "brush", "point"]
 var skater: Node3D
 var hero: Humanoid
 var board: Board
+## The motion capture library (player/mocap.gd), or null. Everything captured switches on only when
+## it has "skate_ride"; without it the procedural poses play as before.
+var mocap: Object
 
 var _stance: Node3D
 var _poses: Dictionary = {}
@@ -141,6 +144,41 @@ var _aim_on := false
 var _aim_w := 0.0
 var _query: PhysicsShapeQueryParameters3D
 
+## Mocap's bone order has both arms before both legs; this is the take's index for each of ours.
+const FROM_MOCAP: PackedInt32Array = [0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 8, 9, 10, 14, 15, 16]
+
+var _clips: Dictionary = {} ## id -> {clip, fix: Quaternion} or {}
+var _capture_side := 1.0 ## +1 when the recorded skater rides regular
+var _captured := false
+var _raw: Array[Quaternion] = [] ## scratch: a clip's model-space sample
+var _base: Array[Quaternion] = [] ## blended parent-relative pose being built
+var _layer: Array[Quaternion] = [] ## scratch: the clip being blended in
+var _shown: Array[Quaternion] = [] ## last frame's base, for inertial blending
+var _offset: Array[Quaternion] = []
+var _ride_mean: Array[Quaternion] = []
+var _base_hips := Vector3.ZERO
+var _layer_hips := Vector3.ZERO
+var _ride_hips := Vector3.ZERO ## mean hips offset of the ride cycle
+var _iner_t := 9.0
+var _ride_t := 0.0
+var _idle_clock := 0.0
+var _idle_id := "idle_a"
+var _start_t := 9.0
+var _stop := 0.0
+var _stop_t := 0.0
+var _duck := 0.0
+var _jump := 0.0
+var _jump_t := 0.0
+var _takeoff_vy := 6.0
+var _last_speed := 0.0
+var _was_pushing := false
+var _fall_id := "fall_back"
+var _getup_id := "getup_back"
+var _remount_t := 9.0
+var _punch_id := "punch_a"
+var _was_attacking := false
+var _posed_state := GROUND
+
 
 func _init() -> void:
 	name = "RiderVisual"
@@ -158,6 +196,13 @@ func _init() -> void:
 	ball.radius = 14.0
 	_query.shape = ball
 	_query.collision_mask = 4
+	for n in 17:
+		for list: Array[Quaternion] in [_raw, _base, _layer, _shown, _offset, _ride_mean]:
+			list.append(Quaternion())
+	if ResourceLoader.exists("res://player/mocap.gd"):
+		var library: GDScript = load("res://player/mocap.gd")
+		if library and library.can_instantiate():
+			mocap = library
 
 
 ## Colour of the jacket piping and the board's underglow.
@@ -186,6 +231,252 @@ func setup(skater_node: Node3D) -> void:
 		_poses[pose_name] = Poses.LIBRARY[pose_name]
 		_mirrored[pose_name] = _mirror(Poses.LIBRARY[pose_name])
 	_first = true
+	reload_captures()
+
+
+## Look at the capture library again (after assigning `mocap`).
+func reload_captures() -> void:
+	_clips.clear()
+	_captured = false
+	if _clip("skate_ride").is_empty():
+		return
+	_captured = true
+	var clip: Object = _clip("skate_ride").clip
+	var length: float = clip.length
+	_capture_side = -1.0 if _mean_yaw(clip) > 0.0 else 1.0
+	# the ride cycle's average is the neutral that micro motion is measured from
+	_ride_hips = Vector3.ZERO
+	for n in 24:
+		_ride_hips += _sample("skate_ride", length * n / 24.0, _layer) / 24.0
+		for i in 17:
+			_ride_mean[i] = _layer[i] if n == 0 else _ride_mean[i].slerp(_layer[i], 1.0 / (n + 1))
+
+
+# ---------------------------------------------------------------- captured motion
+
+## Average heading of a take's hips (0 faces -Z, the travel line in skate takes).
+func _mean_yaw(clip: Object) -> float:
+	var sum := Vector2.ZERO
+	for n in 24:
+		clip.sample(float(clip.length) * n / 24.0, _raw)
+		var fwd := _raw[0] * Vector3.FORWARD
+		sum += Vector2(fwd.x, fwd.z).normalized()
+	return atan2(-sum.x, -sum.y) if sum.length() > 0.5 else 0.0
+
+
+## {clip, fix} for an id, or {} when the library lacks it.
+func _clip(id: String) -> Dictionary:
+	if _clips.has(id):
+		return _clips[id]
+	var entry: Dictionary = {}
+	if mocap and mocap.call("has", id):
+		var clip: Variant = mocap.call("clip", id)
+		if clip is Object and float(clip.length) > 0.0:
+			# skate takes were skated at all sorts of angles: square each one up so the stance
+			# yaw stays in this script's hands, while the twist within the take survives
+			var fix := Quaternion(Vector3.UP, -_mean_yaw(clip)) if id.begins_with("skate_") else Quaternion()
+			entry = {"clip": clip, "fix": fix}
+	_clips[id] = entry
+	return entry
+
+
+## Sample into parent-relative rotations; returns the hips offset.
+func _sample(id: String, time: float, out: Array[Quaternion]) -> Vector3:
+	var entry := _clip(id)
+	var clip: Object = entry.clip
+	var length: float = clip.length
+	var hips: Vector3 = clip.sample(fposmod(time, length) if clip.loop else clampf(time, 0.0, length), _raw)
+	var fix: Quaternion = entry.fix
+	for i in 17:
+		var parent: int = Humanoid.PARENTS[i]
+		var q: Quaternion = _raw[FROM_MOCAP[i]]
+		out[i] = (fix * q).normalized() if parent < 0 else (_raw[FROM_MOCAP[parent]].inverse() * q).normalized()
+	return fix * hips
+
+
+## Cross-fade a clip into the base pose. Missing clips are skipped.
+func _mix(id: String, time: float, weight: float) -> void:
+	if weight < 0.01 or _clip(id).is_empty():
+		return
+	var hips := _sample(id, time, _layer)
+	for i in 17:
+		_base[i] = _base[i].slerp(_layer[i], minf(weight, 1.0))
+	_base_hips = _base_hips.lerp(hips, minf(weight, 1.0))
+
+
+func _length(id: String) -> float:
+	var entry := _clip(id)
+	return 1.0 if entry.is_empty() else float(entry.clip.length)
+
+
+func _event(id: String, names: Array, fallback: float) -> float:
+	var entry := _clip(id)
+	if not entry.is_empty():
+		for key: String in names:
+			if (entry.clip.events as Dictionary).has(key):
+				return float(entry.clip.events[key])
+	return fallback * _length(id)
+
+
+## Humanoid takes rotations as (flex, yaw out, lift) degrees; this is the exact inverse of that.
+func _put(bone: int, q: Quaternion) -> void:
+	var e := q.get_euler() * (180.0 / PI)
+	if bone >= 5:
+		var side := -1.0 if bone < 11 else 1.0
+		e = Vector3(e.x, -e.y * side, e.z * side)
+	hero.add_rotation(bone, e)
+
+
+## Which clips the moment calls for. Runs once a frame, before posing.
+func _drive_captures(state: int, speed: float, velocity: Vector3, delta: float) -> void:
+	var grounded := state == GROUND
+	_ride_t += delta * (1.0 + _n(30.0, 0.35) * 0.35)
+	var pushing := grounded and _push_p > 0.0 and _push > 0.3
+	if pushing and not _was_pushing and speed < 3.5:
+		_start_t = 0.0
+	_was_pushing = pushing
+	_start_t += delta
+	var braking := grounded and (speed - _last_speed) / maxf(delta, 0.001) < -4.0 and speed > 0.3
+	_last_speed = speed
+	_stop = _ease(_stop, 1.0 if braking else 0.0, 7.0, delta)
+	_stop_t = _stop_t + delta if braking else (0.0 if _stop < 0.05 else _stop_t)
+
+	var steep := 1.0 - smoothstep(0.75, 0.97, _up.y)
+	_duck = _ease(_duck, clampf(maxf(_crouch, steep * 0.6 + _speed_tuck), 0.0, 1.0) if grounded or state == MANUAL else 0.0, 9.0, delta)
+
+	# the jump take is laid over load, pop, flight and touchdown
+	var off := _event("skate_jump", ["takeoff", "pop", "jump"], 0.34)
+	var land := _event("skate_jump", ["land", "touchdown"], 0.74)
+	var apex := _event("skate_jump", ["apex", "peak"], (off + land) * 0.5 / _length("skate_jump"))
+	var want := 0.0
+	var at := _jump_t
+	if state == AIR:
+		if _air_clock <= delta * 1.5:
+			_takeoff_vy = clampf(velocity.y, 3.0, 12.0)
+		want = 1.0
+		var k := clampf(velocity.y / _takeoff_vy, -1.0, 1.0)
+		at = lerpf(off, apex, 1.0 - k) if k > 0.0 else lerpf(apex, land, -k)
+	elif grounded and _land_t < 0.45:
+		want = 1.0 - smoothstep(0.25, 0.45, _land_t)
+		at = lerpf(land, _length("skate_jump"), _land_t / 0.45)
+	elif grounded and _crouch > 0.05:
+		want = smoothstep(0.05, 0.5, _crouch) * 0.75
+		at = off * clampf(_crouch, 0.0, 1.0)
+	_jump = _ease(_jump, want, 14.0, delta)
+	_jump_t = at
+
+	if _idle < 0.02:
+		_idle_clock = 0.0
+	elif _idle_clock == 0.0:
+		var pool: PackedStringArray = []
+		for id: String in ["idle_a", "idle_b", "idle_c", "idle_d"]:
+			if not _clip(id).is_empty():
+				pool.append(id)
+		if not pool.is_empty():
+			_idle_id = pool[_rng.randi() % pool.size()]
+	if _idle >= 0.02:
+		_idle_clock += delta
+
+	var attacking := _num("attacking_t", 0.0) > 0.001
+	if attacking and not _was_attacking:
+		var moves: PackedStringArray = []
+		for id: String in ["punch_a", "punch_b", "punch_c", "combo_a"]:
+			if not _clip(id).is_empty():
+				moves.append(id)
+		_punch_id = moves[_rng.randi() % moves.size()] if not moves.is_empty() else ""
+	_was_attacking = attacking
+
+
+## Blend the capture layers into `_base` (parent-relative) for this frame.
+func _build_base() -> void:
+	# mirroring the whole set keeps the lead foot, the push leg and the look over the shoulder right
+	var flip := "_m" if _side != _capture_side else ""
+	_base_hips = _sample("skate_ride" + flip, _ride_t, _base)
+	var lean := _lean * (1.0 - _air)
+	# a mirrored "lean left" is a lean to the right
+	_mix("skate_lean_" + ("r" if flip != "" else "l") + flip, _ride_t, smoothstep(0.05, 0.8, -lean))
+	_mix("skate_lean_" + ("l" if flip != "" else "r") + flip, _ride_t, smoothstep(0.05, 0.8, lean))
+	# the straight-line ride take is a third of a second long: drift through the real leans and a
+	# little of the duck so no two stretches of road look alike
+	_mix("skate_lean_l" + flip, _ride_t * 0.7, maxf(_n(31.0, 0.23), 0.0) * 0.55)
+	_mix("skate_lean_r" + flip, _ride_t * 0.6 + 0.4, maxf(_n(32.0, 0.19), 0.0) * 0.55)
+	_mix("skate_duck" + flip, 0.2 + _n(33.0, 0.3) * 0.15, maxf(_n(34.0, 0.27), 0.0) * 0.4)
+	_mix("skate_duck" + flip, _ride_t, _duck * 0.9)
+	# line the take's foot plant up with the moment the IK foot touches down
+	_mix("skate_push" + flip, _event("skate_push", ["plant_l", "plant_r", "plant"], 0.2) + (_push_p - 0.2) * _length("skate_push"), _push)
+	_mix("skate_start" + flip, _start_t, _window(_start_t, 0.0, 0.15, 0.8, 1.2) * _push)
+	_mix("skate_stop" + flip, _stop_t, _stop)
+	_mix("skate_jump" + flip, _jump_t, _jump)
+	_mix(_idle_id, _idle_clock, _idle)
+
+
+## Put the captured base on the (cleared) hero, easing across sudden changes of source.
+func _apply_base(delta: float, changed: bool) -> void:
+	_build_base()
+	if changed:
+		_iner_t = 0.0
+		for i in 17:
+			_offset[i] = (_shown[i] * _base[i].inverse()).normalized()
+	_iner_t += delta
+	var carry := 1.0 - smoothstep(0.0, 0.28, _iner_t)
+	for i in 17:
+		var q := _base[i]
+		if i == 3 or i == 4:
+			# aiming the head is the gaze code's job: keep only what the take's head does around it
+			q = q.slerp((q * _ride_mean[i].inverse()).normalized(), 1.0 - _idle)
+		if carry > 0.001:
+			q = (Quaternion().slerp(_offset[i], carry) * q).normalized()
+		_shown[i] = q
+		_put(i, q)
+
+
+## Trick poses replace the base; the captured breathing and wobble ride on top of them.
+func _apply_micro(weight: float) -> void:
+	if weight < 0.01:
+		return
+	var id := "skate_ride"
+	_sample(id, _ride_t, _layer)
+	for i in 17:
+		if i < 8 or (i >= 11 and i < 14):
+			var micro := (_layer[i] * _ride_mean[i].inverse()).normalized()
+			_put(i, Quaternion().slerp(micro, minf(weight * 1.3, 1.3)))
+
+
+## The chrome (left) arm throws a captured punch while the legs keep riding.
+func _apply_punch(attack: float) -> bool:
+	if _punch_id == "" or _clip(_punch_id).is_empty():
+		return false
+	var key := "__arm_" + _punch_id
+	if not _clips.has(key):
+		var travel := [0.0, 0.0]
+		var length := _length(_punch_id)
+		_sample(_punch_id, 0.0, _layer)
+		var first: Array[Quaternion] = [_layer[5] * _layer[6], _layer[11] * _layer[12]]
+		for n in range(1, 16):
+			_sample(_punch_id, length * n / 16.0, _layer)
+			travel[0] += first[0].angle_to(_layer[5] * _layer[6])
+			travel[1] += first[1].angle_to(_layer[11] * _layer[12])
+		_clips[key] = {"mirror": travel[1] > travel[0]}
+	var id := _punch_id + "_m" if _clips[key].mirror and not _clip(_punch_id + "_m").is_empty() else _punch_id
+	var hit := _event(_punch_id, ["hit", "impact"], 0.5)
+	_sample(id, hit + (attack - 0.5) * 0.8, _layer)
+	var weight := _window(attack, 0.0, 0.18, 0.78, 1.0)
+	var reach := _window(attack, 0.2, 0.45, 0.65, 0.95)
+	for i: int in [1, 2, 5, 6, 7]:
+		var share := weight if i >= 5 else weight * 0.7
+		var now := hero_target(i)
+		_put(i, (Quaternion().slerp(_layer[i] * now.inverse(), share)).normalized())
+	# wind the shoulders back, then throw them down the travel line so the hit reads from behind
+	var twist := (20.0 * reach - 24.0 * _window(attack, 0.0, 0.15, 0.2, 0.4)) * _side
+	hero.add_rotation(1, Vector3(-6.0 * reach, twist * 0.5, 0))
+	hero.add_rotation(2, Vector3(-6.0 * reach, twist * 0.5, 0))
+	_arm(true, 12.0 * reach, 14.0 * reach, 46.0 * reach, -20.0 * reach)
+	return true
+
+
+## What this frame has asked of a bone so far (base only; used to steer overlays toward a capture).
+func hero_target(bone: int) -> Quaternion:
+	return _shown[bone]
 
 
 ## Distance between where a foot should be and where IK put it (metres).
@@ -298,6 +589,8 @@ func step(delta: float) -> void:
 		_bob_vel += (-170.0 * _bob - 8.0 * _bob_vel) * h
 		_bob = clampf(_bob + _bob_vel * h, -0.42, 0.14)
 	_events(state, speed, velocity, delta)
+	if _captured:
+		_drive_captures(state, speed, velocity, delta)
 
 	# --- board
 	var flip_kind := _str("flip_kind")
@@ -589,11 +882,17 @@ func _align(state: int, velocity: Vector3, delta: float) -> void:
 
 
 func _update_bail(state: int, velocity: Vector3, delta: float) -> void:
+	_remount_t += delta
 	if state != BAIL:
+		if _bail_t > 0.0:
+			_remount_t = 0.0
 		_bail = maxf(0.0, _ease(_bail, 0.0, 9.0, delta) - delta * 0.2)
 		_bail_t = 0.0
 		return
 	if _bail_t == 0.0:
+		var way: String = ["back", "front", "side"][_rng.randi() % 3]
+		_fall_id = "fall_" + way
+		_getup_id = "getup_front" if way == "front" else "getup_back"
 		_board_fly = board.transform
 		_board_vel = Vector3(randf_range(-1.6, 1.6), 3.4, -1.0 - minf(velocity.length(), 10.0) * 0.12)
 		_board_spin = Vector3(randf_range(5.0, 11.0), randf_range(-8.0, 8.0), randf_range(-9.0, 9.0))
@@ -624,6 +923,7 @@ func _arm(left: bool, flex: float, yaw: float, lift: float, bend: float = 0.0) -
 
 
 func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free: float, pop: float, flip_t: float) -> void:
+	var cap := 1.0 if _captured else 0.0
 	var velocity_now := _vec("velocity", Vector3.ZERO)
 	var speed_now := _num("speed", 0.0)
 	var poses := _mirrored if s < 0.0 else _poses
@@ -635,11 +935,13 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var squash := clampf(-_bob / 0.22, 0.0, 1.0) * (1.0 - _air)
 	var rebound := clampf(_bob / 0.1, 0.0, 1.0) * (1.0 - _air)
 	var throw := _window(_pop_t, 0.0, 0.1, 0.22, 0.55) if _pop_t < 0.6 else 0.0
-	var wind := smoothstep(0.02, 0.3, _crouch) * (1.0 - _air)
+	var wind := smoothstep(0.02, 0.3, _crouch) * (1.0 - _air) * (1.0 - 0.6 * cap)
 	var grind_kind := _str("grind_kind") if state == GRIND else ""
 
 	# --- where the body stands
 	var open := lerpf(BODY_YAW, 62.0, _crouch)
+	if _captured:
+		open = lerpf(open, 14.0, _push) # pushing squares the hips to travel
 	open = lerpf(open, 30.0, _push)
 	open = lerpf(open, 46.0, _skitch)
 	open = lerpf(open, 46.0, _idle)
@@ -669,6 +971,9 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var life := (0.45 + clampf(speed_now / 11.0, 0.0, 1.0)) * (1.0 - _bail) * (1.0 - _grab * 0.7)
 	depth += (_n(1.0, 1.7) * 0.04 + sin(_time * 2.6) * 0.028) * life * (1.0 - _air) * (1.0 - _grind * 0.5) + _jolt * 0.035
 	depth += 0.028 * _flow * (1.0 - _idle)
+	if _captured:
+		# the take supplies the stance height; state extras sit on top of it, scaled down
+		depth = 0.09 + clampf(-_base_hips.y, 0.0, 0.42) * 0.9 + (depth - 0.13) * 0.6
 	depth = clampf(depth, 0.02, 0.63) * hero.height / 1.8
 	var breathe := sin(_time * 2.3) * 0.006 + sin(_time * 1.7) * 0.01 * _idle
 	var balancing := maxf(_grind, _manual)
@@ -687,19 +992,25 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		s * (-0.015 - 0.11 * depth) + _lean * (0.08 + 0.04 * _fast) + _balance * 0.1 * balancing + across * _grind,
 		-depth + breathe,
 		along + sin(_time * 0.62) * 0.08 * _idle)
-	shift += Vector3(_n(2.0, 0.9) * 0.045, 0.0, _n(3.0, 0.7) * 0.055) * life
+	shift += Vector3(_n(2.0, 0.9) * 0.045, 0.0, _n(3.0, 0.7) * 0.055) * life * (1.0 - cap)
 
 	# --- upper body
 	hero.clear_target()
-	hero.add_pose(Poses.IDLE, 1.0)
-	hero.add_pose(poses.ride, 1.0 - _idle * 0.9)
-	hero.add_pose(poses.push, _push)
-	hero.add_pose(poses.air, _air)
+	if _captured:
+		_apply_base(delta, state != _posed_state)
+	else:
+		hero.add_pose(Poses.IDLE, 1.0)
+		hero.add_pose(poses.ride, 1.0 - _idle * 0.9)
+		hero.add_pose(poses.push, _push)
+		hero.add_pose(poses.air, _air)
+	_posed_state = state
 	hero.add_pose(poses.grab, _grab)
 	hero.add_pose(poses.grind, _grind)
 	hero.add_pose(poses.manual, _manual)
 	hero.add_pose(poses.wallride, _wall)
 	hero.add_pose(poses.skitch, _skitch)
+	if _captured:
+		_apply_micro(maxf(_grab, maxf(_grind, maxf(_manual, maxf(_wall, _skitch)))))
 
 	# fold: crouch, speed tuck, landing squash; unfold on the pop and the rebound
 	var fold := 14.0 * _crouch + 4.0 * _fast * (1.0 - _idle) * (1.0 - _air) + 40.0 * squash - 14.0 * throw - 10.0 * rebound
@@ -707,7 +1018,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	hero.add_rotation(2, Vector3(-fold * 0.4, 0, 0))
 	hero.add_rotation(4, Vector3(fold * 0.6, 0, 0))
 
-	var sway := (sin(_time * 2.1) * 3.0 + sin(_time * 3.7) * 2.0) * (1.0 - _idle)
+	var sway := (sin(_time * 2.1) * 3.0 + sin(_time * 3.7) * 2.0) * (1.0 - _idle) * (1.0 - cap)
 	var wobble := _balance * 46.0 * balancing + sin(_time * 8.5) * 5.0 * _grind
 	_arm(true, 0, 0, sway + wobble - _bob * 90.0 * (1.0 - _air))
 	_arm(false, 0, 0, -sway - wobble - _bob * 90.0 * (1.0 - _air))
@@ -759,7 +1070,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	hero.add_rotation(2, Vector3(0, -turn_in * 0.6, 0))
 	# wind up against the coming spin while loading the pop
 	hero.add_rotation(2, Vector3(0, _raw_lean * wind * 34.0, 0))
-	var carve := _lean * s * (1.0 - _air)
+	var carve := _lean * s * (1.0 - _air) * (1.0 - 0.7 * cap)
 	var toeside := maxf(carve, 0.0)
 	var heel := maxf(-carve, 0.0)
 	hero.add_rotation(1, Vector3(4.0 * toeside + 17.0 * heel, 0, 0))
@@ -767,7 +1078,14 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	_arm(front_left, 46.0 * toeside + 62.0 * heel, 34.0 * toeside - 20.0 * heel, 72.0 * toeside + 30.0 * heel)
 	_arm(not front_left, 24.0 * toeside + 48.0 * heel, -46.0 * toeside, 42.0 * toeside + 34.0 * heel)
 
-	if _push > 0.01:
+	if _captured:
+		# the take's arms hang close; open them a little and let them float out of step
+		var loose := (1.0 - _idle) * (1.0 - _grab) * (1.0 - _grind) * (1.0 - _bail) * (0.4 + 0.6 * (1.0 - _air))
+		_arm(true, 8.0 + _n(35.0, 0.6) * 14.0, _n(36.0, 0.4) * 10.0, (17.0 + _n(37.0, 0.5) * 11.0) * loose, 6.0)
+		_arm(false, 2.0 + _n(38.0, 0.55) * 14.0, _n(39.0, 0.35) * 10.0, (13.0 + _n(40.0, 0.45) * 11.0) * loose, 4.0)
+		hero.add_rotation(1, Vector3(-4.0 + _n(41.0, 0.33) * 5.0, _n(42.0, 0.27) * 7.0, _n(43.0, 0.41) * 4.0) * loose)
+
+	if _push > 0.01 and not _captured:
 		# the arm opposite the driving leg swings through, big enough to read from behind
 		var swing := sin((_push_p - 0.2) * TAU) * _push
 		_arm(front_left, 70.0 * swing, 26.0 * s * swing, 30.0 * absf(swing), 25.0 * maxf(swing, 0.0))
@@ -775,15 +1093,15 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		hero.add_rotation(1, Vector3(-18.0 * sin(clampf(_push_p / 0.7, 0.0, 1.0) * PI) * _push, 0, 0))
 		hero.add_rotation(2, Vector3(0, 12.0 * swing * s, 0))
 
-	var held := (1.0 - _air) * (1.0 - _idle) * (1.0 - _push) * (1.0 - _speed_tuck) * (1.0 - _grab)
+	var held := (1.0 - _air) * (1.0 - _idle) * (1.0 - _push) * (1.0 - _speed_tuck) * (1.0 - _grab) * (1.0 - cap)
 	_arm(front_left, 0.0, 24.0 * s * held, 10.0 * held)
 	_arm(not front_left, 0.0, -24.0 * s * held, 10.0 * held)
 	hero.add_rotation(1, Vector3(-4.0 * _flow * (1.0 - _idle) * (1.0 - _air), 0, 0))
 	_arm(true, 0, 10.0 * s * _flow * held, 6.0 * _flow * held)
 	_arm(false, 0, -10.0 * s * _flow * held, 6.0 * _flow * held)
-	_life(life * (1.7 + 0.2 * _flow), speed_now)
-	_beats(styled * (1.0 - tall * 0.5) * (1.0 - vert) * (1.0 - acid), s, front_left)
-	_air_styles(style, styled, tall, falling, gap, vert, acid, s, front_left)
+	_life(life * (1.7 + 0.2 * _flow) * (1.0 - 0.5 * cap), speed_now)
+	_beats(styled * (1.0 - tall * 0.5) * (1.0 - vert) * (1.0 - acid) * (1.0 - 0.35 * cap), s, front_left)
+	_air_styles(style, styled * (1.0 - 0.45 * cap), tall, falling, gap, vert, acid, s, front_left)
 	_tricks_extra(front_left, s, balancing)
 
 	# spins: head first, then shoulders, the trailing arm whipping across the chest
@@ -832,7 +1150,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		hero.add_pose_bone(Humanoid.BONES[free_bone], want, _grab)
 		hero.add_pose_bone(Humanoid.BONES[free_bone + 1], Vector3(14, 0, 0), _grab)
 
-	if _idle > 0.01:
+	if _idle > 0.01 and not _captured:
 		# breathe, shift the weight, have a look around
 		var glance := sin(_time * 0.83) * 48.0 + sin(_time * 0.31 + 1.7) * 30.0
 		hero.add_rotation(1, Vector3(sin(_time * 1.7) * 2.0 * _idle, glance * 0.08 * _idle, sin(_time * 0.62) * 4.0 * _idle))
@@ -882,9 +1200,11 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 
 	var attack := _num("attacking_t", 0.0)
 	if attack > 0.001 and attack < 0.999:
-		hero.apply_track(Poses.ATTACK, attack)
-	hero.quickness = 3.0 if attack > 0.001 else (1.9 if _pop_t < 0.3 or wind > 0.5 else 1.35)
-	hero.damping = 0.55
+		if not (_captured and _apply_punch(attack)):
+			hero.apply_track(Poses.ATTACK, attack)
+	# captured motion carries its own follow-through: springs stay out of its way
+	hero.quickness = 3.0 if attack > 0.001 else (2.4 if _captured else (1.9 if _pop_t < 0.3 or wind > 0.5 else 1.35))
+	hero.damping = 0.85 if _captured else 0.55
 
 	# on a wall the board lies flat against it but the body still fights gravity: tip up about the board
 	if _wall > 0.01:
@@ -894,6 +1214,10 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 			var tip := Basis(axis.normalized(), Vector3.UP.angle_to(sky) * 0.55 * _wall)
 			var deck := Vector3(0, Board.DECK_Y, 0)
 			hero_tf = Transform3D(tip, deck - tip * deck) * hero_tf
+
+	if _captured:
+		var sway_at := _base_hips - _ride_hips
+		shift += hero_tf.basis * Vector3(clampf(sway_at.x, -0.12, 0.12), 0.0, clampf(sway_at.z, -0.12, 0.12)) * (1.0 - _idle)
 
 	var inv := hero_tf.affine_inverse()
 	hero.add_hips(inv.basis * shift)
@@ -944,6 +1268,11 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 			# the body turns over the board: feet come off, swing round and set back down
 			sole = board_tf.origin + body_turn * (sole - board_tf.origin) + Vector3.UP * varial_lift
 			foot_basis = body_turn * foot_basis
+		if _remount_t < 0.6 and _bail < 0.6:
+			# one foot, then the other, lifted from beside the deck onto the bolts
+			var k := smoothstep(0.0 if front else 0.22, 0.3 if front else 0.55, _remount_t)
+			var beside := Vector3(0.24 * s, 0.0, z * 1.2)
+			sole = beside.lerp(sole, k) + Vector3.UP * sin(k * PI) * 0.14
 		var ankle_off := Vector3.UP * hero.ankle_height() + Vector3.FORWARD * -0.055
 		var ankle := sole + foot_basis * ankle_off
 		var goal := inv * ankle
@@ -1005,7 +1334,11 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 				_hero_fly = _hero_fly.interpolate_with(kneel_tf, k2)
 				hero.add_pose(Poses.LIBRARY.kneel, k2 * (1.0 - smoothstep(0.7, 1.0, up_t)))
 				_board_fly = _board_fly.interpolate_with(Transform3D(Basis.IDENTITY, Vector3(0, 0, 0)), 1.0 - exp(-7.0 * delta))
-		hero_tf = hero_tf.interpolate_with(_hero_fly, _bail)
+		if _captured and state == BAIL and not _clip(_fall_id).is_empty():
+			hero_tf = hero_tf.interpolate_with(_hero_fly, _bail)
+			hero_tf = _captured_fall(hero_tf, yaw)
+		else:
+			hero_tf = hero_tf.interpolate_with(_hero_fly, _bail)
 
 	if varial != 0.0:
 		hero_tf = Transform3D(body_turn, Vector3.ZERO) * hero_tf
@@ -1156,6 +1489,33 @@ func _gesture_hands(s: float) -> void:
 		# up and off to the side: straight ahead would be hidden behind his own back
 		var at := shoulder + travel * Vector3(0.36 * s, 0.42 + 0.06 * sin(_gesture_t * 14.0), -0.3)
 		hero.set_ik(Humanoid.ARM_R, at, Vector3(1.0, -0.6, 0.3), w)
+
+
+## After the first roll: land in the captured fall, then push up with the captured get-up.
+func _captured_fall(tumbling: Transform3D, yaw: float) -> Transform3D:
+	var left := _num("bail_t", 0.0)
+	var rising := left > 0.001 and left < 0.55 and not _clip(_getup_id).is_empty()
+	var take := smoothstep(0.12, 0.34, _bail_t)
+	if take <= 0.01:
+		return tumbling
+	var id := _getup_id if rising else _fall_id
+	var time: float
+	if rising:
+		# skip the lie-still opening and finish on the feet as the skater gets control back
+		time = lerpf(0.22, 0.95, 1.0 - left / 0.55) * _length(id)
+	else:
+		# run the fall fast enough that it hits the ground while the tumble does
+		time = clampf((_bail_t - 0.12) * 1.7, 0.0, _length(id))
+	var hips := _sample(id, time, _layer)
+	for i in 17:
+		var q := hero_target(i).slerp(_layer[i], take)
+		_shown[i] = q
+		hero.add_pose_bone(Humanoid.BONES[i], Vector3.ZERO, take)
+		_put(i, q)
+	hero.add_pose_bone("_hips", hips, take)
+	for limb in 4:
+		hero.set_ik(limb, Vector3.ZERO, Vector3.FORWARD, 0.0)
+	return tumbling.interpolate_with(Transform3D(Basis(Vector3.UP, yaw), Vector3.ZERO), take)
 
 
 ## Back foot during a push: step down beside the toe edge, drive back along the ground, swing up.

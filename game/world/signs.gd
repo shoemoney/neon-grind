@@ -125,7 +125,10 @@ void fragment() {
 	ALBEDO = mix(col, vec3(0.02, 0.03, 0.05), cover * side);
 	ROUGHNESS = mix(rough, 0.08, cover * side);
 	METALLIC = metal;
-	vec3 e = tint * power * cover * (0.6 + 0.6 * f.y) * 1.25 * low;
+	vec2 wf = (f - win.xz) / max(win.yw - win.xz, vec2(0.01));
+	float bars = 1.0 - 0.75 * (1.0 - far) * max(step(abs(fract(wf.x * 3.0) - 0.5), 0.05), step(abs(wf.y - 0.7), 0.03));
+	float room_fade = mix(0.3 + 0.9 * smoothstep(0.0, 1.0, wf.y) * (0.6 + 0.4 * h(floor(vec2(wf.x * 3.0, id.y)) + id)), 0.8, far);
+	vec3 e = tint * power * cover * room_fade * bars * 0.95 * low;
 	if (style == 3) e += vec3(0.1, 0.5, 0.9) * step(0.985, fract(uv.x / (cell.x * 2.0) + seed)) * 0.6 * low;
 	EMISSION = e * side;
 }
@@ -148,7 +151,7 @@ void fragment() {
 	vec3 col = base * shade * (0.75 + 0.5 * smoothstep(20.0, 220.0, wp.y));
 	vec2 uv = vec2(dot(wp.xz, vec2(-wn.z, wn.x)), wp.y) / vec2(1.9, 3.4);
 	float lit = step(1.0 - COLOR.a * 0.3, h(floor(uv))) * step(0.3, fract(uv.x)) * step(0.45, fract(uv.y)) * step(abs(wn.y), 0.5);
-	col += mix(vec3(0.9, 0.6, 0.3), vec3(0.3, 0.6, 0.95), step(0.5, h(floor(uv / 9.0)))) * lit * 0.34;
+	col += mix(vec3(0.9, 0.6, 0.3), vec3(0.3, 0.6, 0.95), step(0.5, h(floor(uv / 9.0)))) * lit * 0.2 * (0.35 + 0.65 * fract(uv.y)) * (1.0 - 0.6 * step(abs(fract(uv.x * 2.0) - 0.5), 0.07));
 	col *= 1.0 - 0.3 * step(fract(uv.y / 4.0), 0.06) * step(abs(wn.y), 0.5);
 	vec3 haze = vec3(0.035, 0.022, 0.07);
 	ALBEDO = mix(col, haze, 0.18 + 0.3 * (1.0 - smoothstep(10.0, 90.0, wp.y)));
@@ -222,6 +225,140 @@ void vertex() {
 	tone = COLOR.rgb * (1.0 + COLOR.a * 1.8);
 }
 void fragment() { ALBEDO = tone; }
+"""
+
+const NOISE := """
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+"""
+
+## Every painted surface: panel tone, rain streaks, rust bloom, wet at street level.
+const SHADER_WALL := """
+shader_type spatial;
+varying vec3 wp;
+varying vec3 wn;
+%s
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+}
+void fragment() {
+	vec3 base = pow(COLOR.rgb, vec3(2.2));
+	float flat_ = step(0.7, abs(wn.y));
+	vec2 uv = mix(vec2(dot(wp.xz, vec2(-wn.z, wn.x)), wp.y), wp.xz, flat_);
+	float panel = h21(floor(uv / vec2(2.6, 3.3)) + floor(wp.xz / 17.0));
+	float grain = vnoise(uv * 5.0);
+	float streak = smoothstep(0.52, 0.85, vnoise(vec2(uv.x * 2.4, uv.y * 0.16))) * (1.0 - flat_);
+	float rust = smoothstep(0.66, 0.82, vnoise(uv * 0.23 + 7.0)) * vnoise(uv * 2.0);
+	vec3 col = base * (0.8 + panel * 0.42) * (0.9 + grain * 0.2);
+	col *= 1.0 - streak * 0.5;
+	col = mix(col, vec3(0.07, 0.025, 0.01), rust * 0.55);
+	col *= 1.0 - 0.28 * smoothstep(0.045, 0.0, abs(fract(uv.y / 3.3) - 0.02)) * (1.0 - flat_);
+	float wet = max(1.0 - smoothstep(0.3, 3.0, wp.y), flat_) * smoothstep(0.35, 0.75, vnoise(uv * 0.9));
+	ALBEDO = col * (1.0 - wet * 0.3);
+	ROUGHNESS = mix(0.78 - panel * 0.25, 0.14, wet);
+	METALLIC = 0.1;
+}
+"""
+
+## A window pane with a room behind it. COLOR rgb = lamp tint, a = how lit (0 = dark glass).
+const SHADER_PANE := """
+shader_type spatial;
+varying vec3 wp;
+varying flat vec3 axis_x;
+varying flat vec3 axis_y;
+varying flat vec3 axis_z;
+varying flat vec2 size;
+varying flat float seed;
+%s
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	size = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz));
+	axis_x = MODEL_MATRIX[0].xyz / size.x;
+	axis_y = MODEL_MATRIX[1].xyz / size.y;
+	axis_z = normalize(MODEL_MATRIX[2].xyz);
+	seed = h21(MODEL_MATRIX[3].xz * 0.37 + MODEL_MATRIX[3].y * 1.31);
+}
+void fragment() {
+	vec2 p = vec2(UV.x, 1.0 - UV.y) * size;
+	float px = max(fwidth(p.x), fwidth(p.y));
+	float detail = 1.0 - smoothstep(0.05, 0.22, px);
+	float edge = min(min(p.x, size.x - p.x), min(p.y, size.y - p.y));
+	float cols = max(1.0, floor(size.x / 0.95 + 0.5));
+	float cw = size.x / cols;
+	float mull = min(abs(fract(p.x / cw + 0.5) - 0.5) * cw, abs(p.y - size.y * 0.72));
+	float frame = max(1.0 - smoothstep(0.07, 0.07 + px, edge), (1.0 - smoothstep(0.028, 0.028 + px, mull)) * detail);
+
+	// the room, ray cast behind the glass
+	vec3 v = wp - CAMERA_POSITION_WORLD;
+	vec3 d = vec3(dot(v, axis_x), dot(v, axis_y), -dot(v, axis_z));
+	d = sign(d) * max(abs(d), vec3(1e-4));
+	vec3 room = vec3(size.x * 1.15, size.y * 1.1, 2.2 + seed * 1.8);
+	vec3 o = vec3(p + vec2(size.x * 0.075, size.y * 0.05), 0.0);
+	vec3 t = (vec3(d.x > 0.0 ? room.x : 0.0, d.y > 0.0 ? room.y : 0.0, room.z) - o) / d;
+	float k = min(t.x, min(t.y, t.z));
+	vec3 q = o + d * k;
+	float shade;
+	if (k == t.z) {
+		vec2 f = q.xy / room.xy;
+		shade = 0.5 + 0.35 * f.y;
+		shade *= 1.0 - 0.75 * step(abs(f.x - 0.18 - seed * 0.55), 0.14) * step(f.y, 0.3 + fract(seed * 7.0) * 0.25);
+		shade *= 1.0 - 0.5 * step(abs(f.x - 0.82 + seed * 0.4), 0.06) * step(f.y, 0.72);
+		shade += 0.45 * step(abs(f.x - fract(seed * 13.0)), 0.09) * step(abs(f.y - 0.66), 0.08);
+	} else if (k == t.y) {
+		shade = d.y > 0.0 ? 0.4 + 2.4 * step(abs(q.x / room.x - 0.5), 0.18) * step(abs(q.z / room.z - 0.45), 0.14) : 0.17;
+	} else {
+		shade = 0.36 * (1.0 - 0.5 * q.z / room.z);
+	}
+	shade = mix(0.5, shade, detail);
+
+	vec3 tint = pow(COLOR.rgb, vec3(2.2));
+	float lit = COLOR.a;
+	vec3 inside = tint * shade;
+	// curtains from the sides, or slatted blinds from the top
+	float u = p.x / size.x;
+	float h = p.y / size.y;
+	float kind = fract(seed * 5.3);
+	if (kind < 0.45) {
+		float open_ = 0.08 + 0.3 * fract(seed * 17.0);
+		float drape = max(step(u, open_), step(1.0 - open_ * fract(seed * 29.0 + 0.4) * 1.3, u));
+		float folds = 0.65 + 0.35 * sin(p.x * 34.0 + seed * 9.0) * detail;
+		vec3 cloth = mix(vec3(0.5, 0.12, 0.2), vec3(0.12, 0.3, 0.45), step(0.5, fract(seed * 3.7)));
+		cloth = mix(cloth, vec3(0.65, 0.55, 0.38), step(0.7, fract(seed * 11.0)));
+		inside = mix(inside, tint * cloth * folds * (0.45 + 0.3 * h), drape);
+	} else if (kind < 0.7) {
+		float drop = 1.0 - fract(seed * 23.0) * 0.8;
+		float slat = mix(0.55, 0.25 + 0.6 * smoothstep(0.2, 0.8, fract(p.y / 0.13)), detail);
+		inside = mix(inside, tint * slat * 0.6, step(drop, h));
+	}
+	vec3 glow = inside * lit * 1.15 * (0.55 + 0.45 * smoothstep(0.0, 1.0, h));
+	float sheen = smoothstep(0.75, 1.0, fract((p.x + p.y * 0.6) / 3.7 + seed));
+	vec3 glass = vec3(0.012, 0.018, 0.03);
+	ALBEDO = mix(glass + sheen * vec3(0.015, 0.025, 0.04), vec3(0.05, 0.052, 0.062), frame);
+	ROUGHNESS = mix(0.07, 0.55, frame);
+	METALLIC = mix(0.45, 0.3, frame);
+	float dim = step(lit, 0.01);
+	EMISSION = (glow + dim * vec3(0.004, 0.008, 0.018) * shade * (1.0 + sheen * 3.0)) * (1.0 - frame);
+}
+"""
+
+## Grime laid over a wall: streaks falling from a sill, rust, condensate. COLOR rgb = stain, a = strength.
+const SHADER_DRIP := """
+shader_type spatial;
+render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled;
+varying vec3 wp;
+%s
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float run = vnoise(vec2((wp.x + wp.z) * 9.0, floor(wp.y / 7.0)));
+	float fall = 1.0 - UV.y;
+	float a = smoothstep(0.35, 0.8, run) * smoothstep(1.0 - run, 1.0, fall + 0.15) * smoothstep(0.0, 0.2, UV.x) * smoothstep(1.0, 0.8, UV.x);
+	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * 0.35;
+	ALPHA = a * COLOR.a * (1.0 - smoothstep(30.0, 70.0, length(VERTEX)));
+}
 """
 
 const SHADER_GLOW := """
@@ -299,9 +436,9 @@ void fragment() {
 	vec3 haze = vec3(0.04, 0.1, 0.14);
 	haze = mix(haze, vec3(0.16, 0.035, 0.1), smoothstep(0.2, 0.8, dot(dir.xz, vec2(0.7, 0.7))));
 	haze = mix(haze, vec3(0.16, 0.09, 0.035), smoothstep(0.2, 0.8, dot(dir.xz, vec2(0.7, -0.7))));
-	vec3 base = mix(haze, vec3(0.025, 0.024, 0.04), up);
+	vec3 base = mix(haze * 0.14, vec3(0.002, 0.002, 0.006), up);
 	float crown = step(top - 0.006, up) * step(0.6, h(vec2(col, 9.0)));
-	ALBEDO = base + wc * lit * 0.38 + wc * crown * 1.0;
+	ALBEDO = (base + wc * lit * 0.11 + wc * crown * 0.4) * (1.0 - 0.45 * step(0.34, abs(fx)));
 }
 """
 
@@ -376,10 +513,18 @@ func remap(id: String) -> Array:
 			return ["vland", Color(Color(a[1]), float(a[2]) if a.size() > 2 else 0.0)]
 		"b":
 			return ["vbeam", Color(Color(a[1]), float(a[2]) / 4.0)]
+	if id == "metal_dark":
+		return ["vc", Color(0.14, 0.15, 0.18)]
+	if id == "concrete_dark":
+		return ["vc", Color(0.2, 0.205, 0.235)]
+	var neon_i := NEON_IDS.find(id)
+	if neon_i >= 0:
+		return ["vg", Color(NEONS[neon_i], 0.62)]
 	return [id, Color.WHITE]
 
+## Only the big solids cast shadows; everything else would be drawn again for each shadow split.
 func is_flat(id: String) -> bool:
-	return id.begins_with("neon") or id.begins_with("logo") or id.begins_with("p:") or id.begins_with("lcd:") or id.begins_with("decal:") or id in ["vland", "vbeam", "vlift", "vg", "vwin", "vpool", "vcone", "vbeacon", "vstream", "skyline"]
+	return not (id == "brick" or id.begins_with("facade") or id.begins_with("dim:") or id.begins_with("container"))
 
 ## ids: Look ids, "p:<ad>" poster, "logo:<energy>", "skyline" and the batches remap() produces.
 ## Callers may also pass "c:<hex>" matte, "g:<hex>:<energy>" glow, "win:<hex>", "pool:<hex>:<power>",
@@ -435,10 +580,7 @@ func material(id: String) -> Material:
 			lf.disable_fog = true
 			m = lf
 		"vc":
-			var v := _std(Color.WHITE, 0.7, 0.1)
-			v.vertex_color_use_as_albedo = true
-			v.vertex_color_is_srgb = true
-			m = v
+			m = _shaded(SHADER_WALL % NOISE, {})
 		"vg":
 			m = _shaded(SHADER_GLOW, {})
 		"logo":
@@ -479,16 +621,23 @@ func material(id: String) -> Material:
 func part_material(kind: String) -> Material:
 	var key := "part:" + kind
 	if not _mats.has(key):
-		if kind == "glow":
-			var g := _std(Color.WHITE)
-			g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			g.vertex_color_use_as_albedo = true
-			_mats[key] = g
-		else:
-			var m := _std(Color.WHITE, 0.18 if kind == "gloss" else 0.72, 0.75 if kind == "gloss" else 0.12)
-			m.vertex_color_use_as_albedo = true
-			m.vertex_color_is_srgb = true
-			_mats[key] = m
+		match kind:
+			"glow":
+				var g := _std(Color.WHITE)
+				g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				g.vertex_color_use_as_albedo = true
+				_mats[key] = g
+			"gloss":
+				var m := _std(Color.WHITE, 0.18, 0.75)
+				m.vertex_color_use_as_albedo = true
+				m.vertex_color_is_srgb = true
+				_mats[key] = m
+			"win":
+				_mats[key] = _shaded(SHADER_PANE % NOISE, {})
+			"drip":
+				_mats[key] = _shaded(SHADER_DRIP % NOISE, {})
+			_:
+				_mats[key] = material("vc")
 	return _mats[key]
 
 func spot_material(color: Color) -> ShaderMaterial:

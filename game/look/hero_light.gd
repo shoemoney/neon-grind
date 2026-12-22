@@ -12,7 +12,7 @@ var _scan := 0.0
 
 func _ready() -> void:
 	top_level = true
-	_key = _make(Color(1.0, 0.91, 0.82), 1.6, 6.0)
+	_key = _make(Color(1.0, 0.91, 0.82), 1.95, 6.0)
 	_bounce = _make(Color(1.0, 0.56, 0.3), 0.8, 3.5)
 	_rim = _make(Color(0.35, 0.72, 1.0), 2.0, 4.5)
 	_edge = ShaderMaterial.new()

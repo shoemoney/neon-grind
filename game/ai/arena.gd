@@ -1,6 +1,7 @@
 extends Node3D
-## The fight's own furniture: two hard-light kickers, two grind rails and a leash ring. All of it
-## is built when Voss arrives and taken away when he goes.
+## The fight's own furniture: two hard-light kickers, two grind rails, three power couplings, the
+## charge pillar, the banners of Voss's throne room and a leash ring. All of it is built when Voss
+## arrives and taken away when he goes.
 
 const U := preload("ai_util.gd")
 const LEASH := 16.5
@@ -9,8 +10,15 @@ const KICK_AT := 10.0
 var center := Vector3.ZERO
 var kickers: PackedVector3Array = []
 var rails: Array[Rail] = []
+var couplings: PackedVector3Array = [] ## where to grind to cut Voss's shield
+var coupling_dir: PackedVector3Array = [] ## the way the grindable runs there
+var live: Array[bool] = []
+var pillar: Node3D
 var _wall: Array[MeshInstance3D] = []
+var _nodes: Array[Node3D] = []
+var _tethers: Array[MeshInstance3D] = []
 var _hot := 0.0
+var _spin := 0.0
 
 
 func build(at: Vector3) -> void:
@@ -26,6 +34,8 @@ func build(at: Vector3) -> void:
 		ring.scale = Vector3.ONE
 		ring.global_position = center + Vector3.UP * h
 		_wall.append(ring)
+	_throne_room()
+	_couplings()
 
 
 ## A ramp that rises toward the middle, so riding in from the rim throws you at him.
@@ -70,6 +80,162 @@ func _rail(a: float) -> void:
 	rails.append(rail)
 	if G.city and G.city.has_method("add_rail"):
 		G.city.call("add_rail", rail)
+
+
+## One on each of the fight's rails, the third on the terrace's curved ledge when the city has it.
+func _couplings() -> void:
+	for r in rails:
+		couplings.append(r.sample(r.length * 0.5))
+		coupling_dir.append(r.tangent(r.length * 0.5))
+	var found: Dictionary = {}
+	if G.city and G.city.has_method("find_rail"):
+		for side: float in [1.0, -1.0]:
+			found = G.city.call("find_rail", center + Vector3(14.6 * side, 0.45, 0), Vector3.ZERO, 1.6)
+			if not found.is_empty():
+				break
+	if found.is_empty():
+		couplings.append(rails[0].sample(1.0))
+		coupling_dir.append(rails[0].tangent(1.0))
+	else:
+		var r: Rail = found.rail
+		var d: float = found.dist
+		couplings.append(found.point)
+		coupling_dir.append(r.tangent(d))
+	var core := U.sphere(0.34, 4)
+	for i in couplings.size():
+		var n := Node3D.new()
+		add_child(n)
+		n.global_position = couplings[i]
+		U.mesh_node(core, U.glow(U.GOLD, 1.5), n, Vector3(0, 1.15, 0)).scale.y = 1.7
+		U.mesh_node(U.box(Vector3(0.14, 1.0, 0.14)), U.glow(U.BLUE, 1.6), n, Vector3(0, 0.45, 0))
+		for k in 2:
+			var ring := U.ring(n, U.BLUE, 0.62 + k * 0.22, 0.05, 1.3)
+			ring.top_level = false
+			ring.scale = Vector3.ONE
+			ring.position.y = 1.15
+			ring.name = "ring%d" % k
+		# a column into the rain: findable from anywhere on the terrace
+		U.mesh_node(U.box(Vector3(0.22, 9.0, 0.22)), U.glow(Color(U.BLUE, 0.22), 1.2, true), n, Vector3(0, 5.6, 0))
+		var lamp := OmniLight3D.new()
+		lamp.light_color = U.BLUE
+		lamp.light_energy = 0.8
+		lamp.omni_range = 3.0
+		lamp.position.y = 1.3
+		n.add_child(lamp)
+		_nodes.append(n)
+		_tethers.append(U.beam(self, U.GOLD, 0.04, 0.9))
+		live.append(true)
+
+
+func left() -> int:
+	return live.count(true)
+
+
+func break_coupling(i: int) -> void:
+	if not live[i]:
+		return
+	live[i] = false
+	_nodes[i].visible = false
+	_tethers[i].visible = false
+	U.burst(couplings[i] + Vector3.UP * 1.1, "explosion")
+	U.sfx_at("couple_short", couplings[i], 3.0)
+	U.sfx_at("explosion", couplings[i], -4.0, 1.4)
+
+
+func drop_couplings() -> void:
+	for i in live.size():
+		live[i] = false
+		_nodes[i].visible = false
+		_tethers[i].visible = false
+
+
+## Spin the live couplings and run their power lines to Voss.
+func feed(to: Vector3, delta: float) -> void:
+	_spin += delta
+	for i in live.size():
+		if not live[i]:
+			continue
+		(_nodes[i].get_node("ring0") as Node3D).rotation = Vector3(_spin * 2.1, 0, _spin)
+		(_nodes[i].get_node("ring1") as Node3D).rotation = Vector3(0, _spin, _spin * 1.6)
+		U.aim_beam(_tethers[i], couplings[i] + Vector3.UP * 1.15, to)
+
+
+## Inlaid rings and a circle of low braziers: a throne room, without anything tall enough to hide him.
+func _throne_room() -> void:
+	for r: Array in [[6.0, U.GOLD], [13.4, U.CRIMSON]]:
+		var ring := U.ring(self, r[1], r[0], 0.07, 1.1)
+		ring.scale = Vector3(1, 0.1, 1)
+		ring.global_position = center + Vector3.UP * 0.04
+	var iron := StandardMaterial3D.new()
+	iron.albedo_color = Color("1a1014")
+	iron.metallic = 0.8
+	iron.roughness = 0.4
+	var bowl := CylinderMesh.new()
+	bowl.top_radius = 0.3
+	bowl.bottom_radius = 0.14
+	bowl.height = 0.55
+	bowl.radial_segments = 8
+	bowl.rings = 0
+	var flame := QuadMesh.new()
+	flame.size = Vector2(0.45, 0.85)
+	var fire := StandardMaterial3D.new()
+	fire.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	fire.billboard_mode = BaseMaterial3D.BILLBOARD_FIXED_Y
+	fire.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	fire.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	fire.albedo_texture = soft_dot()
+	fire.albedo_color = Color(1.0, 0.32, 0.06)
+	for i in 12:
+		var a := TAU * (i + 0.5) / 12.0
+		var at := center + Vector3(cos(a), 0, sin(a)) * (LEASH + 1.8)
+		U.mesh_node(bowl, iron, self, at + Vector3.UP * 0.28)
+		U.mesh_node(flame, fire, self, at + Vector3.UP * 0.85)
+
+
+static var _dot: GradientTexture2D
+
+
+## A round soft falloff, so flames are not squares.
+static func soft_dot() -> GradientTexture2D:
+	if _dot == null:
+		var g := Gradient.new()
+		g.set_color(0, Color.WHITE)
+		g.set_color(1, Color(1, 1, 1, 0))
+		_dot = GradientTexture2D.new()
+		_dot.gradient = g
+		_dot.fill = GradientTexture2D.FILL_RADIAL
+		_dot.fill_from = Vector2(0.5, 0.5)
+		_dot.fill_to = Vector2(0.5, 0.0)
+		_dot.width = 64
+		_dot.height = 64
+	return _dot
+
+
+## The thing he charges into: rises out of the floor at the end of the lane.
+func raise_pillar(at: Vector3) -> void:
+	sink_pillar()
+	pillar = Node3D.new()
+	add_child(pillar)
+	pillar.global_position = at + Vector3.DOWN * 3.6
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color("2c2c38")
+	stone.metallic = 0.5
+	stone.roughness = 0.35
+	U.mesh_node(U.box(Vector3(1.1, 3.4, 1.1)), stone, pillar, Vector3(0, 1.7, 0))
+	for y: float in [0.3, 3.45]:
+		U.mesh_node(U.box(Vector3(1.3, 0.14, 1.3)), U.glow(U.GOLD, 0.9), pillar, Vector3(0, y, 0))
+	pillar.create_tween().tween_property(pillar, "global_position", at, 0.35).set_trans(Tween.TRANS_BACK)
+	U.sfx_at("heat_up", at, 0.0, 0.7)
+
+
+func sink_pillar(wait: float = 0.0) -> void:
+	if pillar == null or not is_instance_valid(pillar):
+		return
+	var t := pillar.create_tween()
+	t.tween_interval(wait)
+	t.tween_property(pillar, "global_position", pillar.global_position + Vector3.DOWN * 3.8, 0.45)
+	t.tween_callback(pillar.queue_free)
+	pillar = null
 
 
 ## Bounce the skater back off the ring instead of letting the fight wander away.

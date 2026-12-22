@@ -31,6 +31,8 @@ const VIEWS := {
 	"shopclose": [Vector3(68.5, 1.7, -16.0), Vector3(74.0, 1.9, -26.0), 75.0],
 	"perimN": [Vector3(60.0, 4.0, -120.0), Vector3(80.0, 34.0, -200.0), 85.0],
 	"perimE": [Vector3(110.0, 4.0, 100.0), Vector3(200.0, 34.0, 80.0), 85.0],
+	"arenaN": [Vector3(98.0, 8.0, -128.0), Vector3(90.0, 26.0, -200.0), 80.0],
+	"arenaE": [Vector3(94.0, 8.0, -138.0), Vector3(200.0, 30.0, -130.0), 85.0],
 	"aerial": [Vector3(150.0, 120.0, 175.0), Vector3(-10.0, 0.0, -20.0), 65.0],
 }
 
@@ -66,6 +68,10 @@ func _run() -> void:
 	var names: PackedStringArray = OS.get_environment("VIEWS").split(",") if OS.has_environment("VIEWS") else PackedStringArray(VIEWS.keys())
 	for i in 50:
 		await process_frame
+	if OS.has_environment("SWEEP"):
+		await _sweep(cam)
+		quit()
+		return
 	for n in names:
 		var v: Array = VIEWS[n]
 		cam.fov = v[2]
@@ -85,6 +91,31 @@ func _run() -> void:
 			print(n, " measured fps=", snappedf(200.0e6 / (Time.get_ticks_usec() - t0), 0.1))
 		print(n, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " fps=", Engine.get_frames_per_second())
 	quit()
+
+## Draw-call sweep: worst of 8 headings from street spots. SWEEP=1, with NOPARKS=1 for the city alone.
+func _sweep(cam: Camera3D) -> void:
+	var worst := 0
+	var total := 0
+	var prims := 0
+	var at := ""
+	var spots: Array[Vector3] = [Vector3(0, 2, 38), Vector3(-125, -2, 60), Vector3(0, 2, -74), Vector3(17, 2, 116), Vector3(60, 9, 0), Vector3(-60, 2, 60), Vector3(100, 8, -100), Vector3(100, 2, 100), Vector3(-69, 2, 40), Vector3(69, 2, 14), Vector3(98, 8, -138), Vector3(52, 2, 40)]
+	cam.fov = 85.0
+	for p in spots:
+		var here := 0
+		for k in 8:
+			var a := TAU * k / 8.0
+			cam.look_at_from_position(p, p + Vector3(sin(a), 0.1, cos(a)))
+			for i in 3:
+				await process_frame
+			var d := RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+			prims = maxi(prims, RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME))
+			here = maxi(here, d)
+			total += d
+			if d > worst:
+				worst = d
+				at = "%s yaw %d" % [str(p), k * 45]
+		print("  spot ", p, " ", here)
+	print("SWEEP worst ", worst, " at ", at, " mean ", total / (spots.size() * 8), " prims ", prims)
 
 ## Used only while look.gd has no environment of its own.
 func _stand_in_env() -> void:

@@ -32,6 +32,10 @@ var _finish_ms := -100000
 var _manual_t := 0.0
 var _immune := 0.0
 var _was_down := false
+var chain := 0 ## takedowns in the current Rampage
+var _chain_ms := -10000
+var _ground_t := 0.0
+var _grounded := false
 var _hurt: Dictionary = {}
 
 
@@ -57,17 +61,14 @@ func _coin_visual() -> Node3D:
 	disc.radial_segments = 16
 	disc.rings = 0
 	U.mesh_node(disc, U.glow(U.GOLD, 0.9), coin).rotation.x = PI * 0.5
+	# a struck rim instead of lettering
+	var rim := TorusMesh.new()
+	rim.inner_radius = 0.055
+	rim.outer_radius = 0.075
+	rim.rings = 16
+	rim.ring_segments = 4
 	for side: float in [1.0, -1.0]:
-		var l := Label3D.new()
-		l.text = "$"
-		l.font_size = 64
-		l.pixel_size = 0.0032
-		l.modulate = Color(0.12, 0.06, 0.0)
-		l.outline_size = 0
-		l.double_sided = false
-		l.position.z = 0.017 * side
-		l.rotation.y = 0.0 if side > 0.0 else PI
-		coin.add_child(l)
+		U.mesh_node(rim, U.glow(Color("8a5a10"), 1.0), coin, Vector3(0, 0, 0.018 * side)).rotation.x = PI * 0.5
 	U.mesh_node(U.box(Vector3(0.025, 0.025, 0.9)), U.glow(Color(U.BLUE, 0.55), 1.2, true), root, Vector3(0, 0, 0.6))
 	return root
 
@@ -148,7 +149,7 @@ func do_bash() -> void:
 	var speed := Vector2(v.x, v.z).length()
 	var state := U.player_state()
 	var airborne := state == 1
-	U.sfx_at("bash", p)
+	U.sfx_at("whoosh", p)
 	var hit := 0
 	for a: Actor in _actors().duplicate():
 		if not a.alive or a is DroneT and not airborne and a.global_position.y - p.y > 1.6:
@@ -191,10 +192,15 @@ func do_bash() -> void:
 			if absf(local.x) < c.size.x * 0.5 + 1.0 and absf(local.z) < c.half_length() + 1.0 and local.y < c.size.y + 0.5:
 				c.take_hit(20.0, fwd * (9.0 + speed), "bash")
 				hit += 1
+	if hit > 0 and speed > 6.0 and state == 0 and "velocity" in _player:
+		# drive through them: the bodies give, the skater does not slow
+		var keep: Vector3 = _player.get("velocity")
+		if keep.length() < 16.0:
+			_player.set("velocity", keep + fwd * 1.2)
 	if hit > 0:
 		# board slap layered over the thud
-		U.sfx_at("land_hard", p, 2.0, 1.6)
-		U.sfx_at("hit", p, 0.0, 0.7)
+		# the deck on the ground, the chrome arm everywhere else
+		U.sfx_at("board_clang" if state == 0 else "punch_arm", p, 1.0)
 		Juice.hitstop(0.075)
 		Juice.shake(0.45)
 		Juice.kick_fov(3.0)
@@ -352,7 +358,9 @@ func _step_tracer(b: Dictionary, delta: float) -> void:
 		_end(b)
 
 
-func on_actor_down(a: Actor, _source: String) -> void:
+func on_actor_down(a: Actor, source: String) -> void:
+	if source != "despawn" and a.hostile:
+		_rampage()
 	if a.kind == "thug":
 		var witnesses := false
 		for o: Actor in _actors():
@@ -403,7 +411,40 @@ func hurt(damage: float, from: Vector3, kind: String = "heavy") -> bool:
 	return true
 
 
+## Takedowns within 4 s of each other without setting the wheels down stack a Rampage, x2 to x4.
+func _rampage() -> void:
+	var now := Time.get_ticks_msec()
+	chain = chain + 1 if now - _chain_ms <= 4000 and not _grounded and chain > 0 else 1
+	_chain_ms = now
+	_grounded = false
+	if chain >= 2:
+		var tier := mini(chain, 4)
+		U.trick("Rampage x%d" % tier, 500 * tier)
+		G.add_special(0.08 * tier)
+		U.sfx("rampage_%d" % tier)
+		Juice.kick_fov(2.0 * tier)
+
+
+## A blow met by the skater's own swing is turned aside.
+func try_parry(attacker: Node3D) -> bool:
+	if _player == null or attacker.global_position.distance_to(U.player_pos()) > 3.6:
+		return false
+	var swing: Variant = _player.get("attacking_t")
+	if not (swing is float and (swing as float) > 0.0):
+		return false
+	U.trick("Parry", 500)
+	G.add_special(0.08)
+	Juice.hitstop(0.07)
+	Juice.shake(0.3)
+	U.sfx_at("board_clang", attacker.global_position)
+	return true
+
+
 func _track_down(delta: float) -> void:
+	var state := U.player_state()
+	_ground_t = _ground_t + delta if state == 0 or state == 6 else 0.0
+	if _ground_t > 0.15:
+		_grounded = true
 	var down := is_down()
 	if _was_down and not down:
 		_immune = IMMUNE_AFTER_DOWN
@@ -445,6 +486,8 @@ func finisher(victim: Node3D) -> void:
 	if now - _finish_ms < 8000 or _player == null:
 		return
 	_finish_ms = now
+	U.sfx_at("ko", victim.global_position)
+	U.sting("ko")
 	slowmo(0.25, 0.7)
 	var rig := G.camera.get_parent() if G.camera else null
 	if rig == null or not rig.has_method("cinematic"):

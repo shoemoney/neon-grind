@@ -46,7 +46,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_moment, t_props, t_combo, t_overclock, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_highlight, t_moment, t_props, t_combo, t_overclock, t_fuzz]:
 		var before := fails
 		rig.set_process(false)
 		await test.call()
@@ -476,7 +476,7 @@ func t_spine_acid() -> void:
 	await physics_frame
 	await physics_frame
 	reset(Vector3(55, 2.0, 32.4), Vector3.FORWARD)
-	s.set("velocity", Vector3(0, 0, -3.2))
+	s.set("velocity", Vector3(0, 0, -2.7))
 	run(0.2, {"ollie": 1.0})
 	run(DT)
 	land()
@@ -778,6 +778,133 @@ func t_bails() -> void:
 
 func vel_x() -> float:
 	return (s.get("velocity") as Vector3).x
+
+
+func flat_angle(a: Vector3, b: Vector3) -> float:
+	return Vector2(a.x, a.z).angle_to(Vector2(b.x, b.z))
+
+
+func t_weight() -> void:
+	reset(Vector3(0, 0, 90))
+	run(2.0, {"fwd": 1.0})
+	var h: Vector3 = s.get("heading")
+	run(DT, {"fwd": 1.0, "right": 1.0})
+	check(absf(flat_angle(h, s.get("heading"))) > 0.001 and float(s.get("turn_input")) > 0.2, "the board answers on the first tick")
+	run(0.5, {"fwd": 1.0, "right": 1.0})
+	var lag := absf(flat_angle(s.get("velocity"), s.get("heading")))
+	var before: Vector3 = s.get("heading")
+	run(0.1, {"fwd": 1.0, "right": 1.0})
+	var rate := absf(flat_angle(before, s.get("heading"))) / 0.1
+	var late := lag / maxf(rate, 0.01)
+	check(late > 0.04 and late < 0.11, "velocity trails the board by 60-90 ms (%.0f ms)" % (late * 1000.0))
+	check(float(s.get("carve_g")) > 0.8, "carve load in g (%.2f)" % float(s.get("carve_g")))
+	# powerslide: board across the travel line, then recovers
+	var v0 := spd()
+	run(0.3, {"back": 1.0, "left": 1.0})
+	var slid := float(s.get("slide_angle"))
+	var nose := -s.global_basis.z
+	check(absf(slid) > 0.7 and absf(flat_angle(s.get("velocity"), nose)) > 0.6 and spd() < v0, "powerslide: board %.0f deg across the line" % rad_to_deg(slid))
+	run(0.5, {"fwd": 1.0})
+	check(absf(float(s.get("slide_angle"))) < 0.02, "slide recovers")
+	# a heavy landing swallows speed and hands it back
+	reset(Vector3(0, 0, 90))
+	s.call("launch", Vector3(0, 9, -9))
+	until(func() -> bool: return st() == GROUND, 3.0)
+	var dipped := spd()
+	check(float(s.get("land_impact")) > 0.5 and dipped < 8.5, "landing dips (%.2f m/s, impact %.2f)" % [dipped, s.get("land_impact")])
+	run(0.5)
+	check(spd() > 8.6, "and rebounds (%.2f)" % spd())
+	check(String(s.get("surface_kind")) == "concrete", "surface %s" % s.get("surface_kind"))
+	# pumping a transition gains real speed
+	var speeds: Array = []
+	for pump: bool in [false, true]:
+		reset(Vector3(Fixture.QP_X, 0, -15))
+		s.set("velocity", Vector3(0, 0, -7))
+		var top := [0.0, false]
+		input({"ollie": 1.0} if pump else {})
+		for i in int(2.5 / DT):
+			s.call("step", DT)
+			if pos().y > 0.6:
+				top[1] = true
+			top[0] = maxf(top[0], pos().y)
+			if top[1] and pos().y < 0.05:
+				break
+		speeds.append([spd(), top[0]])
+	check(float(speeds[1][0]) > float(speeds[0][0]) + 1.2, "pumping gains speed (%.1f -> %.1f out of the ramp)" % [speeds[0][0], speeds[1][0]])
+	# two frames of squash, then snap
+	reset(Vector3(0, 0, 90))
+	ollie(DT)
+	check(float(s.get("crouch")) == 1.0 and float(s.get("pop_squash")) == 1.0 and st() == AIR, "pop: airborne at once, squashed")
+	run(0.1)
+	check(float(s.get("crouch")) < 0.4, "then snaps (%.2f)" % float(s.get("crouch")))
+	check((s.get("look_target") as Vector3).z < pos().z - 2.0, "eyes down the line")
+
+
+func t_weight_air() -> void:
+	reset(Vector3(0, 0, 90))
+	s.call("launch", Vector3(0, 6, 0))
+	var apex_time := 0.0
+	var up_t := 0.0
+	var down_t := 0.0
+	input({})
+	for i in 200:
+		s.call("step", DT)
+		if st() != AIR:
+			break
+		var vy: float = (s.get("velocity") as Vector3).y
+		if absf(vy) < 1.0:
+			apex_time += DT
+		elif vy > 0.0:
+			up_t += DT
+		else:
+			down_t += DT
+	check(apex_time > 2.0 / 17.0 * 1.15, "hang at the top (%.3f s inside 1 m/s)" % apex_time)
+	check(down_t < up_t * 0.95, "falls faster than it rose (%.2f up, %.2f down)" % [up_t, down_t])
+	reset(Vector3(0, 0, 90))
+	s.call("launch", Vector3(0, 12, 0))
+	run(0.05)
+	run(DT, {"right": 1.0})
+	var first := absf(float(s.get("spin_deg")))
+	run(0.3, {"right": 1.0})
+	var held := absf(float(s.get("spin_deg")))
+	run(0.25)
+	var after := absf(float(s.get("spin_deg")))
+	check(first > 0.0, "spin starts on the first tick")
+	check(after - held > 25.0 and after - held < 60.0, "and carries on %.0f deg after release" % (after - held))
+
+
+func t_highlight() -> void:
+	var cam: Camera3D = rig.get("camera")
+	reset(Vector3(0, 0, 90))
+	rig.call("follow")
+	rig.set("_cut_cool", 0.0)
+	await _camera_run(0.3)
+	s.call("launch", Vector3(0, 12, -6))
+	await _camera_run(0.1)
+	tricks().call("add", "Test Big", 9000)
+	check(rig.call("highlight", s) == true, "8k combo: highlight cut")
+	await _camera_run(0.1)
+	var rel := cam.global_position - pos()
+	check(Vector2(rel.x, rel.z).length() < 3.4 and absf(rel.x) > 2.0 and cam.fov == 62.0, "hard cut to the side (%s)" % str(rel.snappedf(0.1)))
+	check(rig.call("highlight", s) == false, "not again within 20 s")
+	await _camera_run(0.8)
+	check(float(rig.get("_cut_t")) <= 0.0 and cam.fov != 62.0, "and straight back")
+	tricks().call("lose")
+	# grounded feet stay clear of the combo read-out at any speed
+	reset(Vector3(0, 0, 90))
+	rig.call("follow")
+	g.set("special", 1.0)
+	var lowest := [0.0]
+	input({"fwd": 1.0, "boost": 1.0})
+	s.set_physics_process(true)
+	for i in 480:
+		await physics_frame
+		rig.call("_process", DT)
+		if i > 30 and i % 10 == 0:
+			var h := cam.get_viewport().get_visible_rect().size.y
+			lowest[0] = maxf(lowest[0], cam.unproject_position(pos()).y / h)
+	s.set_physics_process(false)
+	check(float(lowest[0]) > 0.66 and float(lowest[0]) < 0.83, "rider on the lower third, above the combo text (feet %.2f)" % lowest[0])
 
 
 func t_combo() -> void:

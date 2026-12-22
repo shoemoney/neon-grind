@@ -1,7 +1,7 @@
 extends RefCounted
 ## Razorback-coloured effects: pooled one-shot particles, the alert glyph.
 
-const FONT := "res://assets/fonts/BlackOpsOne-Regular.ttf"
+const FONT := "res://assets/fonts/ChakraPetch-Bold.ttf"
 const PER_COLOR := 10
 
 static var _pools: Dictionary = {}
@@ -182,8 +182,8 @@ static func number(pos: Vector3, text: String, color: Color, size: float = 1.0) 
 		var l := glyph(host, "", color, 0.0)
 		l.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		l.no_depth_test = true
-		l.pixel_size = 0.0035
-		l.outline_size = 36
+		l.pixel_size = 0.0022
+		l.outline_size = 14
 		_nums.append(l)
 	_num_i = (_num_i + 1) % _nums.size()
 	var n: Label3D = _nums[_num_i]

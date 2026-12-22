@@ -83,6 +83,7 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_flash(n, Color(0.6, 1.0, 0.65), 0.7, 3.0, 0.25)
 		"explosion":
 			life = 3.5
+			Look.impact(1.0)
 			_fire(n, 22, 0.75, 4.0, 1.9, 1.0, Color(0.05, 0.035, 0.04, 1.0), 0.7, 3.0)
 			_fire(n, 20, 2.6, 2.6, 2.6, 0.0, Color(0.035, 0.035, 0.05, 0.85), 1.0, 1.2)
 			_streaks(n, 90, 1.0, Color(1.0, 0.65, 0.2, 1.0), 14.0, 180.0, 0.035, 0.45, 5.0)
@@ -90,6 +91,7 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_ring(n, Color(1.0, 0.7, 0.4, 1.0), 12.0, 0.35)
 			_flash(n, Color(1.0, 0.55, 0.2), 10.0, 18.0, 0.7)
 		"hit":
+			Look.impact(0.75)
 			_star(n, 2.2, 0.09)
 			_streaks(n, 9, 0.16, Color(1.0, 0.97, 0.9, 1.0), 11.0, 180.0, 0.03, 0.55, 2.5)
 			_streaks(n, 10, 0.35, Color(1.0, 0.7, 0.3, 1.0), 5.0, 120.0, 0.012, 0.09, 3.0)
@@ -189,7 +191,7 @@ static func _puffs(n: Node3D, amount: int, life: float, color: Color, speed: flo
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
-	q.material = _shader("fire", {"noise_tex": Look.texture("noise.png"), "fire": 0.0, "softness": 0.9})
+	q.material = _shader("puff", {"noise_tex": Look.texture("noise.png")})
 	_one_shot(n, pm, q, amount, life)
 
 static func _streaks(n: Node3D, amount: int, life: float, color: Color, speed: float, spread: float, width: float, length: float, energy: float) -> void:

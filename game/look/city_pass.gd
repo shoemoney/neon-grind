@@ -4,10 +4,13 @@ extends RefCounted
 
 const MAX_SHAFTS := 18
 const EMISSION_CAP := 1.3
+const SPILL_LIGHTS := 56 ## coloured fill lights placed where the neon is densest
+const CELL := 7.0
 
 static func run(city: Node) -> void:
 	var seen: Dictionary = {}
 	var boards: Array[Dictionary] = []
+	var cells: Dictionary = {} # grid cell -> [summed position, summed colour, lit area]
 	for node: Node in city.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
 		if mi.mesh == null:
@@ -26,7 +29,16 @@ static func run(city: Node) -> void:
 					std.emission_energy_multiplier = EMISSION_CAP
 			var sm := m as ShaderMaterial
 			if sm and sm.shader and sm.shader.resource_path.ends_with("poster.gdshader"):
+				var before := boards.size()
 				_panels(mi, i, sm, boards)
+				var shade := _average(sm.get_shader_parameter("tex") as Texture2D)
+				for b in range(before, boards.size()):
+					var board := boards[b]
+					_add(cells, (board.centre as Vector3) + (board.normal as Vector3) * 0.8, shade, float(board.area) * 0.35)
+			elif sm and sm.shader and sm.shader.resource_path.ends_with("neon.gdshader"):
+				var hue: Variant = sm.get_shader_parameter("color") # null when left at the shader default
+				_neon(mi, i, hue if hue is Color else Color("19b5ff"), cells)
+	_spill(city, cells)
 	# lamps light the floor; their mirror image must not outshine the rider
 	for node: Node in city.find_children("*", "Light3D", true, false):
 		(node as Light3D).light_specular = minf((node as Light3D).light_specular, 0.15)
@@ -81,3 +93,65 @@ static func _panels(mi: MeshInstance3D, surface: int, _mat: ShaderMaterial, boar
 		if n.length() < 0.5:
 			continue
 		boards.append({"centre": (lo + hi) * 0.5, "bottom": lo.y, "width": width, "normal": n.normalized(), "area": width * size.y})
+
+static func _add(cells: Dictionary, at: Vector3, color: Color, area: float) -> void:
+	if at.y > 12.0 or area <= 0.0:
+		return
+	var key := Vector3i((at / CELL).floor())
+	if not cells.has(key):
+		cells[key] = [Vector3.ZERO, Vector3.ZERO, 0.0]
+	var c: Array = cells[key]
+	c[0] += at * area
+	c[1] += Vector3(color.r, color.g, color.b) * area
+	c[2] += area
+
+## Neon tubes are too thin for the global illumination voxels, so their glow is sampled by triangle area.
+static func _neon(mi: MeshInstance3D, surface: int, color: Color, cells: Dictionary) -> void:
+	var arrays := mi.mesh.surface_get_arrays(surface)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var index: Variant = arrays[Mesh.ARRAY_INDEX]
+	var order: PackedInt32Array = index if index != null else PackedInt32Array()
+	var count := order.size() if not order.is_empty() else verts.size()
+	var xf := mi.global_transform
+	for base in range(0, count - 2, 3):
+		var a := xf * verts[order[base] if not order.is_empty() else base]
+		var b := xf * verts[order[base + 1] if not order.is_empty() else base + 1]
+		var c := xf * verts[order[base + 2] if not order.is_empty() else base + 2]
+		_add(cells, (a + b + c) / 3.0, color, (b - a).cross(c - a).length() * 0.5)
+
+static func _average(tex: Texture2D) -> Color:
+	if tex == null:
+		return Color(0.4, 0.6, 1.0)
+	var img := tex.get_image()
+	if img.is_compressed():
+		img.decompress()
+	img.resize(8, 8, Image.INTERPOLATE_BILINEAR)
+	var sum := Color(0, 0, 0)
+	for y in 8:
+		for x in 8:
+			sum += img.get_pixel(x, y)
+	sum /= 64.0
+	# push towards a clean hue: an average of a busy poster is mud
+	sum.s = minf(1.0, sum.s * 1.6)
+	sum.v = 1.0
+	return sum
+
+static func _spill(city: Node, cells: Dictionary) -> void:
+	var list: Array = cells.values()
+	list.sort_custom(func(a: Array, b: Array) -> bool: return float(a[2]) > float(b[2]))
+	for i in mini(SPILL_LIGHTS, list.size()):
+		var c: Array = list[i]
+		var area: float = c[2]
+		var tint: Vector3 = (c[1] as Vector3) / area
+		var l := OmniLight3D.new()
+		l.position = (c[0] as Vector3) / area
+		l.light_color = Color(tint.x, tint.y, tint.z)
+		l.light_energy = clampf(0.7 + area * 0.25, 0.8, 2.2)
+		l.omni_range = 9.5
+		l.omni_attenuation = 1.1
+		l.light_specular = 0.12
+		l.light_volumetric_fog_energy = 0.4
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = 45.0
+		l.distance_fade_length = 18.0
+		city.add_child(l)

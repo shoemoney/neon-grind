@@ -212,6 +212,8 @@ func _process(_delta: float) -> void:
 	elif skater.push_phase < _last_push - 0.5:
 		Sfx.play("push", -8.0)
 	_last_push = skater.push_phase
+	var fighting := G.state != "play" or G.heat >= 3.0 or (combat != null and not combat.threats.is_empty())
+	Sfx.set_intensity(1.0 if fighting else 0.35 + 0.15 * G.heat + skater.speed / 30.0)
 	look.set_speed(clampf((skater.speed - 9.0) / 9.0, 0.0, 1.0) if G.state == "play" else 0.0)
 
 func _notification(what: int) -> void:

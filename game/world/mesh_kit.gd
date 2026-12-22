@@ -3,7 +3,7 @@ extends RefCounted
 ## Batching mesh builder: everything added is merged into one ArrayMesh surface per material per chunk.
 ## Triangles are wound from the wanted normal, so callers never think about winding.
 
-const CHUNK := 100.0
+const CHUNK := 125.0
 
 class Batch:
 	var v := PackedVector3Array()

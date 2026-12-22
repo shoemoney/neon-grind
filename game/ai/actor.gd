@@ -14,6 +14,7 @@ var alive := true
 var hostile := false
 var crowd: Node3D
 var vis: Node3D
+var model := "" ## which body to wear; defaults to the kind
 var height := 1.8
 var radius := 0.35
 var think_accum := 0.0
@@ -67,7 +68,7 @@ func lod() -> void:
 
 
 func make_visual() -> Node3D:
-	return U.humanoid(kind)
+	return U.humanoid(model if model != "" else kind)
 
 
 func aim_point() -> Vector3:
@@ -77,6 +78,17 @@ func aim_point() -> Vector3:
 func anim(action: String) -> void:
 	if vis and vis.has_method("play_action"):
 		vis.call("play_action", action)
+
+
+## Ask for a motion-capture clip by id, with the procedural action for a Humanoid that cannot play
+## one by id (it maps actions to clips itself). True when the clip id was used.
+func act(clip: String, fallback: String) -> bool:
+	if vis and vis.has_method("play_clip") and ResourceLoader.exists("res://player/mocap.gd") and load("res://player/mocap.gd").call("has", clip):
+		vis.call("play_clip", clip)
+		return true
+	if fallback != "":
+		anim(fallback)
+	return false
 
 
 ## Stand up again after a fall.
@@ -109,7 +121,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
 	hp -= damage
-	U.sfx_at("coin_hit" if source == "coin" else "hit", global_position)
+	U.sfx_at("coin_hit" if source == "coin" else ("punch_heavy" if damage >= 40.0 else "punch_light"), global_position)
 	var at := aim_point() - impulse.normalized() * radius
 	Fx.impact(at, impulse, hit_color(), 1.0 if source == "bash" or source == "pin" else 0.55)
 	Fx.number(aim_point() + Vector3.UP * 0.7, str(roundi(minf(damage, hp + damage))), Color.WHITE if source != "coin" else U.GOLD, 0.8)
@@ -123,7 +135,6 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		anim(reaction(impulse))
 
 
-## Knocked out: three frames of squash, then a tumbling arc that bounces off walls and bowls mates over.
 ## Which flinch fits the blow: struck from the left, the right, behind or in front.
 func reaction(impulse: Vector3) -> String:
 	var local := global_basis.inverse() * impulse.normalized()
@@ -139,6 +150,7 @@ func hit_color() -> Color:
 	return c if c is Color else U.AMBER
 
 
+## Knocked out: a beat of reeling, then a tumbling arc that bounces off walls and bowls mates over.
 func die(impulse: Vector3, source: String) -> void:
 	alive = false
 	hp = 0.0
@@ -156,7 +168,7 @@ func die(impulse: Vector3, source: String) -> void:
 	_axis = Vector3.UP.cross(local).normalized() if local.length_squared() > 0.1 else Vector3.RIGHT
 	_axis = _axis.rotated(Vector3.UP, randf_range(-0.6, 0.6))
 	_twist = randf_range(-5.0, 5.0)
-	_down_pose = ["fall", "fall", "dive"][randi() % 3]
+	_down_pose = "fall"
 	rotation.y += [0.0, PI * 0.5, -PI * 0.5, PI][randi() % 4]
 	if vis.has_method("play_action"):
 		vis.set("update_rate", 1)
@@ -192,9 +204,16 @@ func _fly(delta: float) -> void:
 		move_and_slide()
 		if is_on_wall():
 			var n := get_wall_normal()
+			var force := Vector2(knock.x, knock.z).length()
 			knock = knock.bounce(n) * 0.55
-			Fx.pop(global_position + Vector3.UP - n * 0.3, U.MAGENTA)
-			U.sfx_at("land_hard", global_position, -4.0)
+			# the second hit: they slam into the wall or container
+			if force > 4.0:
+				var at := global_position + Vector3.UP * 1.1 - n * 0.3
+				Fx.impact(at, n, hit_color(), clampf(force / 12.0, 0.5, 1.1))
+				# the yard's walls are shipping containers
+				var steel: bool = G.city != null and G.city.has_method("district_at") and G.city.call("district_at", global_position) == "Razorback Yard"
+				U.sfx_at("body_container" if steel else "body_wall", global_position, 2.0)
+				Juice.shake(0.2)
 		if crowd and Vector2(knock.x, knock.z).length() > 4.0:
 			crowd.call("bowl", self, knock)
 		_tumble += _spin * delta
@@ -218,10 +237,6 @@ func _fly(delta: float) -> void:
 	var turn := Basis(Vector3.UP, _yaw) * Basis(_axis, _tumble)
 	vis.basis = turn.scaled_local(Vector3.ONE * vis.scale.y)
 	vis.position = c - turn * c
-	if _landed and _down_pose == "dive" and vis.has_method("current_action") and vis.call("current_action") == "getup":
-		vis.set("downed", true)
-		vis.set("_action", "")
-		anim("fall")
 	if dead_t > 2.2:
 		_set_fade(clampf(dead_t - 2.2, 0.0, 1.0))
 	if dead_t > 3.2:
@@ -281,6 +296,6 @@ func _process(_delta: float) -> void:
 		return
 	var near := Vector3(rel.x, rel.y - clampf(rel.y, 0.0, height), rel.z).length() - radius
 	var fade := clampf((1.6 - near) / 0.6, 0.0, 1.0)
-	if kind != "boss" and is_instance_valid(G.player) and near < at.distance_to(U.player_pos()) - 1.2 and camera_steer() != Vector3.ZERO:
+	if alive and kind != "boss" and is_instance_valid(G.player) and near < at.distance_to(U.player_pos()) - 1.2 and camera_steer() != Vector3.ZERO:
 		fade = maxf(fade, 0.7)
 	_set_fade(fade)

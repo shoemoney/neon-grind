@@ -165,6 +165,18 @@ func step(delta: float) -> void:
 			mode = WALK
 
 
+## Something violent nearby: get out of there.
+func flee(from: Vector3) -> void:
+	if mode == DIVE or not alive:
+		return
+	var away := global_position - from
+	away.y = 0.0
+	mode = DIVE
+	mode_t = 0.0
+	dive_vel = away.normalized() * 4.5
+	anim("dodge")
+
+
 ## Actually hit: goes over, rolls and gets back up.
 func _bumped() -> void:
 	if _knocked:
@@ -175,7 +187,8 @@ func _bumped() -> void:
 	dive_vel = U.player_vel() * 0.5
 	dive_vel.y = 0.0
 	anim("dive")
-	U.sfx_at("hit", global_position, -8.0)
+	U.sfx_at("punch_light", global_position, -8.0)
+	U.react("boo", global_position)
 	if randf() < 0.2:
 		G.add_money(randi_range(2, 12))
 		U.burst(aim_point(), "cash")

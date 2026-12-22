@@ -5,7 +5,7 @@ Kenney CC0 samples are used as layers when the local library is present; without
 it every sound is still produced by synthesis. Loops are periodic by construction
 (circular FFT filtering, integer cycle counts, wrapped events), so they are seamless.
 """
-import io
+import os
 import subprocess
 import sys
 import wave
@@ -41,10 +41,19 @@ ONE_SHOTS = {
     "gunshot": ("big", 3), "laser": ("action", 3), "explosion": ("big", 3), "drone_down": ("impact", 2),
     "glass": ("impact", 3), "spray": ("action", 2), "pickup": ("ui", 1), "push": ("action", 4),
     "wallride": ("impact", 2), "heat_up": ("stinger", 1), "boost": ("impact", 2), "horn": ("stinger", 1),
+    "joint_click": ("action", 4), "whoosh": ("action", 4), "punch_light": ("impact", 5), "punch_heavy": ("big", 5),
+    "punch_arm": ("big", 3), "body_wall": ("big", 3), "body_container": ("big", 3), "ko": ("big", 3),
+    "shield_clang": ("impact", 3), "board_clang": ("impact", 3), "rampage_1": ("stinger", 1), "rampage_2": ("stinger", 1),
+    "rampage_3": ("stinger", 1), "rampage_4": ("big", 1), "couple_short": ("impact", 2), "gauntlet_slam": ("big", 2),
+    "crowd_gasp": ("action", 3), "crowd_cheer": ("stinger", 3), "crowd_whoa": ("action", 3), "crowd_boo": ("action", 2),
+    "thunder": ("impact", 3), "car_pass": ("action", 3), "sting_bank": ("stinger", 1), "sting_ko": ("big", 1),
+    "sting_win": ("stinger", 1),
 }
 LOOPS = {
     "roll_asphalt": "loop", "grind": "loop", "wind": "ambient", "boost_loop": "loop", "rain": "ambient",
     "city": "ambient", "siren": "ambient", "drone_hum": "loop", "spray_loop": "loop", "engine": "loop",
+    "roll_tile": "loop", "roll_concrete": "loop", "roll_wood": "loop", "roll_metal": "loop", "roll_wet": "loop",
+    "throne_loop": "loop",
 }
 
 rng = np.random.default_rng(0)
@@ -272,7 +281,7 @@ def s_bash(v):
 
 def s_hit(v):
     return mix((kimpact("impactPunch_medium", v), 0, 0.9), (thump(155, 62, 0.045), 0, 0.8),
-               (burst(0.08, 250, 2600, 0.018), 0, 0.6))
+               (burst(0.08, 250, 2600, 0.018), 0, 0.6), (crack(1.0), 0.003, 0.3), (cloth(0.12), 0.012, 0.3))
 
 
 def s_push(v):
@@ -577,7 +586,7 @@ def l_boost_loop():
 def l_rain():
     dur = 8.0
     n = secs(dur)
-    hiss = unit(band(noise(n), 900, 9000, 2)) * (1 + 0.12 * lfo(n, 0.7))
+    hiss = unit(band(noise(n), 900, 7000, 2)) * (1 + 0.12 * lfo(n, 0.7))
     wash = unit(band(noise(n), 180, 1200, 2))
     y = hiss * 0.34 + wash * 0.22
     scatter(y, 2600, lambda: modes([rng.uniform(1800, 7500)], [rng.uniform(0.001, 0.005)], [1.0], secs(0.02)), 0.55)
@@ -646,6 +655,419 @@ def l_engine():
     grit = unit(band(noise(n), 200, 2200, 2)) * (0.25 + pulse)
     half = np.sin(2 * np.pi * periodic(21, dur) * t)
     return unit(band(y, 30, 1800, 2)) * 0.8 + grit * 0.3 + half * 0.18
+
+
+# ---------------------------------------------------------------- combat
+
+def whoosh(dur, lo, hi):
+    n = secs(dur)
+    k = np.linspace(0, 1, n)
+    x = noise(n)
+    arc = np.sin(np.pi * k ** 0.7) ** 2
+    return (unit(band(x, lo, lo * 3, 2)) * (1 - k) + unit(band(x, hi / 3, hi, 2)) * k) * arc
+
+
+def cloth(dur=0.14):
+    n = secs(dur)
+    flutter = np.clip(1 + 1.4 * unit(band(noise(n), 25, 140, 2)), 0, None)
+    return unit(band(noise(n), 900, 6500, 2) * flutter) * env(n, 0.008, dur * 0.3)
+
+
+def crack(size=1.0):
+    """Knuckle on bone: a few very short dry snaps, a hair apart."""
+    parts = []
+    at = 0.0
+    for g in (1.0, 0.7, 0.45):
+        parts.append((burst(0.012, 1400 / size, 7500, 0.0018, 0.0001), at, g))
+        parts.append((modes([rng.uniform(750, 1100) / size, rng.uniform(1700, 2400) / size], [0.009, 0.005], [1, 0.6], secs(0.04)), at, g * 0.45))
+        at += rng.uniform(0.004, 0.011)
+    return mix(*parts)
+
+
+def s_whoosh(v):
+    return whoosh(0.2 + 0.03 * v, 250 + 60 * v, 3200 + 500 * v)
+
+
+def s_punch_light(v):
+    return mix((whoosh(0.08, 500, 3500), 0, 0.18), (kimpact("impactPunch_medium", v, 1.1 + 0.04 * v), 0.05, 0.8),
+               (thump(190 - 8 * v, 80, 0.028), 0.05, 0.8), (burst(0.05, 700, 4500, 0.01), 0.05, 0.55),
+               (crack(0.85), 0.051, 0.25), (cloth(0.1), 0.058, 0.25))
+
+
+def s_punch_heavy(v):
+    return mix((whoosh(0.14, 180, 2600), 0, 0.3), (kimpact("impactPunch_heavy", v, 0.88 + 0.03 * v), 0.1, 1.0),
+               (thump(135 - 7 * v, 40, 0.085), 0.1, 1.2), (burst(0.14, 120, 2200, 0.03), 0.1, 0.8),
+               (crack(1.1 + 0.08 * v), 0.104, 0.6), (kimpact("impactWood_heavy", v + 1, 0.9), 0.1, 0.25),
+               (cloth(0.22), 0.115, 0.35))
+
+
+def servo(dur, a, b):
+    n = secs(dur)
+    f = glide(a, b, n)
+    gears = 0.6 + 0.4 * np.sign(np.sin(2 * np.pi * 95 * tline(n)))
+    y = (tone(f, n) + 0.45 * np.sign(tone(f * 2.01, n)) + 0.25 * tone(f * 3.7, n)) * gears
+    return band(y, 300, 7000) * np.minimum(1.0, tline(n) / 0.01) * np.minimum(1.0, (dur - tline(n)) / 0.02) * 0.6
+
+
+def s_punch_arm(v):
+    return mix((servo(0.16, 320 + 40 * v, 1500 + 120 * v), 0, 0.45), (whoosh(0.13, 220, 3000), 0.02, 0.25),
+               (kimpact("impactPunch_heavy", v + 2, 0.9), 0.15, 0.9), (clank(0.55 + 0.05 * v, 0.45), 0.15, 0.5),
+               (kimpact("impactMetal_heavy", v, 0.8), 0.15, 0.5), (thump(120, 36, 0.1), 0.15, 1.2),
+               (crack(1.2), 0.153, 0.45), (servo(0.09, 900, 420), 0.24, 0.16))
+
+
+def s_body_wall(v):
+    parts = [(thump(100, 34, 0.12), 0, 1.3), (kimpact("impactSoft_heavy", v, 0.75), 0, 0.9),
+             (burst(0.2, 90, 1800, 0.045), 0, 0.9), (burst(0.06, 900, 5000, 0.012), 0.004, 0.6),
+             (crack(1.3), 0.012, 0.3), (cloth(0.3), 0.04, 0.3), (thump(85, 45, 0.05), 0.19 + 0.02 * v, 0.6)]
+    for _ in range(14):  # masonry grit
+        at = 0.02 + rng.exponential(0.09)
+        parts.append((burst(0.012, rng.uniform(1500, 4000), 9000, 0.0025), min(at, 0.55), 0.2 * np.exp(-at * 4)))
+    return mix(*parts)
+
+
+def s_body_container(v):
+    freqs = [f * (1 + 0.08 * v) for f in (68, 113, 171, 262, 391, 577, 840, 1310)]
+    boom = unit(modes(freqs, [0.7, 0.55, 0.48, 0.34, 0.26, 0.18, 0.12, 0.07], [1.0, 0.9, 0.8, 0.65, 0.5, 0.35, 0.25, 0.15], secs(1.6)))
+    return mix((boom, 0, 0.9), (kimpact("impactPlate_heavy", v, 0.6), 0, 0.9), (thump(95, 30, 0.15), 0, 1.1),
+               (kimpact("impactSoft_heavy", v, 0.8), 0, 0.6), (burst(0.08, 300, 5000, 0.015), 0, 0.7),
+               (boom[:secs(0.6)], 0.11, 0.18), (cloth(0.2), 0.06, 0.2))
+
+
+def sub_drop(dur, a, b):
+    n = secs(dur)
+    y = tone(glide(a, b, n, 0.5), n)
+    return np.tanh(y * 2.0) * np.minimum(1.0, tline(n) / 0.006) * np.minimum(1.0, (dur - tline(n)) / (dur * 0.6))
+
+
+def s_ko(v):
+    return mix((kimpact("impactPunch_heavy", v, 0.8), 0, 1.0), (crack(1.4), 0, 0.7), (burst(0.1, 200, 4000, 0.02), 0, 0.8),
+               (sub_drop(0.85, 105 - 6 * v, 27), 0.01, 1.15), (kimpact("impactBell_heavy", v, 0.55), 0, 0.14),
+               (cloth(0.25), 0.05, 0.25), (thump(80, 36, 0.09), 0.34 + 0.03 * v, 0.55))
+
+
+def s_shield_clang(v):
+    n = secs(0.35)
+    zing = tone(glide(2900 + 250 * v, 1400, n), n) * (0.5 + 0.5 * np.sin(2 * np.pi * 70 * tline(n))) * env(n, 0.002, 0.09)
+    return mix((clank(1.45 + 0.09 * v, 0.85), 0, 0.85), (kimpact("impactPlate_medium", v, 1.2), 0, 0.6),
+               (burst(0.02, 2500, 12000, 0.003, 0.0002), 0, 0.8), (zing, 0, 0.25), (thump(180, 90, 0.03), 0, 0.5))
+
+
+def s_board_clang(v):
+    return mix((deck_hit(0.9 + 0.08 * v, 1.1), 0, 1.0), (clank(0.8 + 0.06 * v, 0.55), 0, 0.55),
+               (kimpact("impactMetal_medium", v), 0, 0.6), (kimpact("impactWood_heavy", v, 1.1), 0, 0.5),
+               (thump(150, 60, 0.045), 0, 0.7), (burst(0.03, 1500, 10000, 0.004), 0, 0.7))
+
+
+def rampage(level):
+    root = [-17, -14, -12, -10][level]
+    n = secs(0.5 + 0.2 * level)
+    cym = unit(band(noise(n), 4000, 15000)) * env(n, 0.004, 0.08 + 0.07 * level)
+    parts = [(thump(140 - 10 * level, 36, 0.09 + 0.03 * level), 0, 1.1), (cym, 0, 0.14 + 0.05 * level),
+             (kimpact("impactMetal_heavy", level, 0.7), 0, 0.35)]
+    for semi in [0, 7, 12, 15, 19][:2 + level]:
+        parts.append((synth(note(root + semi), 0.35 + 0.18 * level, 2200 + 900 * level, release=0.18), 0.0, 0.3))
+    for i in range(level):  # a run-up that gets longer with every tier
+        parts.append((pluck(note(root + 24 + 3 * i), 0.3, 0.08, 0.6), 0.07 * (i + 1), 0.3))
+    if level == 3:
+        parts.append((sub_drop(1.0, 90, 28), 0.02, 0.8))
+    return mix(*parts)
+
+
+def s_rampage_1(_v):
+    return rampage(0)
+
+
+def s_rampage_2(_v):
+    return rampage(1)
+
+
+def s_rampage_3(_v):
+    return rampage(2)
+
+
+def s_rampage_4(_v):
+    return rampage(3)
+
+
+def s_couple_short(v):
+    """A power coupling shorting out."""
+    n = secs(0.6)
+    gate = (band(noise(n), 0.1, 45, 2) > 0).astype(float)
+    gate = band(gate, 0.1, 900, 2)
+    buzz = band(np.sign(np.sin(2 * np.pi * (118 + 7 * v) * tline(n))) + 0.6 * noise(n), 500, 9000) * gate * env(n, 0.003, 0.2)
+    return mix((kimpact("impactMetal_heavy", v, 0.85), 0, 0.8), (thump(140, 55, 0.05), 0, 0.8),
+               (unit(buzz), 0.01, 0.7), (sparks(n, 260, 2500) * env(n, 0.005, 0.18), 0.01, 0.6),
+               (sample("scifi", "forceField_%03d" % v, 1.5)[:secs(0.25)], 0, 0.25))
+
+
+def s_gauntlet_slam(v):
+    parts = [(servo(0.3, 180, 1100 + 100 * v), 0, 0.3), (whoosh(0.25, 120, 1800), 0.08, 0.35),
+             (thump(90, 24, 0.28), 0.32, 1.4), (sample("scifi", "explosionCrunch_%03d" % (v + 3)), 0.32, 0.45),
+             (clank(0.4 + 0.05 * v, 1.2), 0.32, 0.55), (kimpact("impactPlate_heavy", v, 0.55), 0.32, 0.8),
+             (burst(0.8, 60, 1100, 0.2, 0.002), 0.32, 0.9), (burst(0.04, 800, 9000, 0.008), 0.32, 0.9)]
+    for _ in range(18):
+        at = rng.exponential(0.16)
+        parts.append((kimpact("impactMining", int(rng.integers(5)), rng.uniform(0.8, 1.5)), 0.36 + min(at, 0.7), 0.25 * np.exp(-at * 3)))
+    return mix(*parts)
+
+
+# ---------------------------------------------------------------- crowd, weather, stingers
+
+OO, OH, AH, EH = [320, 850, 2250], [520, 900, 2450], [760, 1180, 2550], [540, 1750, 2500]
+
+
+def voice(dur, f0, vowels, breath=0.12):
+    """One synthetic shout: glottal buzz through formants that glide between vowels."""
+    n = secs(dur)
+    t = tline(n)
+    f = np.interp(np.linspace(0, 1, n), np.linspace(0, 1, len(f0)), f0)
+    f = f * (1 + 0.018 * np.sin(2 * np.pi * rng.uniform(4.5, 6.5) * t + rng.uniform(0, 6)) + 0.012 * unit(band(noise(n), 2, 30, 2)))
+    ph = 2 * np.pi * np.cumsum(f) / SR
+    src = sum(np.sin(h * ph) / h ** 1.1 for h in range(1, 24))
+    src = src + breath * noise(n) * 3
+    size = rng.uniform(0.92, 1.12)
+    shaped = [resonate(src, [(vw[0] * size, 130, 1.0), (vw[1] * size, 170, 0.6), (vw[2] * size, 260, 0.25), (3400, 500, 0.08)]) for vw in vowels]
+    pos = np.linspace(0, len(vowels) - 1, n)
+    y = sum(sh * np.clip(1 - np.abs(pos - i), 0, 1) for i, sh in enumerate(shaped))
+    return unit(y) * np.minimum(1.0, t / 0.05) * np.minimum(1.0, (dur - t) / (dur * 0.35))
+
+
+def walla(count, spread, make):
+    parts = []
+    for i in range(count):
+        base = rng.uniform(105, 165) if i % 3 else rng.uniform(200, 290)
+        parts.append((make(base), rng.uniform(0, spread), rng.uniform(0.4, 1.0)))
+    y = mix(*parts)
+    return y + 0.25 * mix((y, 0.043, 1.0))[:len(y)] + 0.15 * mix((y, 0.097, 1.0))[:len(y)]
+
+
+def s_crowd_gasp(v):
+    return walla(9 + v, 0.09, lambda b: voice(rng.uniform(0.35, 0.55), [b * 1.1, b * 1.55], [EH, AH], breath=0.9))
+
+
+def s_crowd_cheer(v):
+    y = walla(16 + 2 * v, 0.35, lambda b: voice(rng.uniform(0.8, 1.5), [b * 1.2, b * 1.75, b * 1.6, b * 1.3], [EH, AH, AH] if rng.random() < 0.6 else [OH, OO, OO]))
+    claps = [(burst(0.03, 900, 3800, 0.006), rng.uniform(0.1, 1.3), rng.uniform(0.02, 0.09)) for _ in range(90)]
+    return mix((y, 0, 0.28), *claps)
+
+
+def s_crowd_whoa(v):
+    return walla(10 + v, 0.14, lambda b: voice(rng.uniform(0.7, 1.0), [b, b * 1.45, b * (1.2 + 0.05 * v)], [OO, OH, AH]))
+
+
+def s_crowd_boo(v):
+    return walla(13 + v, 0.3, lambda b: voice(rng.uniform(0.9, 1.3), [b * 0.95, b * 0.9, b * 0.75], [OH, OO, OO]))
+
+
+def s_thunder(v):
+    n = secs(3.6 + 0.4 * v)
+    t = tline(n)
+    roll = unit(band(noise(n), 28, 260, 2)) * np.clip(0.75 + 0.8 * unit(band(noise(n), 0.5, 5, 2)), 0.05, None)
+    roll *= np.minimum(1.0, t / (0.02 + 0.25 * v)) * np.exp(-t / (1.1 + 0.2 * v)) * np.minimum(1.0, (n / SR - t) / 0.6)
+    parts = [(roll, 0, 1.0), (burst(1.2, 200, 1400, 0.3, 0.01), 0.02, 0.35)]
+    for _ in range(9 - 3 * v):  # the crack is sharp when close, gone when far
+        parts.append((burst(0.12, 500, 9000, 0.02), rng.uniform(0, 0.28), rng.uniform(0.15, 0.6) / (1 + v)))
+    return mix(*parts)
+
+
+def s_car_pass(v):
+    n = secs(1.3)
+    k = np.linspace(0, 1, n)
+    swell = np.exp(-((k - 0.45) / 0.17) ** 2) * np.minimum(1.0, (1 - k) * 8) * np.minimum(1.0, k * 8)
+    x = noise(n)
+    air = unit(band(x, 500, 3200 + 300 * v, 2)) * (1 - k) + unit(band(x, 160, 1200, 2)) * k
+    motor = sum(tone(glide((95 + 8 * v) * 1.14, (95 + 8 * v) * 0.86, n, 1.0) * h, n) / h for h in range(1, 7))
+    spray = unit(band(noise(n), 3000, 11000, 2))
+    return (air * 0.9 + unit(motor) * 0.45 + spray * 0.25) * swell
+
+
+def cymbal(dur, decay, attack=0.004):
+    n = secs(dur)
+    return unit(band(noise(n), 3500, 15000)) * env(n, attack, decay) * np.minimum(1.0, (dur - tline(n)) / 0.05)
+
+
+def s_sting_bank(_v):
+    parts = [(cymbal(0.5, 1.0, 0.45), 0, 0.12), (thump(120, 40, 0.14), 0.45, 0.9), (cymbal(1.2, 0.35), 0.45, 0.16)]
+    parts += [(synth(note(s), 1.4, 3600, attack=0.3, release=0.6), 0.15, 0.24) for s in [-21, -9, -2, 2, 5]]
+    return mix(*parts)
+
+
+def s_sting_ko(_v):
+    parts = [(thump(100, 30, 0.22), 0, 1.2), (burst(0.12, 200, 7000, 0.025), 0, 0.5), (cymbal(1.0, 0.25), 0, 0.14)]
+    parts += [(synth(note(s), 0.9, 2600, attack=0.004, release=0.5, detune=0.01), 0, 0.26) for s in [-26, -14, -11, -7, -2]]
+    return mix(*parts)
+
+
+def s_sting_win(_v):
+    parts = [(cymbal(2.2, 0.7), 0.4, 0.14), (cymbal(0.45, 0.8, 0.4), 0, 0.1)]
+    parts += [(thump(105, 55, 0.14), at, 0.8) for at in (0.0, 0.2, 0.4)]
+    parts += [(synth(note(s), 2.2, 2400, attack=0.35, release=1.2), 0.1, 0.22) for s in [-33, -21, -14, -9, -5]]
+    return mix(*parts)
+
+
+def s_joint_click(v):
+    return mix((wheel_clack(), 0, 0.9), (modes([430 + 40 * v, 690 + 30 * v], [0.016, 0.01], [1, 0.6], secs(0.06)), 0, 0.5),
+               (thump(150, 80, 0.012), 0, 0.5))
+
+
+# ---------------------------------------------------------------- surfaces
+
+def roll_bed(dur, body_lo, body_hi, grain_lo, grain_hi, peaks, body, grain, ring, pebbles, pebble_hz):
+    n = secs(dur)
+    y = (unit(band(noise(n), body_lo, body_hi, 3)) * (1 + 0.2 * lfo(n, 8)) * body
+         + unit(band(noise(n), grain_lo, grain_hi, 2)) * np.clip(1 + 0.6 * lfo(n, 55), 0, None) * grain
+         + unit(resonate(noise(n), peaks)) * ring)
+    y *= 1 + 0.07 * np.sin(2 * np.pi * periodic(13, dur) * tline(n))
+    dots = np.zeros(n)
+    scatter(dots, pebbles, lambda: modes([rng.uniform(*pebble_hz)], [rng.uniform(0.001, 0.004)], [1.0], secs(0.014)), 1.0)
+    return y + dots * 0.5
+
+
+def l_roll_tile():
+    # smooth and glassy; the joints themselves are triggered by distance in sfx.gd
+    return roll_bed(3.0, 80, 420, 900, 4500, [(540, 45, 1.0), (1240, 90, 0.7), (2350, 200, 0.35)], 0.55, 0.22, 0.65, 160, (2000, 5000))
+
+
+def l_roll_concrete():
+    return roll_bed(3.0, 60, 380, 700, 5200, [(230, 40, 0.8), (640, 90, 0.7), (1450, 180, 0.4)], 0.75, 0.55, 0.4, 700, (1200, 5500))
+
+
+def l_roll_wood():
+    y = roll_bed(3.0, 45, 210, 500, 2200, [(92, 12, 1.0), (178, 22, 0.9), (318, 35, 0.7), (540, 70, 0.3)], 0.6, 0.14, 1.1, 120, (700, 1800))
+    n = len(y)
+    for at in (0.31, 1.12, 1.74, 2.55):  # sheet seams
+        wrap_add(y, unit(modes([120, 250, 430], [0.07, 0.05, 0.03], [1, 0.7, 0.4])), secs(at) % n, 1.3)
+    return y
+
+
+def l_roll_metal():
+    y = roll_bed(3.0, 80, 360, 1500, 6500, [(243, 7, 1.0), (611, 11, 0.9), (1137, 16, 0.7), (1893, 30, 0.5), (3010, 60, 0.3)], 0.45, 0.25, 0.95, 250, (2500, 6000))
+    return y * (1 + 0.18 * np.sin(2 * np.pi * periodic(31, 3.0) * tline(len(y))))
+
+
+def l_roll_wet():
+    """Water thrown off the wheels, layered over any surface."""
+    n = secs(3.0)
+    y = unit(band(noise(n), 2200, 10000, 2)) * np.clip(1 + 0.55 * lfo(n, 14), 0, None) * 0.8
+    y += unit(band(noise(n), 500, 1800, 2)) * np.clip(lfo(n, 6), 0, None) * 0.3
+    scatter(y, 500, lambda: modes([rng.uniform(2500, 8000)], [rng.uniform(0.001, 0.003)], [1.0], secs(0.012)), 1.1)
+    return y
+
+
+def l_throne_loop():
+    dur = 3.0
+    n = secs(dur)
+    t = tline(n)
+    hum = sum(np.sin(2 * np.pi * periodic(55 * h, dur) * t + h) / h for h in range(1, 9))
+    hum2 = sum(np.sin(2 * np.pi * periodic(82.5 * h, dur) * t) / h for h in range(1, 6))
+    jet = unit(band(noise(n), 120, 1600, 2)) * (1 + 0.25 * lfo(n, 11))
+    shimmer = (np.sin(2 * np.pi * periodic(1318, dur) * t) + np.sin(2 * np.pi * periodic(1325, dur) * t)) * (0.5 + 0.5 * np.sin(2 * np.pi * periodic(2, dur) * t))
+    wob = 1 + 0.22 * np.sin(2 * np.pi * periodic(6, dur) * t)
+    return (unit(hum + 0.6 * hum2) * 0.85 + jet * 0.4) * wob + shimmer * 0.025
+
+
+# ---------------------------------------------------------------- beat grids
+
+MUSIC = GAME / "assets" / "music"
+VOICE = GAME / "assets" / "vo"
+BEATS = GAME / "audio" / "beats.gd"
+
+
+def decode(path, rate):
+    raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(path), "-ac", "1", "-ar", str(rate), "-f", "f32le", "pipe:1"],
+                         capture_output=True, check=True).stdout
+    return np.frombuffer(raw, dtype="<f4").astype(float)
+
+
+def estimate_beat(path):
+    """(bpm, seconds of the first beat) from spectral flux, assuming a steady tempo."""
+    rate, hop, size = 11025, 128, 1024
+    x = decode(path, rate)
+    frames = np.lib.stride_tricks.sliding_window_view(x, size)[::hop] * np.hanning(size)
+    mag = np.log1p(20 * np.abs(np.fft.rfft(frames, axis=1)))
+    flux = np.maximum(0, np.diff(mag, axis=0)).sum(axis=1)
+    flux = np.maximum(0, flux - np.convolve(flux, np.ones(87) / 87, "same"))
+    fps = rate / hop
+    spec = np.fft.rfft(flux, 2 * len(flux))
+    ac = np.fft.irfft(spec * np.conj(spec))[:len(flux)]
+    lags = np.arange(int(fps * 60 / 180), int(fps * 60 / 70))
+    bpms = 60 * fps / lags
+    lag = lags[np.argmax(ac[lags] * np.exp(-0.5 * (np.log2(bpms / 112) / 0.7) ** 2))]
+    best = (0.0, 120.0, 0.0)
+    at = np.arange(len(flux))
+    for bpm in np.arange(60 * fps / lag - 3, 60 * fps / lag + 3, 0.01):
+        period = 60 * fps / bpm
+        phases = np.arange(0, period, 1.0)
+        grid = phases[:, None] + np.arange(int((len(flux) - period) / period)) * period
+        score = np.interp(grid, at, flux).mean(axis=1)
+        i = int(np.argmax(score))
+        if score[i] > best[0]:
+            best = (score[i], float(bpm), float(phases[i]))
+    # flux peaks sit at the centre of the analysis window
+    return round(best[1], 2), round(((best[2] + 1) * hop + size / 2) / rate % (60 / best[1]), 3)
+
+
+def build_beats():
+    rows = []
+    for path in sorted(MUSIC.glob("*.mp3")):
+        bpm, offset = estimate_beat(path)
+        rows.append('\t"%s": Vector2(%s, %s),' % (path.stem, bpm, offset))
+        print("beat", path.stem, bpm, "bpm, first beat", offset, "s")
+    if rows:
+        BEATS.write_text("## Built by tools/make_sfx.py: track -> (bpm, first beat in seconds).\nconst TRACKS: Dictionary = {\n%s\n}\n" % "\n".join(rows))
+
+
+# ---------------------------------------------------------------- mix check
+
+def lufs(x):
+    """Integrated loudness and true peak of stereo float audio, by ffmpeg's EBU R128 meter."""
+    r = subprocess.run(["ffmpeg", "-nostats", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "pipe:0", "-af", "ebur128=peak=true", "-f", "null", "-"],
+                       input=x.astype("<f4").tobytes(), capture_output=True, check=True).stderr.decode()
+    tail = r[r.rindex("Summary:"):].split()
+    return float(tail[tail.index("I:") + 1]), float(tail[tail.index("Peak:") + 1])
+
+
+def read_stereo(path):
+    with wave.open(str(path), "rb") as w:
+        x = np.frombuffer(w.readframes(w.getnframes()), dtype="<i2") / 32767.0
+        x = x.reshape(-1, w.getnchannels())
+        if w.getframerate() != SR:
+            t = np.arange(0, len(x) - 1, w.getframerate() / SR)
+            x = np.stack([np.interp(t, np.arange(len(x)), x[:, c]) for c in range(x.shape[1])], axis=1)
+    return x
+
+
+def mix_check(outdir):
+    """Render the scripted 20 s scene in Godot three times (all, music only, voice only) and measure it."""
+    outdir = Path(outdir)
+    outdir.mkdir(parents=True, exist_ok=True)
+    takes = {}
+    for stem in ("full", "music", "voice"):
+        wav = outdir / ("mix_%s.wav" % stem)
+        subprocess.run(["godot", "--headless", "--path", str(GAME), "--script", "res://audio/mix_render.gd"],
+                       env={**os.environ, "MIX_STEM": stem, "MIX_OUT": str(wav), "NG_NOSAVE": "1"}, capture_output=True, check=True, timeout=120)
+        takes[stem] = read_stereo(wav)
+    full_i, full_peak = lufs(takes["full"])
+    n = min(len(t) for t in takes.values())
+    speech = takes["voice"][:n]
+    music = takes["music"][:n]
+    hop = SR // 10
+    active = [i for i in range(0, n - hop, hop) if np.sqrt(np.mean(speech[i:i + hop] ** 2)) > 0.02]
+    if not active:
+        print("FAIL no voice in the render")
+        return 1
+    v = 10 * np.log10(np.mean([np.mean(speech[i:i + hop] ** 2) for i in active]))
+    m = 10 * np.log10(np.mean([np.mean(music[i:i + hop] ** 2) for i in active]) + 1e-12)
+    clipped = int(np.count_nonzero(np.abs(takes["full"]) >= 0.999))
+    print("mix: %.1f s, integrated %.1f LUFS, peak %.1f dBFS, clipped samples %d" % (len(takes["full"]) / SR, full_i, full_peak, clipped))
+    print("mix: while speaking, voice %.1f dB, music %.1f dB, voice leads by %.1f dB" % (v, m, v - m))
+    ok = abs(full_i + 16) <= 2 and clipped == 0 and full_peak <= -0.3 and v - m >= 6
+    for stem in ("full", "music", "voice"):
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-i", str(outdir / ("mix_%s.wav" % stem)), "-lavfi",
+                        "showspectrumpic=s=1400x500:legend=1:mode=combined", str(outdir / ("mix_%s.png" % stem))], check=True)
+    print("OK" if ok else "FAILED")
+    return 0 if ok else 1
 
 
 # ---------------------------------------------------------------- mastering
@@ -723,6 +1145,7 @@ def build():
         fn = globals()[("l_" if loop else "s_") + sid]
         write(OUT / (stem + ".wav"), master(fn() if loop else fn(v), cls, loop))
     print("wrote %d files to %s" % (len(wanted), OUT))
+    build_beats()
 
 
 def check():
@@ -763,6 +1186,9 @@ def check():
                 bad.append("%s: loop seam, step ratio %.2f, end levels %+.1f dB" % (stem, seam, ends))
         elif max(abs(x[0]), abs(x[-1])) > 0.02:
             bad.append(stem + ": starts or ends with a click")
+    for path in MUSIC.glob("*.mp3"):
+        if not BEATS.exists() or '"%s"' % path.stem not in BEATS.read_text():
+            bad.append(path.stem + ": no beat grid")
     print("checked %d files (%d loops): max peak %.2f dBFS, max DC %.5f, max loudness error %.2f dB, max seam step ratio %.2f"
           % (len(wanted), len(LOOPS), worst["peak"], worst["dc"], worst["loud"], worst["seam"]))
     for line in bad:
@@ -774,4 +1200,6 @@ def check():
 if __name__ == "__main__":
     if "--check" in sys.argv:
         sys.exit(check())
+    if "--mix" in sys.argv:
+        sys.exit(mix_check(sys.argv[sys.argv.index("--mix") + 1]))
     build()

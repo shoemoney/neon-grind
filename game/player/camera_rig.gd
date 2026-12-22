@@ -7,7 +7,13 @@ enum Mode {CHASE, ORBIT, CINEMATIC}
 
 const DIST := 3.7
 const HEIGHT := 1.45
-const LOOK_HEIGHT := 1.8 ## above the head, so the rider sits in the lower-middle third
+const LOOK_HEIGHT := 1.86 ## above the head, so the rider sits on the lower third
+const SPEED_HEIGHT := 1.18 ## the lens gets low when it is flying
+const FEET_FLOOR := 0.62 ## grounded feet never lower than this (1 = bottom edge): the combo text lives there
+const HANDHELD := 0.05 ## noise gain: about 3 cm of drift at speed
+const CUT_POINTS := 8000
+const CUT_TIME := 0.7
+const CUT_EVERY := 20.0
 const HERO_HEIGHT := 1.75
 const MIN_HERO := 0.29 ## smallest share of screen height the rider may take on the ground
 const GRIND_SIDE := 0.5 ## radians the camera swings to the side on a rail
@@ -26,7 +32,7 @@ const BOSS_DIST := 5.2
 const BOSS_HEIGHT := 1.7
 const BOSS_HEADROOM := 0.08
 const FRAME_FOV_MAX := 88.0
-const FEET_AT := 0.84 ## rider's feet this far below centre (1 = bottom edge)
+const FEET_AT := 0.66 ## rider's feet this far below centre (1 = bottom edge)
 const HERO_MIN := 3.4 ## in a fight the lens never comes closer than this
 const ATTACKER_CONE := 0.66 ## the nearest attacker stays this close to the view direction
 const GRIND_LOW := 1.1 ## first second of a grind: low and close
@@ -91,6 +97,9 @@ var _keep_yaw := 0.0 ## extra turn that keeps the nearest attacker on screen
 var _boss_yaw := 0.0
 var _boss_dist := BOSS_DIST
 var _fov := FOV
+var _cut_t := 0.0 ## highlight cut running
+var _cut_cool := 0.0
+var _cut_side := 1.0
 var _boss_w := 0.0
 var _bias := 0.0 ## yaw toward the fight
 var _open := 0.0 ## yaw away from a wall at the rider's back
@@ -175,13 +184,36 @@ func setup(skater: Node3D) -> void:
 ## Specials, and any air trick on a fat combo, get a short side angle.
 func _on_trick(trick_name: String) -> void:
 	var player: Node3D = target if target else G.player
-	if player == null or int(player.get("state")) != 1 or player.get("vert") or _action_t > 0.0:
+	if player == null:
+		return
+	highlight(player)
+	if int(player.get("state")) != 1 or player.get("vert") or _action_t > 0.0 or _cut_t > 0.0:
 		return
 	var tricks: Object = player.get("tricks")
 	var big := trick_name == "Diamond Drop" or (tricks != null and int(tricks.call("total")) >= 10000)
 	var vel: Vector3 = player.get("velocity")
 	if big or (float(player.get("air_height")) > 2.5 and vel.y > 0.0):
 		action_shot(player)
+
+
+## A hard cut to a low side angle for a huge combo, then straight back. At most every CUT_EVERY.
+func highlight(player: Node3D) -> bool:
+	var tricks: Object = player.get("tricks")
+	var state := int(player.get("state"))
+	if tricks == null or int(tricks.call("total")) < CUT_POINTS or (state != 1 and state != 2):
+		return false
+	if _cut_cool > 0.0 or mode != Mode.CHASE or _moment > 0.0 or _hostile_near or _boss != null or player.get("vert"):
+		return false
+	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+	var head := player.global_position + Vector3.UP
+	var a := _clearance(head, right * 3.0)
+	var b := _clearance(head, -right * 3.0)
+	if maxf(a, b) < 0.9:
+		return false
+	_cut_side = 1.0 if a >= b else -1.0
+	_cut_t = CUT_TIME
+	_cut_cool = CUT_EVERY
+	return true
 
 
 ## A side angle of at most ACTION_TIME, only when the landing is flat and far enough off.
@@ -354,7 +386,7 @@ func _sees(world: World3D, from: Vector3, to: Vector3) -> bool:
 
 ## A small knee-bend on touchdown, sized by the impact.
 func _on_landed(impact: float) -> void:
-	_dip_vel -= clampf(impact * 0.13, 0.15, 1.6)
+	_dip_vel -= clampf(impact * 0.17, 0.2, 2.0)
 
 
 ## Title orbit around the skater.
@@ -467,6 +499,7 @@ func _chase(player: Node3D, dt: float) -> void:
 		_boss_w = 0.0
 		_grind_t = 9.0
 		_keep_yaw = 0.0
+		_cut_t = 0.0
 		_boss_dist = BOSS_DIST
 		_fov = camera.fov
 		# look again at once: a snap may have left the fight behind, or landed in one
@@ -560,7 +593,13 @@ func _chase(player: Node3D, dt: float) -> void:
 	var back := Vector3(sin(yaw), 0.0, cos(yaw))
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var lean: float = player.get("lean") if "lean" in player else 0.0
-	_lead = lerpf(_lead, lean * 0.45, 1.0 - exp(-3.0 * dt))
+	# Look into the turn, and a little toward whatever he is about to hit.
+	var turning: float = player.get("turn_input") if "turn_input" in player else lean
+	var glance := 0.0
+	if "look_target" in player and state != 1:
+		var mark: Vector3 = player.get("look_target")
+		glance = clampf((mark - pos).dot(right) * 0.09, -0.35, 0.35)
+	_lead = lerpf(_lead, turning * 0.5 + glance, 1.0 - exp(-3.0 * dt))
 
 	var fov := lerpf(FOV, FOV_CRUISE, clampf(spd / 9.0, 0.0, 1.0)) if spd < 9.0 else lerpf(FOV_CRUISE, FOV_FAST, clampf((spd - 9.0) / 7.0, 0.0, 1.0))
 	var level: int = player.get("flow") if "flow" in player else 0
@@ -582,7 +621,7 @@ func _chase(player: Node3D, dt: float) -> void:
 	_dip_vel += (-140.0 * _dip - 17.0 * _dip_vel) * dt
 	_dip += _dip_vel * dt
 
-	var base := lerpf(HEIGHT, GRIND_LOW, drama)
+	var base := lerpf(lerpf(HEIGHT, SPEED_HEIGHT, smoothstep(10.0, 16.0, spd)), GRIND_LOW, drama)
 	var height := base + _orbit_pitch * 3.0 + FIGHT_UP * _fight + 0.8 * _cover + 0.8 * _wide - 0.25 * action - 0.25 * moment
 	var want_pos := _pivot + back * reach + Vector3.UP * (height + _dip)
 	var look := _pivot + Vector3.UP * (LOOK_HEIGHT + _dip * 0.6 - (HEIGHT - base) - moment * 0.6) - back * 1.2 + right * _lead
@@ -613,8 +652,11 @@ func _chase(player: Node3D, dt: float) -> void:
 	# Life at speed: a slow sway with the push, and a buzz from road asphalt.
 	var grounded := state == 0 or state == 3
 	var k := clampf((spd - 3.0) / 6.0, 0.0, 1.0) if grounded else 0.0
-	var sway := right * sin(_time * 4.6) * 0.014 * k + Vector3.UP * sin(_time * 9.2) * 0.007 * k
-	if pos.y < 0.4 and (absf(absf(pos.x) - 60.0) < 7.0 or absf(absf(pos.z) - 60.0) < 7.0):
+	var held := HANDHELD * clampf(spd / 14.0, 0.0, 1.0)
+	var sway := right * _noise.get_noise_2d(_time * 1.6, 61.0) * held + Vector3.UP * _noise.get_noise_2d(_time * 2.1, 83.0) * held
+	sway.y += sin(_time * 9.2) * 0.006 * k
+	var surface: String = player.get("surface_kind") if "surface_kind" in player else ""
+	if surface == "asphalt" or surface == "grit":
 		sway.y += _noise.get_noise_2d(_time * 60.0, 5.0) * 0.022 * k
 	want_pos += sway
 	look += sway * 0.5
@@ -651,8 +693,11 @@ func _chase(player: Node3D, dt: float) -> void:
 			want_pos = want_pos.lerp(top, w)
 			basis = basis.slerp(down, w)
 
-	if _vert_w < 0.01 and _moment <= 0.0:
+	if _moment <= 0.0:
+		# (also through the vert fade: a hard fall off a wall outruns the springs)
 		basis = _keep_rider(want_pos, basis, pos + Vector3.UP * 0.9)
+		if grounded and _vert_w < 0.01 and _boss == null and not _hostile_near:
+			basis = _clear_of_text(want_pos, basis, pos)
 
 	_roll = lerpf(_roll, -lean * 0.055, 1.0 - exp(-6.0 * dt))
 	var shake := Juice.trauma * Juice.trauma
@@ -662,6 +707,35 @@ func _chase(player: Node3D, dt: float) -> void:
 		_noise.get_noise_2d(t, 17.0) * shake * 0.09,
 		_roll + _noise.get_noise_2d(t, 41.0) * shake * 0.12))
 	camera.global_transform = Transform3D(basis, want_pos)
+
+	_cut_cool = maxf(0.0, _cut_cool - dt)
+	if _cut_t > 0.0:
+		_cut_t = 0.0 if state == 6 else _cut_t - dt
+		_highlight_shot(pos, right)
+
+
+## The cut itself: low, to one side and a little ahead, no blend in or out.
+func _highlight_shot(pos: Vector3, right: Vector3) -> void:
+	var ahead := right.cross(Vector3.DOWN)
+	var chest := pos + Vector3.UP * 0.9
+	var at := _reachable(chest, pos + right * _cut_side * 2.7 + ahead * 1.3 + Vector3.UP * 0.45)
+	if at.distance_squared_to(chest) < 1.0:
+		_cut_t = 0.0
+		return
+	camera.global_transform = Transform3D(Basis.looking_at(pos + Vector3.UP * 1.05 - at, Vector3.UP), at)
+	camera.fov = 62.0
+
+
+## Tilt down when grounded feet would sink into the combo read-out.
+func _clear_of_text(eye: Vector3, basis: Basis, feet: Vector3) -> Basis:
+	var local := basis.inverse() * (feet - eye)
+	if local.z > -0.5:
+		return basis
+	var t := tan(deg_to_rad(camera.fov) * 0.5)
+	var under := atan(local.y / local.z) - atan(FEET_FLOOR * t) # local.z < 0, so this is positive below centre
+	if under <= 0.0:
+		return basis
+	return basis * Basis(Vector3.RIGHT, -under)
 
 
 ## Pitch and FOV that put the rider's feet low and every point of `tops` under the headroom line,
@@ -791,7 +865,7 @@ func _face(eye: Vector3, pos: Vector3, ahead: Vector3, other: Node3D) -> Vector3
 func _keep_rider(eye: Vector3, basis: Basis, chest: Vector3) -> Basis:
 	var to := (chest - eye).normalized()
 	var look := -basis.z
-	var over := look.angle_to(to) - atan(0.82 * tan(deg_to_rad(camera.fov) * 0.5))
+	var over := look.angle_to(to) - atan(0.62 * tan(deg_to_rad(camera.fov) * 0.5))
 	var axis := look.cross(to)
 	if over <= 0.0 or axis.length_squared() < 1e-8:
 		return basis

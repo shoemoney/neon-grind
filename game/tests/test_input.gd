@@ -53,6 +53,7 @@ func _run() -> void:
 		print("%s: %d bindings" % [action, events.size()])
 
 	await tap_between_ticks()
+	await pad_bash()
 	print("%d checks, %d failed" % [checks, fails])
 	print("ALL PASS" if fails == 0 else "FAILED")
 	quit(0 if fails == 0 else 1)
@@ -160,6 +161,34 @@ func try_binding(action: String, binding: InputEvent) -> void:
 	send(binding, false)
 	await frames(2)
 	check(not Input.is_action_pressed(action), "%s: releases" % name)
+
+
+## The pad has no attack button: a tap of B (grab) on the ground bashes; holding it does not.
+func pad_bash() -> void:
+	var b := InputEventJoypadButton.new()
+	b.button_index = JOY_BUTTON_B
+	await reset()
+	send(b, true)
+	await frames(8)
+	check(not signals_seen.has("attacked"), "pad B: nothing until it is let go")
+	send(b, false)
+	await frames(4)
+	check(signals_seen.has("attacked"), "pad B tap bashes on the ground")
+	await reset()
+	send(b, true)
+	await frames(60)
+	send(b, false)
+	await frames(4)
+	check(not signals_seen.has("attacked"), "pad B held is not a bash")
+	await reset()
+	sk.call("launch", Vector3(0, 9, -4))
+	await frames(12)
+	send(b, true)
+	await frames(8)
+	check(String(sk.get("grab_kind")) != "", "pad B in the air is still a grab")
+	send(b, false)
+	await frames(4)
+	check(not signals_seen.has("attacked"), "and no bash in the air")
 
 
 ## A press and release that both land between two physics ticks (hit-stop) still counts once.

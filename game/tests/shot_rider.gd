@@ -282,6 +282,7 @@ const STRIPS: Dictionary = {
 	"bail": {"z": 60.0, "v": 9.0, "from": 0.45, "to": 2.1, "input": [[0.5, "bail"]]},
 	"carve_left": {"z": 60.0, "v": 10.0, "from": 0.45, "to": 1.6, "input": [[0.5, {"left": 1.0}], [1.25, {}]]},
 	"carve_right": {"z": 60.0, "v": 11.0, "from": 0.45, "to": 1.6, "input": [[0.5, {"right": 1.0}], [1.25, {}]]},
+	"bash": {"z": 60.0, "v": 8.0, "from": 0.45, "to": 1.15, "input": [[0.5, {"attack": 1.0}], [0.6, {}]]},
 	"speed": {"z": 90.0, "v": 15.0, "from": 0.5, "to": 1.6, "input": [[0.0, {}]]},
 	"celebrate_fist": {"z": 70.0, "v": 8.0, "from": 0.4, "to": 1.9, "input": [[0.45, "fist"]]},
 	"celebrate_brush": {"z": 70.0, "v": 8.0, "from": 0.4, "to": 1.9, "input": [[0.45, "brush"]]},

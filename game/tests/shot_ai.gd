@@ -50,6 +50,14 @@ func _run() -> void:
 		"strip":
 			await _strip(stub)
 			return
+		"board":
+			await _crew(stub)
+			for a: Node in root.find_children("*", "CharacterBody3D", true, false):
+				if a.get("variant") == "rider":
+					a.set_physics_process(false)
+					a.rotation.y = PI * 0.5 + 0.5
+					_view(a.position + Vector3(1.5, 1.0, 2.0), a.position + Vector3(0, 0.45, 0), 45.0)
+			await frames(20)
 		"crew":
 			await _crew(stub)
 		_:

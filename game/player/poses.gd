@@ -325,3 +325,45 @@ const ACTIONS: Dictionary = {
 		[1.3, {}]]},
 
 }
+
+## Motion-capture side of an action: clips to choose from (first available wins a place, each person
+## and each repeat picks another). "upper": legs stay with locomotion while moving. "overlay": upper
+## body only, always. "lead": seconds before the clip's hit frame to start. "hit": the contact time
+## of the procedural fallback. "proc": the ACTIONS entry to use when no clip exists. "dur"/"loop"/
+## "hold"/"idle" override the ACTIONS entry; gameplay timing otherwise stays as written there.
+const CLIPS: Dictionary = {
+	"punch": {"fist": true, "clips": ["punch_a", "punch_b", "punch_c"], "upper": true, "lead": 0.2, "hit": 0.28, "dur": 0.65},
+	"swing_a": {"fist": true, "clips": ["punch_b", "combo_a"], "upper": true, "lead": 0.4, "hit": 0.42},
+	"swing_b": {"fist": true, "clips": ["punch_c", "punch_a"], "upper": true, "lead": 0.34, "hit": 0.36},
+	"kick": {"clips": ["kick_a"], "proc": "swing_a", "lead": 0.35, "hit": 0.42},
+	"block": {"fist": true, "clips": ["block_a"], "upper": true, "plant": true},
+	"shoot": {"clips": ["shoot_a"], "upper": true, "hit": 0.4},
+	"hit": {"clips": ["hit_front"], "upper": true, "dur": 0.7},
+	"hit_l": {"clips": ["hit_left"], "upper": true, "dur": 0.7},
+	"hit_r": {"clips": ["hit_right"], "upper": true, "dur": 0.7},
+	"hit_back": {"clips": ["hit_back"], "upper": true, "dur": 0.75},
+	"flinch": {"clips": ["flinch"], "proc": "hit", "upper": true, "dur": 0.7},
+	"stagger": {"clips": ["stagger"]},
+	"fall": {"clips": ["fall_back", "fall_front", "fall_side"], "plant": false},
+	"tumble": {"clips": ["fall_back", "fall_front", "fall_side"], "plant": false, "dur": 1.2},
+	"getup": {"clips": ["getup_back", "getup_front"], "plant": false, "dur": 1.3},
+	"dive": {"clips": ["dive"], "plant": false},
+	"dodge": {"clips": ["dodge_a", "dodge_b"], "proc": "startle_hop", "dur": 1.0},
+	"taunt": {"clips": ["taunt_a", "taunt_b"]},
+	"cheer": {"clips": ["cheer_a", "cheer_b"], "dur": 2.4},
+	"dance": {"clips": ["dance_a", "dance_b"], "proc": "cheer", "dur": 6.0},
+	"film": {"clips": ["phone"], "overlay": true},
+	"idle_phone": {"clips": ["phone"], "overlay": true},
+	"wave": {"clips": ["wave"], "proc": "cheer", "overlay": true, "loop": false, "idle": false, "dur": 2.0},
+	"point": {"clips": ["point"], "proc": "voss_point", "overlay": true},
+	"laugh": {"clips": ["laugh"], "proc": "voss_laugh", "overlay": true},
+	"talk": {"clips": ["talk_a", "talk_b"], "proc": "taunt", "overlay": true, "dur": 3.0},
+	"drink": {"clips": ["drink"], "proc": "smoke", "overlay": true, "loop": false, "idle": false},
+	"smoke": {"clips": ["drink"], "overlay": true},
+	"lean": {"clips": ["lean_a"]},
+	"crossed": {"clips": ["wait_a"]},
+	"voss_point": {"clips": ["point"], "overlay": true},
+	"voss_laugh": {"clips": ["laugh"], "overlay": true},
+	"voss_beckon": {"clips": ["wave"], "overlay": true},
+	"voss_aim": {"clips": ["shoot_a"], "overlay": true},
+}

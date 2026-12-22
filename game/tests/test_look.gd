@@ -41,7 +41,7 @@ func _run() -> void:
 	var look: Node3D = look_script.new()
 	root.add_child(look)
 	# a script that fails to load inside _ready would otherwise only print an error
-	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd"]:
+	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd", "characters.gd"]:
 		_check((load("res://look/" + file) as GDScript).can_instantiate(), "script compiles: " + file)
 	for mood: String in look_script.MOODS:
 		look.set_mood(mood, 0.01)

@@ -18,9 +18,62 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+## Stands in for Mocap: only the ids it is given exist.
+class FakeClip:
+	extends RefCounted
+	var length := 1.0
+	var loop := true
+	var events: Dictionary = {}
+	var bend := 0.0 ## radians of spine pitch, to tell clips apart
+
+	func sample(time: float, out: Array[Quaternion]) -> Vector3:
+		out.resize(17)
+		for i in 17:
+			out[i] = Quaternion()
+		for i in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]:
+			out[i] = Quaternion(Vector3.RIGHT, bend)
+		var swing := sin(time / length * TAU) * 0.5
+		out[11] = Quaternion(Vector3.RIGHT, swing)
+		out[12] = out[11]
+		out[13] = out[11]
+		out[14] = Quaternion(Vector3.RIGHT, -swing)
+		out[15] = out[14]
+		out[16] = out[14]
+		return Vector3.ZERO
+
+
+class FakeMocap:
+	extends RefCounted
+	var clips: Dictionary = {}
+
+	func add(id: String, length: float, loop: bool, bend: float, events: Dictionary = {}) -> void:
+		var c := FakeClip.new()
+		c.length = length
+		c.loop = loop
+		c.bend = bend
+		c.events = events
+		clips[id] = c
+
+	func has(id: String) -> bool:
+		return clips.has(id.trim_suffix("_m"))
+
+	func clip(id: String) -> FakeClip:
+		return clips.get(id.trim_suffix("_m"))
+
+
+func _use(source: Object) -> void:
+	Humanoid.mocap_source = source
+	Humanoid._bank.clear()
+
+
 func _run() -> void:
+	# the procedural fallback first: no clip exists at all
+	_use(FakeMocap.new())
 	for kind in KINDS:
 		_test_kind(kind)
+	_test_fake_clips()
+	_use(null)
+	_test_mocap()
 	await _test_rider()
 	check(ran >= 11, "rider states did not all run (%d)" % ran)
 	print("test_humanoid: %s (%d failures)" % ["OK" if fails == 0 else "FAILED", fails])
@@ -151,6 +204,120 @@ func _test_kind(kind: String) -> void:
 	_finite(h, "ragdoll")
 	check(peak > 0.3 and absf(h.global_position.y) < 0.05 and h.downed, "%s: ragdoll (peak %.2f end %.2f)" % [kind, peak, h.global_position.y])
 	h.free()
+
+
+func _spine_pitch(h: Humanoid) -> float:
+	var up := h.bone_position("neck") - h.bone_position("spine")
+	return atan2(-up.z, up.y)
+
+
+func _test_fake_clips() -> void:
+	var fake := FakeMocap.new()
+	fake.add("idle_a", 2.0, true, 0.0)
+	fake.add("walk_a", 1.0, true, 0.0, {"plant_l": 0.0})
+	fake.add("run_a", 0.8, true, -0.1, {"plant_l": 0.0})
+	fake.add("punch_a", 0.8, false, -0.3, {"hit": 0.32})
+	_use(fake)
+	var h := Humanoid.create("thug", 0)
+	root.add_child(h)
+	h.set_process(false)
+	var heard: Array[String] = []
+	h.anim_event.connect(func(n: String) -> void: heard.append(n))
+	_step(h, 2.0, 1.4)
+	_finite(h, "fake walk")
+	check(heard.count("plant_l") >= 1 and heard.count("plant_r") >= 1, "no foot plant events %s" % [heard])
+	_step(h, 1.0)
+	heard.clear()
+	var still := _spine_pitch(h)
+	h.play_action("punch")
+	var last := still
+	var jump := 0.0
+	for n in 60:
+		h.locomotion(0.0, 1.0 / 60.0)
+		h.advance(1.0 / 60.0)
+		jump = maxf(jump, absf(_spine_pitch(h) - last))
+		last = _spine_pitch(h)
+	check(heard.count("hit") == 1, "punch clip did not report one hit %s" % [heard])
+	check(jump < 0.12, "punch pops (%.3f rad in a frame)" % jump)
+	check(h.current_action() == "" and absf(_spine_pitch(h) - still) < 0.05, "punch did not blend out")
+	# moving punch: the legs keep walking
+	h.play_action("punch")
+	var span := 0.0
+	for n in 30:
+		h.locomotion(1.4, 1.0 / 60.0)
+		h.advance(1.0 / 60.0)
+		span = maxf(span, absf(h.bone_position("foot.L").z - h.bone_position("foot.R").z))
+	check(span > 0.25, "legs stop under a moving punch (%.2f)" % span)
+	# a missing id falls back to the procedural pose
+	h.play_action("taunt")
+	_step(h, 0.5)
+	_finite(h, "fallback taunt")
+	check(h.current_action() == "taunt", "missing clip did not fall back")
+	h.free()
+
+
+## Whatever real clips are on disk, on every kind.
+func _test_mocap() -> void:
+	var made: Array[Humanoid] = []
+	for kind: String in ["thug", "enforcer", "ped", "ped2", "boss", "brawler", "gunner", "brute", "rider", "ped3", "ped4"]:
+		var h := Humanoid.create(kind)
+		root.add_child(h)
+		h.set_process(false)
+		check(h.skeleton != null, kind + ": no skeleton")
+		if h.skeleton == null:
+			continue
+		made.append(h)
+		for speed: float in [0.0, 1.4, 5.0]:
+			var low := 9.0
+			var wide := 0.0
+			for n in 120:
+				h.locomotion(speed, 1.0 / 60.0)
+				h.advance(1.0 / 60.0)
+				low = minf(low, minf(h.bone_position("foot.L").y, h.bone_position("foot.R").y))
+				wide = maxf(wide, absf(h.bone_position("hand.L").x - h.bone_position("hand.R").x))
+			_finite(h, "mocap %.1f" % speed)
+			check(low > h.ankle_height() - 0.02, "%s: mocap foot sinks at %.1f (%.3f)" % [kind, speed, low])
+			check(wide < 1.3, "%s: arms out at %.1f (%.2f)" % [kind, speed, wide])
+		for action: String in Poses.CLIPS:
+			h.revive()
+			h.play_action(action)
+			_step(h, 0.5)
+			_finite(h, "mocap " + action)
+		h.revive()
+		h.play_action("fall")
+		_step(h, 4.0)
+		check(h.downed and h.bone_position("head").y < 0.6, "%s: mocap fall ends standing (%.2f)" % [kind, h.bone_position("head").y])
+		h.play_action("getup")
+		_step(h, 3.0)
+		check(not h.downed and h.bone_position("head").y > 1.0, "%s: mocap getup (%.2f)" % [kind, h.bone_position("head").y])
+		h.revive()
+		h.position = Vector3.ZERO
+		h.ragdoll_launch(Vector3(0, 4, 4))
+		for n in 300:
+			h.advance(1.0 / 60.0)
+		check(absf(h.global_position.y) < 0.05 and h.downed and not h.ragdolling, "%s: mocap launch (y %.2f)" % [kind, h.global_position.y])
+		# unseen bodies still finish what they started
+		h.revive()
+		h.play_action("hit")
+		for n in 20:
+			h.advance(0.13, false)
+		check(h.current_action() == "", kind + ": action stuck off screen")
+		h.free()
+	# neighbours never share idle, walk or phase
+	var twins := 0
+	var people: Array[Humanoid] = []
+	for n in 6:
+		var h := Humanoid.create("ped")
+		root.add_child(h)
+		h.set_process(false)
+		h.advance(1.0 / 60.0)
+		people.append(h)
+	for n in 5:
+		if not people[n]._base.is_empty() and Humanoid._source().call("ids").size() > 6:
+			twins += 1 if people[n]._phase == people[n + 1]._phase else 0
+	check(twins == 0, "neighbours move in step")
+	for h in people:
+		h.free()
 
 
 func _test_rider() -> void:

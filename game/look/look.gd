@@ -41,6 +41,16 @@ const MOODS: Dictionary = {
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.62},
 }
 
+## Split-tone per district: [darks multiplier, lights multiplier, accent for fog, fill and rim].
+const DISTRICT_GRADES: Dictionary = {
+	"Diamond Plaza": [Color(0.84, 1.03, 1.14), Color(1.13, 1.0, 0.85), Color(0.2, 0.62, 0.8)],
+	"Neon Row": [Color(1.12, 0.88, 1.08), Color(0.94, 1.09, 0.93), Color(0.85, 0.22, 0.55)],
+	"The Cut": [Color(0.82, 1.07, 1.06), Color(1.16, 1.0, 0.76), Color(0.1, 0.62, 0.55)],
+	"Razorback Yard": [Color(1.12, 0.9, 1.0), Color(1.12, 0.94, 0.92), Color(0.75, 0.16, 0.38)],
+	"Chrome Heights": [Color(0.88, 0.93, 1.13), Color(1.16, 1.03, 0.76), Color(0.85, 0.6, 0.22)],
+}
+
+static var _punch := 0.0
 static var _cache: Dictionary = {}
 static var _textures: Dictionary = {}
 
@@ -49,6 +59,12 @@ var _requested := "play"
 var _boss := false
 var police: Node3D
 var _city_done := false
+var _embers: GPUParticles3D
+var _shadow_tone := Color.WHITE
+var _high_tone := Color.WHITE
+var _accent := Color(0.2, 0.62, 0.8)
+var _district := "Diamond Plaza"
+var _district_wait := 0.0
 var _dof: CameraAttributesPractical
 var environment: Environment
 var moon: DirectionalLight3D
@@ -169,6 +185,10 @@ static func rim_material(color: Color) -> Material:
 		_cache[key] = m
 	return _cache[key]
 
+## One hard frame of contrast for a landed blow.
+static func impact(amount := 1.0) -> void:
+	_punch = maxf(_punch, amount)
+
 ## Blue rim from behind plus a soft key from the camera side, so the hero reads against any wall.
 static func hero_light(target: Node3D) -> void:
 	if target.has_node("HeroLight"):
@@ -194,6 +214,8 @@ func _ready() -> void:
 	police = (load("res://look/police.gd") as GDScript).new()
 	add_child(police)
 	add_child((load("res://look/rider_fx.gd") as GDScript).new())
+	add_child((load("res://look/characters.gd") as GDScript).new())
+	_embers = _make_embers()
 	_values = MOODS[mood].duplicate()
 	apply_quality()
 	_apply()
@@ -248,9 +270,16 @@ func apply_quality() -> void:
 		return
 	var e := environment
 	e.ssr_enabled = _quality >= 1
-	e.ssr_max_steps = 56 if _quality == 2 else 28
+	e.ssr_max_steps = 64 if _quality == 2 else 28
 	e.ssao_enabled = _quality >= 1
 	e.ssil_enabled = _quality == 2
+	# High: real bounce light from lamps, windows and neon. Lower tiers keep the district-tinted ambient.
+	e.sdfgi_enabled = _quality == 2
+	moon.light_angular_distance = 1.4 if _quality == 2 else 0.0
+	RenderingServer.gi_set_use_half_resolution(true)
+	RenderingServer.environment_set_sdfgi_ray_count(RenderingServer.ENV_SDFGI_RAY_COUNT_32)
+	RenderingServer.environment_set_sdfgi_frames_to_converge(RenderingServer.ENV_SDFGI_CONVERGE_IN_20_FRAMES)
+	RenderingServer.environment_set_sdfgi_frames_to_update_light(RenderingServer.ENV_SDFGI_UPDATE_LIGHT_IN_8_FRAMES)
 	e.volumetric_fog_enabled = _quality >= 1
 	_fog_volume.visible = _quality >= 1
 	moon.directional_shadow_mode = DirectionalLight3D.SHADOW_PARALLEL_4_SPLITS if _quality == 2 else DirectionalLight3D.SHADOW_PARALLEL_2_SPLITS
@@ -287,9 +316,16 @@ func _build_environment() -> void:
 	e.set("glow_levels/4", 0.5)
 	e.set("glow_levels/5", 0.35)
 	e.set("glow_levels/6", 0.15)
-	e.ssr_fade_in = 0.1
+	e.ssr_fade_in = 0.18
 	e.ssr_fade_out = 2.5
-	e.ssr_depth_tolerance = 0.35
+	e.ssr_depth_tolerance = 0.5 # fewer holes crawling across the big wet floors
+	e.sdfgi_cascades = 4
+	e.sdfgi_min_cell_size = 0.3
+	e.sdfgi_y_scale = Environment.SDFGI_Y_SCALE_75_PERCENT
+	e.sdfgi_use_occlusion = false
+	e.sdfgi_read_sky_light = true
+	e.sdfgi_bounce_feedback = 0.6
+	e.sdfgi_energy = 2.4
 	e.ssao_radius = 0.75
 	e.ssao_intensity = 3.0
 	e.ssao_light_affect = 0.25
@@ -325,8 +361,8 @@ func _build_lights() -> void:
 	moon = DirectionalLight3D.new()
 	moon.rotation_degrees = Vector3(-52.0, -38.0, 0.0)
 	moon.shadow_enabled = true
-	moon.shadow_blur = 1.4
-	moon.light_angular_distance = 0.0
+	moon.shadow_blur = 2.2
+	moon.shadow_opacity = 0.74 # bounce light never leaves a shadow black
 	moon.light_specular = 0.4
 	moon.light_volumetric_fog_energy = 0.5
 	add_child(moon)
@@ -353,11 +389,11 @@ func _apply() -> void:
 	var e := environment
 	e.tonemap_exposure = v.exposure
 	e.ambient_light_energy = float(v.ambient) + _flash * 1.4
-	e.ambient_light_color = v.amb_c
+	e.ambient_light_color = (v.amb_c as Color).lerp(_accent, 0.22)
 	e.glow_intensity = v.glow
 	e.adjustment_saturation = v.saturation
 	e.adjustment_contrast = v.contrast
-	e.fog_light_color = (v.fog as Color).lerp(Color(0.55, 0.65, 1.0), minf(_flash, 1.0) * 0.5)
+	e.fog_light_color = (v.fog as Color).lerp(_accent * 0.28, 0.35).lerp(Color(0.55, 0.65, 1.0), minf(_flash, 1.0) * 0.5)
 	e.fog_density = clampf(float(v.fog_d) * 95.0, 0.0, 0.9) # depth fog: opacity at the far end
 	moon.light_color = v.moon
 	moon.light_energy = float(v.moon_e) + _flash * 5.0
@@ -412,6 +448,9 @@ func _process(delta: float) -> void:
 	police.set("strength", _values.chase)
 	rain.call("freeze", over)
 	_city_once()
+	_grade(real, over, cam_position())
+	_punch = maxf(0.0, _punch - real * 14.0)
+	_post.set_shader_parameter("punch", minf(_punch, 1.0))
 	_focus()
 	_post.set_shader_parameter("vignette", _values.vignette)
 	_post.set_shader_parameter("damage", _damage)
@@ -462,3 +501,71 @@ func _focus() -> void:
 		cam.attributes = _dof
 	else:
 		cam.attributes = null
+
+func cam_position() -> Vector3:
+	var cam := get_viewport().get_camera_3d()
+	return cam.global_position if cam else Vector3.ZERO
+
+## Ease the colour script towards the district under the camera; mission beats override it.
+func _grade(real: float, over: float, at: Vector3) -> void:
+	var g := get_node_or_null("/root/G")
+	var city: Variant = g.get("city") if g else null
+	_district_wait -= real
+	if _district_wait <= 0.0 and city is Object and is_instance_valid(city) and city.has_method("district_at"):
+		_district_wait = 0.4
+		_district = city.call("district_at", at)
+	var grade: Array = DISTRICT_GRADES.get(_district, DISTRICT_GRADES["Diamond Plaza"])
+	var weight: float = {"title": 0.6, "play": 1.0, "chase": 0.45, "boss": 0.3, "overclock": 0.0}.get(mood, 1.0)
+	weight *= 1.0 - over
+	var k := 1.0 - exp(-1.6 * real)
+	_shadow_tone = _shadow_tone.lerp(Color.WHITE.lerp(grade[0], weight), k)
+	_high_tone = _high_tone.lerp(Color.WHITE.lerp(grade[1], weight), k)
+	var accent: Color = grade[2]
+	if not accent.is_equal_approx(_accent):
+		_accent = _accent.lerp(accent, k)
+		_apply()
+	_post.set_shader_parameter("shadow_tone", Vector3(_shadow_tone.r, _shadow_tone.g, _shadow_tone.b))
+	_post.set_shader_parameter("high_tone", Vector3(_high_tone.r, _high_tone.g, _high_tone.b))
+	# embers drift up through the boss fight
+	_embers.emitting = mood == "boss"
+	if _embers.emitting:
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			_embers.global_position = at - cam.global_basis.z * 9.0 + Vector3(0.0, -2.2, 0.0)
+
+func _make_embers() -> GPUParticles3D:
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
+	pm.emission_box_extents = Vector3(12.0, 1.0, 12.0)
+	pm.direction = Vector3.UP
+	pm.spread = 35.0
+	pm.initial_velocity_min = 0.5
+	pm.initial_velocity_max = 1.8
+	pm.gravity = Vector3(0.25, 0.35, 0.1)
+	pm.turbulence_enabled = true
+	pm.turbulence_noise_strength = 1.4
+	pm.turbulence_noise_scale = 2.0
+	pm.color = Color(1.0, 0.42, 0.1, 0.9)
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0))
+	fade.add_point(0.2, Color(1, 1, 1, 1))
+	fade.set_color(fade.get_point_count() - 1, Color(1, 0.3, 0.2, 0))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = fade
+	pm.color_ramp = ramp
+	var q := QuadMesh.new()
+	q.size = Vector2(0.034, 0.085)
+	q.material = shader_mat("streak", {"energy": 6.0, "near_fade": 2.0})
+	var p := GPUParticles3D.new()
+	p.process_material = pm
+	p.draw_pass_1 = q
+	p.amount = 260
+	p.lifetime = 3.5
+	p.preprocess = 2.0
+	p.emitting = false
+	p.local_coords = false
+	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-20, -6, -20), Vector3(40, 20, 40))
+	add_child(p)
+	return p

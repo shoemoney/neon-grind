@@ -27,6 +27,19 @@ static func sfx_at(id: String, pos: Vector3, volume_db: float = 0.0, pitch: floa
 		s.call("play_at", id, pos, volume_db, pitch)
 
 
+static func sting(kind: String) -> void:
+	var s := _sfx_node()
+	if s and s.has_method("sting"):
+		s.call("sting", kind)
+
+
+## Crowd voice: gasp | whoa | cheer | boo.
+static func react(kind: String, pos: Vector3) -> void:
+	var s := _sfx_node()
+	if s and s.has_method("react"):
+		s.call("react", kind, pos)
+
+
 static func loop(id: String, volume: float, pitch: float = 1.0) -> void:
 	var s := _sfx_node()
 	if s and s.has_method("set_loop"):
@@ -209,6 +222,10 @@ static func player_down_now() -> bool:
 	return combat != null and combat.call("is_down")
 
 
+static func has_model(kind: String) -> bool:
+	return ResourceLoader.exists("res://assets/models/%s.glb" % kind)
+
+
 static func place(n: Node3D, pos: Vector3) -> void:
 	n.global_position = pos
 	n.reset_physics_interpolation()
@@ -258,14 +275,15 @@ static func burst(pos: Vector3, kind: String) -> void:
 
 ## The rigged Humanoid if it has landed, else a capsule with a visor so facing still reads.
 static func humanoid(kind: String) -> Node3D:
-	if kind == "ped" and not ResourceLoader.exists("res://assets/models/ped.glb"):
-		kind = "ped2"
-	if ResourceLoader.exists(HUMANOID) and ResourceLoader.exists("res://assets/models/%s.glb" % kind):
+	# Humanoid borrows a stand-in body itself for any kind whose sculpt has not landed
+	if ResourceLoader.exists(HUMANOID):
 		var script: GDScript = load(HUMANOID)
 		if script and script.can_instantiate():
 			var h: Node3D = script.call("create", kind)
-			if h:
+			if h and h.get("skeleton") != null:
 				return h
+			if h:
+				h.free()
 	var col: Color = {"thug": MAGENTA, "enforcer": AMBER, "boss": CRIMSON, "ped": Color("5a6b8c"), "ped2": Color("7a5a8c")}.get(kind, BLUE)
 	var root := Node3D.new()
 	root.set_meta("stand_in", true)

@@ -3,16 +3,19 @@ Sound provenance, ShoeMoney: Neon Grind
 All files in assets/sfx/ are built by tools/make_sfx.py. Rebuild: python3 tools/make_sfx.py
 
 Original synthesis (numpy): every loop, all musical and UI cues, deck, wheel, metal,
-air, weather, city, siren and weapon synthesis.
+air, weather, city, siren and weapon synthesis, the surface rolling loops, the crowd
+voices (formant synthesis, no recordings), thunder, car pass-bys and the stingers.
+audio/beats.gd is analysed from the music by the same script.
 
 Sample layers, all by Kenney (www.kenney.nl), CC0 1.0 (public domain):
 - Impact Sounds (kenney-audio/impact.zip): impactWood, impactPlank, impactMetal, impactPlate,
   impactPunch, impactSoft, impactGlass, impactTin, footstep_concrete.
   Used in: ollie land land_hard catch grind_start grind_end bail bash hit push wallride
-  coin_hit gunshot drone_down glass.
+  coin_hit gunshot drone_down glass, punch_*, body_*, ko, shield_clang, board_clang,
+  rampage_*, couple_short, gauntlet_slam (also impactBell_heavy, impactMining, impactMetal_medium).
 - Sci-Fi Sounds (kenney-audio/sci-fi.zip): laserSmall, laserRetro, explosionCrunch,
   lowFrequency_explosion, forceField, thrusterFire.
-  Used in: coin_shot laser explosion overclock_on boost.
+  Used in: coin_shot laser explosion overclock_on boost couple_short gauntlet_slam.
 - UI SFX Set (kenney_ui-audio.zip): rollover2, click1, click3.
   Used in: ui_move ui_ok ui_back.
 

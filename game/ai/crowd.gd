@@ -13,6 +13,7 @@ const BossT := preload("boss.gd")
 const Fx := preload("fx.gd")
 const THINK_SLICES := 12 ## every actor thinks 10 times a second
 const MAX_ATTACKERS := 2
+const BEAT_MS := 450
 
 var actors: Array = []
 var music_lock := false
@@ -27,6 +28,7 @@ var _spawned: Dictionary = {}
 var _strike := 0
 var _strike_t := 0
 var _tokens: Array = []
+var _token_ms := -10000
 var _bumps := 0
 var _bump_t := 0.0
 var _pop_t := 0.0
@@ -59,6 +61,10 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 				a.set("gunner", opts.gunner)
 			_assign(a, kind, opts)
 	a.kind = kind
+	if a is PedT:
+		var bodies := ["ped", "ped2", "ped3", "ped4"].filter(func(k: String) -> bool: return U.has_model(k))
+		if not bodies.is_empty():
+			a.model = bodies[randi() % bodies.size()]
 	a.tag = opts.get("tag", "")
 	if kind == "enforcer":
 		a.hp = 55.0
@@ -72,7 +78,7 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 	return a
 
 
-const MIX: PackedStringArray = ["", "pistol", "rider", "", "brute", ""]
+const MIX: PackedStringArray = ["", "pistol", "rider", "", "brute", ""] ## slot 3 wears the thug body
 const IDLES: PackedStringArray = ["talk", "talk", "spray", "lean", "taunt", "lean"]
 
 
@@ -126,6 +132,8 @@ func bowl(flyer: Actor, vel: Vector3) -> void:
 			var d := a.global_position - flyer.global_position
 			if d.x * d.x + d.z * d.z < 1.7 and absf(d.y) < 1.8:
 				var push := Vector3(vel.x, 0, vel.z) * 0.85 + Vector3.UP * 4.0
+				Fx.impact(a.global_position + Vector3.UP * 1.1, push, a.hit_color(), 1.0)
+				U.sfx_at("land_hard", a.global_position, 0.0, 0.8)
 				a.take_hit(100.0, push, "pin")
 
 
@@ -188,8 +196,11 @@ func request_token(a: Node) -> bool:
 			_tokens.remove_at(i)
 	if a in _tokens:
 		return true
-	if _tokens.size() >= MAX_ATTACKERS:
+	# attackers come on a beat, never two on the same instant
+	var now := Time.get_ticks_msec()
+	if _tokens.size() >= MAX_ATTACKERS or now - _token_ms < BEAT_MS:
 		return false
+	_token_ms = now
 	_tokens.append(a)
 	return true
 
@@ -224,6 +235,7 @@ func notify_down(a: Actor, source: String) -> void:
 	var combat := get_tree().get_first_node_in_group("combat")
 	if combat:
 		combat.call("on_actor_down", a, source)
+	_scatter(a.global_position)
 	if a is GangsterT:
 		_count_strike(source)
 		if combat and source != "despawn" and _crew_left(a) == 0:
@@ -237,6 +249,23 @@ func _crew_left(fallen: Actor) -> int:
 		if a.alive and a is GangsterT and a.global_position.distance_to(fallen.global_position) < 25.0:
 			n += 1
 	return n
+
+
+## A takedown in the street: the close ones jump clear, the rest get their phones out.
+func _scatter(at: Vector3) -> void:
+	var near := false
+	var watching := false
+	for a: Actor in actors:
+		if a is PedT and a.alive:
+			var d := a.global_position.distance_to(at)
+			if d < 6.0:
+				(a as PedT).flee(at)
+				near = true
+			elif d < 16.0 and randf() < 0.6:
+				(a as PedT).film()
+				watching = true
+	if near or watching:
+		U.react("gasp" if near else "whoa", at)
 
 
 ## Quiet removal of a unit left far behind.
@@ -255,6 +284,11 @@ func notify_bump(_ped: Actor) -> void:
 
 
 func _on_combo(total: int, _line: String) -> void:
+	if total >= 3000:
+		for a: Actor in actors:
+			if a is PedT and a.global_position.distance_to(U.player_pos()) < 20.0:
+				U.react("cheer", a.global_position)
+				break
 	for a: Actor in actors.duplicate():
 		if a.kind == "boss":
 			a.call("on_combo", total)
@@ -363,7 +397,7 @@ func _break_up_twins() -> void:
 func _twins(who: PedT, id: int, peds: Array) -> int:
 	var n := 0
 	for o: PedT in peds:
-		if o != who and o.kind == who.kind and o.look_id == id and o.global_position.distance_squared_to(who.global_position) < 100.0:
+		if o != who and o.model == who.model and o.look_id == id and o.global_position.distance_squared_to(who.global_position) < 100.0:
 			n += 1
 	return n
 

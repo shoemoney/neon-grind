@@ -18,8 +18,29 @@ const ARM_L := 2
 const ARM_R := 3
 const IK_CHAINS: Array = [[8, 9, 10], [14, 15, 16], [5, 6, 7], [11, 12, 13]]
 const EMISSION: Dictionary = {"hero": 1.2, "thug": 1.3, "enforcer": 2.0}
+## Until a kind has its own sculpt it borrows one: [stand-in model, height scale].
+const STAND_INS: Dictionary = {"brawler": ["thug", 1.0], "gunner": ["thug", 0.97], "brute": ["thug", 1.14],
+	"rider": ["thug", 0.98], "ped3": ["ped", 1.04], "ped4": ["ped2", 0.93]}
+# ------------- mocap layer (crowds, gangs, cops and the boss; never the hero)
+const MOCAP_SCRIPT := "res://player/mocap.gd"
+## Mocap clips list bones arm.L arm.R leg.L leg.R: where each lands in BONES.
+const FROM_CLIP: PackedInt32Array = [0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 8, 9, 10, 14, 15, 16]
+const IDLES: PackedStringArray = ["idle_a", "idle_b", "idle_c", "idle_d", "wait_a"]
+const WALKS: PackedStringArray = ["walk_a", "walk_b", "walk_c", "walk_d", "walk_f"]
+const RUNS: PackedStringArray = ["run_a", "run_b", "run_c"]
+const BLEND := 0.12
+
+signal anim_event(name: String)
+
+## Anything with has(id) and clip(id); tests put a fake here. Null means player/mocap.gd.
+static var mocap_source: Object
+## clip id -> baked local-space frames, shared by every character.
+static var _bank: Dictionary = {}
+static var _spawned := 0
 
 var kind := "hero"
+## The glb actually loaded (a stand-in while the kind has no sculpt of its own).
+var model_kind := "hero"
 var skeleton: Skeleton3D
 var height := 1.8
 ## When true the owner calls clear_target / add_pose / set_ik / solve itself.
@@ -48,6 +69,46 @@ var _world_vel := Vector3.ZERO
 static var _rim_shader: Shader
 var ragdolling := false
 var downed := false
+
+var _seed := 0
+var _pace := 1.0 ## personal playback rate
+var _base: Array[Dictionary] = [] ## [idle, walk, run] baked clips, empty = procedural
+var _base_done := false
+var _m: Array[Quaternion] = []
+var _sa: Array[Quaternion] = []
+var _sb: Array[Quaternion] = []
+var _speed_s := 0.0
+var _loco_age := 0.0
+var _cycles := 0
+var _stride := 1.6
+var _w_move := 0.0
+var _w_run := 0.0
+var _clip: Dictionary = {} ## baked clip of the running action, empty = procedural keys
+var _data: Dictionary = {} ## procedural entry of the running action
+var _spec: Dictionary = {} ## Poses.CLIPS entry of the running action
+var _clip_t := 0.0
+var _rate := 1.0
+var _combo := 0
+var _fell := "back"
+var _fresh := true
+var _blend_next := false
+var _blend_t := 1.0
+var _off: Array[Quaternion] = []
+var _off_hips := Vector3.ZERO
+var _xf := Transform3D()
+var _last_at := Vector3.INF
+var _last_yaw := 0.0
+var _drift := Vector3.ZERO ## smoothed world velocity
+var _turn := 0.0
+var _accel := 0.0
+var _heading := 0.0 ## legs turned toward the way the body really moves
+var _backward := false
+var _ground := 0.0
+var _lock_at := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _lock_w := PackedFloat32Array([0.0, 0.0])
+var _locked: Array[bool] = [false, false]
+var _swings: Array[Dictionary] = []
+var _visible_now := true
 
 var _mesh: MeshInstance3D
 var _idx := PackedInt32Array()
@@ -87,10 +148,17 @@ var _rag_angle := 0.0
 var _rag_floor := 0.0
 
 
-static func create(kind_name: String) -> Humanoid:
+## `person` picks the idle, walk and run clips and the phase; consecutive spawns never match.
+static func create(kind_name: String, person: int = -1) -> Humanoid:
 	var h := Humanoid.new()
 	h.name = "Humanoid_" + kind_name
 	h.kind = kind_name
+	if person < 0:
+		person = _spawned
+		_spawned += 1
+	h._seed = person
+	h._pace = 0.92 + 0.16 * fposmod(person * 0.618, 1.0)
+	h._phase = fposmod(person * 0.381, 1.0)
 	h._build()
 	h.run_style = h.get_instance_id() % 2
 	# crowds never breathe in step
@@ -99,13 +167,25 @@ static func create(kind_name: String) -> Humanoid:
 
 
 func _build() -> void:
-	var path := "res://assets/models/%s.glb" % kind
+	model_kind = kind
+	var grow := 1.0
+	if STAND_INS.has(kind) and not ResourceLoader.exists("res://assets/models/%s.glb" % kind):
+		model_kind = STAND_INS[kind][0]
+		grow = STAND_INS[kind][1]
+	var path := "res://assets/models/%s.glb" % model_kind
 	var scene: PackedScene = load(path) if ResourceLoader.exists(path) else null
+	if scene == null and grow == 1.0 and STAND_INS.has(kind):
+		# the sculpt is on disk but not imported yet
+		model_kind = STAND_INS[kind][0]
+		grow = STAND_INS[kind][1]
+		scene = load("res://assets/models/%s.glb" % model_kind)
 	if scene == null:
 		push_warning("Humanoid: missing model " + path)
 		return
 	var model: Node3D = scene.instantiate()
 	add_child(model)
+	# on the model, not on this node: owners set our scale for their own reasons
+	model.scale *= grow
 	var found := model.find_children("*", "Skeleton3D", true, false)
 	if found.is_empty():
 		push_warning("Humanoid: no skeleton in " + path)
@@ -131,6 +211,11 @@ func _build() -> void:
 		_tgt.append(Quaternion())
 		_delta.append(Quaternion())
 		_canon.append(Quaternion())
+		_m.append(Quaternion())
+		_off.append(Quaternion())
+	_sa.resize(count)
+	_sb.resize(count)
+	_find_swings()
 	height = _rest_p[4].y / 0.897
 	_add_accessories()
 	for sx: float in [-1.0, 1.0]:
@@ -151,7 +236,7 @@ func _setup_material() -> void:
 		var m := source
 		var title := source.resource_name
 		var is_head := title.begins_with("hero_head")
-		var mask_path := "res://assets/models/chars/%s_skin.png" % ("hero_head" if is_head else kind)
+		var mask_path := "res://assets/models/chars/%s_skin.png" % ("hero_head" if is_head else model_kind)
 		if (kind == "hero" or kind == "boss") and not title.begins_with("collar"):
 			m = source.duplicate() as StandardMaterial3D
 			_mesh.set_surface_override_material(surface, m)
@@ -164,18 +249,18 @@ func _setup_material() -> void:
 				m.subsurf_scatter_skin_mode = true
 				m.subsurf_scatter_strength = 0.35
 				m.subsurf_scatter_texture = load(mask_path)
-		if title == "collar_glow" or (m.emission_enabled and (kind == "hero" or kind == "thug")):
+		if title == "collar_glow" or (m.emission_enabled and (model_kind == "hero" or model_kind == "thug")):
 			# these emission maps are grey masks, tinted here
 			if m == source:
 				m = source.duplicate() as StandardMaterial3D
 				_mesh.set_surface_override_material(surface, m)
 			m.emission_enabled = true
 			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY if m.emission_texture else BaseMaterial3D.EMISSION_OP_ADD
-			m.emission = Color("ff2e88") if kind == "thug" else Color("19b5ff")
+			m.emission = Color("ff2e88") if model_kind == "thug" else Color("19b5ff")
 			_glows.append(m)
 		# the crowd shares materials; only the energy differs per kind, so set it on the resource
 		if m.emission_enabled:
-			m.emission_energy_multiplier = EMISSION.get(kind, 1.5)
+			m.emission_energy_multiplier = EMISSION.get(model_kind, 1.5)
 
 
 ## Colour of the glowing piping (hero and thugs).
@@ -223,13 +308,14 @@ func set_pose(pose_name: String, blend: float) -> void:
 
 func locomotion(speed: float, delta: float) -> void:
 	_speed = absf(speed)
-	if _speed > 0.05:
+	_loco_age = 0.0
+	if _speed > 0.05 and _base.is_empty():
 		_phase = fposmod(_phase + delta * _speed / _cycle_length(), 1.0)
 
 
 ## Unknown names are ignored, so callers may ask for actions this build does not have.
 func play_action(action: String) -> void:
-	if not Poses.ACTIONS.has(action):
+	if not (Poses.ACTIONS.has(action) or Poses.CLIPS.has(action)):
 		return
 	if action == "getup":
 		if ragdolling:
@@ -237,18 +323,49 @@ func play_action(action: String) -> void:
 		downed = false
 	elif (downed or ragdolling) and action != "fall":
 		return
-	if _action == action and (Poses.ACTIONS[action].get("loop", false) or action == "block"):
+	var spec: Dictionary = Poses.CLIPS.get(action, {})
+	var data: Dictionary = Poses.ACTIONS.get(spec.get("proc", action), {})
+	if _action == action and (spec.get("loop", data.get("loop", false)) or action == "block"):
 		return
+	_begin(action, spec, data)
+
+
+func _begin(action: String, spec: Dictionary, data: Dictionary) -> void:
+	_combo += 1
 	_action = action
 	_action_t = 0.0
-	if Poses.ACTIONS[action].has("steps"):
+	_spec = spec
+	_data = data
+	_clip = _action_clip(action, spec)
+	_blend_next = true
+	_clip_t = 0.0
+	if not _clip.is_empty():
+		var events: Dictionary = _clip.events
+		if action == "fall" or action == "tumble":
+			_clip_t = _clip.onset
+		if spec.has("lead") and events.has("hit"):
+			# line the clip's contact frame up with the moment gameplay lands the blow
+			_clip_t = maxf(0.0, float(events.hit) - float(spec.lead))
+		if spec.get("loop", data.get("loop", false)):
+			_rate = _pace
+			_clip_t = fposmod(_seed * 0.77, float(_clip.length))
+		else:
+			_rate = clampf((float(_clip.length) - _clip_t) / _duration(), 1.0, 3.0)
+	if data.has("steps") and _clip.is_empty():
 		# every startle takes at least one step with each foot
 		_speed = 0.0
 		_feet_live = false
 		_foot_wait[0] = 0.0
-		_foot_wait[1] = 0.0 if Poses.ACTIONS[action].has("hop") else 0.16
+		_foot_wait[1] = 0.0 if data.has("hop") else 0.16
 	if action == "fall":
 		downed = true
+
+
+func _duration() -> float:
+	# retimed only when a clip plays; procedural keys keep their authored length
+	if _clip.is_empty() and _data.has("dur"):
+		return float(_data.dur)
+	return float(_spec.get("dur", _data.get("dur", 1.0)))
 
 
 func current_action() -> String:
@@ -260,8 +377,14 @@ func revive() -> void:
 	downed = false
 	ragdolling = false
 	_action = ""
+	_clip = {}
 	_rag_angle = 0.0
-	transform = Transform3D(Basis(Vector3.UP, rotation.y), position)
+	_fresh = true
+	_speed_s = 0.0
+	_ground = 0.0
+	_lock_w[0] = 0.0
+	_lock_w[1] = 0.0
+	transform = Transform3D(Basis(Vector3.UP, rotation.y).scaled_local(scale), position)
 
 
 func ragdoll_launch(vel: Vector3) -> void:
@@ -279,6 +402,16 @@ func ragdoll_launch(vel: Vector3) -> void:
 	var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 30.0, 1))
 	if not hit.is_empty():
 		_rag_floor = (hit.position as Vector3).y
+	# which way he goes over, seen from where he faces
+	var local := global_basis.inverse() * vel
+	_fell = ("front" if local.z < 0.0 else "back") if absf(local.z) >= absf(local.x) else "side"
+	_begin("fall", Poses.CLIPS.fall, Poses.ACTIONS.fall)
+	if _clip.is_empty():
+		_action = ""
+	else:
+		# stretch the fall so the body meets the floor in the clip when it does in the world
+		var air := (_rag_vel.y + sqrt(_rag_vel.y * _rag_vel.y + 32.0 * maxf(0.0, from.y - 1.0 - _rag_floor))) / 16.0
+		_rate = clampf((float(_clip.ground) - _clip_t) / maxf(air, 0.1), 0.6, 2.2)
 
 
 func set_look(target: Vector3) -> void:
@@ -389,22 +522,67 @@ func solve(delta: float) -> void:
 	var t := (_hips_vel + x * w) * dt
 	_hips_vel = (_hips_vel - t * w) * decay
 	_hips_off = _hips_tgt + (x + t) * decay
-
-	for i in BONES.size():
-		var p := PARENTS[i]
-		if p < 0:
-			_delta[i] = _cur[i]
-			_pos[i] = _rest_p[i] + _hips_off
-		else:
-			# parent delta without its canonical correction, then this bone's offset and correction
-			_delta[i] = _delta[p] * _canon[p].inverse() * _cur[i] * _canon[i]
-			_pos[i] = _pos[p] + _delta[p] * (_rest_p[i] - _rest_p[p])
+	_fk()
 	if kind != "hero":
 		_guard_arms()
 	for limb in 4:
 		if _ik_weight[limb] > 0.001:
 			_solve_ik(limb)
 	_write()
+
+
+## The mocap path: the clips already move like people, so no springs. Changes of clip are
+## hidden by inertialisation: keep the difference at the switch and fade it out.
+func _solve_direct(delta: float, plant: bool) -> void:
+	var dt := minf(delta, 0.1)
+	_strand_dt = dt
+	if _blend_next and not _fresh:
+		for i in 17:
+			var diff := _cur[i] * _tgt[i].inverse()
+			_off[i] = -diff if diff.w < 0.0 else diff
+		_off_hips = _hips_off - _hips_tgt
+		_blend_t = 0.0
+	_blend_next = false
+	_fresh = false
+	_blend_t += dt
+	if _blend_t < BLEND:
+		var k := 1.0 - smoothstep(0.0, BLEND, _blend_t)
+		for i in 17:
+			_cur[i] = Quaternion.IDENTITY.slerp(_off[i], k) * _tgt[i]
+		_hips_off = _hips_tgt + _off_hips * k
+	else:
+		for i in 17:
+			_cur[i] = _tgt[i]
+		_hips_off = _hips_tgt
+	_hips_vel = Vector3.ZERO
+	_fk()
+	if _action != "" and _clip.is_empty() and kind != "hero":
+		_guard_arms()
+	if plant:
+		_plant_feet(dt)
+	else:
+		_lock_w[0] = 0.0
+		_lock_w[1] = 0.0
+		_ground = 0.0
+		_locked[0] = false
+		_locked[1] = false
+		if not ragdolling:
+			_above_floor(downed)
+	for limb in 4:
+		if _ik_weight[limb] > 0.001:
+			_solve_ik(limb)
+	_write()
+
+
+func _fk() -> void:
+	_m[0] = _cur[0]
+	_delta[0] = _cur[0]
+	_pos[0] = _rest_p[0] + _hips_off
+	for i in range(1, 17):
+		var p := PARENTS[i]
+		_m[i] = _m[p] * _cur[i]
+		_delta[i] = _m[i] * _canon[i]
+		_pos[i] = _pos[p] + _delta[p] * (_rest_p[i] - _rest_p[p])
 
 
 func _spring(i: int, dt: float) -> void:
@@ -561,6 +739,8 @@ func _write() -> void:
 		skeleton.set_bone_pose_rotation(_idx[i], local.normalized())
 	if not _strands.is_empty():
 		_swing_strands(_strand_dt)
+	if not _swings.is_empty() and update_rate <= 1:
+		_swing_bones(_strand_dt)
 
 
 # ---------------------------------------------------------------- loose parts
@@ -732,44 +912,147 @@ func _process(delta: float) -> void:
 		return
 	_frame += 1
 	_accum += delta
-	if update_rate > 1 and (_frame + get_instance_id()) % update_rate != 0:
+	var rate := update_rate
+	_visible_now = true
+	var cam := get_viewport().get_camera_3d() if kind != "hero" else null
+	if cam:
+		var seen := cam.global_transform.affine_inverse() * (global_position + Vector3.UP)
+		var depth := -seen.z
+		# outside a generous view cone: keep time, skip the body
+		_visible_now = ragdolling or (depth > -2.0 and absf(seen.x) < maxf(depth, 0.0) * 1.7 + 2.5 and absf(seen.y) < maxf(depth, 0.0) * 1.2 + 3.0)
+		var far := seen.length_squared()
+		if far > 45.0 * 45.0:
+			rate = maxi(rate, 4)
+		elif far > 25.0 * 25.0:
+			rate = maxi(rate, 2)
+		if not _visible_now:
+			rate = 8
+	if rate > 1 and (_frame + _seed) % rate != 0:
 		return
-	advance(_accum)
+	advance(_accum, _visible_now)
 	_accum = 0.0
 
 
-## One animation step. _process calls this; tests and tools may too.
-func advance(delta: float) -> void:
+## One animation step. _process calls this; tests and tools may too. `posed` false only keeps
+## time (actions still end and report their events) for bodies nobody can see.
+func advance(delta: float, posed: bool = true) -> void:
 	if skeleton == null:
 		return
 	_clock += delta
-	quickness = float(Poses.ACTIONS[_action].get("quick", 1.0)) if _action != "" else 1.0
-	clear_target()
-	add_pose(Poses.IDLE, 1.0)
-	var breath := sin(_clock * 1.9)
-	add_rotation(2, Vector3(breath * 1.4, 0, 0))
-	add_rotation(4, Vector3(-breath * 0.8, sin(_clock * 0.37) * 6.0 + sin(_clock * 0.91) * 3.0, 0))
-	add_rotation(5, Vector3(sin(_clock * 1.3) * 2.5, 0, sin(_clock * 1.9) * 1.5))
-	add_rotation(11, Vector3(sin(_clock * 1.1 + 2.0) * 2.5, 0, sin(_clock * 1.9) * 1.5))
+	_loco_age += delta
+	if _loco_age > 0.25:
+		# the owner stopped walking us: do not march on the spot
+		_speed = 0.0
+	var captured := not manual and kind != "hero"
+	if captured and not _base_done:
+		_load_base()
+	_speed_s = move_toward(_speed_s, _speed, delta * 9.0)
 	if ragdolling:
-		_ragdoll(delta)
+		_fly(delta)
+	if _action != "":
+		_tick_action(delta)
+	var based := captured and not _base.is_empty()
+	if not posed:
+		_blend_next = false
+		_fresh = true
+		return
+	if captured:
+		_measure(delta)
+	clear_target()
+	if based:
+		_base_pose(delta)
 	else:
-		_stand_and_walk()
+		add_pose(Poses.IDLE, 1.0)
+		var sway := sin(_clock * 0.37) * 6.0 + sin(_clock * 0.91) * 3.0
+		add_rotation(4, Vector3(0, sway, 0))
+		add_rotation(5, Vector3(sin(_clock * 1.3) * 2.5, 0, sin(_clock * 1.9) * 1.5))
+		add_rotation(11, Vector3(sin(_clock * 1.1 + 2.0) * 2.5, 0, sin(_clock * 1.9) * 1.5))
+	# breathing rides on top of everything
+	var breath := sin(_clock * 1.9 * _pace)
+	add_rotation(2, Vector3(breath * 1.4, 0, 0))
+	add_rotation(4, Vector3(-breath * 0.8, 0, 0))
+	var plant := based
+	if ragdolling and _clip.is_empty():
+		_ragdoll_pose()
+		plant = false
+	else:
+		if not based and not ragdolling:
+			_stand_and_walk()
 		var shown := "ride_npc" if _pose_name == "ride" and kind != "hero" else _pose_name
 		if shown != "" and Poses.LIBRARY.has(shown):
 			add_pose(Poses.LIBRARY[shown], _pose_blend)
 		if _action != "":
-			_apply_action(delta)
+			if _clip.is_empty():
+				_apply_keys()
+				plant = plant and _data.plant and not _data.has("steps")
+			else:
+				_apply_clip()
+				plant = plant and not downed and bool(_spec.get("plant", true))
 		elif downed:
 			add_pose(Poses.ACTIONS.fall.keys.back()[1], 1.0)
 			_ik_weight[LEG_L] = 0.0
 			_ik_weight[LEG_R] = 0.0
+		plant = plant and not downed
 		_apply_look(delta)
-		if _action != "" and Poses.ACTIONS[_action].has("steps"):
-			_step_feet(delta, Poses.ACTIONS[_action].has("hop"))
+		if _action != "" and _clip.is_empty() and _data.has("steps"):
+			_step_feet(delta, _data.has("hop"))
 		else:
 			_feet_live = false
-	solve(delta)
+	if based or not _clip.is_empty():
+		_solve_direct(delta, plant)
+	else:
+		quickness = float(_data.get("quick", 1.0)) if _action != "" else 1.0
+		_fresh = false
+		solve(delta)
+
+
+## Action clocks: looping, holding, chaining and ending, plus the clip's events.
+func _tick_action(delta: float) -> void:
+	var before := _action_t
+	_action_t += delta
+	# standing idles end the moment the character walks off; overlays carry on
+	if _speed > 0.3 and _spec.get("idle", _data.get("idle", false)) and not (_spec.get("overlay", false) and not _clip.is_empty()):
+		_end_action("")
+		return
+	if not _clip.is_empty():
+		var rate := _rate
+		if ragdolling and global_position.y > _rag_floor + 0.05 and _clip_t >= float(_clip.ground) - 0.1:
+			rate = 0.0 ## hang just short of the floor until the body gets there
+		var from := _clip_t
+		_clip_t += delta * rate
+		var events: Dictionary = _clip.events
+		for key: String in events:
+			var at := float(events[key])
+			if at > from and at <= _clip_t:
+				anim_event.emit(key)
+	elif _spec.has("hit"):
+		if before < float(_spec.hit) and _action_t >= float(_spec.hit):
+			anim_event.emit("hit")
+	var dur := _duration()
+	if _action_t >= dur:
+		if _spec.get("loop", _data.get("loop", false)):
+			_action_t = fmod(_action_t, dur)
+		elif _spec.get("hold", _data.get("hold", false)):
+			_action_t = dur
+		else:
+			_end_action(_data.get("then", ""))
+
+
+func _end_action(follow: String) -> void:
+	_blend_next = true
+	if follow == "":
+		_action = ""
+		_clip = {}
+		return
+	_begin(follow, Poses.CLIPS.get(follow, {}), Poses.ACTIONS[follow])
+
+
+func _apply_keys() -> void:
+	if not _data.plant:
+		var w := smoothstep(0.0, 0.2, _action_t)
+		_ik_weight[LEG_L] *= 1.0 - w
+		_ik_weight[LEG_R] *= 1.0 - w
+	apply_track(_data.keys, minf(_action_t, float(_data.dur)))
 
 
 func _cycle_length() -> float:
@@ -825,36 +1108,6 @@ func _stand_and_walk() -> void:
 		set_ik_end(limb, Quaternion(Vector3.RIGHT, deg_to_rad(pitch)))
 
 
-func _apply_action(delta: float) -> void:
-	var data: Dictionary = Poses.ACTIONS[_action]
-	var keys: Array = data.keys
-	var dur: float = data.dur
-	_action_t += delta
-	# standing idles end the moment the character walks off
-	if data.get("idle", false) and _speed > 0.3:
-		_action = ""
-		return
-	if _action_t >= dur:
-		if data.get("loop", false):
-			_action_t = fmod(_action_t, dur)
-		elif data.get("hold", false):
-			_action_t = dur
-		else:
-			var follow: String = data.get("then", "")
-			_action = follow
-			_action_t = 0.0
-			if follow == "":
-				return
-			data = Poses.ACTIONS[follow]
-			keys = data.keys
-			dur = data.dur
-	if not data.plant:
-		var w := smoothstep(0.0, 0.2, _action_t)
-		_ik_weight[LEG_L] *= 1.0 - w
-		_ik_weight[LEG_R] *= 1.0 - w
-	apply_track(keys, _action_t)
-
-
 ## Apply a [[time, pose], ...] track. An empty pose means "whatever is underneath".
 func apply_track(keys: Array, time: float) -> void:
 	var i := 0
@@ -902,7 +1155,8 @@ func _apply_look(delta: float) -> void:
 	add_rotation(4, Vector3(pitch * 0.6, yaw * 0.45, 0))
 
 
-func _ragdoll(delta: float) -> void:
+## Ballistics of a launched body; the pose comes from the fall clip or the procedural tumble.
+func _fly(delta: float) -> void:
 	var airborne := global_position.y > _rag_floor + 0.001 or _rag_vel.y > 0.0
 	if airborne:
 		_rag_vel.y -= 16.0 * delta
@@ -910,12 +1164,23 @@ func _ragdoll(delta: float) -> void:
 		_rag_angle += _rag_spin * delta
 		if global_position.y <= _rag_floor:
 			global_position.y = _rag_floor
-			if _rag_vel.y < -6.0:
+			if _rag_vel.y < -6.0 and _clip.is_empty():
 				_rag_vel = Vector3(_rag_vel.x * 0.4, -_rag_vel.y * 0.25, _rag_vel.z * 0.4)
 				global_position.y += 0.002
 			else:
 				_rag_vel = Vector3.ZERO
 				_rag_angle = fposmod(_rag_angle, TAU)
+				_rate = 1.3
+	elif _clip.is_empty():
+		_rag_angle = lerp_angle(_rag_angle, PI * 0.5, 1.0 - exp(-12.0 * delta))
+		if absf(angle_difference(_rag_angle, PI * 0.5)) < 0.03:
+			ragdolling = false
+	elif _clip_t >= float(_clip.length) * 0.9:
+		ragdolling = false
+
+
+func _ragdoll_pose() -> void:
+	if global_position.y > _rag_floor + 0.001 or _rag_vel.y > 0.0:
 		add_pose(Poses.LIBRARY.bail, 1.0)
 		var t := _clock * 11.0
 		add_rotation(5, Vector3(sin(t) * 40.0, 0, cos(t * 0.8) * 25.0))
@@ -925,9 +1190,526 @@ func _ragdoll(delta: float) -> void:
 		# tumble about the hips; knocked backwards relative to the way the body faces
 		add_rotation(0, Vector3(rad_to_deg(_rag_angle), 0, 0))
 	else:
-		_rag_angle = lerp_angle(_rag_angle, PI * 0.5, 1.0 - exp(-12.0 * delta))
 		add_pose(Poses.LIBRARY.sprawl, 1.0)
 		add_rotation(0, Vector3(rad_to_deg(_rag_angle), 0, 0))
 		add_hips(Vector3(0, -(_rest_p[0].y - 0.15), 0))
-		if absf(angle_difference(_rag_angle, PI * 0.5)) < 0.03:
-			ragdolling = false
+
+
+# ---------------------------------------------------------------- mocap layer
+
+static func _source() -> Object:
+	if mocap_source == null and ResourceLoader.exists(MOCAP_SCRIPT):
+		var script: GDScript = load(MOCAP_SCRIPT)
+		if script and script.can_instantiate():
+			mocap_source = script
+	return mocap_source
+
+
+## A clip resampled once into bone-local frames in our bone order, plus its gait. {} if missing.
+static func _baked(id: String) -> Dictionary:
+	if _bank.has(id):
+		return _bank[id]
+	var source := _source()
+	if source == null or not source.call("has", id):
+		return {}
+	var clip: Object = source.call("clip", id)
+	if clip == null:
+		return {}
+	var length: float = clip.get("length")
+	var loop: bool = clip.get("loop")
+	var events: Dictionary = clip.get("events")
+	var frames := maxi(2, roundi(length * 30.0) + (0 if loop else 1))
+	var step := length / (frames if loop else frames - 1)
+	var q: Array[Quaternion] = []
+	q.resize(frames * 17)
+	var hips := PackedVector3Array()
+	hips.resize(frames)
+	var raw: Array[Quaternion] = []
+	raw.resize(17)
+	var model: Array[Quaternion] = []
+	model.resize(17)
+	var travel := 0.0
+	var moves := clip.has_method("root_speed")
+	for f in frames:
+		hips[f] = clip.call("sample", f * step, raw)
+		for c in 17:
+			model[FROM_CLIP[c]] = raw[c]
+		q[f * 17] = model[0]
+		for i in range(1, 17):
+			q[f * 17 + i] = model[PARENTS[i]].inverse() * model[i]
+		if moves:
+			var v: Vector3 = clip.call("root_speed", f * step)
+			travel += Vector2(v.x, v.z).length()
+	var standing := id.begins_with("idle") or id.begins_with("wait")
+	var crooked := false
+	if standing or id.begins_with("walk") or id.begins_with("run_"):
+		crooked = _square_up(q, hips, frames)
+	if standing:
+		_stand_up(q, hips, frames)
+	# gait: a stride starts when the left foot lands; count the left leg's swings to find its length
+	var lo := 9.0
+	var hi := -9.0
+	for f in frames:
+		var d := q[f * 17 + 8].x - q[f * 17 + 14].x
+		lo = minf(lo, d)
+		hi = maxf(hi, d)
+	var mid := (lo + hi) * 0.5
+	var band := (hi - lo) * 0.2
+	var cycles := 0
+	var first := -1.0
+	var low := q[(frames - 1) * 17 + 8].x - q[(frames - 1) * 17 + 14].x < mid
+	for f in frames:
+		var d := q[f * 17 + 8].x - q[f * 17 + 14].x
+		if low and d > mid + band:
+			low = false
+			cycles += 1
+			if first < 0.0:
+				first = f * step
+		elif d < mid - band:
+			low = true
+	cycles = maxi(1, cycles)
+	var period := length / cycles
+	var zero: float = events.get("plant_l", events.get("plant_r", -1.0) - period * 0.5 if events.has("plant_r") else maxf(first, 0.0) + period * 0.25)
+	# when a falling body reaches the floor
+	var deepest := 0.0
+	for f in frames:
+		deepest = minf(deepest, hips[f].y)
+	var ground := length
+	for f in frames:
+		if hips[f].y <= deepest * 0.85:
+			ground = f * step
+			break
+	# where a fall really starts: the first lean or drop, not the standing lead-in
+	var onset := 0.0
+	for f in frames:
+		if (q[f * 17] * q[f * 17 + 1] * Vector3.UP).y < 0.92 or hips[f].y < -0.12:
+			onset = maxf(0.0, f * step - 0.1)
+			break
+	for key: String in ["ground", "land", "impact"]:
+		if events.has(key):
+			ground = events[key]
+	var baked := {"id": id, "q": q, "hips": hips, "frames": frames, "length": length, "loop": loop, "events": events,
+		"rate": 1.0 / step, "speed": travel / frames, "cycles": cycles, "period": period, "zero": zero, "ground": ground,
+		"onset": onset, "crooked": crooked}
+	_bank[id] = baked
+	return baked
+
+
+## Takes wander: turn each so that on average it faces where the actor faces. True when it swings
+## so far either side of that (a turning walk) that it cannot be used to walk in a straight line.
+static func _square_up(q: Array[Quaternion], hips: PackedVector3Array, frames: int) -> bool:
+	var sum := Vector3.ZERO
+	for f in frames:
+		sum += q[f * 17] * Vector3.RIGHT
+	var yaw := atan2(-sum.z, sum.x)
+	var undo := Quaternion(Vector3.UP, -yaw)
+	var worst := 0.0
+	for f in frames:
+		q[f * 17] = undo * q[f * 17]
+		hips[f] = undo * hips[f]
+		var right := q[f * 17] * Vector3.RIGHT
+		worst = maxf(worst, absf(atan2(-right.z, right.x)))
+	return worst > 0.6
+
+
+## Many "standing" takes are crouched, ready-for-anything stances: a whole street of them reads
+## as a fight about to start. Ease the bend out and keep every bit of the movement.
+static func _stand_up(q: Array[Quaternion], hips: PackedVector3Array, frames: int) -> void:
+	var knees := 0.0
+	var back := 0.0
+	for f in frames:
+		knees += q[f * 17 + 9].get_angle() + q[f * 17 + 15].get_angle()
+		back += (q[f * 17] * q[f * 17 + 1] * q[f * 17 + 2]).get_euler().x
+	knees /= frames * 2.0
+	back /= float(frames)
+	var keep_leg := clampf(0.16 / maxf(knees, 0.01), 0.25, 1.0)
+	var lean := minf(0.0, back + 0.09) ## forward pitch beyond a relaxed 5 degrees
+	if keep_leg >= 1.0 and lean >= 0.0:
+		return
+	var undo := Quaternion(Vector3.RIGHT, -lean / 3.0)
+	for f in frames:
+		for i: int in [8, 9, 10, 14, 15, 16]:
+			q[f * 17 + i] = Quaternion.IDENTITY.slerp(q[f * 17 + i], keep_leg)
+		for i in 3:
+			q[f * 17 + i] = undo * q[f * 17 + i]
+		# the head was counter-tilted to see ahead
+		q[f * 17 + 4] = undo.inverse() * q[f * 17 + 4]
+		hips[f].y *= keep_leg * keep_leg
+
+
+func _graft(upper: Dictionary, legs: Dictionary) -> Dictionary:
+	var key := "%s+legs" % upper.id
+	if _bank.has(key):
+		return _bank[key]
+	var mixed := legs.duplicate()
+	var q: Array[Quaternion] = (legs.q as Array[Quaternion]).duplicate()
+	var own: Array[Quaternion] = []
+	own.resize(17)
+	for f in int(legs.frames):
+		var phase := fposmod((f / float(legs.rate) - float(legs.zero)) / float(legs.period), 1.0)
+		_sample(upper, float(upper.zero) + phase * float(upper.period), own)
+		for i: int in [1, 2, 3, 4, 5, 6, 7, 11, 12, 13]:
+			q[f * 17 + i] = own[i]
+	mixed.q = q
+	_bank[key] = mixed
+	return mixed
+
+
+func _sample(baked: Dictionary, time: float, out: Array[Quaternion]) -> Vector3:
+	var frames: int = baked.frames
+	var t: float = time * float(baked.rate)
+	var i: int
+	var j: int
+	if baked.loop:
+		t = fposmod(t, float(frames))
+		i = int(t) % frames
+		j = (i + 1) % frames
+	else:
+		t = clampf(t, 0.0, frames - 1.0)
+		i = int(t)
+		j = mini(i + 1, frames - 1)
+	var w := t - floorf(t)
+	var q: Array[Quaternion] = baked.q
+	var a := i * 17
+	var b := j * 17
+	for n in 17:
+		out[n] = q[a + n].slerp(q[b + n], w)
+	var hips: PackedVector3Array = baked.hips
+	return hips[i].lerp(hips[j], w)
+
+
+## This person's pick from a family of clips; mirrored variants double the choice.
+func _pick(ids: PackedStringArray, offset: int) -> Dictionary:
+	var source := _source()
+	if source == null:
+		return {}
+	var have := PackedStringArray()
+	for id in ids:
+		if not source.call("has", id) or (id.begins_with("walk") and _baked(id).get("crooked", true)):
+			continue
+		if not ((id.begins_with("idle") or id.begins_with("wait")) and _slant(_baked(id)) > 0.25):
+			have.append(id)
+	if have.is_empty():
+		return {}
+	var n := posmod(_seed + offset, have.size() * 2)
+	var baked: Dictionary = _baked(have[n % have.size()] + ("_m" if n >= have.size() else ""))
+	return baked if not baked.is_empty() else _baked(have[n % have.size()])
+
+
+## How far (metres) the chest ever hangs to one side of the feet: takes that prop themselves on
+## something that is not there cannot be used to stand with. Measured once per clip, on first load.
+func _slant(baked: Dictionary) -> float:
+	if baked.is_empty():
+		return INF
+	if not baked.has("slant"):
+		var q: Array[Quaternion] = baked.q
+		var hips: PackedVector3Array = baked.hips
+		var worst := 0.0
+		for f in range(0, int(baked.frames), 3):
+			for i in 17:
+				_cur[i] = q[f * 17 + i]
+			_hips_off = hips[f]
+			_fk()
+			var over := _pos[2] - (_pos[10] + _pos[16]) * 0.5
+			worst = maxf(worst, Vector2(over.x, over.z).length())
+		for i in 17:
+			_cur[i] = Quaternion()
+		_hips_off = Vector3.ZERO
+		baked.slant = worst
+	return baked.slant
+
+
+func _load_base() -> void:
+	_base_done = true
+	_base.clear()
+	for set_: Array in [[IDLES, 0], [WALKS, 1], [RUNS, 2]]:
+		var baked := _pick(set_[0], set_[1])
+		if baked.is_empty():
+			_base.clear()
+			return
+		_base.append(baked)
+	# strolls captured at half a metre a second would scurry at street pace: keep this person's
+	# torso and arms and give them the legs of a take that really covers ground
+	var stride := _baked("walk_a")
+	if not stride.is_empty() and float(_base[1].speed) < 0.85 and float(stride.speed) >= 0.85:
+		_base[1] = _graft(_base[1], stride)
+
+
+func _action_clip(action: String, spec: Dictionary) -> Dictionary:
+	if manual or kind == "hero" or not spec.has("clips"):
+		return {}
+	var source := _source()
+	if source == null:
+		return {}
+	var have := PackedStringArray()
+	for id: String in spec.clips:
+		# falls and get-ups follow the direction he went over
+		if (action == "fall" or action == "tumble") and _fell != "side" and id != "fall_" + _fell and source.call("has", "fall_" + _fell):
+			continue
+		if action == "getup" and id != "getup_" + ("front" if _fell == "front" else "back") and source.call("has", "getup_" + ("front" if _fell == "front" else "back")):
+			continue
+		if source.call("has", id):
+			have.append(id)
+	if have.is_empty():
+		return {}
+	var id := have[posmod(_seed + _combo, have.size())]
+	if action == "fall" or action == "tumble":
+		_fell = id.trim_prefix("fall_")
+	return _baked(id)
+
+
+## World motion of this body: turn rate, acceleration and which way the legs should point.
+func _measure(delta: float) -> void:
+	if delta <= 0.0 or not is_inside_tree():
+		return
+	_xf = get_global_transform_interpolated() if is_physics_interpolated_and_enabled() else global_transform
+	var yaw := atan2(_xf.basis.z.x, _xf.basis.z.z)
+	var moved := _xf.origin - _last_at if _last_at.is_finite() else Vector3.ZERO
+	var jumped := moved.length_squared() > 4.0
+	if jumped or not _last_at.is_finite():
+		moved = Vector3.ZERO
+		_last_yaw = yaw
+		_drift = Vector3.ZERO
+		_lock_w[0] = 0.0
+		_lock_w[1] = 0.0
+		_locked[0] = false
+		_locked[1] = false
+	var k := minf(1.0, delta * 8.0)
+	_turn = lerpf(_turn, angle_difference(_last_yaw, yaw) / delta, k)
+	var was := Vector2(_drift.x, _drift.z).length()
+	_drift = _drift.lerp(moved / delta, k)
+	_accel = lerpf(_accel, (Vector2(_drift.x, _drift.z).length() - was) / delta, k)
+	_last_yaw = yaw
+	_last_at = _xf.origin
+	var local := _xf.basis.inverse() * Vector3(_drift.x, 0.0, _drift.z)
+	var angle := 0.0
+	_backward = false
+	if local.length_squared() > 0.25 and _speed > 0.3:
+		angle = atan2(-local.x, -local.z)
+		if absf(angle) > 1.75:
+			_backward = true
+			angle -= PI * signf(angle)
+	_heading = lerp_angle(_heading, clampf(angle, -1.0, 1.0), minf(1.0, delta * 8.0))
+
+
+## Locomotion blend space: idle, walk and run, strides locked together and matched to the ground speed.
+func _base_pose(delta: float) -> void:
+	var idle: Dictionary = _base[0]
+	var walk: Dictionary = _base[1]
+	var run: Dictionary = _base[2]
+	_w_move = smoothstep(0.05, 0.6, _speed_s)
+	_w_run = smoothstep(2.2, 3.8, _speed_s)
+	var size := height / 1.8 * scale.y
+	var walk_len := (float(walk.speed) if float(walk.speed) > 0.3 else 1.4) * float(walk.period)
+	var run_len := (float(run.speed) if float(run.speed) > 1.0 else 4.2) * float(run.period)
+	_stride = lerpf(walk_len, run_len, _w_run) * size
+	if _speed_s > 0.05:
+		var before := _phase
+		var next := _phase + delta * _speed_s / maxf(_stride, 0.3) * (-1.0 if _backward else 1.0)
+		if next >= 1.0 or next < 0.0:
+			_cycles += 1 if next >= 1.0 else -1
+		_phase = fposmod(next, 1.0)
+		if _w_move > 0.5:
+			if _phase < before and not _backward:
+				anim_event.emit("plant_l")
+			elif before < 0.5 and _phase >= 0.5:
+				anim_event.emit("plant_r")
+	var hips := Vector3.ZERO
+	if _w_move < 0.999:
+		hips = _sample(idle, _clock * _pace + _seed * 1.37, _sa)
+		for i in 17:
+			_tgt[i] = _sa[i]
+	if _w_move > 0.001:
+		var move_hips := Vector3.ZERO
+		if _w_run < 0.999:
+			move_hips = _sample(walk, _gait_time(walk), _sa)
+		if _w_run > 0.001:
+			var fast := _sample(run, _gait_time(run), _sb)
+			if _w_run < 0.999:
+				move_hips = move_hips.lerp(fast, _w_run)
+				for i in 17:
+					_sa[i] = _sa[i].slerp(_sb[i], _w_run)
+			else:
+				move_hips = fast
+				for i in 17:
+					_sa[i] = _sb[i]
+		if _w_move < 0.999:
+			hips = hips.lerp(move_hips, _w_move)
+			for i in 17:
+				_tgt[i] = _tgt[i].slerp(_sa[i], _w_move)
+		else:
+			hips = move_hips
+			for i in 17:
+				_tgt[i] = _sa[i]
+	_hips_tgt = hips * (height / 1.8)
+	# lean into turns and into the start and stop of a run, and point the legs where he is going
+	var roll := clampf(_turn * _speed_s * 0.02, -0.2, 0.2) * _w_move
+	var pitch := clampf(-_accel * 0.018, -0.14, 0.12)
+	_tgt[1] = Quaternion.from_euler(Vector3(pitch, 0.0, roll)) * _tgt[1]
+	if absf(_heading) > 0.02:
+		var turn := Quaternion(Vector3.UP, _heading * _w_move)
+		_tgt[0] = turn * _tgt[0]
+		_tgt[1] = turn.inverse() * _tgt[1]
+
+
+func _gait_time(baked: Dictionary) -> float:
+	return float(baked.zero) + (_phase + posmod(_cycles, int(baked.cycles))) * float(baked.period)
+
+
+## The action clip over whatever is underneath. Overlays own the upper body only; "upper" clips
+## give the legs back to locomotion as soon as he moves.
+func _apply_clip() -> void:
+	var hips := _sample(_clip, _clip_t, _sa) * (height / 1.8)
+	if _spec.get("fist", false):
+		# a closed, straight wrist: captured hands flop
+		_sa[7] = Quaternion.IDENTITY.slerp(_sa[7], 0.25)
+		_sa[13] = Quaternion.IDENTITY.slerp(_sa[13], 0.25)
+	var legs := 1.0
+	if _spec.get("overlay", false):
+		legs = 0.0
+	elif _spec.get("upper", false):
+		legs = 1.0 - smoothstep(0.1, 0.8, _speed_s)
+	if ragdolling and global_position.y > _rag_floor + 0.05:
+		# still in the air: arms and legs thrash
+		var t := _clock * 13.0 + _seed
+		_sa[5] = Quaternion(Vector3.BACK, -0.8) * Quaternion(Vector3.RIGHT, sin(t) * 1.1) * _sa[5]
+		_sa[11] = Quaternion(Vector3.BACK, 0.8) * Quaternion(Vector3.RIGHT, cos(t * 1.1) * 1.1) * _sa[11]
+		_sa[8] = Quaternion(Vector3.RIGHT, sin(t * 0.7) * 0.35) * _sa[8]
+		_sa[14] = Quaternion(Vector3.RIGHT, cos(t * 0.6) * 0.35) * _sa[14]
+	if legs >= 0.999:
+		for i in 17:
+			_tgt[i] = _sa[i]
+		_hips_tgt = hips
+		for i in 4:
+			_ik_weight[i] = 0.0
+		return
+	_tgt[0] = _tgt[0].slerp(_sa[0], legs)
+	_hips_tgt = _hips_tgt.lerp(hips, legs)
+	_tgt[1] = _tgt[1].slerp(_sa[1], lerpf(0.6, 1.0, legs))
+	for i: int in [2, 3, 4, 5, 6, 7, 11, 12, 13]:
+		_tgt[i] = _sa[i]
+	if legs > 0.001:
+		for i: int in [8, 9, 10, 14, 15, 16]:
+			_tgt[i] = _tgt[i].slerp(_sa[i], legs)
+
+
+## Soles on the floor, and a foot that is down stays where it landed until it lifts.
+func _plant_feet(dt: float) -> void:
+	var floor_y := _rest_p[10].y
+	if _pose_blend > 0.01 and _pose_name == "ride":
+		for i in 2:
+			var ankle := 10 if i == 0 else 16
+			_ground_leg(8 if i == 0 else 14, _pos[ankle].lerp(_rest_p[ankle], _pose_blend))
+		return
+	var low := minf(_pos[10].y, _pos[16].y)
+	var want := floor_y - low
+	# never sink; only pull a floating body down when it has no flight phase
+	want = want if want > 0.0 else want * (1.0 - _w_run)
+	_ground = want if want > _ground else move_toward(_ground, want, dt * 1.2)
+	if absf(_ground) > 0.001:
+		for i in 17:
+			_pos[i].y += _ground
+	var inv := _xf.affine_inverse()
+	for i in 2:
+		var hip := 8 if i == 0 else 14
+		var ankle := hip + 2
+		var at := _pos[ankle]
+		var down := at.y < floor_y + 0.045
+		var goal := at
+		if _locked[i]:
+			var held := inv * _lock_at[i]
+			if not down or Vector2(held.x - at.x, held.z - at.z).length() > 0.32:
+				_locked[i] = false
+		elif down and _lock_w[i] <= 0.0:
+			_locked[i] = true
+			_lock_at[i] = _xf * at
+		_lock_w[i] = move_toward(_lock_w[i], 1.0 if _locked[i] else 0.0, dt * 10.0)
+		if _lock_w[i] > 0.0:
+			var held := inv * _lock_at[i]
+			held.y = at.y
+			goal = at.lerp(held, _lock_w[i])
+		goal.y = maxf(goal.y, floor_y)
+		if goal.distance_squared_to(at) > 0.00001:
+			_ground_leg(hip, goal)
+
+
+## Rolls, kneels and get-ups must not pass through the ground, and a body that is down rests on it.
+func _above_floor(settle: bool) -> void:
+	var low := 9.0
+	for i in 17:
+		low = minf(low, _pos[i].y)
+	# knees, hips and skull have flesh around the joint
+	var lift := 0.09 - low
+	if lift > 0.0 or settle:
+		for i in 17:
+			_pos[i].y += lift
+
+
+## Small two-bone correction that bends the leg the clip already has, so twist never flips.
+func _ground_leg(a: int, target: Vector3) -> void:
+	var b := a + 1
+	var c := a + 2
+	var root := _pos[a]
+	var upper := _pos[b] - root
+	var lower := _pos[c] - _pos[b]
+	var l1 := upper.length()
+	var l2 := lower.length()
+	var to := target - root
+	var dist := clampf(to.length(), absf(l1 - l2) + 0.02, (l1 + l2) * 0.999)
+	var n := to.normalized()
+	# keep the knee on the side it is already bent to, or ahead when straight
+	var pole := upper - n * upper.dot(n) + _delta[a] * Vector3(0.0, 0.0, -0.02)
+	var side := pole - n * pole.dot(n)
+	side = side.normalized() if side.length_squared() > 0.0000001 else Vector3.FORWARD
+	var cos_a := clampf((l1 * l1 + dist * dist - l2 * l2) / (2.0 * l1 * dist), -1.0, 1.0)
+	var new_upper := (n * cos_a + side * sqrt(1.0 - cos_a * cos_a)) * l1
+	var new_lower := n * dist - new_upper
+	_delta[a] = Quaternion(upper / l1, new_upper / l1) * _delta[a]
+	_delta[b] = Quaternion(lower / l2, new_lower.normalized()) * _delta[b]
+	_pos[b] = root + new_upper
+	_pos[c] = root + n * dist
+
+
+# ---------------------------------------------------------------- loose bones
+
+## Skeleton bones called swing_* (hair, chains, coat tails) trail on damped springs.
+func _find_swings() -> void:
+	_swings.clear()
+	for b in skeleton.get_bone_count():
+		if not skeleton.get_bone_name(b).begins_with("swing_") or skeleton.get_bone_parent(b) < 0:
+			continue
+		var length := 0.14
+		var axis := Vector3.UP
+		var kids := skeleton.get_bone_children(b)
+		if not kids.is_empty():
+			var at := skeleton.get_bone_rest(kids[0]).origin
+			if at.length() > 0.02:
+				length = at.length()
+				axis = at / length
+		_swings.append({"bone": b, "parent": skeleton.get_bone_parent(b), "axis": axis, "length": length,
+			"tip": Vector3.INF, "vel": Vector3.ZERO})
+
+
+func _swing_bones(dt: float) -> void:
+	if not is_inside_tree() or not skeleton.is_inside_tree():
+		return
+	var world := skeleton.global_transform
+	var step := clampf(dt, 0.001, 0.033)
+	for swing in _swings:
+		var rest := skeleton.get_bone_rest(swing.bone)
+		var base := world * skeleton.get_bone_global_pose(swing.parent) * rest
+		var axis: Vector3 = swing.axis
+		var length: float = swing.length * base.basis.get_scale().y
+		var home := base.origin + (base.basis * axis).normalized() * length
+		var tip: Vector3 = swing.tip
+		if not tip.is_finite() or tip.distance_squared_to(home) > 1.0:
+			tip = home
+			swing.vel = Vector3.ZERO
+		var vel: Vector3 = swing.vel
+		vel += ((home - tip) * 140.0 + Vector3.DOWN * 4.0) * step
+		vel *= exp(-9.0 * step)
+		var next := base.origin + (tip + vel * step - base.origin).normalized() * length
+		swing.vel = (next - tip) / step
+		swing.tip = next
+		var local := (base.basis.inverse() * (next - base.origin)).normalized()
+		skeleton.set_bone_pose_rotation(swing.bone, rest.basis.get_rotation_quaternion() * Quaternion(axis, local))

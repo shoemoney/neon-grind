@@ -3,6 +3,10 @@ shader_type canvas_item;
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 uniform float speed = 0.0;
 uniform float boost = 0.0;
+uniform float punch = 0.0; // two-frame impact flash
+uniform vec3 shadow_tone = vec3(1.0); // district colour script, split between darks and lights
+uniform vec3 high_tone = vec3(1.0);
+uniform vec3 shadow_floor = vec3(0.026, 0.034, 0.062); // nothing is ever pure black
 uniform float overclock = 0.0;
 uniform float damage = 0.0;
 uniform float chase = 0.0;
@@ -43,9 +47,14 @@ void fragment() {
 		grade += vec3(0.0, 0.12, 0.3) * pulse * smoothstep(0.08, 0.45, r2);
 		col = mix(col, grade, overclock);
 	}
-	// cool shadows, warm-neutral highlights
+	// colour script: tint darks and lights separately, then lift the deepest values to a cool floor
+	float l1 = luma(col);
+	col *= mix(shadow_tone, high_tone, smoothstep(0.06, 0.6, l1));
+	col += shadow_floor * (1.0 - smoothstep(0.0, 0.24, l1));
+	if (punch > 0.001) {
+		col = mix(col, max((col - 0.32) * 1.7 + 0.36, vec3(0.0)) + 0.06, punch);
+	}
 	float l2 = luma(col);
-	col += vec3(-0.002, 0.0, 0.006) * (1.0 - smoothstep(0.0, 0.3, l2));
 	col *= 1.0 - smoothstep(0.1, 0.62, r2) * vignette;
 	float beat = sin(TIME * 5.0);
 	vec3 police = dir.x < 0.0 ? vec3(0.5, 0.02, 0.03) * max(beat, 0.0) : vec3(0.02, 0.07, 0.55) * max(-beat, 0.0);
