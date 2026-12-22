@@ -50,3 +50,5 @@ game/tools/film.sh out.mp4 plaza,mega,boss 6         # true 60 fps gameplay vide
 ```
 
 **Keep this repository private.** It contains a real person's likeness and cloned voice.
+
+Benchmark a macOS build on another machine: `game/tools/bench_mac.sh <ssh-host>`. Setting `NG_BENCH=out.txt` runs the same benchmark on any platform.
