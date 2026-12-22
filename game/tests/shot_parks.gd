@@ -25,6 +25,20 @@ const VIEWS: Dictionary = {
 	"c_stairs": [Vector3(88, 8, -90), Vector3(100, 3, -116), 65.0],
 	"c_roof": [Vector3(-18, 11, -76), Vector3(-30, 6, -112), 70.0],
 	"c_access": [Vector3(6, 9, -155), Vector3(-9, 2, -120), 70.0],
+	"d_plaza": [Vector3(-30, 11, 46), Vector3(-6, 0, 2), 70.0],
+	"d_plaza_east": [Vector3(26, 4, 14), Vector3(15, 1, -28), 72.0],
+	"d_mega_face": [Vector3(86, 7, -70), Vector3(132, 6, -84), 68.0],
+	"d_mega_drop": [Vector3(154, 20.5, -84), Vector3(110, 4, -84), 72.0],
+	"d_mega_side": [Vector3(100, 6, -66), Vector3(130, 6, -86), 70.0],
+	"d_arena": [Vector3(98, 15, -112), Vector3(98, 6, -142), 68.0],
+	"d_hideout": [Vector3(0, 2.4, 133.4), Vector3(0, 2.4, 156), 68.0],
+	"d_idol": [Vector3(88, 9.5, -143), Vector3(81, 9, -156), 65.0],
+	"d_inside": [Vector3(4, 3.0, 143), Vector3(-5, 1.6, 156), 80.0],
+	"d_sculpture": [Vector3(15, 2.6, -31), Vector3(20, 1.6, -41), 70.0],
+	"d_waves": [Vector3(-12, 3.5, 12), Vector3(-24, 0, -6), 72.0],
+	"d_cutart": [Vector3(-122, -2.5, 28), Vector3(-134, -3, 0), 75.0],
+	"d_hqback": [Vector3(6, 3, 143), Vector3(-6, 1, 133), 75.0],
+	"d_yardwall": [Vector3(110, 4, 100), Vector3(124, 2, 116), 75.0],
 }
 
 

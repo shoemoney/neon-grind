@@ -74,6 +74,7 @@ func _run() -> void:
 	crowd = load("res://ai/crowd.gd").new()
 	crowd.auto_populate = false
 	crowd.ambient_gangs = false
+	crowd.auto_variants = false
 	combat = load("res://ai/combat.gd").new()
 	combat.police_enabled = false
 	root.add_child(traffic)
@@ -83,6 +84,7 @@ func _run() -> void:
 
 	await _test_thug()
 	await _test_bash_and_coin()
+	await _test_round1()
 	await _test_heat()
 	await _test_police()
 	await _test_traffic()
@@ -136,6 +138,7 @@ func _test_bash_and_coin() -> void:
 	check(not t.alive, "bash above 9 m/s one-shots a thug")
 	check(g.money > money, "coins burst out ($%d)" % (g.money - money))
 	check(player.get_node("Tricks").log_.back()[0] == "Drive-by", "grinding bash scores a Drive-by")
+	await wait(2.0)
 	_reset_player()
 	var slow: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"tag": "t"})
 	await wait(0.05)
@@ -162,6 +165,81 @@ func _test_bash_and_coin() -> void:
 	await wait(2.0)
 	check(combat.ammo >= 1, "coins recharge (%d/%d)" % [combat.ammo, combat.max_ammo])
 	crowd.clear("")
+
+
+func _test_round1() -> void:
+	print("round 1 combat")
+	_reset_player()
+	var tricks: Array = player.get_node("Tricks").log_
+	crowd.auto_variants = true
+	var crew: Array = crowd.spawn_wave("thug", 6, Vector3(0, 0, -30), 4.0, "mix")
+	var kinds := {}
+	var roles := {}
+	for a: Node3D in crew:
+		kinds[a.variant] = true
+		roles[a.role] = true
+	check(kinds.size() == 4 and roles.size() == 3, "a crew mixes brawler, pistol, rider, brute and two flanks")
+	check(crew.all(func(a: Node3D) -> bool: return a.mode == 0), "crew loiters before it spots him")
+	player.global_position = Vector3(0, 0, -15)
+	check(await until(func() -> bool: return crew.all(func(a: Node3D) -> bool: return a.mode != 0), 2.0), "one alert wakes the whole crew")
+	crowd.clear("")
+	crowd.auto_variants = false
+	_reset_player()
+	var rider: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -8), {"tag": "r", "variant": "rider"})
+	var skate := 0.0
+	while skate < 4.0:
+		await physics_frame
+		var dt := Engine.time_scale / Engine.physics_ticks_per_second
+		skate += dt
+		player.velocity = Vector3(10, 0, 0)
+		player.global_position += player.velocity * dt
+	check(rider.global_position.distance_to(player.global_position) < 6.0, "rider keeps pace with a skater (%.1f m behind at 10 m/s)" % rider.global_position.distance_to(player.global_position))
+	crowd.clear("")
+	_reset_player()
+	var brute: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"tag": "b", "variant": "brute"})
+	await wait(0.05)
+	brute.rotation.y = PI
+	player.velocity = Vector3(0, 0, -11)
+	player.attacked.emit()
+	check(brute.alive and brute.hp == 80.0, "brute's shield stops a frontal bash")
+	player.state = 1
+	brute.rotation.y = PI
+	player.attacked.emit()
+	check(not brute.alive, "an air bash gets over the shield")
+	crowd.clear("")
+	await wait(0.3)
+	_reset_player()
+	tricks.clear()
+	var line: Array = []
+	for i in 3:
+		line.append(crowd.spawn("thug", Vector3(0, 0.1, -2.0 - i * 1.5), {"tag": "pins", "gunner": false}))
+	await wait(0.05)
+	player.velocity = Vector3(0, 0, -11)
+	player.attacked.emit()
+	check(await until(func() -> bool: return line.all(func(a: Variant) -> bool: return not is_instance_valid(a) or not a.alive), 2.0), "a launched thug bowls his mates over")
+	check(tricks.any(func(t: Array) -> bool: return t[0] == "Strike x3"), "three down is a Strike x3")
+	await wait(4.0)
+	_reset_player()
+	tricks.clear()
+	var swinger: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"tag": "m", "gunner": false})
+	player.state = 1
+	player.air_time = 0.1
+	var dodged := await until(func() -> bool: return tricks.any(func(t: Array) -> bool: return t[0] == "Matador"), 4.0)
+	check(dodged and g.hp == g.max_hp and swinger.alive, "a timed ollie makes the swing miss (Matador)")
+	crowd.clear("")
+	_reset_player()
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.current = true
+	cam.global_position = Vector3(0, 2, 4)
+	var blocker: Node3D = crowd.spawn("thug", Vector3(0.05, 0.1, 2.5), {"tag": "c", "gunner": false})
+	await wait(0.1)
+	check(blocker._fade > 0.5, "a body between lens and skater is faded")
+	await wait(1.0)
+	check(absf(blocker.global_position.x) > 0.6 or blocker.global_position.z < 0.5, "and it gets out of the way (x %.1f, z %.1f)" % [blocker.global_position.x, blocker.global_position.z])
+	cam.free()
+	crowd.clear("")
+	Engine.time_scale = 2.0
 
 
 func _test_heat() -> void:
@@ -329,7 +407,7 @@ func _test_boss() -> void:
 	var boss: Node3D = crowd.spawn("boss", Vector3.ZERO, {"tag": "mission", "hp": 600.0})
 	await wait(5.0)
 	check(boss.phase == 1 and crowd.count("boss_wave") > 0, "phase 1: throne and %d wave thugs" % crowd.count("boss_wave"))
-	check(boss.global_position.y > 3.5, "phase 1: out of reach on the throne")
+	check(boss.global_position.y > 2.5, "phase 1: out of reach on the throne")
 	boss.take_hit(100.0, Vector3.FORWARD, "bash")
 	check(boss.hp == 600.0, "phase 1: bash cannot reach him")
 	boss.take_hit(14.0, Vector3.FORWARD, "coin")

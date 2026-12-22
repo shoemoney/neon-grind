@@ -26,6 +26,8 @@ var _spawn_t := 0.0
 var _scan_t := 0.0
 var _heat_music := false
 var _cop_car_cool := 0.0
+var _finish_ms := -100000
+var _manual_t := 0.0
 var _hurt: Dictionary = {}
 
 
@@ -160,10 +162,15 @@ func do_bash() -> void:
 		# front arc, widened by 25 degrees of magnetism
 		if d > 0.6 and fwd.angle_to(dir) > deg_to_rad(75.0 + 25.0):
 			continue
-		var power := 9.0 + speed * 1.1
+		var power := 7.0 + speed * 0.55
 		var damage := 100.0 if speed > 9.0 else 22.0 + speed * 1.5
-		var impulse := (dir + fwd).normalized() * power + Vector3.UP * (4.0 + speed * 0.25)
+		var impulse := (dir + fwd).normalized() * power + Vector3.UP * (3.5 + speed * 0.12)
 		var was_drone := a is DroneT
+		if a.has_method("blocks") and a.call("blocks", impulse, "bash"):
+			a.take_hit(damage, impulse, "bash")
+			Juice.hitstop(0.05)
+			Juice.shake(0.3)
+			continue
 		a.take_hit(damage, impulse, "bash")
 		if state == 2:
 			U.trick("Drive-by", 750)
@@ -181,8 +188,11 @@ func do_bash() -> void:
 				c.take_hit(20.0, fwd * (9.0 + speed), "bash")
 				hit += 1
 	if hit > 0:
-		Juice.hitstop(0.07)
-		Juice.shake(0.35)
+		# board slap layered over the thud
+		U.sfx_at("land_hard", p, 2.0, 1.6)
+		U.sfx_at("hit", p, 0.0, 0.7)
+		Juice.hitstop(0.1)
+		Juice.shake(0.45)
 		Juice.kick_fov(3.0)
 		Juice.rumble(0.4, 0.8, 0.12)
 
@@ -361,8 +371,54 @@ func _watch_nova() -> void:
 			G.add_heat(1.0)
 
 
+## A perfectly timed ollie or manual makes the swing go by.
+func try_matador(attacker: Node3D) -> bool:
+	if _player == null:
+		return false
+	var state := U.player_state()
+	var air: Variant = _player.get("air_time")
+	var ollie := state == 1 and air is float and (air as float) < 0.45
+	var manual := state == 3 and _manual_t < 0.45
+	if not ollie and not manual:
+		return false
+	if attacker.global_position.distance_to(U.player_pos()) > 4.0:
+		return false
+	U.trick("Matador", 800)
+	G.toast.emit("MATADOR", "good")
+	G.add_special(0.12)
+	U.sfx("special_ready")
+	slowmo(0.35, 0.4)
+	return true
+
+
+## Real-time slow motion, then back to whatever the skater's Overclock wants.
+func slowmo(scale: float, seconds: float) -> void:
+	Juice.set_slow(scale)
+	await get_tree().create_timer(seconds, true, false, true).timeout
+	var over: bool = is_instance_valid(G.player) and G.player.get("overclock") == true
+	Juice.set_slow(0.25 if over else 1.0)
+
+
+## Last of a crew: slow motion and a punch-in, at most every 8 s.
+func finisher(victim: Node3D) -> void:
+	var now := Time.get_ticks_msec()
+	if now - _finish_ms < 8000 or _player == null:
+		return
+	_finish_ms = now
+	slowmo(0.25, 0.7)
+	var rig := G.camera.get_parent() if G.camera else null
+	if rig == null or not rig.has_method("cinematic"):
+		return
+	var look := victim.global_position + Vector3.UP * 1.2
+	var from := G.camera.global_position.lerp(look, 0.35)
+	from.y = maxf(from.y, look.y + 0.4)
+	if from.distance_to(look) > 1.8 and _wall(from, look).is_empty():
+		rig.call("cinematic", from, look, 0.55)
+
+
 func _process(delta: float) -> void:
 	_bind()
+	_manual_t = _manual_t + delta if U.player_state() == 3 else 0.0
 	max_ammo = 12 + 3 * G.upgrade("blaster")
 	_recharge += delta
 	if _recharge >= 0.9:

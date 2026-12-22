@@ -589,6 +589,7 @@ func hunt(seconds: float) -> void:
 		var anchor_t := 0.0
 		var last_bails := 0
 		var reach := 0.0
+		var trail: PackedStringArray = []
 		var spin := 0.0
 		for i in int(seconds / DT):
 			if i % 960 == 0:
@@ -622,9 +623,14 @@ func hunt(seconds: float) -> void:
 			history.append(now_spd)
 			if history.size() > 18:
 				history.remove_at(0)
-				if history[0] > 6.0 and now_spd < 1.5 and st() != BAIL and bails.size() == last_bails:
+				if history[0] > 6.0 and now_spd < 1.5 and st() != BAIL and bails.size() == last_bails and s.get("_stall") == "":
 					total_dead.append("%s %s %.1f->%.1f state %d" % [name, str(pos().snappedf(0.1)), history[0], now_spd, st()])
+					if trace:
+						print("  DEAD ", total_dead[total_dead.size() - 1], "\n    ", "\n    ".join(trail))
 					history.clear()
+			trail.append("s%d p %s v %s up %s in %s" % [st(), pos().snappedf(0.01), vel().snappedf(0.1), (s.get("up_normal") as Vector3).snappedf(0.01), ",".join(v.keys())])
+			if trail.size() > 24:
+				trail.remove_at(0)
 			if bails.size() > last_bails:
 				last_bails = bails.size()
 				var why: String = s.get("bail_reason")
@@ -633,7 +639,7 @@ func hunt(seconds: float) -> void:
 				if trace:
 					print("  bail ", name, " ", bails[bails.size() - 1])
 				history.clear()
-			if now_spd < 0.6 and st() != BAIL:
+			if now_spd < 0.6 and st() != BAIL and s.get("_stall") == "":
 				still += DT
 				if still > 1.5:
 					total_stuck.append("%s %s state %d" % [name, str(pos().snappedf(0.1)), st()])
@@ -645,6 +651,8 @@ func hunt(seconds: float) -> void:
 			reach = maxf(reach, pos().distance_to(anchor))
 			if anchor_t > 8.0:
 				if reach < 2.5:
+					if trace:
+						print("  TRAPPED ", name, " ", pos(), "\n    ", "\n    ".join(trail))
 					total_stuck.append("%s circling/trapped %s" % [name, str(pos().snappedf(0.1))])
 					place_again(marks[name])
 				anchor = pos()

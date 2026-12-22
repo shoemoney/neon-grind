@@ -12,9 +12,9 @@ var _scan := 0.0
 
 func _ready() -> void:
 	top_level = true
-	_key = _make(Color(1.0, 0.94, 0.9), 1.7, 6.0)
+	_key = _make(Color(1.0, 0.91, 0.82), 1.9, 6.0)
 	_bounce = _make(Color(1.0, 0.56, 0.3), 0.8, 3.5)
-	_rim = _make(Color("19b5ff"), 3.8, 4.5)
+	_rim = _make(Color(0.35, 0.72, 1.0), 2.0, 4.5)
 	_edge = ShaderMaterial.new()
 	_edge.shader = load("res://look/shaders/hero_edge.gdshader")
 
@@ -26,7 +26,7 @@ func _make(color: Color, energy: float, reach: float) -> OmniLight3D:
 	l.omni_attenuation = 0.8
 	l.light_cull_mask = LAYER
 	l.light_volumetric_fog_energy = 0.0
-	l.light_specular = 0.6
+	l.light_specular = 0.25
 	add_child(l)
 	return l
 
@@ -34,7 +34,7 @@ func _make(color: Color, energy: float, reach: float) -> OmniLight3D:
 func _tag(node: Node) -> void:
 	var mesh := node as MeshInstance3D
 	if mesh:
-		mesh.layers |= LAYER
+		mesh.layers = LAYER # only this layer, so ground decals skip the hero
 		if mesh.material_overlay == null:
 			mesh.material_overlay = _edge
 	for child in node.get_children():

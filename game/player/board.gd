@@ -18,6 +18,9 @@ static var _wheel_mesh: ArrayMesh
 
 var _wheels: Array[Node3D] = []
 var _roll := 0.0
+var _deck: Node3D ## grip, art, rim and light strips: tilts on the trucks while the wheels stay down
+var _glow_materials: Array[StandardMaterial3D] = []
+var _light: OmniLight3D
 
 
 func _init() -> void:
@@ -26,36 +29,60 @@ func _init() -> void:
 		_deck_mesh = _build_deck()
 		_truck_mesh = _build_trucks()
 		_wheel_mesh = _build_wheel()
-	_add_mesh(_deck_mesh, Vector3.ZERO)
-	_add_mesh(_truck_mesh, Vector3.ZERO)
+	_deck = Node3D.new()
+	_deck.position.y = DECK_Y
+	add_child(_deck)
+	var deck_mesh := _add_mesh(_deck_mesh, Vector3(0, -DECK_Y, 0), _deck)
+	_add_mesh(_truck_mesh, Vector3.ZERO, self)
+	# per-board copies of everything that glows, so one board's colour never leaks into another
+	var rim := _deck_mesh.surface_get_material(2).duplicate() as StandardMaterial3D
+	deck_mesh.set_surface_override_material(2, rim)
+	var hub := _wheel_mesh.surface_get_material(1).duplicate() as StandardMaterial3D
 	for x: float in [-0.095, 0.095]:
 		for z: float in [-TRUCK_Z, TRUCK_Z]:
-			_wheels.append(_add_mesh(_wheel_mesh, Vector3(x, WHEEL_RADIUS, z)))
+			var wheel := _add_mesh(_wheel_mesh, Vector3(x, WHEEL_RADIUS, z), self)
+			wheel.set_surface_override_material(1, hub)
+			_wheels.append(wheel)
 	var glow := _material(BLUE, 0.4, 0.0)
 	glow.emission_enabled = true
 	glow.emission = BLUE
 	glow.emission_energy_multiplier = 3.5
+	_glow_materials = [rim, hub, glow]
 	for x: float in [-0.06, 0.06]:
 		var strip := BoxMesh.new()
 		strip.size = Vector3(0.007, 0.004, 0.3)
 		strip.material = glow
-		_add_mesh(strip, Vector3(x, DECK_Y - THICKNESS - 0.001, 0.0))
-	var light := OmniLight3D.new()
-	light.light_color = BLUE
-	light.light_energy = 0.35
-	light.omni_range = 0.9
-	light.position = Vector3(0, 0.06, 0)
-	light.distance_fade_enabled = true
-	light.distance_fade_begin = 25.0
-	light.distance_fade_length = 10.0
-	add_child(light)
+		_add_mesh(strip, Vector3(x, -THICKNESS - 0.001, 0.0), _deck)
+	_light = OmniLight3D.new()
+	_light.light_color = BLUE
+	_light.light_energy = 0.35
+	_light.omni_range = 0.9
+	_light.position = Vector3(0, 0.06, 0)
+	_light.distance_fade_enabled = true
+	_light.distance_fade_begin = 25.0
+	_light.distance_fade_length = 10.0
+	add_child(_light)
 
 
-func _add_mesh(mesh: Mesh, at: Vector3) -> MeshInstance3D:
+## Colour of the underglow, hubs and rim.
+func set_glow(color: Color) -> void:
+	for m in _glow_materials:
+		m.emission = color
+	_glow_materials[1].albedo_color = color
+	_glow_materials[2].albedo_color = color
+	_light.light_color = color
+
+
+## Tilt of the deck on its trucks (radians, about the length axis).
+func set_deck_roll(angle: float) -> void:
+	_deck.rotation.z = angle
+
+
+func _add_mesh(mesh: Mesh, at: Vector3, parent: Node3D) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
 	mi.mesh = mesh
 	mi.position = at
-	add_child(mi)
+	parent.add_child(mi)
 	return mi
 
 

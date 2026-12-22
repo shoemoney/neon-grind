@@ -13,6 +13,7 @@ class StubPlayer extends Node3D:
 	signal blasted
 	var velocity := Vector3.ZERO
 	var state := 0
+	var air_time := 0.0
 	var heading := Vector3.FORWARD
 	var launched := 0
 	var hits := 0

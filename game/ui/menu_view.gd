@@ -28,6 +28,7 @@ var _back_rect := Rect2()
 var _flash_id := ""
 var _flash := 0.0
 var _deny := 0.0
+var _tab_rects: Array[Rect2] = []
 
 
 func _ready() -> void:
@@ -58,6 +59,13 @@ func bought(id: String) -> void:
 
 func denied() -> void:
 	_deny = 1.0
+
+
+func tab_at(at: Vector2) -> int:
+	for i in _tab_rects.size():
+		if _tab_rects[i].has_point(at):
+			return i
+	return -1
 
 
 func item_at(at: Vector2) -> int:
@@ -91,7 +99,7 @@ func _process(delta: float) -> void:
 
 func _redraw() -> void:
 	var from_title := _from_title()
-	_blur.visible = not from_title and menus.page != "results"
+	_blur.visible = not from_title and not menus.page in ["results", "photo"]
 	var k := clampf(_t / OPEN_TIME, 0.0, 1.0)
 	_ui.modulate.a = 0.25 + 0.75 * k
 	_ui.position.x = -28.0 * pow(1.0 - k, 2.0)
@@ -129,7 +137,10 @@ func _draw_page() -> void:
 	rects.clear()
 	rects.resize(menus.items.size())
 	_back_rect = Rect2()
+	_tab_rects.clear()
 	match menus.page:
+		"first": _page_first()
+		"photo": _page_photo()
 		"title_press": _page_press()
 		"title": _page_title()
 		"confirm_new": _page_dialog("NEW GAME", "Starting over erases your money, upgrades, missions and turf. Settings stay.")
@@ -143,6 +154,52 @@ func _draw_page() -> void:
 		"down": _page_down()
 
 
+# ---------------------------------------------------------------- first time and photo
+
+const FIRST := [
+	["ROLL AND POP", [["fwd", "Push to pick up speed"], ["ollie", "Hold to crouch, release to ollie"], ["manual", "Manual to keep a combo alive"]]],
+	["TRICK IT OUT", [["flip", "Flip in the air, add a direction"], ["grab", "Hold to grab, let go before you land"], ["grind", "Press near a rail or ledge to grind"]]],
+	["TAKE IT BACK", [["attack", "Board bash"], ["blast", "Coin blaster"], ["overclock", "Overclock when the meter is full"]]],
+]
+
+
+func _page_first() -> void:
+	var w := 760.0
+	var x := (size.x - w) * 0.5
+	var y := size.y * 0.5 - 330.0
+	var step: int = menus.first_step
+	Kit.panel(_ui, Rect2(x, y, w, 660), Kit.GLASS, Kit.BLUE, 34)
+	_ui.draw_texture_rect(LOGO, Rect2(x + w - 150, y + 26, 104, 104), false)
+	Kit.text(_ui, Vector2(x + 56, y + 70), "FIRST TIME?", 26, Kit.BLUE, Kit.NUM)
+	Kit.text(_ui, Vector2(x + 56, y + 128), FIRST[step][0], 50, Kit.WHITE, Kit.NUM)
+	var ry := y + 210.0
+	for row: Array in FIRST[step][1]:
+		Kit.glyph(_ui, Vector2(x + 56, ry), row[0], 46)
+		Kit.text(_ui, Vector2(x + 190, ry + 10), row[1], 28, Kit.WHITE, Kit.BODY)
+		ry += 72.0
+	for i in 3:
+		Kit.bar(_ui, Rect2(x + 56 + i * 66.0, y + 420, 54, 10), 1.0 if i <= step else 0.0, Kit.BLUE, Color(1, 1, 1, 0.16))
+	Kit.text(_ui, Vector2(x + w - 56, y + 432), "%d / 3" % (step + 1), 22, Kit.DIM, Kit.NUM, 2)
+	_button(0, Rect2(x + 56, y + 462, w - 112, 70), 34)
+	_button(1, Rect2(x + 56, y + 546, 220, 54), 26, false)
+	_footer([["accept", "SELECT"]], "PREVIOUS" if step > 0 else "SKIP", size.x * 0.5, 1)
+
+
+func _page_photo() -> void:
+	var p: Node = menus.photo
+	_ui.draw_rect(Rect2(0, size.y - 110, size.x, 110), Color(0, 0.008, 0.025, 0.55))
+	Kit.text(_ui, Vector2(56, 74), "PHOTO MODE", 34, Kit.WHITE, Kit.NUM)
+	if p.saved_t > 0.0:
+		Kit.text(_ui, Vector2(56, 112), "Saved to " + ProjectSettings.globalize_path(p.last_file), 20, Kit.BLUE, Kit.BODY)
+	_button(0, Rect2(size.x - 420, size.y - 88, 320, 58), 28, false)
+	var pad: bool = Kit.using_pad
+	var x := 56.0
+	for pair: Array in [["STICKS" if pad else "WASD / DRAG", "ORBIT"], ["LT RT" if pad else "Q E / WHEEL", "ZOOM"]]:
+		x += Kit.text(_ui, Vector2(x, size.y - 52), pair[0], 20, Kit.WHITE, Kit.NUM) + 10.0
+		x += Kit.text(_ui, Vector2(x, size.y - 52), pair[1], 20, Kit.DIM, Kit.BODY) + 34.0
+	_footer([["accept", "SAVE PHOTO"]], "EXIT", x + 20.0)
+
+
 # ---------------------------------------------------------------- shared parts
 
 func _header(title: String, sub: String = "") -> void:
@@ -154,7 +211,7 @@ func _header(title: String, sub: String = "") -> void:
 
 ## Key hints bottom left, ending with the way out. The back hint is clickable.
 func _footer(hints: Array, back_label: String = "BACK", x: float = 120.0, align: int = 0) -> void:
-	var y := size.y - 48.0
+	var y := size.y - (59.0 if menus.page == "photo" else 48.0)
 	var all := hints.duplicate()
 	if not back_label.is_empty():
 		all.append(["back", back_label])
@@ -229,7 +286,7 @@ func _page_dialog(title: String, body: String) -> void:
 
 func _page_pause() -> void:
 	_header("PAUSED", G.city.call("district_at", G.player.global_position).to_upper() if G.city and is_instance_valid(G.player) and G.city.has_method("district_at") else "")
-	_list(0, Vector2(120, 232), 520, 66, 14, 32)
+	_list(0, Vector2(120, 224), 520, 62, minf(14.0, (size.y - 330.0) / 8.0 - 62.0), 30)
 	var x := size.x - 120.0 - 460.0
 	Kit.panel(_ui, Rect2(x, 232, 460, 330))
 	_ui.draw_texture_rect(LOGO, Rect2(x + 310, 252, 120, 120), false)
@@ -314,9 +371,17 @@ func _map_rect() -> Rect2:
 
 func _page_map() -> void:
 	_header("MAP & MISSIONS", "Turf %d%% yours" % roundi(_turf_total() * 100.0))
+	var rep: Dictionary = menus.reputation()
+	if not rep.is_empty():
+		var rx := size.x - 120.0
+		Kit.text(_ui, Vector2(rx, 108), "REPUTATION" if str(rep.title).is_empty() else str(rep.title).to_upper(), 18, Kit.BLUE, Kit.NUM, 2)
+		Kit.text(_ui, Vector2(rx, 150), "LEVEL %d" % rep.level, 44, Kit.WHITE, Kit.NUM, 2)
+		if rep.progress >= 0.0:
+			Kit.bar(_ui, Rect2(rx - 224, 162, 220, 9), rep.progress, Kit.BLUE, Color(1, 1, 1, 0.14))
 	var mr := _map_rect()
 	Kit.panel(_ui, mr.grow(14), Kit.GLASS, Kit.BLUE, 30)
 	var k := mr.size.x / 340.0
+	Kit.city_geo(G.city)
 	_ui.draw_set_transform(mr.get_center(), 0.0, Vector2.ONE * k)
 	Kit.district_map(_ui, G.turf)
 	_ui.draw_set_transform(Vector2.ZERO)
@@ -336,35 +401,71 @@ func _page_map() -> void:
 	var lx := mr.end.x + 70.0
 	var lw := minf(720.0, size.x - lx - 100.0)
 	var n: int = menus.items.size()
-	var step := minf(64.0, (size.y - 420.0) / maxf(1.0, n))
+	var top := 196.0
+	if menus.map_tabs.size() > 1:
+		var tx := lx
+		for i in menus.map_tabs.size():
+			var label: String = menus.map_tabs[i]
+			var tab := Rect2(tx, 196, Kit.text_size(label, 24, Kit.NUM).x + 56, 46)
+			var here: bool = menus.map_tab == i
+			_ui.draw_colored_polygon(Kit.bar_points(tab), Kit.WHITE if here else Kit.GLASS_SOFT)
+			Kit.text(_ui, Vector2(tab.get_center().x + 5, 227), label, 24, Color(0.01, 0.03, 0.08) if here else Kit.WHITE, Kit.NUM, 1, 0.0)
+			_tab_rects.append(tab)
+			tx += tab.size.x + 14
+		top = 262.0
+	# Long lists scroll so the two fixed rows and the blurb always fit.
+	var fixed := 2
+	var rows := n - fixed
+	var step := 58.0
+	var fit := maxi(1, int((size.y - top - 250.0) / step) - fixed)
+	var first := clampi(menus.sel - int(fit / 2), 0, maxi(0, rows - fit))
 	var chosen: Dictionary = {}
+	var line := 0
 	for i in n:
 		var it: Dictionary = menus.items[i]
-		var r := Rect2(lx, 196 + i * step, lw, step - 8)
+		if i < rows and (i < first or i >= first + fit):
+			rects[i] = Rect2()
+			continue
+		var r := Rect2(lx, top + line * step, lw, step - 8)
+		line += 1
 		_button(i, r, 24, false)
 		if it.kind != "mission":
 			continue
 		var row: Dictionary = it.row
 		var state := "DONE" if row.get("done", false) else (Kit.money_str(int(row.get("reward", 0))) if row.get("unlocked", true) else "LOCKED")
+		if row.get("active", false):
+			state = "ACTIVE"
 		var on: bool = menus.sel == i
 		Kit.text(_ui, Vector2(r.end.x - 24, r.get_center().y + 8), state, 22, Color(0.01, 0.03, 0.08) if on else (Kit.BLUE if row.get("unlocked", true) else Color(1, 1, 1, 0.3)), Kit.NUM, 2, 0.0)
 		var p: Vector2 = to_map.call(row.get("pos", Vector3.ZERO))
 		var mc := Kit.WHITE if row.get("unlocked", true) else Color(1, 1, 1, 0.35)
 		var d := PackedVector2Array([p + Vector2(0, -12), p + Vector2(10, -1), p + Vector2(0, 11), p + Vector2(-10, -1)])
+		if not row.has("pos"):
+			continue
 		_ui.draw_colored_polygon(d, Color(0.01, 0.03, 0.08) if not row.get("done", false) else Kit.BLUE)
 		Kit.outline(_ui, d, mc, 2.0)
 		if on:
 			chosen = row
 			_ui.draw_arc(p, 20.0 + 3.0 * sin(_time * 5.0), 0, TAU, 32, Kit.WHITE, 3.0, true)
+	var shop_marks: Variant = G.city.get("marks") if G.city else null
+	if shop_marks is Dictionary and (shop_marks as Dictionary).has("shop"):
+		Kit.pin(_ui, to_map.call(shop_marks["shop"]), "$", Kit.WHITE, Kit.BLUE_DEEP, 11.0)
 	if not chosen.is_empty():
-		var y := 196 + n * step + 40
+		var y := top + line * step + 36
 		var lines := Kit.wrap(str(chosen.get("blurb", "")), lw - 40, 25)
 		for l in lines:
 			Kit.text(_ui, Vector2(lx + 20, y), l, 25, Kit.WHITE, Kit.BODY)
 			y += 34.0
 	elif menus.mission_rows.is_empty():
-		Kit.text(_ui, Vector2(lx + 20, 196 + n * step + 30), "No missions posted yet.", 25, Kit.DIM, Kit.BODY)
-	_footer([["nav", "MOVE"], ["accept", "CHOOSE"]])
+		Kit.text(_ui, Vector2(lx + 20, top + line * step + 36), "Nothing posted yet.", 25, Kit.DIM, Kit.BODY)
+	if first > 0:
+		Kit.text(_ui, Vector2(lx + lw + 24, top + 30), "▲", 20, Kit.DIM, Kit.BODY, 1)
+	if first + fit < rows:
+		Kit.text(_ui, Vector2(lx + lw + 24, top + (fit - 1) * step + 30), "▼", 20, Kit.DIM, Kit.BODY, 1)
+	var hints := [["nav", "MOVE"], ["accept", "CHOOSE"]]
+	if menus.map_tabs.size() > 1:
+		hints.append(["adjust", "SWITCH TAB"])
+	_footer(hints)
 
 
 func _turf_total() -> float:
@@ -396,8 +497,9 @@ func _page_shop() -> void:
 	Kit.text(_ui, Vector2(size.x - 120, 164), "YOUR CASH", 18, Kit.BLUE, Kit.NUM, 2)
 	var gap := 28.0
 	var cw := (size.x - 240.0 - gap * 2.0) / 3.0
-	var ch := minf(320.0, (size.y - 390.0) * 0.5)
-	var n: int = menus.items.size() - 1
+	var tints: int = menus.tint_rows.size()
+	var ch := minf(320.0, (size.y - (470.0 if tints > 0 else 390.0)) * 0.5)
+	var n: int = menus.shop_rows.size()
 	for i in n:
 		var it: Dictionary = menus.items[i]
 		var row: Dictionary = it.row
@@ -433,7 +535,25 @@ func _page_shop() -> void:
 			var t := Rect2(rr.end.x - w - 16, rr.position.y - 14, w, 30)
 			_ui.draw_colored_polygon(Kit.bar_points(t), Kit.WHITE)
 			Kit.text(_ui, Vector2(t.get_center().x + 3, t.position.y + 21), label, 17, Color(0.0, 0.14, 0.28), Kit.NUM, 1, 0.0)
-	_button(n, Rect2(120, 206 + 2 * (ch + gap), 240, 58), 28)
+	var below := 206 + 2 * (ch + gap)
+	if tints > 0:
+		Kit.text(_ui, Vector2(120, below + 34), "BOARD GLOW", 24, Kit.BLUE, Kit.NUM)
+		var space := minf(58.0, (size.x - 540.0) / tints)
+		for i in tints:
+			var at: int = n + i
+			var row: Dictionary = menus.items[at].row
+			var r := Rect2(300 + i * space, below, space - 10, 50)
+			rects[at] = r
+			var box := r.grow(5.0 if menus.sel == at else 0.0)
+			_ui.draw_colored_polygon(Kit.bar_points(box), row.color if row.unlocked else Color(row.color, 0.16))
+			if menus.sel == at:
+				Kit.outline(_ui, Kit.bar_points(box.grow(4.0)), Kit.WHITE, 3.0)
+			if row.current:
+				_ui.draw_polyline(PackedVector2Array([r.get_center() + Vector2(-9, 0), r.get_center() + Vector2(-2, 8), r.get_center() + Vector2(12, -9)]), Color(0.01, 0.03, 0.08), 5.0, true)
+		if menus.sel >= n and menus.sel < n + tints and not menus.items[menus.sel].row.unlocked:
+			Kit.text(_ui, Vector2(300 + tints * space + 24, below + 34), "Finish street jobs to unlock", 22, Kit.DIM, Kit.BODY)
+		below += 74.0
+	_button(menus.items.size() - 1, Rect2(120, below, 240, 54), 28)
 	_footer([["nav", "MOVE"], ["accept", "BUY"]], "BACK", size.x - 120.0, 2)
 
 

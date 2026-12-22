@@ -17,7 +17,7 @@ const LEG_R := 1
 const ARM_L := 2
 const ARM_R := 3
 const IK_CHAINS: Array = [[8, 9, 10], [14, 15, 16], [5, 6, 7], [11, 12, 13]]
-const EMISSION: Dictionary = {"hero": 1.05, "thug": 1.3, "enforcer": 2.0}
+const EMISSION: Dictionary = {"hero": 1.2, "thug": 1.3, "enforcer": 2.0}
 
 var kind := "hero"
 var skeleton: Skeleton3D
@@ -28,6 +28,9 @@ var manual := false
 var update_rate := 1
 ## Spring speed multiplier: raise it for snappy strikes.
 var quickness := 1.0
+## 0 upright jog, 1 hunched brawler charge. Picked per instance; override freely.
+var run_style := 0
+var _glow: StandardMaterial3D
 var ragdolling := false
 var downed := false
 
@@ -74,6 +77,9 @@ static func create(kind_name: String) -> Humanoid:
 	h.name = "Humanoid_" + kind_name
 	h.kind = kind_name
 	h._build()
+	h.run_style = h.get_instance_id() % 2
+	# crowds never breathe in step
+	h._clock = fposmod(h.get_instance_id() * 0.618, 20.0)
 	return h
 
 
@@ -121,11 +127,25 @@ func _build() -> void:
 
 
 func _setup_material() -> void:
-	# The crowd shares materials; only the energy differs per kind, so set it on the resource.
-	for s in _mesh.mesh.get_surface_count():
-		var m := _mesh.mesh.surface_get_material(s) as BaseMaterial3D
-		if m and m.emission_enabled:
-			m.emission_energy_multiplier = EMISSION.get(kind, 1.5)
+	for surface in _mesh.mesh.get_surface_count():
+		var m := _mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+		if m == null or not m.emission_enabled:
+			continue
+		if kind == "hero":
+			# the hero's emission texture is a grey mask, tinted here
+			_glow = m.duplicate() as StandardMaterial3D
+			_glow.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+			_glow.emission = Color("19b5ff")
+			_mesh.set_surface_override_material(surface, _glow)
+			m = _glow
+		# the crowd shares materials; only the energy differs per kind, so set it on the resource
+		m.emission_energy_multiplier = EMISSION.get(kind, 1.5)
+
+
+## Colour of the glowing piping (hero only; other kinds keep their gang colours).
+func set_glow(color: Color) -> void:
+	if _glow:
+		_glow.emission = color
 
 
 # ---------------------------------------------------------------- public API
@@ -141,12 +161,17 @@ func locomotion(speed: float, delta: float) -> void:
 		_phase = fposmod(_phase + delta * _speed / _cycle_length(), 1.0)
 
 
+## Unknown names are ignored, so callers may ask for actions this build does not have.
 func play_action(action: String) -> void:
 	if not Poses.ACTIONS.has(action):
 		return
-	if (downed or ragdolling) and action != "fall":
+	if action == "getup":
+		if ragdolling:
+			return
+		downed = false
+	elif (downed or ragdolling) and action != "fall":
 		return
-	if _action == action and Poses.ACTIONS[action].get("loop", false):
+	if _action == action and (Poses.ACTIONS[action].get("loop", false) or action == "block"):
 		return
 	_action = action
 	_action_t = 0.0
@@ -398,12 +423,14 @@ func advance(delta: float) -> void:
 	if skeleton == null:
 		return
 	_clock += delta
-	quickness = 2.8 if _action in ["punch", "hit", "shoot"] else 1.0
+	quickness = float(Poses.ACTIONS[_action].get("quick", 1.0)) if _action != "" else 1.0
 	clear_target()
 	add_pose(Poses.IDLE, 1.0)
 	var breath := sin(_clock * 1.9)
 	add_rotation(2, Vector3(breath * 1.4, 0, 0))
-	add_rotation(4, Vector3(-breath * 0.8, sin(_clock * 0.37) * 6.0, 0))
+	add_rotation(4, Vector3(-breath * 0.8, sin(_clock * 0.37) * 6.0 + sin(_clock * 0.91) * 3.0, 0))
+	add_rotation(5, Vector3(sin(_clock * 1.3) * 2.5, 0, sin(_clock * 1.9) * 1.5))
+	add_rotation(11, Vector3(sin(_clock * 1.1 + 2.0) * 2.5, 0, sin(_clock * 1.9) * 1.5))
 	if ragdolling:
 		_ragdoll(delta)
 	else:
@@ -436,6 +463,12 @@ func _stand_and_walk() -> void:
 	var bob := cos((_phase - stance * 0.5) * TAU * 2.0) * lerpf(0.024, -0.05, run) * move
 	add_hips(Vector3(sin((_phase - stance * 0.5) * TAU) * 0.022 * move * (1.0 - run), -drop + bob, 0.0))
 	var swing := cos(_phase * TAU)
+	if move > 0.0 and run_style == 1:
+		# the charger: hunched, elbows out, head low
+		add_rotation(1, Vector3(-16.0 * run, 0, 0))
+		add_rotation(4, Vector3(14.0 * run, 0, 0))
+		add_rotation(5, Vector3(-14.0 * run, 0, 30.0 * run))
+		add_rotation(11, Vector3(-14.0 * run, 0, 30.0 * run))
 	if move > 0.0:
 		add_rotation(0, Vector3(-4.0 * run, -swing * 6.0 * move, 0))
 		add_rotation(1, Vector3(-4.0 * move - 10.0 * run, swing * 5.0 * move, 0))
@@ -472,14 +505,24 @@ func _apply_action(delta: float) -> void:
 	var keys: Array = data.keys
 	var dur: float = data.dur
 	_action_t += delta
+	# standing idles end the moment the character walks off
+	if data.get("idle", false) and _speed > 0.3:
+		_action = ""
+		return
 	if _action_t >= dur:
 		if data.get("loop", false):
 			_action_t = fmod(_action_t, dur)
 		elif data.get("hold", false):
 			_action_t = dur
 		else:
-			_action = ""
-			return
+			var follow: String = data.get("then", "")
+			_action = follow
+			_action_t = 0.0
+			if follow == "":
+				return
+			data = Poses.ACTIONS[follow]
+			keys = data.keys
+			dur = data.dur
 	if not data.plant:
 		var w := smoothstep(0.0, 0.2, _action_t)
 		_ik_weight[LEG_L] *= 1.0 - w

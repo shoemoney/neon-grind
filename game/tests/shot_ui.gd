@@ -15,6 +15,7 @@ class FakePlayer extends Node3D:
 	var state := 0
 	var balance := 0.0
 	var heading := Vector3(0, 0, -1)
+	var flow := 2
 
 
 class FakeMissions extends Node:
@@ -24,6 +25,20 @@ class FakeMissions extends Node:
 		var rows := [["Homecoming", 500, Vector3(0, 0, 20)], ["Redecorate", 900, Vector3(20, 0, -100)], ["Drain Race", 1500, Vector3(-125, 0, -40)], ["Sky Tax", 2000, Vector3(60, 0, 0)], ["Repo Time", 2500, Vector3(116, 0, 116)], ["Hot Wheels", 3000, Vector3(14, 0, 80)], ["Special Delivery", 4000, Vector3(100, 0, -110)], ["The Baron", 10000, Vector3(130, 0, -135)]]
 		for i in rows.size():
 			out.append({"id": "m%d" % (i + 1), "title": rows[i][0], "blurb": "Their courier route runs down The Cut. Beat the clock and take the drain back.", "reward": rows[i][1], "done": i < 2, "unlocked": i < 3, "pos": rows[i][2]})
+		return out
+	func list_jobs() -> Array:
+		return [{"id": "j1", "title": "Courier Run", "blurb": "Drop a package across The Cut before it cools.", "reward": 250, "pos": Vector3(-125, 0, 40)}, {"id": "j2", "title": "Noise Complaint", "blurb": "Clear the Razorbacks off the night market.", "reward": 400, "pos": Vector3(0, 0, -110)}]
+	func legend_lines() -> Array:
+		return [{"name": "The Loop", "district": "Diamond Plaza", "blurb": "One unbroken grind around the plaza.", "reward": 2000, "pos": Vector3(60, 7.5, 0)}]
+	func reputation() -> Dictionary:
+		return {"level": 4, "title": "Street Legend", "xp": 640, "next": 1000}
+	func set_tint(_i: int) -> void:
+		pass
+	func list_tints() -> Array:
+		var out: Array = []
+		var colors := ["#19B5FF", "#3CFFB4", "#FFFFFF", "#8A6CFF", "#FF5A36", "#B6FF3C", "#FF6FD8", "#00E5D0"]
+		for i in colors.size():
+			out.append({"color": colors[i], "unlocked": i < 4, "current": i == 0})
 		return out
 	func shop_items() -> Array:
 		return shop.call("shop_items")
@@ -204,6 +219,11 @@ func _run() -> void:
 	G.combo_updated.emit("Indy + Heelflip + 540 Melon + Boardslide + Revert + Manual + Hardflip + Wallride + Skitch + Nosegrind + Method + Tre Flip", 12400, 14)
 	await wait(0.6)
 	await shot("hud_boss")
+	await shot("hud_stack")
+	G.combo_updated.emit("Kickflip + Diamond Drop + 50-50 + Kickflip + Payday Slide + 360 Kickflip", 9200, 7)
+	G.toast.emit("LOGO 4 / 30", "good")
+	await wait(0.35)
+	await shot("hud_special")
 	G.combo_lost.emit()
 	await wait(0.22)
 	await shot("hud_shatter")
@@ -219,6 +239,13 @@ func _run() -> void:
 	preload("res://ui/ui_kit.gd").using_pad = false
 	hud.set_prompt("", "")
 
+	G.set_state("play")
+	menus.close_all()
+	menus._open("first")
+	G.set_state("pause")
+	await wait(0.4)
+	await shot("first")
+	menus.close_all()
 	G.set_state("title")
 	hud.visible = false
 	menus.has_save_override = 1
@@ -257,7 +284,18 @@ func _run() -> void:
 			await wait(0.4)
 			await shot("mission")
 			menus.back()
+			menus.set_tab(1)
+			await wait(0.4)
+			await shot("map_jobs")
+			menus.set_tab(0)
 		menus.back()
+	while menus.selected_id() != "photo":
+		menus.move(0, 1)
+	menus.activate()
+	menus.photo.orbit(0.6, 0.1)
+	await wait(0.4)
+	await shot("photo")
+	menus.back()
 	menus.close_all()
 	menus.show_results({"id": "m3", "title": "Drain Race", "success": true, "reward": 1500, "slammed": false, "combo": 8200})
 	await wait(1.6)

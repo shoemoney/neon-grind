@@ -42,6 +42,16 @@ func _run() -> void:
 	for mood: String in look_script.MOODS:
 		look.set_mood(mood, 0.01)
 	look.set_speed(1.0)
+	look._on_boss("BOSS", 1.0)
+	_check(look.mood == "boss", "boss bar switches the mood")
+	look._on_boss("BOSS", -1.0)
+	look._on_hp(50.0, 100.0)
+	look._on_hp(51.0, 100.0)
+	look._damage = 0.0
+	look.flash_damage()
+	_check(look._damage == 0.0, "healing does not pulse red")
+	look.flash_damage()
+	_check(look._damage > 0.0, "damage pulses")
 	var holder := Node3D.new()
 	root.add_child(holder)
 	look_script.hero_light(holder)

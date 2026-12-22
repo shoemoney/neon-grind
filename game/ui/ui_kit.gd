@@ -223,18 +223,76 @@ static func nova_badge(ci: CanvasItem, c: Vector2, r: float, on: bool, pulse: fl
 	ci.draw_colored_polygon(star, Color(0.04, 0.06, 0.12) if on else Color(1, 1, 1, 0.14))
 
 
+const ZONES := {"Diamond Plaza": Rect2(-48, -48, 96, 96), "The Cut": Rect2(-139, -170, 28, 340), "Razorback Yard": Rect2(72, 72, 88, 88), "Chrome Heights": Rect2(72, -160, 88, 88), "Neon Row": Rect2(-48, -160, 96, 88)}
+
+static var _geo_city := 0
+static var buildings: Array[Rect2] = [] ## tall collider boxes of the built city, x/z
+static var rail_lines: Array[Dictionary] = [] ## {points, color, width}
+
+
+## Reads footprints and rails off the city once it is built. Returns true when it changed.
+static func city_geo(city: Node) -> bool:
+	if city == null:
+		return false
+	var rails: Variant = city.get("rails")
+	if rails == null or (rails as Array).is_empty() or _geo_city == city.get_instance_id():
+		return false
+	_geo_city = city.get_instance_id()
+	buildings = []
+	rail_lines = []
+	for n in city.find_children("*", "CollisionShape3D", true, false):
+		var cs := n as CollisionShape3D
+		var box := cs.shape as BoxShape3D
+		if box == null or box.size.y < 2.4 or box.size.x * box.size.z < 12.0 or maxf(box.size.x, box.size.z) > 120.0:
+			continue
+		var xf := cs.global_transform
+		var ex := xf.basis.x.abs() * box.size.x + xf.basis.y.abs() * box.size.y + xf.basis.z.abs() * box.size.z
+		buildings.append(Rect2(xf.origin.x - ex.x * 0.5, xf.origin.z - ex.z * 0.5, ex.x, ex.z))
+	for rail: Object in rails:
+		var kind: String = rail.get("kind")
+		if kind == "curb" or kind == "wire":
+			continue
+		var pts := PackedVector2Array()
+		for p: Vector3 in rail.get("points"):
+			pts.append(Vector2(p.x, p.z))
+		if rail.get("closed") and pts.size() > 2:
+			pts.append(pts[0])
+		if pts.size() < 2:
+			continue
+		var ledge := kind == "ledge"
+		rail_lines.append({"points": pts, "color": Color(BLUE, 0.55) if ledge else Color("7fd4ff"), "width": 0.6 if ledge else 0.9})
+	return true
+
+
 ## Top down district drawing in world metres (x east, z south). Set the canvas transform first.
 static func district_map(ci: CanvasItem, turf: Dictionary) -> void:
-	ci.draw_rect(Rect2(-170, -170, 340, 340), Color(0.035, 0.055, 0.095))
-	var zones: Dictionary = {"Diamond Plaza": Rect2(-48, -48, 96, 96), "The Cut": Rect2(-139, -170, 28, 340), "Razorback Yard": Rect2(72, 72, 88, 88), "Chrome Heights": Rect2(72, -160, 88, 88), "Neon Row": Rect2(-48, -160, 96, 88)}
-	for r: Rect2 in [Rect2(-160, -160, 21, 320), Rect2(-111, -160, 39, 88), Rect2(-111, -48, 39, 96), Rect2(-111, 72, 39, 88), Rect2(72, -48, 88, 96), Rect2(-48, 72, 96, 88)]:
-		ci.draw_rect(r, Color(0.08, 0.115, 0.17))
-	for district: String in zones:
+	ci.draw_rect(Rect2(-170, -170, 340, 340), Color(0.045, 0.065, 0.1))
+	for c: float in [-60.0, 60.0]:
+		for r: Rect2 in [Rect2(c - 12, -170, 24, 340), Rect2(-170, c - 12, 340, 24)]:
+			ci.draw_rect(r, Color(0.13, 0.17, 0.24))
+	for c: float in [-60.0, 60.0]:
+		ci.draw_rect(Rect2(c - 7, -170, 14, 340), Color(0.22, 0.28, 0.38))
+		ci.draw_rect(Rect2(-170, c - 7, 340, 14), Color(0.22, 0.28, 0.38))
+	for c: float in [-60.0, 60.0]:
+		for i in range(-170, 170, 10):
+			ci.draw_rect(Rect2(c - 0.3, i, 0.6, 5), Color(0.7, 0.8, 0.95, 0.35))
+			ci.draw_rect(Rect2(i, c - 0.3, 5, 0.6), Color(0.7, 0.8, 0.95, 0.35))
+	ci.draw_rect(Rect2(-130, -170, 10, 340), Color(0.05, 0.2, 0.32)) # water in The Cut
+	for district: String in ZONES:
 		var control: float = turf.get(district, 0.0)
 		var col := MAGENTA.lerp(BLUE, control)
-		ci.draw_rect(zones[district], Color(col.darkened(0.66), 1.0))
-		ci.draw_rect(zones[district], Color(col, 0.75), false, 1.6)
-	for c: float in [-60.0, 60.0]:
-		ci.draw_rect(Rect2(c - 7, -170, 14, 340), Color(0.2, 0.26, 0.35))
-		ci.draw_rect(Rect2(-170, c - 7, 340, 14), Color(0.2, 0.26, 0.35))
-	ci.draw_rect(Rect2(-60, -60, 120, 120), Color(BLUE, 0.85), false, 2.0) # The Loop
+		ci.draw_rect(ZONES[district], Color(col, 0.09))
+		ci.draw_rect(ZONES[district], Color(col, 0.6), false, 1.2)
+	for b in buildings:
+		ci.draw_rect(b, Color(0.012, 0.02, 0.038))
+		ci.draw_rect(b.grow(-0.9), Color(0.1, 0.135, 0.2))
+	for line in rail_lines:
+		ci.draw_polyline(line.points, line.color, line.width)
+
+
+## Small square icon with a letter or symbol: "$" shop, "!" mission, "J" job.
+static func pin(ci: CanvasItem, p: Vector2, symbol: String, fill: Color, ink: Color = Color(0.01, 0.03, 0.08), r: float = 10.0) -> void:
+	var d := PackedVector2Array([p + Vector2(0, -r * 1.2), p + Vector2(r, -r * 0.1), p + Vector2(0, r * 1.15), p + Vector2(-r, -r * 0.1)])
+	ci.draw_colored_polygon(d, fill)
+	outline(ci, d, Color(0, 0, 0, 0.75), 2.0)
+	text(ci, p + Vector2(0, r * 0.45), symbol, int(r * 1.3), ink, NUM, 1, 0.0)

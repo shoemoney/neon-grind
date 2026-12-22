@@ -77,6 +77,8 @@ func _run() -> void:
 	var missing: Array = MARKS.filter(func(m: String) -> bool: return not city.marks.has(m))
 	check(missing.is_empty(), "marks: %d set, missing %s" % [city.marks.size(), str(missing)])
 	check(city.rails.size() >= 90, "rails: %d" % city.rails.size())
+	var posts := city.rails.filter(func(r: Rail) -> bool: return r.kind == "post")
+	check(posts.size() >= 6, "natas posts: %d" % posts.size())
 	check(city.tag_spots.size() >= 10, "tag spots: %d" % city.tag_spots.size())
 	check(int(kit.get("light_count")) <= 24, "real lights: %d" % int(kit.get("light_count")))
 

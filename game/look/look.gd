@@ -10,35 +10,44 @@ const NEON_COLORS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": C
 
 const MOODS: Dictionary = {
 	"title": {
-		"exposure": 0.9, "ambient": 0.7, "amb_c": Color(0.4, 0.34, 0.46), "glow": 1.0, "saturation": 1.12, "contrast": 1.08,
+		"key_yaw": -38.0, "exposure": 0.9, "ambient": 0.7, "amb_c": Color(0.4, 0.34, 0.46), "glow": 1.0, "saturation": 1.12, "contrast": 1.08,
 		"moon": Color(0.66, 0.66, 0.88), "moon_e": 0.6, "rim": Color(1.0, 0.36, 0.55), "rim_e": 0.45,
 		"zenith": Color(0.024, 0.02, 0.045), "horizon": Color(0.14, 0.085, 0.17), "glow_a": Color(0.75, 0.14, 0.45), "glow_b": Color(0.16, 0.36, 0.68),
 		"fog": Color(0.19, 0.13, 0.24), "fog_d": 0.0072, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.6},
 	"play": {
-		"exposure": 0.9, "ambient": 0.82, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.8, "saturation": 1.1, "contrast": 1.05,
+		"key_yaw": -38.0, "exposure": 0.9, "ambient": 0.82, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.8, "saturation": 1.1, "contrast": 1.05,
 		"moon": Color(0.74, 0.78, 0.94), "moon_e": 0.7, "rim": Color(1.0, 0.56, 0.36), "rim_e": 0.4,
 		"zenith": Color(0.026, 0.032, 0.06), "horizon": Color(0.13, 0.11, 0.18), "glow_a": Color(0.62, 0.2, 0.4), "glow_b": Color(0.18, 0.4, 0.62),
 		"fog": Color(0.16, 0.15, 0.24), "fog_d": 0.0058, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.42},
 	"overclock": {
-		"exposure": 0.95, "ambient": 0.9, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.25, "saturation": 0.9, "contrast": 1.14,
+		"key_yaw": -38.0, "exposure": 0.95, "ambient": 0.9, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.25, "saturation": 0.9, "contrast": 1.14,
 		"moon": Color(0.35, 0.8, 1.0), "moon_e": 1.0, "rim": Color(0.1, 0.71, 1.0), "rim_e": 0.6,
 		"zenith": Color(0.004, 0.018, 0.05), "horizon": Color(0.02, 0.12, 0.2), "glow_a": Color(0.05, 0.45, 0.75), "glow_b": Color(0.05, 0.55, 0.9),
 		"fog": Color(0.04, 0.2, 0.32), "fog_d": 0.0075, "haze": 0.02, "haze_c": Color(0.4, 0.75, 1.0), "haze_e": Color(0.0, 0.1, 0.18),
 		"overclock": 1.0, "chase": 0.0, "vignette": 0.65},
 	"chase": {
-		"exposure": 0.92, "ambient": 0.82, "amb_c": Color(0.5, 0.38, 0.38), "glow": 1.0, "saturation": 1.14, "contrast": 1.08,
-		"moon": Color(0.8, 0.66, 0.78), "moon_e": 0.75, "rim": Color(1.0, 0.45, 0.08), "rim_e": 0.6,
-		"zenith": Color(0.036, 0.018, 0.032), "horizon": Color(0.19, 0.085, 0.08), "glow_a": Color(0.85, 0.16, 0.1), "glow_b": Color(0.8, 0.47, 0.1),
-		"fog": Color(0.3, 0.14, 0.13), "fog_d": 0.0068, "haze": 0.018, "haze_c": Color(0.85, 0.6, 0.5), "haze_e": Color(0.14, 0.05, 0.03),
-		"overclock": 0.0, "chase": 1.0, "vignette": 0.55},
+		"key_yaw": -38.0, "exposure": 0.92, "ambient": 0.8, "amb_c": Color(0.43, 0.41, 0.46), "glow": 0.9, "saturation": 1.08, "contrast": 1.08,
+		"moon": Color(0.72, 0.74, 0.9), "moon_e": 0.65, "rim": Color(0.9, 0.3, 0.3), "rim_e": 0.3,
+		"zenith": Color(0.022, 0.024, 0.052), "horizon": Color(0.12, 0.08, 0.15), "glow_a": Color(0.7, 0.1, 0.14), "glow_b": Color(0.1, 0.2, 0.75),
+		"fog": Color(0.14, 0.12, 0.2), "fog_d": 0.0062, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
+		"overclock": 0.0, "chase": 1.0, "vignette": 0.5},
+	"boss": {
+		"key_yaw": -105.0, "exposure": 1.05, "ambient": 0.85, "amb_c": Color(0.36, 0.4, 0.5), "glow": 0.95, "saturation": 1.08, "contrast": 1.14,
+		"moon": Color(1.0, 0.36, 0.3), "moon_e": 0.7, "rim": Color(1.0, 0.76, 0.36), "rim_e": 0.55,
+		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.13, 0.03, 0.045), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.6, 0.38, 0.06),
+		"fog": Color(0.11, 0.08, 0.13), "fog_d": 0.006, "haze": 0.017, "haze_c": Color(0.62, 0.52, 0.6), "haze_e": Color(0.035, 0.012, 0.02),
+		"overclock": 0.0, "chase": 0.0, "vignette": 0.62},
 }
 
 static var _cache: Dictionary = {}
 static var _textures: Dictionary = {}
 
 var mood := "play"
+var _requested := "play"
+var _boss := false
+var police: Node3D
 var environment: Environment
 var moon: DirectionalLight3D
 var rim: DirectionalLight3D
@@ -55,6 +64,7 @@ var _post: ShaderMaterial
 var _speed := 0.0
 var _speed_target := 0.0
 var _damage := 0.0
+var _healing := false
 var _hp := -1.0
 var _bolt_wait := 7.0
 var _bolt_t := -1.0
@@ -84,6 +94,8 @@ static func shader_mat(shader: String, params: Dictionary = {}) -> ShaderMateria
 	m.shader = load(SHADERS + shader + ".gdshader")
 	m.set_shader_parameter("noise_tex", texture("noise.png"))
 	m.set_shader_parameter("soft_tex", texture("soft_n.png"))
+	if shader == "slab" or shader == "asphalt":
+		m.set_shader_parameter("detail_tex", texture("detail.png"))
 	for k: String in params:
 		m.set_shader_parameter(k, params[k])
 	return m
@@ -163,12 +175,29 @@ func _ready() -> void:
 	var g := get_node_or_null("/root/G")
 	if g:
 		g.connect("hp_changed", _on_hp)
+		g.connect("boss_hp", _on_boss)
+	police = (load("res://look/police.gd") as GDScript).new()
+	add_child(police)
+	add_child((load("res://look/rider_fx.gd") as GDScript).new())
 	_values = MOODS[mood].duplicate()
 	apply_quality()
 	_apply()
 
 func set_mood(name: String, seconds := 1.2) -> void:
-	if not MOODS.has(name) or name == mood:
+	if not MOODS.has(name):
+		return
+	_requested = name
+	_change(name, seconds)
+
+## A live boss health bar overrides the everyday moods until it goes away.
+func _on_boss(_title: String, fraction: float) -> void:
+	_boss = fraction > 0.0
+	_change(_requested, 1.5)
+
+func _change(name: String, seconds: float) -> void:
+	if _boss and (name == "play" or name == "chase"):
+		name = "boss"
+	if name == mood:
 		return
 	mood = name
 	if environment == null:
@@ -181,14 +210,19 @@ func set_mood(name: String, seconds := 1.2) -> void:
 func set_speed(v: float) -> void:
 	_speed_target = clampf(v, 0.0, 1.0)
 
-func flash_damage(amount := 1.0) -> void:
+func flash_damage(amount := 0.7) -> void:
+	# health regeneration also reports hp_changed; a heal must not pulse red
+	if _healing:
+		_healing = false
+		return
 	_damage = clampf(maxf(_damage, amount), 0.0, 1.0)
 
 func _on_hp(hp: float, max_hp: float) -> void:
 	if _hp < 0.0:
 		_hp = max_hp
+	_healing = hp >= _hp and hp < max_hp
 	if hp < _hp:
-		flash_damage(0.45 + (_hp - hp) / max_hp * 2.0)
+		flash_damage(0.4 + (_hp - hp) / max_hp * 2.0)
 	_hp = hp
 
 func apply_quality() -> void:
@@ -241,8 +275,9 @@ func _build_environment() -> void:
 	e.ssr_fade_in = 0.1
 	e.ssr_fade_out = 2.5
 	e.ssr_depth_tolerance = 0.35
-	e.ssao_radius = 1.1
-	e.ssao_intensity = 2.2
+	e.ssao_radius = 0.75
+	e.ssao_intensity = 3.0
+	e.ssao_light_affect = 0.25
 	e.ssao_power = 1.6
 	e.ssil_radius = 4.0
 	e.ssil_intensity = 1.2
@@ -306,6 +341,7 @@ func _apply() -> void:
 	e.fog_density = v.fog_d
 	moon.light_color = v.moon
 	moon.light_energy = float(v.moon_e) + _flash * 1.6
+	moon.rotation_degrees.y = v.key_yaw
 	rim.light_color = v.rim
 	rim.light_energy = v.rim_e
 	for k: String in ["zenith", "horizon", "glow_a", "glow_b"]:
@@ -350,6 +386,7 @@ func _process(delta: float) -> void:
 	_post.set_shader_parameter("speed", _speed)
 	_post.set_shader_parameter("overclock", over)
 	_post.set_shader_parameter("chase", _values.chase)
+	police.set("strength", _values.chase)
 	_post.set_shader_parameter("vignette", _values.vignette)
 	_post.set_shader_parameter("damage", _damage)
 

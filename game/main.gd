@@ -15,6 +15,8 @@ var missions: Missions
 var hud: Hud
 var menus: Menus
 var ready_to_play := false
+var _last_hp := 100.0
+var _shop_hint := false
 
 func _ready() -> void:
 	menus = Menus.new()
@@ -149,15 +151,22 @@ func _on_heat(level: int) -> void:
 	if not skater.overclock and G.state == "play":
 		look.set_mood("chase" if level >= 2 else "play")
 
-func _on_hp(hp: float, max_hp: float) -> void:
-	if hp < max_hp and hp > 0.0 and look.has_method("flash_damage"):
-		look.call("flash_damage")
+func _on_hp(hp: float, _max_hp: float) -> void:
+	if hp < _last_hp and hp > 0.0:
+		look.flash_damage()
+	_last_hp = hp
 
 func _physics_process(delta: float) -> void:
 	if G.state != "play" or skater == null:
 		return
 	if G.hp > 0.0 and G.hp < G.max_hp and G.heat < 1.0:
 		G.heal(delta * 3.0)
+	var at_shop := missions.active == "" and skater.global_position.distance_to(_mark("shop", Vector3(0, -99, 0))) < 4.0
+	if at_shop and not _shop_hint:
+		G.toast.emit("Hold %s: ShoeMoney's shop" % ("L3" if Input.get_connected_joypads().size() > 0 else "C"), "info")
+	_shop_hint = at_shop
+	if at_shop and Input.is_action_just_pressed("interact"):
+		menus.open_shop()
 
 func _process(_delta: float) -> void:
 	if not ready_to_play:

@@ -3,6 +3,7 @@ extends CharacterBody3D
 ## Base for every NPC. Crowd calls think() on a budget; movement runs every physics frame.
 
 const U := preload("ai_util.gd")
+const Fx := preload("fx.gd")
 const GRAVITY := 22.0
 
 var kind := "thug"
@@ -18,7 +19,13 @@ var radius := 0.35
 var think_accum := 0.0
 var knock := Vector3.ZERO
 var dead_t := 0.0
-var _self_ragdoll := false
+var _lean := Vector2.ZERO
+var _freeze := 0.0
+var _spin := 0.0
+var _tumble := 0.0
+var _landed := false
+var _fade := 0.0
+var _meshes: Array = []
 var far := false ## beyond LOD range or behind the camera: no skeleton work
 
 
@@ -99,30 +106,33 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		return
 	hp -= damage
 	U.sfx_at("coin_hit" if source == "coin" else "hit", global_position)
-	U.burst(aim_point(), "hit" if source == "bash" else "ricochet")
+	Fx.pop(aim_point(), U.MAGENTA if kind == "thug" else U.AMBER, 1.2 if source == "bash" else 0.7)
 	if hp <= 0.0:
 		die(impulse, source)
 	else:
-		knock += impulse * 0.35
+		knock += impulse * 0.45
+		# lean in the direction the blow pushes, in the body's own frame
+		var local := global_basis.inverse() * impulse.normalized()
+		_lean = Vector2(local.z, -local.x) * 0.5
 		anim("hit")
 
 
+## Knocked out: three frames of squash, then a tumbling arc that bounces off walls and bowls mates over.
 func die(impulse: Vector3, source: String) -> void:
 	alive = false
 	hp = 0.0
 	collision_layer = 0
 	dead_t = 0.0
 	var fling := impulse
-	fling.y = maxf(fling.y, 4.0 + fling.length() * 0.18)
+	fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
 	knock = fling
-	if vis.has_method("ragdoll_launch"):
-		_self_ragdoll = true
-		# the ragdoll moves itself every rendered frame
-		vis.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_freeze = 0.025
+	_spin = randf_range(9.0, 13.0)
+	if vis.has_method("play_action"):
 		vis.set("update_rate", 1)
 		vis.process_mode = Node.PROCESS_MODE_INHERIT
 		vis.visible = true
-		vis.call("ragdoll_launch", fling)
+		anim("fall")
 	_on_death(source)
 	if crowd:
 		crowd.call("notify_down", self, source)
@@ -139,22 +149,102 @@ func _physics_process(delta: float) -> void:
 		_fly(delta)
 
 
-## Knock-back flight, a short rest, then fade out.
 func _fly(delta: float) -> void:
+	if _freeze > 0.0:
+		_freeze -= delta
+		var s := vis.scale.y
+		vis.scale = Vector3(s * 1.18, s * 0.85, s * 1.18) if _freeze > 0.0 else Vector3.ONE * s / 0.85
+		return
 	dead_t += delta
-	if not _self_ragdoll:
+	if not _landed:
 		knock.y -= GRAVITY * delta
 		velocity = knock
 		move_and_slide()
-		if is_on_floor():
-			knock.x = move_toward(knock.x, 0.0, 30.0 * delta)
-			knock.z = move_toward(knock.z, 0.0, 30.0 * delta)
-			knock.y = 0.0
-		vis.rotation.x = minf(PI * 0.5, vis.rotation.x + 8.0 * delta)
-		vis.position.y = 0.3 * vis.rotation.x / (PI * 0.5)
+		if is_on_wall():
+			var n := get_wall_normal()
+			knock = knock.bounce(n) * 0.55
+			Fx.pop(global_position + Vector3.UP - n * 0.3, U.MAGENTA)
+			U.sfx_at("land_hard", global_position, -4.0)
+		if crowd and Vector2(knock.x, knock.z).length() > 4.0:
+			crowd.call("bowl", self, knock)
+		_tumble += _spin * delta
+		if is_on_floor() and dead_t > 0.1:
+			if knock.y < -7.0:
+				knock = Vector3(knock.x * 0.6, -knock.y * 0.3, knock.z * 0.6)
+				Fx.pop(global_position + Vector3.UP * 0.2, U.MAGENTA)
+				U.sfx_at("land", global_position)
+			else:
+				_landed = true
+	else:
+		knock = knock.move_toward(Vector3.ZERO, 22.0 * delta)
+		knock.y = 0.0
+		velocity = knock + Vector3.DOWN
+		move_and_slide()
+		_tumble = lerp_angle(_tumble, 0.0, 1.0 - exp(-12.0 * delta))
+	# spin about the hips rather than the soles
+	var c := Vector3(0, 0.9, 0)
+	var turn := Basis(Vector3.RIGHT, _tumble)
+	vis.basis = turn.scaled_local(Vector3.ONE * vis.scale.y)
+	vis.position = c - turn * c
 	if dead_t > 2.2:
-		var t := clampf(dead_t - 2.2, 0.0, 1.0)
-		for g: Node in vis.find_children("*", "GeometryInstance3D", true, false):
-			(g as GeometryInstance3D).transparency = t
+		_set_fade(clampf(dead_t - 2.2, 0.0, 1.0))
 	if dead_t > 3.2:
 		queue_free()
+
+
+func _set_fade(t: float) -> void:
+	if absf(t - _fade) < 0.04:
+		return
+	_fade = t
+	if _meshes.is_empty():
+		_meshes = find_children("*", "GeometryInstance3D", true, false)
+	# untyped: shields and boards get freed under us, and a typed loop var chokes on that
+	for g: Variant in _meshes:
+		if is_instance_valid(g):
+			(g as GeometryInstance3D).transparency = t
+
+
+## Sideways velocity that takes this body out of the cone between the camera and the skater.
+func camera_steer() -> Vector3:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or not is_instance_valid(G.player):
+		return Vector3.ZERO
+	var a := cam.global_position
+	var ab := U.player_pos() - a
+	ab.y = 0.0
+	var len2 := ab.length_squared()
+	if len2 < 0.5:
+		return Vector3.ZERO
+	var rel := global_position - a
+	rel.y = 0.0
+	var t := rel.dot(ab) / len2
+	if t > 0.9 or t < -0.4:
+		return Vector3.ZERO
+	var off := rel - ab * clampf(t, 0.0, 1.0)
+	# wider near the lens: that is where a body covers the most screen
+	var lim := radius + 0.7 + (1.0 - clampf(t, 0.0, 1.0)) * 1.1
+	var d := off.length()
+	if d >= lim:
+		return Vector3.ZERO
+	var side := off / d if d > 0.05 else Vector3(-ab.z, 0, ab.x).normalized()
+	return side * (lim - d) * 7.0
+
+
+## Fade anything crowding the lens or standing between it and the skater.
+func _process(_delta: float) -> void:
+	if not alive and dead_t > 2.2:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var at := cam.global_position
+	var rel := at - global_position
+	if rel.length_squared() > 144.0:
+		if _fade > 0.0:
+			_set_fade(0.0)
+		return
+	var near := Vector3(rel.x, rel.y - clampf(rel.y, 0.0, height), rel.z).length() - radius
+	var fade := clampf((1.6 - near) / 0.6, 0.0, 1.0)
+	if kind != "boss" and is_instance_valid(G.player) and near < at.distance_to(U.player_pos()) - 1.2 and camera_steer() != Vector3.ZERO:
+		fade = maxf(fade, 0.7)
+	_set_fade(fade)

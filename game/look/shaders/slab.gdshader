@@ -1,6 +1,7 @@
 shader_type spatial;
 // Concrete (poured, board lines, tie holes) and large stone plaza tiles.
 #include "common.gdshaderinc"
+#include "detail.gdshaderinc"
 uniform vec3 base_color : source_color = vec3(0.23, 0.23, 0.25);
 uniform float tile_size = 0.0; // > 0: stone tiles with grout joints
 uniform float wet = 0.5;
@@ -49,6 +50,17 @@ void fragment() {
 	float scuff = smoothstep(0.66, 0.86, texture(noise_tex, vec2(uv.x * 0.07 + uv.y * 0.03, uv.y * 0.9)).g) * smoothstep(0.5, 0.7, big.g);
 	col = mix(col, col * 0.4, scuff * floor_k * wear);
 	col *= 1.0 - joint * 0.6;
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	float near = 1.0 - smoothstep(5.0, 16.0, dist);
+	Dirt dirt = street_dirt(uv);
+	float grit = texture(noise_tex, uv * 1.9).b;
+	col *= 1.0 + (grit - 0.5) * 0.5 * near;
+	col *= 1.0 - dirt.marks * 0.55 * floor_k * wear;
+	col = mix(col, vec3(0.018, 0.016, 0.018), dirt.gum * 0.8 * floor_k * wear);
+	col = mix(col, vec3(0.42, 0.41, 0.38), dirt.fleck * 0.3 * wear);
+	col *= 1.0 - dirt.crack * 0.65 * wear;
+	nx += (texture(soft_tex, uv * 3.7).rg - 0.5) * 0.45 * near;
+	rough = mix(rough, 0.22, max(dirt.gum, dirt.marks * 0.7) * floor_k);
 	// wet film: darker, glossier, pooling in patches
 	float film = smoothstep(0.48, 0.68, big.r * 0.7 + mid.r * 0.3) * floor_k * wet;
 	col *= 1.0 - wet * 0.1;

@@ -7,6 +7,7 @@ const SignKit := preload("res://world/signs.gd")
 const PROPS := "res://assets/models/props/"
 const WALK := 0.15
 const BEVEL := 0.15
+const SHAPES: PackedStringArray = ["chamfer", "box", "round", "ell", "taper", "box", "chamfer"]
 const MAX_LIGHTS := 58
 const FACADES: PackedStringArray = ["facade_a", "facade_b", "facade_c", "facade_d"]
 const SHOPS: PackedStringArray = [
@@ -42,6 +43,7 @@ const TAGS: Array = [
 
 var city: City
 var kit: Kit
+var far: Kit ## everything beyond the walls, one mesh per material
 var signs: SignKit
 var rng := RandomNumberGenerator.new()
 var _props: Dictionary = {"prop_vending": [], "prop_dumpster": [], "prop_ac": [], "prop_kiosk": []}
@@ -49,8 +51,11 @@ var _lights := 0
 var _tag_nodes: Array[MeshInstance3D] = []
 var _tag_mats: Dictionary = {}
 var _spin: Array[Node3D] = []
+var _sweep: Array[Node3D] = []
+var _time := 0.0
 var _shop_i := 0
 var _blade_i := 0
+var _shape_i := 0
 
 func build(c: City) -> void:
 	city = c
@@ -60,6 +65,10 @@ func build(c: City) -> void:
 	kit.remap = signs.remap
 	kit.flat_ids = signs.is_flat
 	signs.kit = kit
+	far = Kit.new(signs.material)
+	far.chunk_size = 5000.0
+	far.remap = signs.remap
+	far.flat_ids = func(_id: String) -> bool: return true
 	_ground()
 	_road_paint()
 	_street_furniture()
@@ -69,15 +78,28 @@ func build(c: City) -> void:
 	_west()
 	_tag_walls()
 	_perimeter()
+	_districts()
+	_street_life()
+	_in_far(_landmarks)
+	_in_far(_freeway)
 	_sky()
+	_hover_traffic()
 	_routes()
 	_marks()
 	kit.commit(self)
+	far.commit(self, false)
 	_place_props()
 
 func _process(delta: float) -> void:
+	_time += delta
 	for n in _spin:
-		n.rotate_y(delta * 0.6)
+		if n.has_meta("roll"):
+			n.rotate_z(delta * float(n.get_meta("roll")))
+		else:
+			n.rotate_y(delta * float(n.get_meta("spin", 0.6)))
+	for n in _sweep:
+		var w: Array = n.get_meta("sweep")
+		n.rotation.y = float(w[0]) + sin(_time * float(w[1])) * 1.1
 
 # ------------------------------------------------------------------ helpers
 
@@ -671,13 +693,24 @@ func _building(rect: Rect2, height: float, faces: Array[Vector3], blanks: Dictio
 		var y0: float = tiers[t][1]
 		var y1: float = tiers[t][2]
 		var mat: String = FACADES[(first + t) % 4]
-		_box(mat, Vector3(r.position.x, y0, r.position.y), Vector3(r.end.x, y1, r.end.y), 0.12)
+		var shape := "box"
+		if t == 0:
+			mat = "dim:" + mat
+		else:
+			shape = SHAPES[_shape_i % SHAPES.size()]
+			_shape_i += 1
+			if shape != "box" or rng.randf() < 0.35:
+				mat = _skin()
+		_mass(kit, mat, r, y0, y1, shape)
 		_solid(Vector3(r.position.x, y0, r.position.y), Vector3(r.end.x, y1, r.end.y))
-		_cap(r, y1)
-		for cx: float in [r.position.x, r.end.x]:
-			for cz: float in [r.position.y, r.end.y]:
-				_box("metal_dark", Vector3(cx - 0.22, y0, cz - 0.22), Vector3(cx + 0.22, y1 + 0.5, cz + 0.22), 0.07)
+		if shape == "box":
+			_cap(r, y1)
+			for cx: float in [r.position.x, r.end.x]:
+				for cz: float in [r.position.y, r.end.y]:
+					_box("metal_dark", Vector3(cx - 0.22, y0, cz - 0.22), Vector3(cx + 0.22, y1 + 0.5, cz + 0.22), 0.07)
 		for n in faces:
+			if shape != "box" and shape != "ell":
+				break
 			var fw := r.size.y if n.x != 0.0 else r.size.x
 			var mid := r.get_center()
 			var f := _face(mid.x + n.x * r.size.x * 0.5, mid.y + n.z * r.size.y * 0.5, n)
@@ -686,9 +719,40 @@ func _building(rect: Rect2, height: float, faces: Array[Vector3], blanks: Dictio
 				_facade_signs(f, fw, y1)
 	var top: Rect2 = tiers[tiers.size() - 1][0]
 	_roof(top, height)
-	if tiers.size() > 1 and rng.randf() < 0.6:
+	if tiers.size() > 1 and rng.randf() < 0.4:
 		_neon_ring(top, height + 0.56, _neon())
 		_neon_ring(tiers[0][0], podium + 0.56, _neon())
+
+## A random skin from the tower shader: style, window scale, seed, share of lit windows.
+func _skin(style := -1) -> String:
+	if style < 0:
+		style = [0, 1, 2, 3, 3, 4][rng.randi() % 6]
+	var lit: float = 0.5 if style == 3 else rng.randf_range(0.14, 0.42)
+	return "f:%d:%.2f:%.2f:%.2f" % [style, rng.randf_range(0.8, 1.5), rng.randf(), lit]
+
+## One storey block in a given shape, filling rect from y0 to y1.
+func _mass(k: Kit, mat: String, r: Rect2, y0: float, y1: float, shape: String, yaw := 0.0) -> void:
+	var c := Vector3(r.get_center().x, y0, r.get_center().y)
+	var hx := r.size.x * 0.5
+	var hz := r.size.y * 0.5
+	var turn := Basis(Vector3.UP, yaw)
+	match shape:
+		"chamfer":
+			var q := minf(hx, hz) * 0.38
+			var poly := PackedVector2Array()
+			for p: Vector2 in [Vector2(-hx + q, -hz), Vector2(hx - q, -hz), Vector2(hx, -hz + q), Vector2(hx, hz - q), Vector2(hx - q, hz), Vector2(-hx + q, hz), Vector2(-hx, hz - q), Vector2(-hx, -hz + q)]:
+				poly.append(p + r.get_center())
+			k.add_prism(mat, poly, y0, y1)
+		"round":
+			k.add_cyl(mat, Transform3D(Basis.from_scale(Vector3(hx, 1, hz)), c), 1.0, 1.0, y1 - y0, 20)
+		"taper":
+			var xf := Transform3D(turn * Basis.from_scale(Vector3(hx, 1, hz)) * Basis(Vector3.UP, PI * 0.25), c)
+			k.add_cyl(mat, xf, sqrt(2.0), sqrt(2.0) * 0.66, y1 - y0, 4)
+		"ell":
+			k.add_box(mat, Transform3D(turn, c + Vector3(-hx * 0.35, (y1 - y0) * 0.5, 0)), Vector3(hx * 1.3, y1 - y0, hz * 2.0), 0.12)
+			k.add_box(mat, Transform3D(turn, c + Vector3(hx * 0.65, (y1 - y0) * 0.32, hz * 0.4)), Vector3(hx * 0.7, (y1 - y0) * 0.64, hz * 1.2), 0.12)
+		_:
+			k.add_box(mat, Transform3D(turn, c + Vector3(0, (y1 - y0) * 0.5, 0)), Vector3(hx * 2.0, y1 - y0, hz * 2.0), 0.12)
 
 func _cap(r: Rect2, y: float) -> void:
 	var a := r.position
@@ -846,16 +910,16 @@ func _stall(p: Vector3, front: Vector3) -> void:
 		var q := Vector3(rng.randf_range(-1.35, 1.35), 1.0, rng.randf_range(0.05, 0.7))
 		var h := rng.randf_range(0.1, 0.35)
 		if rng.randf() < 0.5:
-			kit.add_cyl(["c:b0522a", "c:4a8a3a", "c:c9a227", "chrome"][rng.randi() % 4], _at(f, q.x, q.y, q.z), 0.11, 0.08, h, 7)
+			kit.add_cyl(["c:6e331a", "c:2f5624", "c:7d6418", "chrome"][rng.randi() % 4], _at(f, q.x, q.y, q.z), 0.11, 0.08, h, 7)
 		else:
-			_fb(f, ["c:8b2f4a", "c:2f5d8b", "metal_dark", "neon_teal"][rng.randi() % 4], q.x, q.y + h * 0.4, q.z, 0.22, h * 0.8, 0.2, 0.015)
+			_fb(f, ["c:4e1a2a", "c:1a3450", "metal_dark", "neon_teal"][rng.randi() % 4], q.x, q.y + h * 0.4, q.z, 0.22, h * 0.8, 0.2, 0.015)
 	_fb(f, "neon_amber", 0, 2.45, 0.2, 2.4, 0.05, 0.08)
 	_fb(f, "g:ffd9a0:1.6", 0, 2.6, 0.1, 2.8, 0.03, 0.5)
-	_fb(f, "g:5a3a20:0.5", 0, 1.55, -0.68, 3.0, 1.9, 0.04)
+	_fb(f, "g:5a3a20:0.3", 0, 1.55, -0.68, 3.0, 1.9, 0.04)
 	for r in 3:
 		_fb(f, "metal_dark", 0, 1.1 + r * 0.45, -0.58, 2.9, 0.05, 0.18)
 		for i in 12:
-			_fb(f, ["c:b0522a", "c:4a8a3a", "c:c9a227", "c:2f7d9b", "c:9b2f6a"][rng.randi() % 5], -1.3 + i * 0.235, 1.25 + r * 0.45, -0.58, 0.13, rng.randf_range(0.12, 0.28), 0.12)
+			_fb(f, ["c:5a2a18", "c:24421e", "c:66521a", "c:183f4e", "c:4e1836"][rng.randi() % 5], -1.3 + i * 0.235, 1.25 + r * 0.45, -0.58, 0.13, rng.randf_range(0.12, 0.28), 0.12)
 	for u: float in [-1.75, 1.75]:
 		_lantern(f * Vector3(u, 1.95, 1.3), "g:ff3a4a:1.1")
 	_solid(p + Vector3(-0.8, 0, -1.6), p + Vector3(0.8, 1.0, 1.6))
@@ -1114,17 +1178,7 @@ func _perimeter() -> void:
 		for c: float in [-60.0, 60.0]:
 			_checkpoint(_face(c, s * 166.5, Vector3(0, 0, -s)))
 			_checkpoint(_face(s * 166.5, c, Vector3(-s, 0, 0)))
-	for side in 4:
-		var n := Vector3(0, 0, 1).rotated(Vector3.UP, side * PI * 0.5).snappedf(1.0)
-		var tangent := Vector3.UP.cross(n)
-		var t := -205.0
-		var k := 0
-		while t < 200.0:
-			var w := rng.randf_range(20.0, 30.0)
-			var centre := -n * rng.randf_range(188.0, 204.0) + tangent * (t + w * 0.5)
-			_tower(centre, n, w, rng.randf_range(60.0, 160.0), k + side * 3)
-			t += w + rng.randf_range(2.0, 7.0)
-			k += 1
+	_in_far(_perimeter_towers)
 	# below everything, so no gap ever shows sky underfoot
 	_flat("c:04050a", -600, -600, 600, 600, -9.0)
 
@@ -1138,31 +1192,93 @@ func _checkpoint(f: Transform3D) -> void:
 	for u in 9:
 		_fb(f, "neon_amber", -6.0 + u * 1.5, 2.4, 0, 0.06, 2.4, 0.06)
 
+## Where the landmarks stand: perimeter towers leave these clear.
+const LANDMARK_SITES: Array[Vector3] = [Vector3(-196, 30, -196), Vector3(-205, 24, 185), Vector3(196, 36, -196), Vector3(212, 56, 12), Vector3(20, 30, -212), Vector3(0, 70, 212)]
+
+func _perimeter_towers() -> void:
+	var k := 0
+	for side in 4:
+		var n := Vector3(0, 0, 1).rotated(Vector3.UP, side * PI * 0.5).snappedf(1.0)
+		var tangent := Vector3.UP.cross(n)
+		var t := -205.0
+		while t < 200.0:
+			var w := rng.randf_range(19.0, 30.0)
+			# the west side sits back behind the freeway
+			var out := rng.randf_range(290.0, 310.0) if n.x > 0.5 else rng.randf_range(188.0, 206.0)
+			var centre := -n * out + tangent * (t + w * 0.5)
+			var clear := true
+			for site in LANDMARK_SITES:
+				if Vector2(centre.x - site.x, centre.z - site.z).length() < site.y + w * 0.5:
+					clear = false
+			if clear:
+				_tower(centre, n, w, rng.randf_range(48.0, 118.0), k)
+				k += 1
+			t += w + rng.randf_range(3.0, 11.0)
+
+## One distant tower. Districts choose its skin; the index its silhouette.
 func _tower(c: Vector3, n: Vector3, w: float, h: float, k: int) -> void:
-	var tangent := Vector3.UP.cross(n)
-	var half := tangent.abs() * w * 0.5 + n.abs() * 11.0
-	var mid := h * rng.randf_range(0.55, 0.8)
-	_box(FACADES[k % 4], c - half + Vector3(0, -8, 0), c + half + Vector3(0, mid, 0), 0.4)
-	var top := half * 0.72
-	_box(FACADES[(k + 1) % 4], c - top + Vector3(0, mid, 0), c + top + Vector3(0, h, 0), 0.4)
-	var f := _face((c + n * 11.0).x, (c + n * 11.0).z, n)
-	var nid := _neon()
-	_neon_ring(Rect2(c.x - half.x, c.z - half.z, half.x * 2.0, half.z * 2.0), mid, nid)
-	_neon_ring(Rect2(c.x - top.x, c.z - top.z, top.x * 2.0, top.z * 2.0), h, _neon())
-	for u: float in [-w * 0.5 + 0.4, w * 0.5 - 0.4]:
-		if rng.randf() < 0.55:
-			_fb(f, nid, u, mid * 0.5, 0.2, 0.22, mid - 6.0, 0.2)
-	for i in int(mid / 9.0):
-		_fb(f, "concrete_dark", 0, 9.0 + i * 9.0, 0.15, w + 0.2, 0.5, 0.4)
-	kit.add_box("beacon:ff3040", Transform3D(Basis.IDENTITY, c + Vector3(0, h + 3.0, 0)), Vector3(0.8, 0.8, 0.8), 0.2)
-	kit.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, c + Vector3(0, h, 0)), 0.5, 0.2, 3.0, 6)
-	match k % 5:
-		0:
-			signs.poster(_at(f, 0, rng.randf_range(16.0, 30.0), 0.8), ADS[rng.randi() % ADS.size()], w * 0.85, _neon())
+	var r := Rect2(c.x - w * 0.5, c.z - w * 0.45, w, w * 0.9)
+	var yaw := atan2(n.x, n.z)
+	var style := -1
+	if c.x > 60.0 and c.z < -60.0:
+		style = 4
+	elif c.x > 60.0 and c.z > 60.0:
+		style = 5
+	elif c.x < -120.0:
+		style = [5, 3, 2][k % 3]
+	var a := _skin(style)
+	var b := _skin(style if style == 4 else 3)
+	var mid := h * rng.randf_range(0.55, 0.75)
+	match k % 9:
+		0, 4:
+			_mass(far, a, r, -8.0, mid, "chamfer")
+			_mass(far, b, r.grow(-w * 0.12), mid, h, "chamfer")
+		1:
+			_mass(far, a, r, -8.0, h, "round")
+			for i in 5:
+				far.add_cyl("metal_dark", Transform3D(Basis.from_scale(Vector3(w * 0.52, 1, w * 0.47)), Vector3(c.x, mid * 0.4 + i * h * 0.12, c.z)), 1.0, 1.0, 1.2, 20)
 		2:
-			signs.poster(_at(f, 0, rng.randf_range(24.0, 36.0), 0.8), "ad_wanted" if c.x > 48.0 else "ad_tower", w * 0.4, "neon_red")
-		4:
-			signs.panel(_at(f, 0, mid - w * 0.42, 0.5), Vector2(w * 0.62, w * 0.62), "logo:1.1")
+			_mass(far, a, r, -8.0, h, "taper", yaw)
+		3:
+			_mass(far, a, r, -8.0, mid, "box")
+			_mass(far, a, r.grow(-w * 0.14), mid, h * 0.88, "box")
+			_mass(far, b, r.grow(-w * 0.28), h * 0.88, h * 1.1, "box")
+		5:
+			# twin slabs tied by two sky bridges
+			var t := Vector3.UP.cross(n)
+			for s: float in [-1.0, 1.0]:
+				var p := c + t * s * w * 0.29
+				var size := t.abs() * w * 0.36 + n.abs() * w * 0.7
+				_mass(far, a, Rect2(p.x - size.x * 0.5, p.z - size.z * 0.5, size.x, size.z), -8.0, h - (8.0 if s > 0 else 0.0), "box")
+			for y: float in [h * 0.45, h * 0.72]:
+				var size := t.abs() * w * 0.3 + n.abs() * 4.0 + Vector3(0, 4.0, 0)
+				far.add_box(b, Transform3D(Basis.IDENTITY, c + Vector3(0, y, 0)), size, 0.3)
+				far.add_box("neon_blue", Transform3D(Basis.IDENTITY, c + Vector3(0, y - 2.2, 0)), size * Vector3(1, 0, 1) + Vector3(0.1, 0.2, 0.1))
+		6:
+			_mass(far, a, r, -8.0, h, "ell", yaw)
+		7:
+			# calm dark monolith with a single seam of light
+			_mass(far, _skin(3), r, -8.0, h, "box")
+		8:
+			_mass(far, a, r, -8.0, mid, "round")
+			_mass(far, b, r.grow(-w * 0.16), mid, h, "round")
+	var f := _face((c + n * w * 0.47).x, (c + n * w * 0.47).z, n)
+	match k % 7:
+		0:
+			_lcd(far, _at(f, 0, rng.randf_range(20.0, 34.0), 1.6), ADS[k % ADS.size()], w * 0.95)
+		3:
+			_banner(far, _at(f, w * 0.2, mid * 0.62, 1.4), ["SHOEMONEY", "VOSS CARES", "NOVA SEES", "HOWDY", "YEEHAW"][k % 5], mid * 0.55)
+		5:
+			_lift(far, _at(f, -w * 0.22, 6.0, 1.0), mid - 14.0)
+	if k % 3 == 0:
+		far.add_box("beacon:ff3040", Transform3D(Basis.IDENTITY, c + Vector3(0, h + 4.0, 0)), Vector3(0.8, 0.8, 0.8), 0.2)
+		far.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, c + Vector3(0, h, 0)), 0.5, 0.2, 4.0, 6)
+	if k % 4 == 1:
+		var col: String = ["19b5ff", "ff2e88", "ffb020", "2effd0"][k % 16 / 4]
+		if c.x > 60.0 and c.z < -60.0:
+			col = "ffc24a"
+		for s: float in [-1.0, 1.0]:
+			_fb_on(far, f, "b:%s:1.0" % col, s * w * 0.42, mid * 0.5, 0.6, 0.25, mid - 8.0, 0.25)
 
 func _sky() -> void:
 	var count := 30
@@ -1173,17 +1289,12 @@ func _sky() -> void:
 		var q := Vector3(cos(b), 0, sin(b)) * 330.0
 		var up := Vector3(0, 150.0 + 40.0 * float(i % 3), 0)
 		var down := Vector3(0, -10, 0)
-		kit.add_quad("skyline", p + down, q + down, q + up, p + up, false, Rect2(i, 0, 1, 1))
-	var lanes_sky: Array = [
-		[Vector3(-320, 74, -90), Vector3(320, 74, -30), "4fc8ff"], [Vector3(320, 92, 50), Vector3(-320, 92, 100), "ff5aa0"],
-		[Vector3(-60, 108, 320), Vector3(40, 108, -320), "ffc060"], [Vector3(150, 63, -320), Vector3(110, 63, 320), "8fe8ff"],
-		[Vector3(-320, 130, 180), Vector3(320, 130, 140), "ff5aa0"], [Vector3(-150, 84, -320), Vector3(-200, 84, 320), "4fc8ff"],
-	]
-	for l: Array in lanes_sky:
+		far.add_quad("skyline", p + down, q + down, q + up, p + up, false, Rect2(i, 0, 1, 1))
+	for l: Array in [[Vector3(-320, 130, 180), Vector3(320, 130, 140), "ff5aa0"], [Vector3(-60, 150, 320), Vector3(40, 150, -320), "ffc060"]]:
 		var a: Vector3 = l[0]
 		var b: Vector3 = l[1]
 		var right := (b - a).cross(Vector3.UP).normalized() * 0.9
-		kit.add_quad("stream:" + l[2], a - right, b - right, b + right, a + right)
+		far.add_quad("stream:" + l[2], a - right, b - right, b + right, a + right)
 	_hologram(Vector3(0, 17.5, -60), 10.0)
 	_hologram(Vector3(62, 30, 0), 7.0)
 
@@ -1307,3 +1418,730 @@ func _marks() -> void:
 	city.marks["neon_row"] = Vector3(0, 0.2, -77)
 	city.marks["roof_west"] = Vector3(-28, 6.05, -112)
 	city.marks["roof_east"] = Vector3(28, 6.05, -112)
+
+# ------------------------------------------------------------------ shared dressing
+
+## Run a builder with the far mesh as the active kit, so signs and helpers land in it.
+func _in_far(build_it: Callable) -> void:
+	var near := kit
+	kit = far
+	signs.kit = far
+	build_it.call()
+	kit = near
+	signs.kit = near
+
+func _fb_on(k: Kit, f: Transform3D, mat: String, u: float, v: float, w: float, du: float, dv: float, dw: float) -> void:
+	k.add_box(mat, _at(f, u, v, w), Vector3(du, dv, dw))
+
+## Straight strut between two points.
+func _beam(a: Vector3, b: Vector3, thick: float, mat: String) -> void:
+	var d := b - a
+	var up := Vector3.UP if absf(d.normalized().y) < 0.99 else Vector3.RIGHT
+	kit.add_box(mat, Transform3D(Basis.looking_at(d.normalized(), up), (a + b) * 0.5), Vector3(thick, thick, d.length()))
+
+func _tube(path: PackedVector3Array, thick: float, mat: String, closed := false) -> void:
+	for i in (path.size() if closed else path.size() - 1):
+		_beam(path[i], path[(i + 1) % path.size()], thick, mat)
+
+## Framed animated LED wall; height follows the advert.
+func _lcd(k: Kit, frame: Transform3D, ad: String, width: float) -> void:
+	var size := Vector2(width, width * 0.56)
+	k.add_box("metal_dark", frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.5)), Vector3(size.x + 0.8, size.y + 0.8, 0.9))
+	var x := frame.basis.x * size.x * 0.5
+	var y := frame.basis.y * size.y * 0.5
+	k.add_quad("lcd:" + ad, frame.origin - x - y, frame.origin + x - y, frame.origin + x + y, frame.origin - x + y)
+
+## Tall cloth banner with stacked letters. height in metres.
+func _banner(k: Kit, frame: Transform3D, word: String, height: float) -> void:
+	var w := clampf(height * 0.14, 1.4, 5.0)
+	var tone: String = ["c:101a44", "c:4a0c2a", "c:3a2a06", "c:06302c"][rng.randi() % 4]
+	var rim: String = ["neon_blue", "neon_magenta", "neon_amber", "neon_teal"][["c:101a44", "c:4a0c2a", "c:3a2a06", "c:06302c"].find(tone)]
+	k.add_box(tone, frame, Vector3(w, height, 0.15))
+	var step := minf(height * 0.9 / word.length(), w * 1.15)
+	var keep := signs.kit
+	signs.kit = k
+	for i in word.length():
+		if word[i] != " ":
+			signs.text(frame * Transform3D(Basis.IDENTITY, Vector3(0, (word.length() - 1) * step * 0.5 - i * step, 0.1)), word[i], step * 0.72, "neon_white", w * 0.8, SignKit.FONT_BIG)
+	signs.kit = keep
+	for s: float in [-1.0, 1.0]:
+		k.add_box(rim, frame * Transform3D(Basis.IDENTITY, Vector3(s * w * 0.5, 0, 0.05)), Vector3(0.14, height, 0.14))
+
+## Glass lift shaft up a wall with two cars riding it (moved in the vertex shader).
+func _lift(k: Kit, base: Transform3D, travel: float) -> void:
+	for u: float in [-1.1, 1.1]:
+		k.add_box("metal_dark", base * Transform3D(Basis.IDENTITY, Vector3(u, travel * 0.5, 0)), Vector3(0.25, travel + 3.0, 0.5))
+	k.add_box("b:2a6a9a:0.7", base * Transform3D(Basis.IDENTITY, Vector3(0, travel * 0.5, -0.2)), Vector3(0.12, travel, 0.1))
+	for i in 2:
+		var x := base.basis.x * 0.9
+		var y := base.basis.y * 2.4
+		var o := base.origin + base.basis.z * (0.32 + i * 0.02)
+		var tone := "lift:bfe8ff" if i == 0 else "lift:ffc870"
+		k.add_quad(tone, o - x, o + x, o + x + y, o - x + y, false, Rect2(travel - 2.4, i * 0.47 + rng.randf() * 0.2, 0, 0))
+
+func _spinner(p: Vector3, speed_scale: float, fill: Callable) -> Node3D:
+	var root := Node3D.new()
+	root.position = p
+	add_child(root)
+	var k := Kit.new(signs.material)
+	k.chunk_size = 5000.0
+	k.remap = signs.remap
+	k.flat_ids = func(_id: String) -> bool: return true
+	var near := kit
+	kit = k
+	fill.call()
+	kit = near
+	k.commit(root, false)
+	root.set_meta("spin", speed_scale)
+	_spin.append(root)
+	return root
+
+## Sweeping searchlight from a rooftop.
+func _searchlight(p: Vector3, color: Color, lean: float, turn: float, length: float) -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for i in 14:
+		var a := TAU * i / 14.0
+		var b := TAU * (i + 1) / 14.0
+		var quad: Array = [[Vector3(cos(a) * 0.7, 0, sin(a) * 0.7), 1.0, a], [Vector3(cos(b) * 0.7, 0, sin(b) * 0.7), 1.0, b], [Vector3(cos(b) * 7.0, length, sin(b) * 7.0), 0.0, b], [Vector3(cos(a) * 7.0, length, sin(a) * 7.0), 0.0, a]]
+		for j: int in [0, 1, 2, 0, 2, 3]:
+			st.set_uv(Vector2(0, quad[j][1]))
+			st.set_normal(Vector3(cos(quad[j][2]), 0, sin(quad[j][2])))
+			st.add_vertex(quad[j][0])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = signs.spot_material(color)
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.rotation.z = lean
+	var root := Node3D.new()
+	root.position = p
+	root.rotation.y = turn
+	root.add_child(mi)
+	root.set_meta("sweep", [turn, rng.randf_range(0.12, 0.28)])
+	add_child(root)
+	_sweep.append(root)
+
+func _plume(p: Vector3, scale_: float, tone: Color) -> void:
+	var g := Gradient.new()
+	g.set_color(0, Color(tone, 0.32))
+	g.set_color(1, Color(tone, 0.0))
+	var gt := GradientTexture2D.new()
+	gt.gradient = g
+	gt.fill = GradientTexture2D.FILL_RADIAL
+	gt.fill_from = Vector2(0.5, 0.5)
+	gt.fill_to = Vector2(0.5, 0.0)
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+	mat.vertex_color_use_as_albedo = true
+	mat.albedo_texture = gt
+	var quad := QuadMesh.new()
+	quad.size = Vector2(scale_, scale_)
+	quad.material = mat
+	var pm := ParticleProcessMaterial.new()
+	pm.direction = Vector3.UP
+	pm.spread = 10.0
+	pm.initial_velocity_min = scale_ * 0.35
+	pm.initial_velocity_max = scale_ * 0.55
+	pm.gravity = Vector3(0.9, 0.2, 0.3)
+	pm.scale_min = 0.6
+	pm.scale_max = 1.5
+	var fade := Gradient.new()
+	fade.set_color(0, Color(1, 1, 1, 0.9))
+	fade.set_color(1, Color(1, 1, 1, 0.0))
+	var ramp := GradientTexture1D.new()
+	ramp.gradient = fade
+	pm.color_ramp = ramp
+	var gp := GPUParticles3D.new()
+	gp.position = p
+	gp.amount = 22
+	gp.lifetime = 6.0
+	gp.preprocess = 6.0
+	gp.process_material = pm
+	gp.draw_pass_1 = quad
+	gp.visibility_aabb = AABB(Vector3(-30, -5, -30), Vector3(70, 60, 70))
+	add_child(gp)
+
+## Rooftop tower crane: mast, jib, counterweight, hanging load.
+func _crane(base: Vector3, height: float, reach: float, yaw: float) -> void:
+	var b := Basis(Vector3.UP, yaw)
+	var top := base + Vector3(0, height, 0)
+	for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+		_beam(base + Vector3(s.x, 0, s.y), top + Vector3(s.x, 0, s.y), 0.22, "hazard")
+	for i in int(height / 3.0):
+		var y := Vector3(0, i * 3.0, 0)
+		_beam(base + y + Vector3(-1, 0, 1), base + y + Vector3(1, 3, 1), 0.12, "hazard")
+		_beam(base + y + Vector3(1, 0, -1), base + y + Vector3(-1, 3, -1), 0.12, "hazard")
+	var tip := top + b * Vector3(reach, 1.0, 0)
+	var tail := top + b * Vector3(-reach * 0.34, 1.0, 0)
+	var peak := top + Vector3(0, 6.0, 0)
+	_beam(tail, tip, 0.45, "hazard")
+	_beam(peak, tip, 0.08, "metal_dark")
+	_beam(peak, tail, 0.08, "metal_dark")
+	_beam(top, peak, 0.3, "hazard")
+	kit.add_box("concrete_dark", Transform3D(b, tail + Vector3(0, -0.8, 0)), Vector3(3.4, 1.8, 2.0), 0.2)
+	var hook := top + b * Vector3(reach * 0.78, 1.0, 0)
+	_beam(hook, hook + Vector3(0, -height * 0.45, 0), 0.07, "metal_dark")
+	kit.add_box("container_rust", Transform3D(b, hook + Vector3(0, -height * 0.45 - 0.7, 0)), Vector3(3.0, 1.3, 1.4), 0.1)
+	kit.add_box("beacon:ffb020", Transform3D(b, tip + Vector3(0, 0.6, 0)), Vector3(0.5, 0.5, 0.5), 0.1)
+
+# ------------------------------------------------------------------ landmarks
+
+## Six silhouettes beyond the walls (the freeway is the seventh); each sits on its own compass bearing.
+func _landmarks() -> void:
+	_sphere_tower(Vector3(-196, -9, -196))
+	_twist_tower(Vector3(-205, -9, 185))
+	_voss_tower(Vector3(196, -9, -196))
+	_arch_building(_face(208.0, 12.0, Vector3(-1, 0, 0)))
+	_boot_sign(Vector3(20, -9, -212))
+	_diamond_face(_face(0.0, 206.0, Vector3(0, 0, -1)))
+
+## North-west: a lattice shaft carrying a wire sphere, ringed by orbiting lamps.
+func _sphere_tower(c: Vector3) -> void:
+	var hub := c + Vector3(0, 214, 0)
+	for leg in 3:
+		var a := TAU * leg / 3.0 + 0.3
+		var na := TAU * (leg + 1) / 3.0 + 0.3
+		var prev := c + Vector3(cos(a) * 24, 0, sin(a) * 24)
+		var prev_n := c + Vector3(cos(na) * 24, 0, sin(na) * 24)
+		for i in range(1, 12):
+			var rad := lerpf(24.0, 6.0, pow(i / 11.0, 0.6))
+			var y := i * 16.5
+			var p := c + Vector3(cos(a) * rad, y, sin(a) * rad)
+			var pn := c + Vector3(cos(na) * rad, y, sin(na) * rad)
+			_beam(prev, p, 1.5, "l:6a7596")
+			_beam(prev, pn, 0.5, "l:4a5274")
+			_beam(prev_n, p, 0.5, "l:4a5274")
+			_beam(p, pn, 0.6, "l:4a5274")
+			if i % 3 == 0:
+				kit.add_box("b:ff3040:1.4", Transform3D(Basis.IDENTITY, p), Vector3(1.6, 1.6, 1.6))
+			prev = p
+			prev_n = pn
+	kit.add_cyl("l:2b3050:0.9", Transform3D(Basis.IDENTITY, c), 4.0, 3.2, 196.0, 12)
+	var r := 27.0
+	for i in 6:
+		var a0 := -PI * 0.5 + PI * i / 6.0
+		var a1 := -PI * 0.5 + PI * (i + 1) / 6.0
+		kit.add_cyl("l:141a34", Transform3D(Basis.IDENTITY, hub + Vector3(0, sin(a0) * r * 0.88, 0)), cos(a0) * r * 0.88, cos(a1) * r * 0.88, (sin(a1) - sin(a0)) * r * 0.88, 18, false)
+	for i in range(1, 8):
+		var lat := -PI * 0.5 + PI * i / 8.0
+		var ring := PackedVector3Array()
+		for k in 28:
+			var a := TAU * k / 28.0
+			ring.append(hub + Vector3(cos(a) * cos(lat), sin(lat), sin(a) * cos(lat)) * r)
+		_tube(ring, 0.5, "b:19b5ff:1.5", true)
+	for m in 7:
+		var arc := PackedVector3Array()
+		for k in 29:
+			var a := TAU * k / 28.0
+			var yaw := PI * m / 7.0
+			var p := hub + Vector3(cos(a) * cos(yaw), sin(a), cos(a) * sin(yaw)) * r
+			arc.append(p)
+			if k % 2 == 0:
+				kit.add_box("b:dff4ff:2.4", Transform3D(Basis.IDENTITY, p), Vector3(1.1, 1.1, 1.1))
+		_tube(arc, 0.35, "l:7c8cb8")
+	_beam(hub + Vector3(0, r, 0), hub + Vector3(0, r + 26, 0), 0.9, "l:7c8cb8")
+	kit.add_box("beacon:ff3040", Transform3D(Basis.IDENTITY, hub + Vector3(0, r + 27, 0)), Vector3(2, 2, 2))
+	_spinner(hub, 0.5, func() -> void:
+		var halo := PackedVector3Array()
+		for k in 40:
+			var a := TAU * k / 40.0
+			halo.append(Vector3(cos(a) * 41.0, sin(a) * 7.0, sin(a) * 41.0))
+		_tube(halo, 0.8, "b:ff2e88:1.8", true)
+		for k in 8:
+			kit.add_box("b:ffffff:3.0", Transform3D(Basis.IDENTITY, halo[k * 5]), Vector3(2.4, 2.4, 2.4)))
+
+## South-west: floor plates that rotate a little each storey.
+func _twist_tower(c: Vector3) -> void:
+	var floors := 44
+	var corners: Array[PackedVector3Array] = [PackedVector3Array(), PackedVector3Array(), PackedVector3Array(), PackedVector3Array()]
+	for i in floors:
+		var t := float(i) / floors
+		var side := lerpf(34.0, 19.0, t) + sin(t * PI) * 5.0
+		var yaw := t * PI * 0.85
+		var b := Basis(Vector3.UP, yaw)
+		var y := i * 4.8
+		kit.add_box("l:1c4a5e:0.8", Transform3D(b, c + Vector3(0, y + 2.3, 0)), Vector3(side, 4.2, side))
+		kit.add_box("l:0b1020", Transform3D(b, c + Vector3(0, y + 4.55, 0)), Vector3(side * 0.9, 0.6, side * 0.9))
+		var j := 0
+		for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
+			corners[j].append(c + Vector3(0, y + 2.3, 0) + b * Vector3(s.x * side * 0.5, 0, s.y * side * 0.5))
+			j += 1
+	for j in 4:
+		_tube(corners[j], 0.9, "b:2effd0:1.6" if j % 2 == 0 else "b:19b5ff:1.6")
+	var top := c + Vector3(0, floors * 4.8, 0)
+	kit.add_cyl("l:1c4a5e", Transform3D(Basis.IDENTITY, top), 7.0, 0.2, 24.0, 4)
+	kit.add_box("beacon:2effd0", Transform3D(Basis.IDENTITY, top + Vector3(0, 25, 0)), Vector3(1.6, 1.6, 1.6))
+
+## North-east, Chrome Heights: Voss's stepped gold tower with a sunburst crown.
+func _voss_tower(c: Vector3) -> void:
+	var f := Transform3D(Basis(Vector3.UP, -PI * 0.25), c)
+	var tiers: Array = [[46.0, 0.0, 96.0], [36.0, 96.0, 142.0], [27.0, 142.0, 178.0], [18.0, 178.0, 204.0], [10.0, 204.0, 222.0]]
+	for tier: Array in tiers:
+		var side: float = tier[0]
+		var y0: float = tier[1]
+		var y1: float = tier[2]
+		kit.add_box("l:2a1c08:0.7", _at(f, 0, (y0 + y1) * 0.5, 0), Vector3(side, y1 - y0, side))
+		kit.add_box("l:c8922c", _at(f, 0, y1, 0), Vector3(side + 2.0, 1.8, side + 2.0))
+		for turn in 2:
+			var face := f * Transform3D(Basis(Vector3.UP, turn * PI * 0.5 - PI * 0.5 * 0.0), Vector3.ZERO)
+			for k in 5:
+				var u := (k - 2) * side * 0.21
+				var rise := (y1 - y0) * (1.0 if k == 2 else (0.92 if k % 2 == 1 else 0.82))
+				kit.add_box("l:e0a83a", _at(face, u, y0 + rise * 0.5, side * 0.5 + 0.5), Vector3(side * 0.055, rise, 1.2))
+				kit.add_box("b:ffc24a:1.3", _at(face, u, y0 + rise * 0.5, side * 0.5 + 1.2), Vector3(0.45, rise, 0.3))
+	var crown := c + Vector3(0, 222, 0)
+	var out := f.basis.z
+	var right := f.basis.x
+	for k in 13:
+		var a := PI * k / 12.0
+		var len := 30.0 if k % 2 == 0 else 20.0
+		var d := right * cos(a) + Vector3.UP * sin(a)
+		_beam(crown + out * 5.2 + d * 7.0, crown + out * 5.2 + d * len, 1.5, "l:e8b445")
+		kit.add_box("b:ffd36a:2.2", Transform3D(f.basis, crown + out * 6.2 + d * len), Vector3(1.6, 1.6, 1.0))
+	_beam(crown, crown + Vector3(0, 46, 0), 1.6, "l:e8b445")
+	kit.add_box("beacon:ff1830", Transform3D(Basis.IDENTITY, crown + Vector3(0, 47, 0)), Vector3(3, 3, 3))
+	kit.add_box("l:2a0610", _at(f, 0, 116.0, 18.6), Vector3(34, 13, 1.0))
+	signs.text(_at(f, 0, 116.0, 19.3), "VOSS", 9.0, "b:ff2440:2.2", 30.0, SignKit.FONT_BIG)
+
+## East: a slab with an arched window cut through it and a longhorn hologram turning inside.
+func _arch_building(f: Transform3D) -> void:
+	var half := 48.0
+	var top := 172.0
+	var hole := 27.0
+	var sill := 82.0
+	var spring := 116.0
+	var depth := 22.0
+	var step := 3.0
+	var u := -half
+	while u < half - 0.1:
+		var u1 := u + step
+		var um := (u + u1) * 0.5
+		var spans: Array = [[-9.0, top]]
+		if absf(um) < hole:
+			var lip := spring + sqrt(maxf(0.0, hole * hole - um * um))
+			spans = [[-9.0, sill], [lip, top]]
+		for s: Array in spans:
+			var y0: float = s[0]
+			var y1: float = s[1]
+			kit.add_box("l:233056:0.8", _at(f, um, (y0 + y1) * 0.5, -depth * 0.5), Vector3(step, y1 - y0, depth))
+		u = u1
+	var rim := PackedVector3Array([f * Vector3(-hole, sill, 0.6)])
+	for i in 17:
+		var a := PI - PI * i / 16.0
+		rim.append(f * Vector3(cos(a) * hole, spring + sin(a) * hole, 0.6))
+	rim.append(f * Vector3(hole, sill, 0.6))
+	_tube(rim, 1.4, "b:ff2e88:1.8", true)
+	for s: float in [-1.0, 1.0]:
+		kit.add_box("b:19b5ff:1.5", _at(f, s * half, top * 0.5, 0.4), Vector3(0.9, top, 0.9))
+	kit.add_box("b:19b5ff:1.5", _at(f, 0, top, 0.4), Vector3(half * 2.0, 0.9, 0.9))
+	signs.text(_at(f, 0, top - 9.0, 0.5), "BIG TEX TOWER", 6.0, "b:dff4ff:1.8", 82.0, SignKit.FONT_BIG)
+	_spinner(f * Vector3(0, 117.0, -depth * 0.5), 0.55, func() -> void:
+		for s: float in [-1.0, 1.0]:
+			var horn: PackedVector3Array = []
+			var low: PackedVector3Array = []
+			for p: Vector2 in [Vector2(5, 7), Vector2(11, 6), Vector2(17, 7), Vector2(22, 10), Vector2(24, 16)]:
+				horn.append(Vector3(p.x * s, p.y, 0))
+			for p: Vector2 in [Vector2(5, 3), Vector2(12, 2), Vector2(19, 4), Vector2(23, 9), Vector2(24, 16)]:
+				low.append(Vector3(p.x * s, p.y, 0))
+			_tube(horn, 0.9, "b:ffc24a:2.0")
+			_tube(low, 0.9, "b:ffc24a:2.0")
+			var skull: PackedVector3Array = []
+			for p: Vector2 in [Vector2(0, 9), Vector2(5, 7), Vector2(7, 2), Vector2(4, -4), Vector2(3.4, -13), Vector2(0, -17)]:
+				skull.append(Vector3(p.x * s, p.y, 0))
+			_tube(skull, 0.8, "b:2effd0:1.8")
+			var eye: PackedVector3Array = []
+			for p: Vector2 in [Vector2(1.8, 2), Vector2(4.8, 3), Vector2(4, -1), Vector2(2, -0.5)]:
+				eye.append(Vector3(p.x * s, p.y, 0))
+			_tube(eye, 0.7, "b:ff2e88:2.4", true))
+
+## North: a cowboy boot the size of a tower, with a spinning spur.
+func _boot_sign(c: Vector3) -> void:
+	kit.add_box("l:221630:0.45", Transform3D(Basis.IDENTITY, c + Vector3(0, 44, 0)), Vector3(40, 88, 24))
+	kit.add_box("l:221630:0.45", Transform3D(Basis.IDENTITY, c + Vector3(0, 94, 0)), Vector3(28, 14, 18))
+	var f := _face(c.x, c.z + 14.0, Vector3(0, 0, 1))
+	var base := 108.0
+	var k := 74.0
+	var pts: Array = [Vector2(-0.36, 1.02), Vector2(-0.22, 0.95), Vector2(-0.11, 0.9), Vector2(0.0, 0.95), Vector2(0.15, 1.02), Vector2(0.11, 0.72), Vector2(0.1, 0.48), Vector2(0.2, 0.33), Vector2(0.42, 0.24), Vector2(0.66, 0.18), Vector2(0.82, 0.09), Vector2(0.83, 0.0), Vector2(0.34, 0.0), Vector2(0.14, 0.09), Vector2(-0.04, 0.09), Vector2(-0.08, -0.09), Vector2(-0.34, -0.09), Vector2(-0.33, 0.18), Vector2(-0.38, 0.34), Vector2(-0.3, 0.55)]
+	var outline := PackedVector3Array()
+	for p: Vector2 in pts:
+		outline.append(f * Vector3(p.x * k - 8.0, base + p.y * k, 0.8))
+	for b: Array in [[-0.34, 0.14, 0.42, 0.98], [-0.32, 0.6, 0.06, 0.4], [-0.3, 0.24, -0.07, 0.3], [-0.05, 0.75, 0.02, 0.14]]:
+		var x0: float = b[0]
+		var x1: float = b[1]
+		kit.add_box("l:4a1638", _at(f, (x0 + x1) * 0.5 * k - 8.0, base + (float(b[2]) + float(b[3])) * 0.5 * k, -0.4), Vector3((x1 - x0) * k, (float(b[3]) - float(b[2])) * k, 1.0))
+	_tube(outline, 1.5, "b:ffb020:2.0", true)
+	for row: Array in [[0.82, 0.04], [0.7, -0.02], [0.58, -0.04]]:
+		var stitch := PackedVector3Array()
+		for p: Vector2 in [Vector2(-0.3, 0.06), Vector2(-0.12, -0.05), Vector2(0.08, 0.06)]:
+			stitch.append(f * Vector3((p.x + row[1]) * k - 8.0, base + (p.y + row[0]) * k, 1.0))
+		_tube(stitch, 0.8, "b:ff2e88:2.0")
+	var sole := PackedVector3Array([f * Vector3(-0.34 * k - 8.0, base + 0.02 * k, 1.0), f * Vector3(0.83 * k - 8.0, base + 0.035 * k, 1.0)])
+	_tube(sole, 0.9, "b:19b5ff:1.8")
+	var heel := f * Vector3(-0.42 * k - 8.0, base + 0.08 * k, 2.0)
+	_beam(f * Vector3(-0.34 * k - 8.0, base + 0.12 * k, 1.0), heel, 1.2, "b:dff4ff:2.0")
+	var wheel := _spinner(heel, 0.0, func() -> void:
+		for i in 10:
+			var a := TAU * i / 10.0
+			var tip := Vector3(cos(a), sin(a), 0) * 11.0
+			_beam(Vector3.ZERO, tip, 1.0, "b:dff4ff:2.2")
+			kit.add_box("b:19b5ff:2.6", Transform3D(Basis(Vector3.BACK, a + PI * 0.25), tip), Vector3(1.8, 1.8, 1.0)))
+	wheel.set_meta("roll", 1.4)
+	kit.add_box("l:160a22", _at(f, 0, 90.0, -0.2), Vector3(44, 11, 1.0))
+	signs.text(_at(f, 0, 90.0, 0.5), "GIDDY UP, DALLAS", 6.0, "b:ff2e88:2.0", 41.0, SignKit.FONT_BIG)
+
+## South: a whole tower face given over to the ShoeMoney diamond.
+func _diamond_face(f: Transform3D) -> void:
+	kit.add_box("l:0b1430:0.45", _at(f, 0, 62.0, -14.0), Vector3(128, 142, 28))
+	for s: float in [-1.0, 1.0]:
+		kit.add_box("l:131f48:0.6", _at(f, s * 72.0, 48.0, -12.0), Vector3(16, 114, 22))
+		kit.add_box("b:19b5ff:1.4", _at(f, s * 64.5, 62.0, 0.4), Vector3(0.9, 142, 0.9))
+	var shape: Array = [Vector2(0, 66), Vector2(-62, 146), Vector2(-36, 184), Vector2(36, 184), Vector2(62, 146)]
+	var outer := PackedVector3Array()
+	var inner := PackedVector3Array()
+	for p: Vector2 in shape:
+		outer.append(f * Vector3(p.x, p.y, 1.0))
+		inner.append(f * Vector3(p.x * 0.88, 137.0 + (p.y - 137.0) * 0.88, 1.0))
+	for i in outer.size():
+		var j := (i + 1) % outer.size()
+		kit.add_quad("l:101c46", f * Vector3(0, 137, 0.2), Vector3(outer[i]) - f.basis.z * 0.8, Vector3(outer[j]) - f.basis.z * 0.8, f * Vector3(0, 137, 0.2))
+	_tube(outer, 2.4, "b:19b5ff:2.0", true)
+	_tube(inner, 0.9, "b:dff4ff:1.8", true)
+	signs.panel(_at(f, 0, 133.0, 1.2), Vector2(84, 84), "logofar")
+	signs.text(_at(f, 0, 45.0, 0.6), "SHOEMONEY", 17.0, "b:dff4ff:1.9", 112.0, SignKit.FONT_BIG)
+	signs.text(_at(f, 0, 27.0, 0.6), "OWN THE STREETS", 7.0, "b:19b5ff:1.9", 100.0, SignKit.FONT_BIG)
+
+# ------------------------------------------------------------------ freeway (west)
+
+func _freeway() -> void:
+	_deck(Vector3(-196, 24, -300), Vector3(-262, 30, 0), Vector3(-190, 24, 300))
+	_deck(Vector3(-290, 46, -230), Vector3(-160, 52, 0), Vector3(-270, 40, 260))
+	_deck(Vector3(-182, 62, -260), Vector3(-250, 70, -40), Vector3(-330, 58, 190))
+
+## One curved carriageway (quadratic curve) with pillars, edge light and two streams of traffic.
+func _deck(a: Vector3, b: Vector3, c: Vector3) -> void:
+	var path := PackedVector3Array()
+	for i in 33:
+		var t := i / 32.0
+		path.append(a.lerp(b, t).lerp(b.lerp(c, t), t))
+	kit.add_extrude("l:262b44", PackedVector2Array([Vector2(-6.5, -1.6), Vector2(6.5, -1.6), Vector2(8, 0), Vector2(-8, 0)]), path)
+	var d := 0.0
+	for i in path.size() - 1:
+		var p := path[i]
+		var q := path[i + 1]
+		var right := (q - p).cross(Vector3.UP).normalized()
+		var step := p.distance_to(q)
+		for s: float in [-1.0, 1.0]:
+			_beam(p + right * s * 7.8 + Vector3(0, 0.6, 0), q + right * s * 7.8 + Vector3(0, 0.6, 0), 0.45, "b:ff8a3a:2.0" if s > 0 else "b:19b5ff:2.0")
+			_beam(p + right * s * 7.0 + Vector3(0, -1.7, 0), q + right * s * 7.0 + Vector3(0, -1.7, 0), 0.3, "l:4a5274")
+		for lane: Array in [[3.6, "stream:ffd9a0", 1.0], [-3.6, "stream:ff3a3a", -1.0]]:
+			var off := right * float(lane[0])
+			var half := right * 1.3
+			var up := Vector3(0, 0.25, 0)
+			var u0 := d * float(lane[2]) / 120.0
+			var u1 := (d + step) * float(lane[2]) / 120.0
+			kit.add_quad(lane[1], p + off - half + up, q + off - half + up, q + off + half + up, p + off + half + up, false, Rect2(u0, 0, u1 - u0, 1))
+		d += step
+		if i % 2 == 0:
+			kit.add_box("b:ffd9a0:1.6", Transform3D(Basis.IDENTITY, p + Vector3(0, -1.85, 0)), Vector3(1.6, 0.25, 1.6))
+		if i % 3 == 1:
+			kit.add_box("l:1c2138", Transform3D(Basis.IDENTITY, Vector3(p.x, (p.y - 1.6 - 9.0) * 0.5, p.z)), Vector3(3.2, p.y - 1.6 + 9.0, 3.2))
+			kit.add_box("l:1c2138", Transform3D(Basis.looking_at((q - p).normalized(), Vector3.UP), p + Vector3(0, -2.4, 0)), Vector3(13.0, 1.6, 2.4))
+
+# ------------------------------------------------------------------ district character
+
+func _districts() -> void:
+	_row_character()
+	_cut_character()
+	_yard_character()
+	_civic_character()
+	_city_character()
+
+## Neon Row: warm, low, cluttered.
+func _row_character() -> void:
+	for side: float in [-1.0, 1.0]:
+		var x := side * 9.75
+		var z := -76.0
+		var limit := -150.0 if side > 0 else -108.0
+		while z > limit:
+			var sag := PackedVector3Array()
+			for i in 6:
+				var t := i / 5.0
+				sag.append(Vector3(x, 3.98 - sin(t * PI) * 0.22, z - t * 5.0))
+			_tube(sag, 0.02, "c:050609")
+			for i: int in [1, 2, 3, 4]:
+				kit.add_box("g:ffb860:2.0", Transform3D(Basis.IDENTITY, sag[i] + Vector3(0, -0.07, 0)), Vector3(0.06, 0.09, 0.06), 0.02)
+			z -= 5.0
+	for p: Vector3 in [Vector3(9.4, WALK, -87), Vector3(-9.4, WALK, -85), Vector3(9.4, WALK, -113), Vector3(9.4, WALK, -147), Vector3(-9.4, WALK, -105), Vector3(9.4, WALK, -77)]:
+		_junk(p, Vector3(-signf(p.x), 0, 0))
+
+## Bags, crates and cartons heaped against a wall.
+func _junk(p: Vector3, out: Vector3) -> void:
+	var along := out.cross(Vector3.UP)
+	for i in 6:
+		var q := p + along * rng.randf_range(-1.1, 1.1) + out * rng.randf_range(-0.1, 0.35)
+		if i < 3:
+			var r := rng.randf_range(0.22, 0.34)
+			kit.add_cyl("c:0c0e14", Transform3D(Basis.IDENTITY, q), r, r * 1.15, r * 0.8, 7)
+			kit.add_cyl("c:0c0e14", Transform3D(Basis.IDENTITY, q + Vector3(0, r * 0.8, 0)), r * 1.15, 0.05, r * 0.9, 7)
+		else:
+			var s := rng.randf_range(0.28, 0.55)
+			var b := Basis(Vector3.UP, rng.randf() * 0.7)
+			kit.add_box(["c:5a3a1c", "c:6b4a24", "c:12426a"][rng.randi() % 3], Transform3D(b, q + Vector3(0, s * 0.5, 0)), Vector3(s, s, s), 0.02)
+
+## The Cut: pipework, chimneys, graffiti, cranes and steam on the warehouse side.
+func _cut_character() -> void:
+	for y: float in [3.0, 3.55]:
+		kit.add_box("container_rust" if y < 3.2 else "ramp_steel", Transform3D(Basis.IDENTITY, Vector3(-143.5, y, 0)), Vector3(0.34, 0.34, 100.0), 0.1)
+	var z := -150.0
+	var i := 0
+	while z <= 150.0:
+		if absf(absf(z) - 60.0) > 12.0:
+			kit.add_cyl("ramp_steel", Transform3D(Basis.IDENTITY, Vector3(-143.6, WALK, z)), 0.3, 0.3, 4.6, 8)
+			kit.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, Vector3(-143.6, 2.0, z)), 0.42, 0.42, 0.2, 8)
+			var f := _face(-143.9, z + 6.0, Vector3(1, 0, 0))
+			var tex := "tag_shoe" if i % 3 == 0 else "tag_rival"
+			if i % 2 == 0:
+				signs.panel(_at(f, 0, 1.55, 0.06), Vector2(5.2, 2.2), "decal:" + tex)
+			i += 1
+		z += 17.0
+	for st: Array in [[-157.0, -122.0, 34.0], [-157.0, 34.0, 42.0], [-157.0, 122.0, 30.0]]:
+		var p := Vector3(st[0], WALK, st[1])
+		var h: float = st[2]
+		kit.add_cyl("brick", Transform3D(Basis.IDENTITY, p), 1.9, 1.3, h, 12)
+		for k in 3:
+			kit.add_cyl("hazard" if k < 2 else "metal_dark", Transform3D(Basis.IDENTITY, p + Vector3(0, h - 1.0 - k * 2.4, 0)), 1.45, 1.42, 0.8, 12, false)
+		kit.add_box("beacon:ff3040", Transform3D(Basis.IDENTITY, p + Vector3(1.3, h + 0.2, 0)), Vector3(0.35, 0.35, 0.35))
+		_plume(p + Vector3(0, h + 1.0, 0), 5.0, Color(0.55, 0.5, 0.7))
+	_crane(Vector3(-152, 10.0, -84), 26.0, 18.0, -0.3)
+	_crane(Vector3(-152, 12.0, 88), 30.0, 20.0, 0.5)
+
+## Razorback Yard: floodlight masts over the fence, rust all round.
+func _yard_character() -> void:
+	for spot: Array in [[Vector3(70.6, WALK, 70.6), Vector3(1, 0, 1)], [Vector3(164, WALK, 70.6), Vector3(-1, 0, 1)], [Vector3(70.6, WALK, 164), Vector3(1, 0, -1)], [Vector3(164, WALK, 164), Vector3(-1, 0, -1)]]:
+		var p: Vector3 = spot[0]
+		var toward: Vector3 = (spot[1] as Vector3).normalized()
+		var f := Transform3D(Basis(Vector3.UP.cross(toward), Vector3.UP, toward), p)
+		kit.add_cyl("container_rust", Transform3D(Basis.IDENTITY, p), 0.34, 0.18, 19.0, 8)
+		_fb(f, "metal_dark", 0, 19.3, 0, 3.4, 1.7, 0.3, 0.05)
+		for u: float in [-1.15, 0.0, 1.15]:
+			for v: float in [18.9, 19.7]:
+				_fb(f, "g:fff0d8:3.2", u, v, 0.17, 0.8, 0.55, 0.06)
+		var cone := "cone:ffd9a8:0.05"
+		for s in 10:
+			var a0 := TAU * s / 10.0
+			var a1 := TAU * (s + 1) / 10.0
+			var head := p + Vector3(0, 19.0, 0) + toward * 0.6
+			var end := p + toward * 13.0
+			kit.add_quad(cone, end + Vector3(cos(a0), 0, sin(a0)) * 7.0, end + Vector3(cos(a1), 0, sin(a1)) * 7.0, head + Vector3(cos(a1), 0, sin(a1)) * 0.5, head + Vector3(cos(a0), 0, sin(a0)) * 0.5)
+		_solid(p - Vector3(0.3, 0, 0.3), p + Vector3(0.3, 8.0, 0.3))
+	_searchlight(Vector3(178, 40, 120), Color(1.0, 0.18, 0.5), 0.5, 2.1, 160.0)
+
+## Diamond Plaza: trees and light art on the civic pavement.
+func _civic_character() -> void:
+	var spots: Array[Vector3] = []
+	for s: float in [-1.0, 1.0]:
+		for t: float in [-9.0, 9.0, -24.0, 24.0]:
+			spots.append(Vector3(s * 48.75, WALK, t if s * t < 0.0 or absf(t) < 10.0 else t * 1.04))
+			spots.append(Vector3(t, WALK, s * 48.75))
+	for p in spots:
+		var close := false
+		for tag: Array in TAGS:
+			if p.distance_to(tag[0]) < 4.0:
+				close = true
+		if close:
+			continue
+		kit.add_cyl("c:2a1c14", Transform3D(Basis.IDENTITY, p), 0.14, 0.1, 2.6, 7)
+		# clumped crown with fairy lights
+		for k in 9:
+			var a := k * 2.4
+			var spread := 0.0 if k == 0 else (0.75 if k < 6 else 0.42)
+			var mid := p + Vector3(cos(a) * spread, 2.9 + (0.75 if k >= 6 else 0.0) + rng.randf_range(-0.2, 0.25), sin(a) * spread)
+			var r := rng.randf_range(0.42, 0.62)
+			var leaf: String = ["g:123f34:0.55", "g:1a5a44:0.5", "g:0e3038:0.6"][k % 3]
+			kit.add_cyl(leaf, Transform3D(Basis(Vector3.UP, a), mid - Vector3(0, r * 0.8, 0)), r * 0.35, r, r * 0.55, 7, false)
+			kit.add_cyl(leaf, Transform3D(Basis(Vector3.UP, a), mid - Vector3(0, r * 0.25, 0)), r, r * 0.9, r * 0.55, 7, false)
+			kit.add_cyl(leaf, Transform3D(Basis(Vector3.UP, a), mid + Vector3(0, r * 0.3, 0)), r * 0.9, 0.05, r * 0.6, 7, false)
+			for n in 3:
+				var b := rng.randf() * TAU
+				kit.add_box("g:ffe2b0:2.4", Transform3D(Basis.IDENTITY, mid + Vector3(cos(b) * r, rng.randf_range(-0.2, 0.25), sin(b) * r)), Vector3(0.05, 0.05, 0.05))
+		kit.add_cyl("neon_blue", Transform3D(Basis.IDENTITY, p), 0.62, 0.62, 0.05, 12, false)
+		_solid(p - Vector3(0.15, 0, 0.15), p + Vector3(0.15, 2.4, 0.15))
+	for sx: float in [-1.0, 1.0]:
+		for sz: float in [-1.0, 1.0]:
+			var p := Vector3(sx * 49.4, WALK, sz * 49.4)
+			kit.add_cyl("chrome", Transform3D(Basis.IDENTITY, p), 0.12, 0.05, 6.0, 8)
+			for i in 5:
+				var ring := PackedVector3Array()
+				var b := Basis(Vector3(sx, 0, -sz).normalized(), i * 0.28 - 0.56)
+				for k in 20:
+					var a := TAU * k / 20.0
+					ring.append(p + Vector3(0, 3.0 + i * 0.7, 0) + b * Vector3(cos(a), 0, sin(a)) * (1.0 - i * 0.12))
+				_tube(ring, 0.045, ["neon_blue", "neon_teal", "neon_white", "neon_teal", "neon_blue"][i], true)
+			_solid(p - Vector3(0.14, 0, 0.14), p + Vector3(0.14, 3.0, 0.14))
+
+## Sky bridges, roof gardens, banners, LCDs, lifts and searchlights over the built blocks.
+func _city_character() -> void:
+	for b: Array in [[88.0, 17.0, 0], [118.0, 27.0, 1], [144.0, 20.0, 2]]:
+		var x: float = b[0]
+		var y: float = b[1]
+		_box(_skin(0), Vector3(x - 2.6, y, -5.4), Vector3(x + 2.6, y + 3.4, 5.4), 0.25)
+		for s: float in [-2.62, 2.62]:
+			_box("neon_blue" if b[2] != 1 else "neon_amber", Vector3(x + s - 0.06, y + 0.1, -5.0), Vector3(x + s + 0.06, y + 0.22, 5.0))
+		_box("metal_dark", Vector3(x - 2.9, y + 3.4, -5.4), Vector3(x + 2.9, y + 3.7, 5.4), 0.1)
+	for z: float in [-116.0, 87.0]:
+		_box("metal_dark", Vector3(-93.0, 21.0, z - 4.0), Vector3(-87.0, 21.4, z + 4.0), 0.1)
+	_lift(kit, _face(73.6, -10.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 4.6, 0.2)), 24.0)
+	_lift(kit, _face(-73.6, 36.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 4.6, 0.2)), 30.0)
+	_lift(kit, _face(-73.6, -92.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 4.6, 0.2)), 20.0)
+	_banner(kit, _face(73.4, -40.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 19.0, 0.6)), "SHOEMONEY", 22.0)
+	_banner(kit, _face(-73.4, -3.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 18.0, 0.6)), "VOSS LOVES YOU", 20.0)
+	_banner(kit, _face(-73.4, 107.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 17.0, 0.6)), "YEEHAW", 16.0)
+	_lcd(kit, _face(-73.0, -143.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 14.0, 0.9)), "ad_energy", 15.0)
+	_lcd(kit, _face(-73.0, 143.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 16.0, 0.9)), "ad_noodle", 17.0)
+	_lcd(kit, _face(73.0, 36.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 24.0, 1.0)), "ad_chrome", 16.0)
+	_garden(Rect2(-103, 18, 29, 28), 40.0)
+	_garden(Rect2(-103, -46, 29, 31), 36.0)
+	_searchlight(Vector3(-90, 36, -30), Color(0.2, 0.65, 1.0), 0.45, 0.4, 170.0)
+	_searchlight(Vector3(116, 62, -28), Color(1.0, 0.75, 0.3), -0.4, 1.7, 160.0)
+	_searchlight(Vector3(-205, 4, -40), Color(0.3, 1.0, 0.85), 0.35, 3.6, 200.0)
+	_searchlight(Vector3(60, 60, 200), Color(0.25, 0.55, 1.0), -0.3, 0.9, 190.0)
+	_plume(Vector3(130, 63, 26), 6.0, Color(0.6, 0.45, 0.65))
+
+## Planted roof: a rim of shrubs and small trees under string lights.
+func _garden(r: Rect2, y: float) -> void:
+	var a := r.position + Vector2(1.2, 1.2)
+	var b := r.end - Vector2(1.2, 1.2)
+	for i in 34:
+		var t := rng.randf()
+		var p := Vector2(lerpf(a.x, b.x, t), a.y if i % 2 == 0 else b.y)
+		if i % 3 == 0:
+			p = Vector2(b.x if i % 2 == 0 else a.x, lerpf(a.y, b.y, t))
+		var h := rng.randf_range(1.2, 3.4)
+		kit.add_cyl("g:14583c:0.45", Transform3D(Basis.IDENTITY, Vector3(p.x, y, p.y)), h * 0.34, 0.0, h, 6)
+	for x: float in [a.x, b.x]:
+		var path := PackedVector3Array()
+		for i in 13:
+			var t := i / 12.0
+			path.append(Vector3(x, y + 3.6 - sin(t * PI * 3.0) * sin(t * PI * 3.0) * 0.5, lerpf(a.y, b.y, t)))
+		_tube(path, 0.05, "c:050609")
+		for p in path:
+			kit.add_box("g:ffb860:2.4", Transform3D(Basis.IDENTITY, p + Vector3(0, -0.16, 0)), Vector3(0.24, 0.24, 0.24), 0.08)
+
+# ------------------------------------------------------------------ street level
+
+## Stickers, cartons, parked bikes and cars: the layer you only notice up close.
+func _street_life() -> void:
+	for ns: bool in [true, false]:
+		for c: float in [-60.0, 60.0]:
+			for side: float in [-1.0, 1.0]:
+				for along: float in [-132.0, -98.0, -75.0, 78.0, 112.0, 134.0]:
+					var p := Vector3(c + side * 11.4, WALK, along) if ns else Vector3(along, WALK, c + side * 11.4)
+					var near_tag := false
+					for t: Array in TAGS:
+						if p.distance_to(t[0]) < 5.0:
+							near_tag = true
+					if near_tag or is_cut(p.x, p.z) or (not ns and along < -105.0) or (absf(p.x) < 14.0 and absf(p.z) < 76.0):
+						continue
+					if rng.randf() < 0.55:
+						_junk(p, Vector3(-side, 0, 0) if ns else Vector3(0, 0, -side))
+					elif rng.randf() < 0.6:
+						_bike(p, Vector3(0, 0, 1) if ns else Vector3(1, 0, 0))
+	# parked cars on the dead-end stubs, out of the traffic ring
+	for c: float in [-60.0, 60.0]:
+		for t: float in [-142.0, -116.0, 118.0, 144.0]:
+			if rng.randf() < 0.75:
+				_parked(Vector3(c - 5.0 * signf(c), 0, t), Vector3(0, 0, 1))
+			if absf(t) > 80.0 and not is_cut(t, c) and rng.randf() < 0.55:
+				_parked(Vector3(t, 0, c + 5.0 * signf(c)), Vector3(1, 0, 0))
+	# posters and stickers pasted low on the party walls
+	for x: float in [-45.9, 45.9]:
+		var n := Vector3(signf(x), 0, 0)
+		var f := _face(x + 0.12 * signf(x), -116.0, n)
+		for i in 60:
+			var u := rng.randf_range(-40.0, 40.0)
+			_fb(f, "g:%s:0.6" % ["ff2e88", "19b5ff", "ffb020", "e8eeff", "2effd0"][rng.randi() % 5], u, rng.randf_range(0.8, 2.1), 0.0, rng.randf_range(0.15, 0.55), rng.randf_range(0.2, 0.7), 0.012)
+
+func _bike(p: Vector3, dir: Vector3) -> void:
+	var f := Transform3D(Basis(dir, Vector3.UP, dir.cross(Vector3.UP)), p)
+	var tone: String = ["neon_blue", "neon_magenta", "neon_amber"][rng.randi() % 3]
+	for u: float in [-0.62, 0.62]:
+		var wheel := Transform3D(f.basis * Basis(Vector3.RIGHT, PI * 0.5), f * Vector3(u, 0.32, -0.09))
+		kit.add_cyl("c:07080c", wheel, 0.32, 0.32, 0.18, 12)
+		kit.add_cyl(tone, Transform3D(wheel.basis, f * Vector3(u, 0.32, -0.1)), 0.18, 0.18, 0.2, 12, false)
+	_fb(f, "metal_dark", 0, 0.55, 0, 1.15, 0.3, 0.3, 0.1)
+	_fb(f, "c:0a0c12", -0.2, 0.76, 0, 0.55, 0.14, 0.26, 0.06)
+	_fb(f, "chrome", 0.56, 0.92, 0, 0.08, 0.5, 0.08)
+	_fb(f, "metal_dark", 0.56, 1.15, 0, 0.1, 0.07, 0.55)
+	_fb(f, tone, 0.05, 0.42, 0, 0.9, 0.04, 0.33)
+
+func _parked(p: Vector3, dir: Vector3) -> void:
+	var f := Transform3D(Basis(dir, Vector3.UP, dir.cross(Vector3.UP)), p)
+	var paint: String = ["c:101828", "c:2a0c18", "c:0c2226", "c:241a08"][rng.randi() % 4]
+	_fb(f, paint, 0, 0.62, 0, 4.4, 0.55, 1.95, 0.22)
+	_fb(f, "c:05070c", -0.25, 1.08, 0, 2.3, 0.45, 1.75, 0.2)
+	_fb(f, paint, -0.3, 1.33, 0, 1.5, 0.08, 1.6, 0.04)
+	for u: float in [-1.45, 1.45]:
+		for w: float in [-0.88, 0.88]:
+			kit.add_cyl("c:050609", Transform3D(f.basis * Basis(Vector3.RIGHT, PI * 0.5), f * Vector3(u, 0.34, w - 0.14)), 0.34, 0.34, 0.28, 12)
+	_fb(f, "g:ff2030:1.6", -2.22, 0.68, 0, 0.04, 0.09, 1.6)
+	_fb(f, "g:cfe4ff:1.2", 2.22, 0.66, 0, 0.04, 0.07, 1.4)
+	_fb(f, "neon_blue", 0, 0.36, 0, 3.8, 0.04, 1.7)
+	kit.add_collider_box(_at(f, 0, 0.75, 0), Vector3(4.4, 1.4, 1.95))
+
+# ------------------------------------------------------------------ hover traffic
+
+## Cars in the sky lanes: one MultiMesh, moved entirely by the vertex shader.
+func _hover_traffic() -> void:
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var parts: Array = [
+		[Vector3(0, 0, 0), Vector3(3.8, 0.7, 1.7), Color(0.045, 0.05, 0.085, 0.0)], [Vector3(-0.3, 0.55, 0), Vector3(1.9, 0.45, 1.4), Color(0.09, 0.13, 0.22, 0.0)],
+		[Vector3(1.93, 0.02, 0), Vector3(0.08, 0.2, 1.4), Color(0.85, 0.93, 1.0, 1.0)], [Vector3(-1.93, 0.05, 0), Vector3(0.08, 0.2, 1.5), Color(1.0, 0.12, 0.16, 0.8)],
+		[Vector3(0, -0.4, 0), Vector3(2.8, 0.06, 1.2), Color(0.1, 0.65, 1.0, 0.5)],
+	]
+	for part: Array in parts:
+		var box := BoxMesh.new()
+		box.size = part[1]
+		var arr := box.get_mesh_arrays()
+		var verts: PackedVector3Array = arr[Mesh.ARRAY_VERTEX]
+		for i: int in (arr[Mesh.ARRAY_INDEX] as PackedInt32Array):
+			st.set_color(part[2])
+			st.add_vertex(verts[i] + (part[0] as Vector3))
+	var mesh := st.commit()
+	mesh.surface_set_material(0, signs.hover_material())
+	# [from, to, cars, speed]: high enough never to fill a skater's view
+	var lanes: Array = [
+		[Vector3(-330, 46, -54), Vector3(330, 46, -54), 20, 19.0], [Vector3(330, 52, -66), Vector3(-330, 52, -66), 18, 23.0],
+		[Vector3(66, 58, -330), Vector3(66, 58, 330), 20, 21.0], [Vector3(54, 50, 330), Vector3(54, 50, -330), 18, 17.0],
+		[Vector3(-66, 68, 330), Vector3(-66, 68, -330), 18, 26.0], [Vector3(-330, 80, 60), Vector3(330, 80, 120), 16, 31.0],
+		[Vector3(330, 92, -20), Vector3(-330, 92, 40), 16, 28.0], [Vector3(-140, 108, -330), Vector3(-20, 108, 330), 14, 34.0],
+	]
+	var total := 0
+	for l: Array in lanes:
+		total += int(l[2])
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.use_custom_data = true
+	mm.mesh = mesh
+	mm.instance_count = total
+	var n := 0
+	for l: Array in lanes:
+		var from: Vector3 = l[0]
+		var to: Vector3 = l[1]
+		var dir := (to - from).normalized()
+		var right := dir.cross(Vector3.UP).normalized()
+		var basis_ := Basis(dir, right.cross(dir), right)
+		var length := from.distance_to(to)
+		for i in int(l[2]):
+			var jitter := right * rng.randf_range(-1.5, 1.5) + Vector3(0, rng.randf_range(-1.0, 1.0), 0)
+			mm.set_instance_transform(n, Transform3D(basis_, from + jitter))
+			mm.set_instance_custom_data(n, Color(length, float(l[3]), (i + rng.randf() * 0.7) * length / float(l[2]), 0.0))
+			n += 1
+	var node := MultiMeshInstance3D.new()
+	node.name = "HoverTraffic"
+	node.multimesh = mm
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.custom_aabb = AABB(Vector3(-340, 40, -340), Vector3(680, 80, 680))
+	add_child(node)

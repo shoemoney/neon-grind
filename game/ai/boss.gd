@@ -10,11 +10,9 @@ enum { INTRO, THRONE, IDLE, SLAM_WARN, SLAM, DASH_WARN, DASH, STUNNED, LASER }
 
 const TITLE := "BARON VOSS"
 const ARENA := 15.0
-const TAUNTS := {
-	1: ["You skate on my streets? I own the concrete.", "Razorbacks! Break his board, then break him."],
-	2: ["Fine. I will crush you myself.", "Jump, little man. Jump!"],
-	3: ["Bring the car around!", "Nobody takes Dallas from Voss!"],
-}
+const SIZE := 1.55
+## Short unvoiced warnings only: Missions plays the voiced taunts.
+const WARNINGS := {2: "Jump the shockwave. Hit him when he is stunned.", 3: "Lasers and the limo. Keep moving."}
 
 var phase := 1
 var center := Vector3.ZERO
@@ -35,8 +33,11 @@ var limo_p := -1.0
 var _throne: Node3D
 var _bubble: MeshInstance3D
 var _ring: MeshInstance3D
-var _strip: MeshInstance3D
-var _limo_strip: MeshInstance3D
+var _strip: Node3D
+var _limo_strip: Node3D
+var _ring2: MeshInstance3D
+var _sight: MeshInstance3D
+var _posts: Array[MeshInstance3D] = []
 var _lasers: Array[MeshInstance3D] = []
 var _laser_mark: Array[MeshInstance3D] = []
 var _stun_star: MeshInstance3D
@@ -60,7 +61,7 @@ func _ready() -> void:
 	super()
 	if center == Vector3.ZERO:
 		center = global_position
-	vis.scale = Vector3.ONE * 1.18
+	vis.scale = Vector3.ONE * SIZE
 	_throne = Node3D.new()
 	add_child(_throne)
 	var disc := CylinderMesh.new()
@@ -77,11 +78,43 @@ func _ready() -> void:
 	var under := U.ring(_throne, U.CRIMSON, 1.35, 0.3)
 	under.top_level = false
 	under.position.y = -0.5
-	_bubble = U.mesh_node(U.sphere(1.7, 24), U.glow(Color(U.GOLD, 0.13), 1.2, true), self, Vector3(0, 1.1, 0))
+	var trim := U.glow(U.GOLD, 1.3)
+	for r: Array in [[1.55, -0.05], [1.05, -0.5]]:
+		var t := U.ring(_throne, U.GOLD, r[0], 0.12, 1.4)
+		t.top_level = false
+		t.position.y = r[1]
+	for x: float in [-1.0, 1.0]:
+		# swept wings and spikes give him a silhouette from across the arena
+		for i in 3:
+			var wing := U.mesh_node(U.box(Vector3(0.16, 2.3 - i * 0.45, 0.12)), metal, _throne, Vector3(x * (0.95 + i * 0.38), 1.45 - i * 0.22, 0.75))
+			wing.rotation.z = -x * (0.3 + i * 0.22)
+			U.mesh_node(U.box(Vector3(0.19, 0.1, 0.14)), trim, wing, Vector3(0, (2.3 - i * 0.45) * 0.5, 0))
+		U.mesh_node(U.box(Vector3(0.1, 1.9, 0.24)), trim, _throne, Vector3(x * 0.68, 0.95, 0.65))
+		U.mesh_node(U.sphere(0.13), trim, _throne, Vector3(x * 1.3, 0.05, -0.4))
+	U.mesh_node(U.box(Vector3(1.5, 0.1, 0.26)), trim, _throne, Vector3(0, 1.95, 0.65))
+	# gold key light in front, crimson rim behind: he stays lit against the towers
+	for l: Array in [[Color(1.0, 0.78, 0.45), Vector3(0.8, 2.4, -2.0), 3.0], [Color(1.0, 0.05, 0.12), Vector3(-0.6, 2.6, 1.8), 6.0]]:
+		var lamp := OmniLight3D.new()
+		lamp.light_color = l[0]
+		lamp.position = l[1]
+		lamp.light_energy = l[2]
+		lamp.omni_range = 6.0
+		lamp.distance_fade_enabled = true
+		lamp.distance_fade_begin = 70.0
+		add_child(lamp)
+	_bubble = U.mesh_node(U.sphere(2.2, 24), U.glow(Color(U.GOLD, 0.07), 1.0, true), self, Vector3(0, 1.5, 0))
 	_ring = U.ring(self, U.CRIMSON, 1.0, 0.04, 1.1)
 	_ring.visible = false
-	for i in 2:
-		_lasers.append(U.beam(self, U.CRIMSON, 0.1, 1.8))
+	_ring2 = U.ring(self, U.GOLD, 1.0, 0.02, 1.3)
+	_ring2.visible = false
+	for i in 24:
+		var post := U.mesh_node(U.box(Vector3(0.12, 0.7, 0.12)), U.glow(U.GOLD if i % 2 == 0 else U.CRIMSON, 1.5), self)
+		post.top_level = true
+		post.visible = false
+		_posts.append(post)
+	_sight = U.beam(self, U.GOLD, 0.025)
+	for i in 6:
+		_lasers.append(U.beam(self, U.CRIMSON, 0.09, 1.7))
 	_stun_star = U.ring(self, U.GOLD, 0.45, 0.1)
 	_stun_star.top_level = false
 	_stun_star.position.y = 2.7
@@ -89,7 +122,6 @@ func _ready() -> void:
 	global_position = center + Vector3(0, 5.0, -ARENA * 0.8)
 	reset_physics_interpolation()
 	G.boss_hp.emit(TITLE, 1.0)
-	_taunt()
 	U.sfx("heat_up")
 
 
@@ -97,21 +129,24 @@ func aim_point() -> Vector3:
 	return global_position + Vector3.UP * 1.3
 
 
-func _taunt() -> void:
-	var lines: Array = TAUNTS[phase]
-	G.subtitle.emit(TITLE, lines.pick_random(), 3.5)
+func _warn() -> void:
+	G.subtitle.emit(TITLE, WARNINGS[phase], 2.5)
 
 
 func _set_mode(m: int) -> void:
 	if mode == STUNNED and m != STUNNED and vis:
 		recover()
-		vis.scale = Vector3.ONE * 1.18
+		vis.scale = Vector3.ONE * SIZE
 	mode = m
 	mode_t = 0.0
 	_stun_star.visible = m == STUNNED
 	_ring.visible = false
+	_ring2.visible = false
+	for post in _posts:
+		post.visible = false
 	for l in _lasers:
 		l.visible = false
+	_sight.visible = false
 	if _strip:
 		_strip.queue_free()
 		_strip = null
@@ -134,7 +169,7 @@ func _next_attack() -> void:
 		to.y = 0.0
 		dash_dir = to.normalized() if to.length() > 0.1 else Vector3.FORWARD
 		dash_len = clampf(to.length() + 6.0, 8.0, ARENA * 1.8)
-		_strip = U.strip(self, U.CRIMSON, global_position, global_position + dash_dir * dash_len, 2.2)
+		_strip = U.lane(self, U.CRIMSON, global_position, global_position + dash_dir * dash_len, 2.2)
 		U.sfx_at("siren_blip", global_position, 0.0, 0.6)
 	elif m == SLAM_WARN:
 		_ring.visible = true
@@ -193,11 +228,22 @@ func step(delta: float) -> void:
 			_ring.visible = true
 			ring_r += 14.0 * delta * (1.25 if phase == 3 else 1.0)
 			_ring.scale = Vector3(ring_r, 0.6, ring_r)
+			_ring2.visible = true
+			_ring2.scale = Vector3(ring_r * 0.86, 0.5, ring_r * 0.86)
+			U.place(_ring2, _ring.global_position)
+			for i in _posts.size():
+				var ang := TAU * i / _posts.size()
+				_posts[i].visible = true
+				U.place(_posts[i], _ring.global_position + Vector3(cos(ang) * ring_r, 0.25 * absf(sin(ring_r * 1.3 + i)), sin(ang) * ring_r))
 			var d := Vector2(to.x, to.z).length()
 			if not _slam_hit and absf(d - ring_r) < 0.7 and p.y - center.y < 0.55:
 				_slam_hit = true
 				_shove(to.normalized() * 8.0 + Vector3.UP * 5.0, "slam")
 				G.damage_player(18.0, global_position)
+			if not _slam_hit and absf(d - ring_r) < 0.7 and p.y - center.y >= 0.55:
+				_slam_hit = true
+				U.trick("Matador", 800)
+				G.toast.emit("MATADOR", "good")
 			if ring_r > ARENA:
 				_next_after_attack()
 		DASH_WARN:
@@ -253,8 +299,14 @@ func _shove(vel: Vector3, reason: String) -> void:
 
 func _throne_phase(delta: float, p: Vector3) -> void:
 	var a := Time.get_ticks_msec() * 0.00025
-	var want := center + Vector3(sin(a) * ARENA * 0.55, 5.0 + sin(a * 4.0) * 0.4, -ARENA * 0.75)
-	global_position = global_position.lerp(want, 1.0 - exp(-2.0 * delta))
+	var cam := get_viewport().get_camera_3d()
+	var look := -cam.global_basis.z if cam else Vector3.FORWARD
+	look.y = 0.0
+	look = look.normalized()
+	var want := p + look * 11.0 + Vector3(-look.z, 0, look.x) * sin(a * 3.0) * 3.0
+	var off := Vector2(want.x - center.x, want.z - center.z).limit_length(ARENA * 2.0)
+	want = Vector3(center.x + off.x, center.y + 3.0 + sin(a * 4.0) * 0.3, center.z + off.y)
+	global_position = global_position.lerp(want, 1.0 - exp(-4.5 * delta))
 	shot_t -= delta
 	if shot_t < 0.8 and shot_t + delta >= 0.8:
 		mode = THRONE
@@ -262,12 +314,12 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	if shot_t < 0.8:
 		if shot_t > 0.25:
 			dash_dir = p + Vector3.UP * 0.9
-		U.aim_beam(_lasers[0], muzzle, dash_dir)
+		U.aim_beam(_sight, muzzle, dash_dir)
 		# keep facing the skater, not the point stored for the shot
 		face(p - global_position, delta, 10.0)
 	if shot_t <= 0.0:
 		shot_t = 2.4
-		_lasers[0].visible = false
+		_sight.visible = false
 		anim("shoot")
 		if crowd:
 			crowd.call("enemy_shot", muzzle, dash_dir, 12.0, 34.0, U.GOLD)
@@ -276,7 +328,6 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 		wave_t = 4.0
 		if crowd and int(crowd.call("count", "boss_wave")) == 0:
 			crowd.call("spawn_wave", "thug", 4, center, ARENA * 0.6, "boss_wave")
-			_taunt()
 
 
 func _laser_sweep(delta: float, p: Vector3) -> void:
@@ -286,19 +337,19 @@ func _laser_sweep(delta: float, p: Vector3) -> void:
 		sweep += delta * 1.5
 	var y := center.y + 0.45
 	var origin := Vector3(global_position.x, y, global_position.z)
-	for i in 2:
-		var ang := sweep + i * PI
+	for i in _lasers.size():
+		# two arms of three blades each
+		var ang := sweep + (i / 3) * PI + (i % 3 - 1) * 0.17
 		var dir := Vector3(cos(ang), 0, sin(ang))
-		U.aim_beam(_lasers[i], origin + dir * 0.8, origin + dir * ARENA * 1.6)
+		U.aim_beam(_lasers[i], origin + dir * 0.9, origin + dir * ARENA * 1.6)
 		# thin and blinking while warming up
 		_lasers[i].transparency = 0.0 if mode_t > warm else (0.6 if fmod(mode_t, 0.16) < 0.08 else 0.95)
 		if mode_t > warm and p.y - center.y < 0.45:
 			var rel := Vector2(p.x - origin.x, p.z - origin.z)
 			var fwd := Vector2(dir.x, dir.z)
-			if rel.dot(fwd) > 0.8 and absf(rel.cross(fwd)) < 0.4:
-				if _beam_cool <= 0.0:
-					_beam_cool = 1.0
-					G.damage_player(14.0, global_position)
+			if rel.dot(fwd) > 0.8 and absf(rel.cross(fwd)) < 0.35 and _beam_cool <= 0.0:
+				_beam_cool = 1.0
+				G.damage_player(14.0, global_position)
 	if mode_t > 4.6:
 		_next_after_attack()
 
@@ -314,11 +365,12 @@ func _limo_step(delta: float, p: Vector3) -> void:
 		limo_dir = Vector3(p.x - limo_from.x, 0, p.z - limo_from.z).normalized()
 		limo_p = 0.0
 		_limo_hit = false
-		_limo_strip = U.strip(self, U.GOLD, limo_from, limo_from + limo_dir * (ARENA * 2.0 + 16.0), 2.8)
+		_limo_strip = U.lane(self, U.GOLD, limo_from, limo_from + limo_dir * (ARENA * 2.0 + 16.0), 2.8)
 		var path := "res://assets/models/cars/car_lux.glb"
 		limo = (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else Node3D.new()
 		limo.top_level = true
 		add_child(limo)
+		_dress_limo(limo)
 		limo.global_transform = Transform3D(Basis.looking_at(limo_dir), limo_from)
 		limo.reset_physics_interpolation()
 		limo.visible = false
@@ -337,6 +389,22 @@ func _limo_step(delta: float, p: Vector3) -> void:
 		G.damage_player(20.0, limo.global_position)
 	if travel > ARENA * 2.0 + 16.0:
 		_end_limo()
+
+
+## Headlights that cut through the rain: hot lamps, long cones and two real spots.
+func _dress_limo(car: Node3D) -> void:
+	for x: float in [-0.75, 0.75]:
+		U.mesh_node(U.box(Vector3(0.36, 0.14, 0.08)), U.glow(Color(1.0, 0.95, 0.8), 3.0), car, Vector3(x, 0.7, -3.12))
+		var beam := U.mesh_node(Car._cone(), Car._cone_mat, car, Vector3(x, 0.7, -3.1))
+		beam.scale = Vector3(1.3, 1.3, 2.6)
+		var spot := SpotLight3D.new()
+		spot.light_color = Color(1.0, 0.92, 0.75)
+		spot.light_energy = 8.0
+		spot.spot_range = 22.0
+		spot.spot_angle = 22.0
+		spot.position = Vector3(x, 0.75, -3.2)
+		car.add_child(spot)
+		U.mesh_node(U.box(Vector3(0.4, 0.1, 0.08)), U.glow(U.CRIMSON, 2.5), car, Vector3(x, 0.8, 3.12))
 
 
 func _end_limo() -> void:
@@ -389,12 +457,12 @@ func _apply(damage: float) -> void:
 		U.sfx_at("glass", global_position)
 		if crowd:
 			crowd.call("clear", "boss_wave")
-		_taunt()
+		_warn()
 	elif phase == 2 and hp <= max_hp / 3.0 + 0.01:
 		phase = 3
 		_set_mode(IDLE)
 		limo_t = 2.0
-		_taunt()
+		_warn()
 		U.sfx("heat_up")
 	if hp <= 0.0:
 		die(Vector3.UP * 9.0 - global_transform.basis.z * -8.0, "boss")
@@ -406,7 +474,6 @@ func _on_death(_source: String) -> void:
 	_bubble.visible = false
 	_stun_star.visible = false
 	G.boss_hp.emit(TITLE, -1.0)
-	G.subtitle.emit(TITLE, "This city... was mine...", 4.0)
 	G.add_money(2000)
 	U.burst(aim_point(), "coin")
 	Juice.shake(0.8)

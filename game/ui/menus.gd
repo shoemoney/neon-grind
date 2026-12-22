@@ -11,6 +11,10 @@ signal quit_title
 const Kit := preload("res://ui/ui_kit.gd")
 const View := preload("res://ui/menu_view.gd")
 const Loader := preload("res://ui/loader.gd")
+const Stage := preload("res://ui/title_stage.gd")
+const Photo := preload("res://ui/photo_mode.gd")
+const FIRST_DELAY := 1.3 ## after a new game starts, so the first mission is already posted
+const FIRST_STEPS := 3
 const QUALITY: PackedStringArray = ["LOW", "MEDIUM", "HIGH"]
 ## Shown when the Missions node is absent: the shop stays readable but cannot sell.
 const UPGRADES: Array[Dictionary] = [
@@ -30,12 +34,20 @@ var sel := 0
 var stack: Array[Dictionary] = [] ## {page, sel}
 var results: Dictionary = {}
 var shop_rows: Array[Dictionary] = []
+var tint_rows: Array[Dictionary] = [] ## {index, color, unlocked, current}
 var mission_rows: Array = []
 var map_pick: Dictionary = {}
 var has_save_override := -1 ## tests: -1 reads the disk, 0 or 1 forces
 
 var view: Control = View.new()
 var loader: Control = Loader.new()
+var stage: Node3D = Stage.new()
+var photo: Node = Photo.new()
+var map_tab := 0
+var map_tabs: PackedStringArray = ["MISSIONS"]
+var first_step := 0
+var _first_wait := -1.0
+var _capturing := false
 
 var _queued_results: Dictionary = {}
 var _run := {"slammed": false, "combo": 0}
@@ -52,6 +64,8 @@ func _ready() -> void:
 	view.visible = false
 	add_child(view)
 	view.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(stage)
+	add_child(photo)
 	loader.visible = false
 	add_child(loader)
 	loader.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
@@ -77,7 +91,9 @@ func show_title() -> void:
 		return
 	stack.clear()
 	_queued_results = {}
+	_first_wait = -1.0
 	_open("title_press")
+	stage.start()
 
 
 func open_pause() -> void:
@@ -133,6 +149,9 @@ func hide_loading() -> void:
 
 
 func close_all() -> void:
+	stage.stop()
+	if photo.active():
+		photo.exit()
 	if page != "":
 		Input.mouse_mode = _mouse_before
 	stack.clear()
@@ -233,6 +252,7 @@ func _build(id: String) -> Array[Dictionary]:
 			out.append(_item("map", "MAP & MISSIONS"))
 			out.append(_item("shop", "SHOP"))
 			out.append(_item("howto", "TRICK LIST"))
+			out.append(_item("photo", "PHOTO MODE"))
 			out.append(_item("settings", "SETTINGS"))
 			out.append(_item("restart", "RESTART FROM LAST SPOT"))
 			out.append(_item("quit_title", "QUIT TO TITLE"))
@@ -248,14 +268,18 @@ func _build(id: String) -> Array[Dictionary]:
 		"howto":
 			out.append(_item("back", "GOT IT", {"recommended": true}))
 		"map":
-			var m := _missions()
-			mission_rows = m.call("list") if m and m.has_method("list") else []
+			_read_map()
 			for row: Dictionary in mission_rows:
 				out.append(_item("mission:" + str(row.id), str(row.title), {"kind": "mission", "row": row}))
 			out.append(_item("clear_waypoint", "CLEAR WAYPOINT"))
 			out.append(_item("back", "BACK"))
+		"first":
+			out.append(_item("next", "LET'S SKATE" if first_step == FIRST_STEPS - 1 else "NEXT", {"recommended": true}))
+			out.append(_item("skip", "SKIP"))
+		"photo":
+			out.append(_item("capture", "SAVE PHOTO"))
 		"mission":
-			if map_pick.get("unlocked", true):
+			if map_tab == 0 and map_pick.get("unlocked", true):
 				out.append(_item("start", "REPLAY MISSION" if map_pick.get("done", false) else "START MISSION", {"recommended": true}))
 			out.append(_item("waypoint", "SET WAYPOINT"))
 			out.append(_item("back", "CANCEL"))
@@ -264,6 +288,9 @@ func _build(id: String) -> Array[Dictionary]:
 			var best := _recommended_upgrade()
 			for row in shop_rows:
 				out.append(_item("buy:" + str(row.id), str(row.name), {"kind": "upgrade", "row": row, "recommended": row.id == best}))
+			_read_tints()
+			for row in tint_rows:
+				out.append(_item("tint:%d" % row.index, "", {"kind": "tint", "row": row}))
 			out.append(_item("back", "BACK"))
 		"results":
 			var ok: bool = results.get("success", false)
@@ -292,6 +319,59 @@ func _default_sel() -> int:
 	return 0
 
 
+## Rows for the current map tab, all in one shape: id, title, blurb, pos, reward, done, unlocked, note.
+func _read_map() -> void:
+	var m := _missions()
+	map_tabs = PackedStringArray(["MISSIONS"])
+	if m and m.has_method("list_jobs"):
+		map_tabs.append("JOBS")
+	if m and m.has_method("legend_lines"):
+		map_tabs.append("LINES")
+	map_tab = clampi(map_tab, 0, map_tabs.size() - 1)
+	var src: Array = []
+	match map_tabs[map_tab]:
+		"MISSIONS": src = m.call("list") if m and m.has_method("list") else []
+		"JOBS": src = m.call("list_jobs")
+		"LINES": src = m.call("legend_lines")
+	mission_rows = []
+	for i in src.size():
+		if not src[i] is Dictionary:
+			continue
+		var row: Dictionary = (src[i] as Dictionary).duplicate()
+		row["id"] = str(row.get("id", i))
+		row["title"] = str(row.get("title", row.get("name", "Untitled")))
+		row["blurb"] = str(row.get("blurb", row.get("desc", row.get("district", ""))))
+		row["unlocked"] = row.get("unlocked", not row.get("locked", false))
+		row["done"] = row.get("done", row.get("completed", false))
+		mission_rows.append(row)
+
+
+## Reputation as {level, title, progress} when Missions offers it, else empty.
+func reputation() -> Dictionary:
+	var m := _missions()
+	if m == null or not m.has_method("reputation"):
+		return {}
+	var v: Variant = m.call("reputation")
+	if v is Dictionary:
+		var d: Dictionary = v
+		var progress: float = d.get("progress", -1.0)
+		var next: float = d.get("next", 0.0)
+		if progress < 0.0 and next > 0.0:
+			progress = float(d.get("xp", d.get("points", 0.0))) / next
+		return {"level": int(d.get("level", 0)), "title": str(d.get("title", d.get("name", ""))), "progress": progress}
+	if v is int or v is float:
+		return {"level": int(v), "title": "", "progress": -1.0}
+	return {}
+
+
+func set_tab(i: int) -> void:
+	if page != "map" or map_tabs.size() < 2:
+		return
+	map_tab = posmod(i, map_tabs.size())
+	_sfx("ui_move")
+	_open("map")
+
+
 func _missions() -> Node:
 	return get_tree().get_first_node_in_group("missions")
 
@@ -316,6 +396,26 @@ func _read_shop() -> void:
 		shop_rows.append(row)
 
 
+## Board glow choices, when Missions can set them. Reputation unlocks them.
+func _read_tints() -> void:
+	tint_rows = []
+	var m := _missions()
+	if m == null or not m.has_method("set_tint"):
+		return
+	var src: Array = []
+	if m.has_method("list_tints"):
+		src = m.call("list_tints")
+	elif ResourceLoader.exists("res://story/jobs.gd"):
+		var jobs: Script = load("res://story/jobs.gd")
+		src = jobs.get_script_constant_map().get("TINTS", [])
+	var rep: int = int(G.collectibles.get("rep", 0))
+	var current: int = int(G.collectibles.get("tint", 0))
+	for i in src.size():
+		var d: Dictionary = src[i] if src[i] is Dictionary else {"color": src[i]}
+		var index: int = int(d.get("index", i))
+		tint_rows.append({"index": index, "color": Color(d.get("color", "19b5ff")), "unlocked": bool(d.get("unlocked", index <= rep)), "current": bool(d.get("current", d.get("selected", index == current)))})
+
+
 ## Cheapest affordable upgrade, else the cheapest one still to save for.
 func _recommended_upgrade() -> String:
 	var best := ""
@@ -336,24 +436,32 @@ func move(dx: int, dy: int) -> void:
 	if page == "title_press" or items.is_empty():
 		return
 	var it := items[sel]
+	if page == "map" and dx != 0:
+		set_tab(map_tab + dx)
+		return
+	if page == "photo":
+		return
 	if dx != 0 and it.kind in ["slider", "toggle", "choice"]:
 		adjust(dx)
 		return
 	var next := sel
 	if page == "shop":
-		var back := items.size() - 1
 		if dy != 0:
-			if sel == back:
-				next = back - 3 if dy < 0 else 1
-			else:
-				next = sel + dy * 3
-				if next >= back:
-					next = back
-				elif next < 0:
-					next = back
+			# Rows: two rows of upgrade cards, the glow swatches, then BACK.
+			var n := shop_rows.size()
+			var rows: Array = [range(0, mini(3, n)), range(mini(3, n), n), range(n, items.size() - 1), [items.size() - 1]]
+			rows = rows.filter(func(r: Array) -> bool: return not r.is_empty())
+			var at := 0
+			var col := 0
+			for i in rows.size():
+				if sel in rows[i]:
+					at = i
+					col = (rows[i] as Array).find(sel)
+			var to: Array = rows[posmod(at + dy, rows.size())]
+			next = to[mini(col, to.size() - 1)]
 		else:
 			next = posmod(sel + dx, items.size())
-	elif page in ["results", "confirm_new", "down"]:
+	elif page in ["results", "confirm_new", "down", "first"]:
 		next = posmod(sel + dx + dy, items.size())
 	else:
 		if dy == 0:
@@ -416,6 +524,14 @@ func activate() -> void:
 	if id == "back":
 		back()
 		return
+	if id.begins_with("tint:"):
+		if items[sel].row.unlocked:
+			_missions().call("set_tint", int(id.trim_prefix("tint:")))
+			_sfx("ui_ok")
+			refresh()
+		else:
+			_sfx("ui_back")
+		return
 	var it := items[sel]
 	if it.kind != "button":
 		adjust(1)
@@ -433,6 +549,17 @@ func activate() -> void:
 		"erase": _start(true)
 		"settings", "howto", "map": _push(id)
 		"shop": open_shop()
+		"photo":
+			_push("photo")
+			photo.enter()
+		"capture": _capture()
+		"next":
+			if first_step < FIRST_STEPS - 1:
+				first_step += 1
+				_open("first")
+			else:
+				_resume()
+		"skip": _resume()
 		"quit":
 			G.save_game()
 			get_tree().quit()
@@ -467,6 +594,17 @@ func back() -> void:
 		"down":
 			_sfx("ui_back")
 			_get_up()
+		"first":
+			_sfx("ui_back")
+			if first_step > 0:
+				first_step -= 1
+				_open("first")
+			else:
+				_resume()
+		"photo":
+			_sfx("ui_back")
+			photo.exit()
+			_pop()
 		_:
 			_sfx("ui_back")
 			if page == "settings":
@@ -477,8 +615,23 @@ func back() -> void:
 				_pop()
 
 
+func _capture() -> void:
+	if _capturing:
+		return
+	_capturing = true
+	view.visible = false
+	await get_tree().process_frame
+	var file: String = await photo.save_frame() if DisplayServer.get_name() != "headless" else ""
+	view.visible = page != ""
+	_capturing = false
+	if not file.is_empty():
+		_sfx("money")
+
+
 func _start(new_game: bool) -> void:
 	close_all()
+	first_step = 0
+	_first_wait = FIRST_DELAY if new_game else -1.0
 	start_game.emit(new_game)
 
 
@@ -600,7 +753,8 @@ func _input(event: InputEvent) -> void:
 			activate()
 		return
 	if event is InputEventJoypadMotion:
-		_stick(event as InputEventJoypadMotion)
+		if page != "photo":
+			_stick(event as InputEventJoypadMotion)
 		return
 	var dir := Vector2i.ZERO
 	var accept := false
@@ -614,12 +768,23 @@ func _input(event: InputEvent) -> void:
 			JOY_BUTTON_DPAD_LEFT: dir.x = -1
 			JOY_BUTTON_DPAD_RIGHT: dir.x = 1
 			JOY_BUTTON_A: accept = true
+			JOY_BUTTON_LEFT_SHOULDER: set_tab(map_tab - 1)
+			JOY_BUTTON_RIGHT_SHOULDER: set_tab(map_tab + 1)
 			JOY_BUTTON_B: cancel = true
 			JOY_BUTTON_START: cancel = page == "pause"
 	else:
 		var key: int = (event as InputEventKey).physical_keycode if event is InputEventKey else 0
 		var down := event.is_pressed()
-		if event.is_action_pressed("ui_up", true) or (down and key == KEY_W):
+		if page == "map" and down and not event.is_echo() and (key == KEY_Q or key == KEY_E):
+			set_tab(map_tab + (1 if key == KEY_E else -1))
+			return
+		if page == "photo":
+			# Movement keys orbit the camera; only accept and cancel reach the menu.
+			if event.is_action_pressed("ui_accept"):
+				activate()
+			elif event.is_action_pressed("ui_cancel") or (down and key == KEY_BACKSPACE):
+				back()
+		elif event.is_action_pressed("ui_up", true) or (down and key == KEY_W):
 			dir.y = -1
 		elif event.is_action_pressed("ui_down", true) or (down and key == KEY_S):
 			dir.y = 1
@@ -660,6 +825,11 @@ func _mouse(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	var at: Vector2 = (event as InputEventMouse).position
 	var hit: int = view.item_at(at)
+	if page == "photo" and event is InputEventMouseMotion:
+		var mm := event as InputEventMouseMotion
+		if mm.button_mask & MOUSE_BUTTON_MASK_LEFT and hit < 0:
+			photo.orbit(-mm.relative.x * 0.006, mm.relative.y * 0.006)
+		return
 	if event is InputEventMouseMotion:
 		if hit >= 0 and hit != sel and items[hit].get("enabled", true):
 			sel = hit
@@ -669,6 +839,12 @@ func _mouse(event: InputEvent) -> void:
 		return
 	var b := event as InputEventMouseButton
 	if not b.pressed:
+		return
+	if page == "photo" and b.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+		photo.orbit(0.0, 0.0, -0.5 if b.button_index == MOUSE_BUTTON_WHEEL_UP else 0.5)
+		return
+	if page == "map" and b.button_index == MOUSE_BUTTON_LEFT and view.tab_at(at) >= 0:
+		set_tab(view.tab_at(at))
 		return
 	if page == "title_press":
 		activate()
@@ -683,6 +859,12 @@ func _mouse(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if _first_wait >= 0.0 and page == "" and G.state == "play" and not _loading_blocks():
+		_first_wait -= delta
+		if _first_wait < 0.0:
+			stack.clear()
+			_open("first")
+			_set_state("pause")
 	if page == "" or _axis_dir == Vector2i.ZERO:
 		return
 	_repeat_t -= delta / maxf(0.02, Engine.time_scale)

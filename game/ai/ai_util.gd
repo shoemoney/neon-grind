@@ -139,6 +139,28 @@ static func strip(parent: Node, color: Color, a: Vector3, b: Vector3, width: flo
 	return mi
 
 
+## A danger lane drawn as two edges and chevrons pointing the way: shape, not a wash of colour.
+static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: float) -> Node3D:
+	var root := Node3D.new()
+	root.top_level = true
+	parent.add_child(root)
+	var d := b - a
+	d.y = 0.0
+	var l := maxf(0.5, d.length())
+	root.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP), a + Vector3.UP * 0.07)
+	root.reset_physics_interpolation()
+	var mat := glow(Color(color, 0.9), 1.6, true)
+	for x: float in [-0.5, 0.5]:
+		mesh_node(box(Vector3(0.09, 0.02, l)), mat, root, Vector3(x * width, 0, -l * 0.5))
+	var z := 1.2
+	while z < l:
+		for x: float in [-1.0, 1.0]:
+			var arm := mesh_node(box(Vector3(width * 0.45, 0.02, 0.14)), mat, root, Vector3(x * width * 0.17, 0, -z + 0.2))
+			arm.rotation.y = -x * 0.65
+		z += 1.8
+	return root
+
+
 static func place(n: Node3D, pos: Vector3) -> void:
 	n.global_position = pos
 	n.reset_physics_interpolation()

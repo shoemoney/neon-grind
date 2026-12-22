@@ -294,7 +294,7 @@ func _run() -> void:
 	if OS.has_environment("PUDDLE"):
 		(Lk.mat("asphalt_wet") as ShaderMaterial).set_shader_parameter("puddle_amount", float(OS.get_environment("PUDDLE")))
 	var only := OS.get_environment("ONLY")
-	for mood: String in ["title", "play", "overclock", "chase"]:
+	for mood: String in ["title", "play", "overclock", "chase", "boss"]:
 		if only != "" and not only.contains(mood):
 			continue
 		look.set_mood(mood, 0.2)
@@ -329,6 +329,20 @@ func _run() -> void:
 		Fx.burst(Vector3(1.0, 1.8, -5.0), "hit")
 		await create_timer(0.2).timeout
 		await _save("vfx")
+		await create_timer(3.0).timeout
+		# close-ups at playing distance: star hit, coins, bills, splash ring, powerslide spray
+		var fan: GPUParticles3D = Fx.spray_emitter(world, 260, 0.6, 0.55)
+		fan.global_position = Vector3(3.0, 0.05, -2.2)
+		fan.rotation.y = -PI * 0.5
+		fan.emitting = true
+		await create_timer(0.7).timeout
+		Fx.burst(Vector3(0.2, 1.2, -1.6), "coin")
+		Fx.burst(Vector3(-1.4, 1.2, -1.6), "cash")
+		Fx.burst(Vector3(-1.0, 0.05, -2.8), "land")
+		Fx.burst(Vector3(1.2, 1.5, -1.0), "hit")
+		await process_frame
+		await _save("vfx_close")
+		fan.queue_free()
 		await create_timer(3.0).timeout
 	if only == "" or only.contains("mats"):
 		# material board: every id on a sphere over a tiled floor

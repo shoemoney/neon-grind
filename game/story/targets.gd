@@ -58,7 +58,7 @@ class Limo extends AnimatableBody3D:
 			sm.size = Vector3(0.06, 0.08, 6.8)
 			strip.mesh = sm
 			strip.position = Vector3(x, 0.6, 0)
-			strip.material_override = Markers.neon(Color("#FFC93C"), 3.0)
+			strip.material_override = Markers.holo(Color("#C89A2C"), 1.2)
 			add_child(strip)
 		bumper = Marker3D.new()
 		bumper.position = Vector3(0, 0.8, 3.6)

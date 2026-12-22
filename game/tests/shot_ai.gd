@@ -47,6 +47,11 @@ func _run() -> void:
 			await _fight(stub)
 		"boss":
 			await _boss(stub)
+		"strip":
+			await _strip(stub)
+			return
+		"crew":
+			await _crew(stub)
 		_:
 			await _cars(stub)
 	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
@@ -95,6 +100,76 @@ func _cars(_stub: GDScript) -> void:
 	_lamp(Vector3(7, 4, 3), Color("ff2e88"), 2.0)
 	_view(Vector3(1.0, 5.2, 12.5), Vector3(0.6, 0.6, -2.5), 58.0)
 	await frames(40)
+
+
+## A skater carving through a crew, one frame every 0.1 s of game time: judge the hit as motion.
+func _strip(stub: GDScript) -> void:
+	root.get_node("Juice").process_mode = Node.PROCESS_MODE_ALWAYS
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	g.player = player
+	player.add_child(load("res://ai/ai_util.gd").humanoid("hero"))
+	player.global_position = Vector3(0, 0, 7)
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	combat.police_enabled = false
+	g.hp = 100000.0
+	for i in 3:
+		crowd.spawn("thug", Vector3(i * 0.3 - 0.3, 0.05, -1.0 - i * 1.7), {"variant": "", "activity": "talk"})
+	crowd.spawn("thug", Vector3(-3.0, 0.05, -4.0), {"variant": "brute", "activity": "lean"})
+	_lamp(Vector3(-4, 4, 2), Color("dfe8ff"), 2.0)
+	_view(Vector3(6.5, 3.0, 3.5), Vector3(-0.3, 0.9, -1.8), 60.0)
+	await frames(60)
+	var base := OS.get_environment("SHOT").get_basename()
+	var bashed := false
+	var t := 0.0
+	var next := 0.0
+	var shot := 0
+	while shot < 16:
+		await process_frame
+		var dt := root.get_process_delta_time()
+		t += dt / maxf(Engine.time_scale, 0.2)
+		player.velocity = Vector3(0, 0, -11)
+		if player.global_position.z > -2.5:
+			player.global_position += player.velocity * dt
+		var near := 99.0
+		for a: Node3D in crowd.actors:
+			if a.variant == "":
+				near = minf(near, a.global_position.distance_to(player.global_position))
+		if not bashed and near < 2.3 and t > 0.05:
+			bashed = true
+			player.attacked.emit()
+			next = t
+		if bashed and t >= next:
+			next += 0.12
+			shot += 1
+			root.get_texture().get_image().save_png("%s_%02d.png" % [base, shot])
+	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	quit()
+
+
+func _crew(stub: GDScript) -> void:
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	player.global_position = Vector3(0, 0, 60)
+	g.player = player
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var looks := ["", "pistol", "rider", "brute"]
+	for i in 4:
+		crowd.spawn("thug", Vector3(-4.2 + i * 2.8, 0.05, 0), {"variant": looks[i], "activity": "spray" if i == 0 else "talk"}).rotation.y = PI
+	_lamp(Vector3(-4, 4, 4), Color("dfe8ff"), 2.5)
+	_lamp(Vector3(5, 4, 3), Color("ff2e88"), 1.5)
+	_view(Vector3(0.0, 2.0, 6.6), Vector3(0.0, 1.1, 0.0), 55.0)
+	await frames(100)
+	for a: Node3D in crowd.actors:
+		if a.variant == "rider":
+			a.alert(false)
+	await frames(8)
 
 
 func _fight(stub: GDScript) -> void:
@@ -171,5 +246,10 @@ func _boss(stub: GDScript) -> void:
 		boss.phase = 3
 	for i in 3000:
 		await process_frame
+		if OS.get_environment("PHASE") == "limo":
+			boss.phase = 3
+			if boss.limo_p > 1.55:
+				break
+			continue
 		if boss.mode == want and boss.mode_t > (0.45 if want == 4 else 1.6):
 			break

@@ -13,6 +13,7 @@ class Batch:
 	var cur := Color.WHITE
 
 var resolve: Callable ## func(id: String) -> Material
+var chunk_size := CHUNK ## huge for distant scenery: one mesh per material
 var remap: Callable ## func(id: String) -> [batch_id, Color]: many tints, one draw
 var flat_ids: Callable ## func(id: String) -> bool: emissive/decal surfaces that cast no shadow
 var _chunks: Dictionary = {} ## Vector2i -> {mat_id: Batch}
@@ -23,7 +24,7 @@ func _init(resolver: Callable) -> void:
 	resolve = resolver
 
 func _key(p: Vector3) -> Vector2i:
-	return Vector2i(floori(p.x / CHUNK + 0.5), floori(p.z / CHUNK + 0.5))
+	return Vector2i(floori(p.x / chunk_size + 0.5), floori(p.z / chunk_size + 0.5))
 
 func _batch(mat: String, at: Vector3) -> Batch:
 	var k := _key(at)

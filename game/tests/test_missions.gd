@@ -225,7 +225,7 @@ func _test_m2() -> void:
 		tick(1.0)
 	p.virtual_input = {}
 	check(won("m2"), "painting the rest wins")
-	check(float(G.turf["Diamond Plaza"]) > 0.0 and float(G.turf["Neon Row"]) > 0.0, "tags raise turf")
+	check(float(G.turf["Diamond Plaza"]) == 0.25 and float(G.turf["Neon Row"]) == 0.25, "tags raise turf in quarter steps")
 
 func _gates() -> void:
 	for i in 12:

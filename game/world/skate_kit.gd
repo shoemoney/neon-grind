@@ -7,6 +7,7 @@ extends RefCounted
 
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
+const Dress := preload("res://world/parks/dress.gd")
 
 var root: Node3D
 var city: Node3D
@@ -60,7 +61,7 @@ func commit() -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = id
 		mi.mesh = mesh
-		if id.begins_with("neon") or id == "logo" or id == "water":
+		if id.begins_with("neon") or id.begins_with("ad:") or id.begins_with("tag:") or id == "logo" or id == "water":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_chunk.add_child(mi)
 	if not _col.is_empty():
@@ -87,6 +88,10 @@ func material(id: String) -> Material:
 		lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		lm.alpha_scissor_threshold = 0.6
 		m = lm
+	elif id.begins_with("ad:") or id.begins_with("tag:") or id == "deck":
+		m = _art(id)
+	elif _accent(id) != null:
+		m = _accent(id)
 	elif _look != null and id != "plant":
 		m = _skate_surface(id)
 		if m == null:
@@ -103,8 +108,51 @@ func _skate_surface(id: String) -> Material:
 		"concrete": return _look.call("shader_mat", "slab", {"base_color": Color(0.5, 0.52, 0.6), "wet": 0.22, "wear": 0.7}) as Material
 		"concrete_dark": return _look.call("shader_mat", "slab", {"base_color": Color(0.27, 0.28, 0.36), "wet": 0.3, "wear": 0.7}) as Material
 		"ramp_steel": return _look.call("shader_mat", "metal", {"base_color": Color(0.42, 0.47, 0.58), "metallic": 0.35, "roughness": 0.38, "brushed": 0.2, "grime": 0.3, "seams": 1.0}) as Material
-		"ramp_ply": return _look.call("shader_mat", "ply", {"wood": Color(0.74, 0.54, 0.36)}) as Material
+		"ramp_ply": return _look.call("shader_mat", "ply", {"wood": Color(0.6, 0.47, 0.36)}) as Material
+		"ply_dark": return _look.call("shader_mat", "ply", {"wood": Color(0.45, 0.35, 0.31)}) as Material
+		"granite": return _look.call("shader_mat", "slab", {"base_color": Color(0.46, 0.47, 0.55), "tile_size": 0.9, "wet": 0.5, "wear": 0.3}) as Material
 	return null
+
+
+## Posters are LCD screens, tags and the deck are painted surfaces. Id = "ad:file", "tag:file" or "deck".
+func _art(id: String) -> Material:
+	var file := "res://assets/tex/deck.png" if id == "deck" else "res://assets/tex/ads/%s.png" % id.get_slice(":", 1)
+	if not ResourceLoader.exists(file):
+		return _fallback("concrete_dark")
+	var tex: Texture2D = load(file)
+	if id.begins_with("ad:") and _look != null:
+		return _look.call("poster", tex, 0.85) as Material
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = tex
+	m.emission_enabled = true
+	m.emission_texture = tex
+	m.emission_energy_multiplier = 0.3 if id.begins_with("tag:") else 0.5
+	m.roughness = 0.6
+	if id.begins_with("tag:"):
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+	return m
+
+
+func _accent(id: String) -> Material:
+	# [albedo, emission energy, metallic, roughness]
+	var table: Dictionary = {
+		"brass": [Color(0.78, 0.56, 0.2), 0.6, 0.75, 0.3], "banner": [Color(0.3, 0.01, 0.05), 0.35, 0.0, 0.8],
+		"leaf": [Color(0.08, 0.55, 0.4), 0.8, 0.0, 0.7], "grass": [Color(0.2, 0.75, 0.55), 0.7, 0.0, 0.8],
+		"paint_white": [Color(0.75, 0.78, 0.85), 0.25, 0.0, 0.7], "paint_blue": [Color(0.05, 0.45, 0.85), 0.35, 0.0, 0.7],
+		"paint_magenta": [Color(0.8, 0.1, 0.42), 0.35, 0.0, 0.7], "paint_amber": [Color(0.85, 0.55, 0.08), 0.3, 0.0, 0.7],
+		"cloth": [Color(0.14, 0.2, 0.36), 0.12, 0.0, 0.95],
+	}
+	if not table.has(id):
+		return null
+	var v: Array = table[id]
+	var m := StandardMaterial3D.new()
+	m.albedo_color = v[0]
+	m.emission_enabled = true
+	m.emission = v[0]
+	m.emission_energy_multiplier = v[1]
+	m.metallic = v[2]
+	m.roughness = v[3]
+	return m
 
 
 func _fallback(id: String) -> StandardMaterial3D:
@@ -307,6 +355,8 @@ func quarter_pipe(origin: Vector3, yaw: float, width: float, radius: float, heig
 	if deck_depth > 0.0:
 		p.append(Vector2(lip.x + deck_depth, height))
 	ramp(origin, yaw, width, p, mat, "concrete_dark", neon)
+	if mat == "ramp_ply":
+		Dress.skin(self, origin, yaw, width, p)
 	var f := fwd(yaw)
 	var r := side(yaw) * (width * 0.5)
 	var c := origin + f * lip.x + Vector3.UP * height
@@ -709,6 +759,11 @@ func tube(pts: PackedVector3Array, radius: float, mat: String, closed: bool = fa
 			tri(mat, a, c, d, r0[k], r1[l], r0[l], false)
 
 
+## A round-topped post you can natas spin on: a 5 cm "post" rail at the top centre.
+func post(top: Vector3) -> void:
+	register(PackedVector3Array([top + Vector3(0, 0, -0.025), top + Vector3(0, 0, 0.025)]), "post")
+
+
 ## Flat glowing strip along points.
 func ribbon(pts: PackedVector3Array, width: float, mat: String, closed: bool = false) -> void:
 	var n := pts.size()
@@ -869,16 +924,36 @@ func truss(a: Vector3, b: Vector3, size: float = 0.45, mat: String = "metal_dark
 			tube(PackedVector3Array([p + from, q + to]), 0.02, mat, false, 4)
 
 
-## Logo quad: centre, facing normal, up vector, size.
-func logo(center: Vector3, normal: Vector3, up: Vector3, size: float) -> void:
-	var r := up.cross(normal).normalized() * size * 0.5
-	var u := up.normalized() * size * 0.5
+## Textured quad: centre, facing normal, up vector, width, height.
+func decal(mat: String, center: Vector3, normal: Vector3, up: Vector3, width: float, height: float) -> void:
+	var r := up.cross(normal).normalized() * width * 0.5
+	var u := up.normalized() * height * 0.5
 	var a := center - r + u
 	var b := center + r + u
 	var c := center + r - u
 	var d := center - r - u
-	tri("logo", a, b, c, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1))
-	tri("logo", a, c, d, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 1), Vector2(0, 1))
+	tri(mat, a, b, c, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1))
+	tri(mat, a, c, d, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 1), Vector2(0, 1))
+
+
+func logo(center: Vector3, normal: Vector3, up: Vector3, size: float) -> void:
+	decal("logo", center, normal, up, size, size)
+
+
+func label(text: String, pos: Vector3, rot: Vector3, px: float, color: Color) -> void:
+	var l := Label3D.new()
+	l.text = text
+	if ResourceLoader.exists("res://assets/fonts/BlackOpsOne-Regular.ttf"):
+		l.font = load("res://assets/fonts/BlackOpsOne-Regular.ttf")
+	l.font_size = 160
+	l.pixel_size = px
+	l.outline_size = 0
+	l.modulate = color
+	l.position = pos
+	l.rotation = rot
+	l.double_sided = false
+	l.visibility_range_end = 80.0
+	_chunk.add_child(l)
 
 
 func light(pos: Vector3, color: Color, energy: float, range_m: float) -> void:

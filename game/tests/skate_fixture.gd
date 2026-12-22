@@ -27,6 +27,9 @@ static func build() -> StubCity:
 	_quarterpipe(city)
 	_box(city, Vector3(QP_X, QP_R * 0.5, QP_Z - QP_R - 2.0), Vector3(8, QP_R, 4))
 	city.rails.append(RailScript.new(PackedVector3Array([Vector3(0, 0.5, -8), Vector3(0, 0.5, -26)]), "rail"))
+	# A parallel rail for switches, and the quarterpipe coping for lip tricks.
+	city.rails.append(RailScript.new(PackedVector3Array([Vector3(2.6, 0.5, -8), Vector3(2.6, 0.5, -40)]), "rail"))
+	city.rails.append(RailScript.new(PackedVector3Array([Vector3(QP_X - 4, QP_R + 0.03, QP_Z - QP_R), Vector3(QP_X + 4, QP_R + 0.03, QP_Z - QP_R)]), "ledge"))
 	# Bank ramp (about 20 degrees) at x = 20.
 	_mesh(city, PackedVector3Array([
 		Vector3(17, 0, -10), Vector3(17, 1.5, -14), Vector3(23, 1.5, -14),

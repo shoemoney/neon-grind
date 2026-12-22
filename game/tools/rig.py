@@ -763,7 +763,12 @@ def dress_back(obj, kind: str, j: dict, H: float, base) -> tuple:
     covered = np.zeros((size, size), dtype=bool)
     covered[yy, xx] = (weight > 0.05) | (glow.max(axis=1) > 0.02)
     print("  back art: %d texels" % int((weight > 0.5).sum()))
-    return overlay_glow, covered
+    # which texels are recolourable glow (piping and outline) and which are printed art
+    piping = np.zeros((size, size), dtype=bool)
+    piping[yy, xx] = glow.max(axis=1) > 0.45
+    badge_art = np.zeros((size, size), dtype=bool)
+    badge_art[yy, xx] = weight > 0.4
+    return overlay_glow, covered, piping, badge_art
 
 
 def textures(obj, kind: str, size: int, hue, H: float, src: str, j: dict) -> None:
@@ -804,13 +809,28 @@ def textures(obj, kind: str, size: int, hue, H: float, src: str, j: dict) -> Non
     level = 0.55 if kind == "hero" else 1.0
     out[:, :, :3] = np.where(mask[:, :, None], rgb / np.maximum(mx, 1e-5)[:, :, None] * level, 0.0)
     out[:, :, 3] = 1.0
+    covered_art = None
     if kind in ("hero", "thug"):
-        back_glow, covered = dress_back(obj, kind, j, H, base)
+        back_glow, covered, piping, badge_art = dress_back(obj, kind, j, H, base)
+        covered_art = (piping, badge_art)
         out[:, :, :3] = np.where(covered[:, :, None], back_glow, out[:, :, :3])
     emit = bpy.data.images.new(kind + "_emit", base.size[0], base.size[1], alpha=True)
-    emit.pixels.foreach_set(out.ravel())
+    emit.pixels.foreach_set(out.astype(np.float32).ravel())
     emit.file_format = "PNG"
     emit.pack()
+    if kind == "hero":
+        # a grey mask: the glow colour is chosen at run time (Humanoid.set_glow), so the lit
+        # piping underneath goes neutral; the printed logos keep their own colour
+        out[:, :, :3] = out[:, :, :3].max(axis=2)[:, :, None]
+        px = pixels(base).copy()
+        neutral = mask & (out[:, :, 0] > 0.05)
+        if covered_art is not None:
+            neutral = (neutral | (covered_art[0] & ~covered_art[1]))
+        lum = px[:, :, :3].max(axis=2)[:, :, None]
+        px[:, :, :3] = np.where(neutral[:, :, None], lum * 0.16, px[:, :, :3])
+        base.pixels.foreach_set(px.ravel())
+        base.pack()
+        emit.pixels.foreach_set(out.astype(np.float32).ravel())
     node = nt.nodes.new("ShaderNodeTexImage")
     node.image = emit
     nt.links.new(node.outputs["Color"], bsdf.inputs["Emission Color"])

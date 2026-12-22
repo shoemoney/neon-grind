@@ -1,25 +1,39 @@
 class_name Markers
 extends RefCounted
-## Code-mesh visuals for missions. Meshes and materials are shared.
+## Code-mesh visuals for missions: thin holograms that never fill the screen. Meshes and materials are shared.
+
+const LOGO_GLB := "res://assets/models/statue.glb"
+const LOGO_TEX := "res://assets/tex/logo.png"
+const QUIET := Color(0.45, 0.66, 0.72)
 
 static var _mats: Dictionary = {}
 static var _meshes: Dictionary = {}
 
-static func neon(c: Color, energy: float = 2.5) -> Material:
-	var key := "%s_%s" % [c.to_html(), energy]
+## Thin-line glow. Energy stays low so bloom cannot fatten it.
+static func holo(c: Color, energy: float = 1.2) -> Material:
+	var key := "holo%s%s" % [c.to_html(), energy]
 	if not _mats.has(key):
-		_mats[key] = Look.neon(c, energy)
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0, 0, 0)
+		m.emission_enabled = true
+		m.emission = c
+		m.emission_energy_multiplier = energy
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		_mats[key] = m
 	return _mats[key]
 
+## Additive column that is invisible close up and only reads from far away.
 static func _beam_mat(c: Color) -> Material:
-	var key := "beam_" + c.to_html()
+	var key := "beam" + c.to_html()
 	if not _mats.has(key):
 		var m := StandardMaterial3D.new()
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		m.albedo_color = Color(c.r, c.g, c.b, 0.1)
+		m.albedo_color = Color(c.r, c.g, c.b, 0.12)
+		m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
+		m.distance_fade_min_distance = 6.0
+		m.distance_fade_max_distance = 12.0
 		_mats[key] = m
 	return _mats[key]
 
@@ -40,82 +54,170 @@ static func _box(size: Vector3) -> Mesh:
 		_meshes[key] = b
 	return _meshes[key]
 
-static func _diamond_mesh() -> Mesh:
-	if not _meshes.has("diamond"):
-		var s := SphereMesh.new()
-		s.radius = 0.45
-		s.height = 1.1
-		s.radial_segments = 4
-		s.rings = 1
-		_meshes["diamond"] = s
-	return _meshes["diamond"]
+static func _cyl(radius: float, height: float, segments: int, caps: bool) -> Mesh:
+	var key := "cyl%s %s %d %s" % [radius, height, segments, caps]
+	if not _meshes.has(key):
+		var c := CylinderMesh.new()
+		c.top_radius = radius
+		c.bottom_radius = radius
+		c.height = height
+		c.radial_segments = segments
+		c.rings = 0
+		c.cap_top = caps
+		c.cap_bottom = caps
+		_meshes[key] = c
+	return _meshes[key]
 
-static func diamond(c: Color) -> Node3D:
+## Flat dashed annulus, one mesh.
+static func _dashes(radius: float, width: float, count: int, fill: float) -> Mesh:
+	var key := "dash%s %s %d %s" % [radius, width, count, fill]
+	if _meshes.has(key):
+		return _meshes[key]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.UP)
+	var inner := radius - width * 0.5
+	var outer := radius + width * 0.5
+	for i in count:
+		for s in 4:
+			var a := TAU * (i + fill * s / 4.0) / count
+			var b := TAU * (i + fill * (s + 1) / 4.0) / count
+			var u := Vector3(cos(a), 0, sin(a))
+			var v := Vector3(cos(b), 0, sin(b))
+			for p: Vector3 in [u * inner, u * outer, v * outer, u * inner, v * outer, v * inner]:
+				st.add_vertex(p)
+	_meshes[key] = st.commit()
+	return _meshes[key]
+
+## The 3D extruded ShoeMoney logo, `height` metres tall, facing +Z.
+static func logo(height: float) -> Node3D:
+	var holder := Node3D.new()
+	if not ResourceLoader.exists(LOGO_GLB):
+		return holder
+	var s := height / 5.1
+	# the back of the model is a black plate: two copies back to back look right from both sides
+	for yaw: float in [0.0, PI]:
+		var model: Node3D = (load(LOGO_GLB) as PackedScene).instantiate()
+		model.transform = Transform3D(Basis(Vector3.UP, yaw).scaled(Vector3.ONE * s), Basis(Vector3.UP, yaw) * Vector3(0, -2.5 * s, 0.36 * s))
+		holder.add_child(model)
+		for mi: Node in model.find_children("*", "GeometryInstance3D", true, false):
+			(mi as GeometryInstance3D).visibility_range_end = 70.0
+			(mi as GeometryInstance3D).cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	return holder
+
+## Story start: thin rotating dashed ring ("dash"), small floating logo ("logo"), far-only light column.
+static func ring(c: Color) -> Node3D:
 	var n := Node3D.new()
-	_part(n, _diamond_mesh(), neon(c, 2.0))
+	var dash := _part(n, _dashes(1.5, 0.05, 14, 0.62), holo(c), Vector3(0, 0.06, 0))
+	dash.name = "dash"
+	_part(n, _dashes(1.25, 0.02, 48, 0.4), holo(c, 0.8), Vector3(0, 0.05, 0))
+	var l := logo(0.55)
+	l.name = "logo"
+	l.position.y = 1.6
+	n.add_child(l)
+	_part(n, _cyl(0.05, 9.0, 8, false), _beam_mat(c), Vector3(0, 6.5, 0))
+	return n
+
+## Side activity: quieter colour, hexagon, no column.
+static func side_ring() -> Node3D:
+	var n := Node3D.new()
+	var dash := _part(n, _dashes(1.0, 0.04, 6, 0.8), holo(QUIET, 0.6), Vector3(0, 0.06, 0))
+	dash.name = "dash"
+	var token := Node3D.new()
+	token.name = "logo"
+	token.position.y = 1.3
+	n.add_child(token)
+	_part(token, _cyl(0.2, 0.05, 6, true), holo(QUIET, 0.6)).rotation.x = PI * 0.5
+	return n
+
+## Fixer phone for Street Jobs.
+static func phone() -> Node3D:
+	var n := Node3D.new()
+	_part(n, _box(Vector3(0.12, 1.1, 0.12)), Look.mat("metal_dark"), Vector3(0, 0.55, 0))
+	_part(n, _box(Vector3(0.42, 0.55, 0.2)), Look.mat("metal_dark"), Vector3(0, 1.35, 0))
+	var c := Color("#3CFFB4")
+	_part(n, _box(Vector3(0.26, 0.16, 0.02)), holo(c, 0.9), Vector3(0, 1.45, 0.11))
+	_part(n, _box(Vector3(0.07, 0.3, 0.07)), holo(c, 0.7), Vector3(-0.26, 1.3, 0.05))
+	_part(n, _dashes(0.8, 0.03, 10, 0.5), holo(c, 0.7), Vector3(0, 0.06, 0)).name = "dash"
 	var l := Label3D.new()
-	l.text = "$"
-	l.font_size = 96
-	l.pixel_size = 0.006
+	l.text = "STREET JOBS"
+	l.font_size = 48
+	l.pixel_size = 0.004
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.no_depth_test = false
-	l.position.y = 0.85
-	l.modulate = Color.WHITE
+	l.modulate = c
+	l.position.y = 1.9
+	l.visibility_range_end = 25.0
 	n.add_child(l)
 	return n
 
-## Start ring with a floating logo. The logo is child "logo" so it can spin.
-static func ring(c: Color) -> Node3D:
+## Small spinning collectible coin with the logo on both faces.
+static func coin() -> Node3D:
 	var n := Node3D.new()
-	if not _meshes.has("ring"):
-		var t := TorusMesh.new()
-		t.inner_radius = 2.2
-		t.outer_radius = 2.5
-		_meshes["ring"] = t
-	_part(n, _meshes["ring"], neon(c), Vector3(0, 0.12, 0))
-	var logo := diamond(c)
-	logo.name = "logo"
-	logo.position.y = 2.2
-	n.add_child(logo)
+	if not _mats.has("coin"):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = Color(0.55, 0.62, 0.7)
+		m.metallic = 0.9
+		m.roughness = 0.25
+		m.emission_enabled = true
+		m.emission = Color("#19B5FF")
+		m.emission_energy_multiplier = 0.25
+		_mats["coin"] = m
+		var f := StandardMaterial3D.new()
+		f.albedo_texture = load(LOGO_TEX)
+		f.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+		f.emission_enabled = true
+		f.emission_texture = f.albedo_texture
+		f.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		f.emission = Color.WHITE
+		f.emission_energy_multiplier = 0.6
+		_mats["coin_face"] = f
+		var q := QuadMesh.new()
+		q.size = Vector2(0.46, 0.46)
+		_meshes["coin_face"] = q
+	_part(n, _cyl(0.3, 0.06, 20, true), _mats["coin"]).rotation.x = PI * 0.5
+	for side: float in [1.0, -1.0]:
+		var face := _part(n, _meshes["coin_face"], _mats["coin_face"], Vector3(0, 0, 0.032 * side))
+		face.rotation.y = 0.0 if side > 0.0 else PI
+	for c: GeometryInstance3D in n.get_children():
+		c.visibility_range_end = 90.0
 	return n
 
 static func beam(c: Color) -> Node3D:
 	var n := Node3D.new()
-	var cyl := CylinderMesh.new()
-	cyl.top_radius = 0.6
-	cyl.bottom_radius = 0.6
-	cyl.height = 60.0
-	cyl.cap_top = false
-	cyl.cap_bottom = false
-	_part(n, cyl, _beam_mat(c), Vector3(0, 30, 0))
+	_part(n, _cyl(0.22, 40.0, 10, false), _beam_mat(c), Vector3(0, 22, 0))
 	return n
 
 ## Neon checkpoint arch, 7 m wide, opening faces local Z.
 static func arch(c: Color) -> Node3D:
 	var n := Node3D.new()
-	var mat := neon(c, 3.0)
+	var mat := holo(c, 1.5)
 	for side: float in [-3.5, 3.5]:
-		_part(n, _box(Vector3(0.25, 2.5, 0.25)), mat, Vector3(side, 1.25, 0))
-	var segs := 10
+		_part(n, _box(Vector3(0.1, 2.5, 0.1)), mat, Vector3(side, 1.25, 0))
+	var segs := 16
 	for i in segs:
-		var a := PI * (float(i) + 0.5) / segs
-		var mi := _part(n, _box(Vector3(0.25, PI * 3.5 / segs + 0.05, 0.25)), mat, Vector3(cos(a) * 3.5, 2.5 + sin(a) * 2.0, 0))
-		mi.rotation.z = atan2(sin(a) * 3.5, cos(a) * 2.0)
+		var a := PI * i / segs
+		var b := PI * (i + 1) / segs
+		var p := Vector3(cos(a) * 3.5, 2.5 + sin(a) * 2.0, 0)
+		var q := Vector3(cos(b) * 3.5, 2.5 + sin(b) * 2.0, 0)
+		var mi := _part(n, _box(Vector3(1.0, 0.1, 0.1)), mat, (p + q) * 0.5)
+		mi.rotation.z = atan2(q.y - p.y, q.x - p.x)
+		mi.scale.x = p.distance_to(q) + 0.04
 	return n
 
 static func bag() -> Node3D:
 	var n := Node3D.new()
 	var s := SphereMesh.new()
-	s.radius = 0.4
-	s.height = 0.7
-	_part(n, s, neon(Color("#FFC93C"), 1.4))
-	_part(n, _box(Vector3(0.22, 0.25, 0.22)), neon(Color("#FFC93C"), 1.4), Vector3(0, 0.45, 0))
+	s.radius = 0.28
+	s.height = 0.5
+	var m := holo(Color("#C89A2C"), 0.7)
+	_part(n, s, m)
+	_part(n, _box(Vector3(0.15, 0.18, 0.15)), m, Vector3(0, 0.3, 0))
 	var l := Label3D.new()
 	l.text = "$"
-	l.font_size = 128
-	l.pixel_size = 0.006
+	l.font_size = 96
+	l.pixel_size = 0.005
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	l.position.y = 1.1
+	l.position.y = 0.75
 	l.modulate = Color("#7CFF8A")
 	n.add_child(l)
 	return n
@@ -123,15 +225,14 @@ static func bag() -> Node3D:
 static func crate_mesh(parent: Node3D) -> void:
 	_part(parent, _box(Vector3(1.2, 1.2, 1.2)), Look.mat("ramp_ply"), Vector3(0, 0.6, 0))
 	for y: float in [0.1, 1.1]:
-		_part(parent, _box(Vector3(1.26, 0.08, 1.26)), neon(Color("#FF2E88"), 1.6), Vector3(0, y, 0))
+		_part(parent, _box(Vector3(1.24, 0.04, 1.24)), holo(Color("#FF2E88"), 1.0), Vector3(0, y, 0))
 
-## Wall spray spot facing +Z. Magenta until painted, then ours.
+## Stand-in wall spray for cities without set_tag(). Faces +Z.
 static func tag(painted: bool) -> Node3D:
 	var n := Node3D.new()
 	var c := Color("#19B5FF") if painted else Color("#FF2E88")
-	var mat := neon(c, 2.0)
 	for y: float in [-0.9, 0.9]:
-		_part(n, _box(Vector3(3.0, 0.1, 0.04)), mat, Vector3(0, y, 0.06))
+		_part(n, _box(Vector3(3.0, 0.05, 0.03)), holo(c), Vector3(0, y, 0.06))
 	var l := Label3D.new()
 	l.text = "$HOE MONEY" if painted else "RAZORBACKS"
 	l.font_size = 96

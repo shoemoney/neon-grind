@@ -8,7 +8,7 @@ extends Node3D
 
 enum { GROUND, AIR, GRIND, MANUAL, WALLRIDE, SKITCH, BAIL } ## mirrors Skater.State
 
-const BODY_YAW := 56.0 ## degrees the chest is turned off the travel line: open enough to show the back art
+const BODY_YAW := 50.0 ## degrees the chest is turned off the travel line: open enough to show the back art
 const FOOT_Z := 0.215
 const TAIL_PIVOT := Vector3(0, 0.02, 0.3)
 ## Every grab is a different shape from the chase camera.
@@ -33,6 +33,21 @@ const GRABS: Dictionary = {
 	"japan": {"hand": 1, "point": Vector3(0.105, 0, -0.06), "move": Vector3(-0.22, 0.24, 0.05), "turn": Vector3(-12, 30, 62),
 		"free": Vector3(10, 0, 140), "arch": 24.0, "side": 0.0},
 }
+
+## Wheels meeting water, for whoever wants to make the splash.
+signal splash(position: Vector3, impact: float)
+
+## One air posture per jump: arms (flex, camera-plane yaw, lift) and elbows for the front and back
+## arm, chest twist, spine pitch, extra knee tuck, and a board tweak (pitch, yaw, roll degrees).
+const STYLES: Array = [
+	{"front": Vector3(0, 35, 45), "back": Vector3(0, -35, 55), "bend": Vector2(0, 0), "twist": 0.0, "lean": 0.0, "tuck": 0.0, "board": Vector3.ZERO},
+	{"front": Vector3(70, 0, -10), "back": Vector3(-55, -25, 75), "bend": Vector2(50, 0), "twist": -24.0, "lean": -8.0, "tuck": 0.04, "board": Vector3(0, 24, 0)},
+	{"front": Vector3(-20, 30, 100), "back": Vector3(55, 0, -5), "bend": Vector2(0, 65), "twist": 24.0, "lean": 4.0, "tuck": -0.03, "board": Vector3(4, -22, 14)},
+	{"front": Vector3(45, 10, -18), "back": Vector3(30, -10, -12), "bend": Vector2(75, 75), "twist": 6.0, "lean": -20.0, "tuck": 0.14, "board": Vector3(-12, 0, 0)},
+	{"front": Vector3(20, 55, 120), "back": Vector3(-30, -30, -5), "bend": Vector2(10, 35), "twist": -10.0, "lean": 12.0, "tuck": -0.05, "board": Vector3(6, 0, -20)},
+	{"front": Vector3(-60, 25, 60), "back": Vector3(-60, -25, 60), "bend": Vector2(0, 0), "twist": 0.0, "lean": -26.0, "tuck": 0.02, "board": Vector3(12, 8, 0)},
+]
+const GESTURES: PackedStringArray = ["fist", "brush", "point"]
 
 var skater: Node3D
 var hero: Humanoid
@@ -87,6 +102,36 @@ var _board_vel := Vector3.ZERO
 var _board_spin := Vector3.ZERO
 var _hero_fly := Transform3D()
 var _foot_goal: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+var _rng := RandomNumberGenerator.new()
+var _noise := FastNoiseLite.new()
+var _game: Node ## the G autoload, when there is one
+var _style := 0
+var _jitter := Vector3.ZERO
+var _takeoff_y := 0.0
+var _air_clock := 0.0
+var _air_dirty := false ## the landing coming up will be untidy
+var _land_amp := 0.0
+var _wobble_t := 9.0
+var _speed_tuck := 0.0
+var _seam_left := 4.0
+var _jolt := 0.0
+var _lip := 0.0
+var _acid := false
+var _nose_trick := false
+var _late := false
+var _was_flipping := false
+var _varial := 0.0
+var _flow := 0.0
+var _cheer_pending := 0.0
+var _gesture := ""
+var _gesture_t := 0.0
+var _lookback_t := 0.0
+var _lookback_wait := 3.0
+var _scan_t := 0.0
+var _aim := Vector3.ZERO
+var _aim_on := false
+var _aim_w := 0.0
+var _query: PhysicsShapeQueryParameters3D
 
 
 func _init() -> void:
@@ -97,6 +142,21 @@ func _init() -> void:
 	add_child(_stance)
 	board = Board.new()
 	_stance.add_child(board)
+	_rng.randomize()
+	_noise.seed = 2089
+	_noise.frequency = 1.0
+	_query = PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 14.0
+	_query.shape = ball
+	_query.collision_mask = 4
+
+
+## Colour of the jacket piping and the board's underglow.
+func set_glow(color: Color) -> void:
+	board.set_glow(color)
+	if hero:
+		hero.set_glow(color)
 
 
 func setup(skater_node: Node3D) -> void:
@@ -109,6 +169,11 @@ func setup(skater_node: Node3D) -> void:
 		skater.connect("ollied", _on_ollied)
 	if skater.has_signal("landed"):
 		skater.connect("landed", _on_landed)
+	if skater.has_signal("trick_started"):
+		skater.connect("trick_started", _on_trick)
+	_game = get_node_or_null("/root/G") if is_inside_tree() else null
+	if _game and not _game.is_connected("combo_banked", _on_banked):
+		_game.connect("combo_banked", _on_banked)
 	for pose_name: String in Poses.LIBRARY:
 		_poses[pose_name] = Poses.LIBRARY[pose_name]
 		_mirrored[pose_name] = _mirror(Poses.LIBRARY[pose_name])
@@ -140,11 +205,41 @@ func _on_ollied(_power: float = 1.0) -> void:
 	_pop_t = 0.0
 
 
-## Squash on touchdown, scaled by the hit; the underdamped spring gives the overshoot on the way up.
+## A visible squash on touchdown that recovers in about 0.35 s; untidy landings wobble afterwards.
 func _on_landed(impact: float) -> void:
 	_impact = impact
 	_land_t = 0.0
-	_bob_vel -= 1.1 + minf(impact, 15.0) * 0.32
+	_land_amp = clampf(0.4 + impact / 14.0, 0.4, 1.0)
+	_bob_vel -= 0.3 + minf(impact, 15.0) * 0.08
+	if _air_dirty or skater.get("sketchy") == true:
+		_wobble_t = 0.0
+	_air_dirty = false
+	_acid = false
+	if _is_wet(skater.global_position):
+		splash.emit(skater.global_position, impact)
+
+
+func _is_wet(at: Vector3) -> bool:
+	var city: Variant = _game.get("city") if _game else null
+	if city is Object and is_instance_valid(city) and (city as Object).has_method("is_water"):
+		return (city as Object).call("is_water", at)
+	# the shallow strip down the middle of The Cut
+	return at.y < -4.6 and absf(at.x + 125.0) < 3.0
+
+
+func _on_trick(trick_name: String) -> void:
+	var t := trick_name.to_lower()
+	if t.contains("acid"):
+		_acid = true
+	if t.contains("nose manual"):
+		_nose_trick = true
+	elif t == "manual":
+		_nose_trick = false
+
+
+func _on_banked(total: int, _line: String) -> void:
+	if total >= 3000:
+		_cheer_pending = 4.0
 
 
 func _process(delta: float) -> void:
@@ -194,27 +289,41 @@ func step(delta: float) -> void:
 	for n in 3:
 		_bob_vel += (-170.0 * _bob - 8.0 * _bob_vel) * h
 		_bob = clampf(_bob + _bob_vel * h, -0.42, 0.14)
+	_events(state, speed, velocity, delta)
 
 	# --- board
 	var flip_kind := _str("flip_kind")
 	var flip_t := _num("flip_t", 0.0)
 	var flipping := flip_kind != "" and state == AIR
-	var free := _window(flip_t, 0.0, 0.14, 0.78, 0.98) if flipping else 0.0
+	# doubles run past 1: stay clear of the board until it is over
+	# on a double, flip_t wraps once per turn; _flip_p (when there is one) runs 0..1 over the whole trick
+	var whole := _num("_flip_p", flip_t)
+	var free := _window(whole, 0.0, 0.14, 0.78, 0.98) if flipping and whole <= 1.0 else (0.8 if flipping else 0.0)
 	_pop_t += delta
 	var pop := _window(_pop_t, 0.0, 0.08, 0.09, 0.36) if _pop_t < 0.4 else 0.0
 
 	_grab_time = _grab_time + delta if _grab > 0.05 else 0.0
 	# tweak: the board keeps being pushed out for a beat after the hand arrives
-	var bone := _grab * (0.55 + 0.45 * smoothstep(0.08, 0.34, _grab_time) + 0.06 * sin(_grab_time * 7.0))
+	var bone := _grab * (0.55 + 0.45 * smoothstep(0.08, 0.34, _grab_time) + 0.06 * sin(_grab_time * 7.0) + (0.4 if _str("grab_kind").contains("tweak") else 0.0))
 	var move: Vector3 = _grab_data.move
 	var turn: Vector3 = _grab_data.turn
-	var lift := _air * 0.03 + _tuck * 0.17 - _reach * 0.04 + bone * move.y - free * 0.17
+	var lift := _air * (0.03 + sin(_air_clock * 7.5) * 0.045) + _tuck * 0.17 - _reach * 0.04 + bone * move.y - free * 0.17
 	var pitch := pop * deg_to_rad(36.0) + _manual * _manual_dir * deg_to_rad(15.0) + _grind * _grind_pitch + bone * deg_to_rad(turn.x)
+	var style: Dictionary = STYLES[_style]
+	var tweak: Vector3 = (style.board as Vector3) * (_air * (1.0 - _grab) * (0.0 if flipping else 1.0))
+	pitch += deg_to_rad(tweak.x)
+	# chatter from the road
+	var buzz := clampf(speed / 14.0, 0.0, 1.0) * (1.0 - _air) * (1.0 - _grind * 0.5)
+	pitch += _n(11.0, 9.0) * 0.022 * buzz
 	var pivot := Vector3(0, 0.02, TAIL_PIVOT.z)
 	if pop < 0.01:
 		pivot = Vector3(0, Board.WHEEL_RADIUS, Board.TRUCK_Z * (1.0 if pitch >= 0.0 else -1.0))
-	var tilt := Basis(Vector3.UP, bone * deg_to_rad(turn.y) * s) * Basis(Vector3.RIGHT, pitch) \
-		* Basis(Vector3.BACK, _lean * 0.13 + bone * deg_to_rad(turn.z) * s)
+	# the wheels stay planted while the rig banks over them; only the deck tilts on its trucks
+	var bank := _bank_angle()
+	var wobble_yaw := sin(_time * 19.0) * 0.14 * _window(_wobble_t, 0.0, 0.08, 0.4, 0.75)
+	var tilt := Basis(Vector3.UP, bone * deg_to_rad(turn.y) * s + deg_to_rad(tweak.y) * s + wobble_yaw) * Basis(Vector3.RIGHT, pitch) \
+		* Basis(Vector3.BACK, bank * 0.85 + bone * deg_to_rad(turn.z) * s + deg_to_rad(tweak.z) * s)
+	var deck_roll := (-_lean * 0.26 + _n(12.0, 7.0) * 0.02 * buzz) * (1.0 - _air) * (1.0 - _wall)
 	var center := Vector3(0, Board.DECK_Y, 0)
 	var origin := pivot + tilt * (center - pivot) + Vector3(s * bone * move.x, lift, bone * move.z)
 	var board_tf := Transform3D(tilt, origin) # deck centre in stance space
@@ -223,16 +332,129 @@ func step(delta: float) -> void:
 		var axis := _vec("flip_axis", Vector3.BACK)
 		if axis.length_squared() < 0.01:
 			axis = Vector3.BACK
-		spin = Basis(axis.normalized(), clampf(flip_t, 0.0, 1.0) * TAU)
+		spin = Basis(axis.normalized(), maxf(flip_t, 0.0) * TAU)
 	var shown := Transform3D(board_tf.basis * spin, board_tf.origin) * Transform3D(Basis.IDENTITY, -center)
 
 	_update_bail(state, velocity, delta)
 	if _bail > 0.001:
 		shown = shown.interpolate_with(_board_fly, _bail)
 	board.transform = shown
+	board.set_deck_roll(deck_roll)
+	# feet ride the tilted deck, so the ankles roll with every carve
+	board_tf.basis = board_tf.basis * Basis(Vector3.BACK, deck_roll)
 	board.roll(speed if state != BAIL else 0.0, delta)
 
 	_pose_hero(delta, state, s, board_tf, free, pop, flip_t if flipping else 0.0)
+
+
+static func _smooth_pulse(t: float, peak: float, end: float) -> float:
+	return smoothstep(0.0, peak, t) * (1.0 - smoothstep(peak, end, t))
+
+
+## Layered noise, roughly -1..1.
+func _n(channel: float, rate: float) -> float:
+	return clampf(_noise.get_noise_2d(_time * rate, channel * 17.3) * 1.9, -1.0, 1.0)
+
+
+func _bank_angle() -> float:
+	return _lean * (0.3 + 0.16 * _fast + 0.18 * clampf(-_lean * _side, 0.0, 1.0)) * (1.0 - _air)
+
+
+## Things that happen once: take-offs, bumps, gestures, glances, what the eyes settle on.
+func _events(state: int, speed: float, velocity: Vector3, delta: float) -> void:
+	var grounded := state == GROUND or state == MANUAL
+	var pos := skater.global_position
+	var flipping := _str("flip_kind") != "" and state == AIR
+	if state == AIR:
+		if _air_clock == 0.0:
+			# a fresh way of flying every time
+			_style = (_style + _rng.randi_range(1, STYLES.size() - 1)) % STYLES.size()
+			_jitter = Vector3(_rng.randf_range(-16.0, 16.0), _rng.randf_range(-16.0, 16.0), _rng.randf_range(-0.05, 0.06))
+			_takeoff_y = pos.y
+		_air_clock += delta
+		var nose := -skater.global_basis.z
+		var flat := Vector3(velocity.x, 0.0, velocity.z)
+		var off := 0.0
+		if flat.length() > 2.0:
+			off = rad_to_deg(flat.angle_to(Vector3(nose.x, 0.0, nose.z)))
+			off = minf(off, 180.0 - off)
+		_air_dirty = _str("grab_kind") != "" or flipping or off > 32.0
+		if flipping and not _was_flipping:
+			_late = _air_clock > 0.4
+	else:
+		_air_clock = 0.0
+		_late = false
+	_was_flipping = flipping
+
+	# seams and kerbs: the knees take a knock
+	if grounded and speed > 2.0:
+		_seam_left -= speed * delta
+		if _seam_left <= 0.0:
+			_seam_left = _rng.randf_range(2.5, 6.5)
+			_jolt = 1.0
+			_bob_vel -= 0.22 * clampf(speed / 10.0, 0.3, 1.2)
+	_jolt = maxf(0.0, _jolt - delta * 7.0)
+	_wobble_t += delta
+
+	_cheer_pending = maxf(0.0, _cheer_pending - delta)
+	var cruising := state == GROUND and speed > 2.5 and _num("crouch", 0.0) < 0.15 and _num("attacking_t", 0.0) == 0.0 and _push < 0.3
+	if _gesture != "":
+		_gesture_t += delta
+		if _gesture_t > 1.35 or state == BAIL or state == AIR:
+			_gesture = ""
+	elif _cheer_pending > 0.0 and cruising:
+		var pick := GESTURES[_rng.randi() % GESTURES.size()]
+		play_gesture(pick)
+		_cheer_pending = 0.0
+
+	var heat: float = _game.get("heat") if _game else 0.0
+	_lookback_t = maxf(0.0, _lookback_t - delta)
+	if heat >= 1.0 and cruising and _gesture == "":
+		_lookback_wait -= delta
+		if _lookback_wait <= 0.0:
+			_lookback_t = 1.3
+			_lookback_wait = _rng.randf_range(3.5, 6.0)
+
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan_t = 0.25
+		_find_interest(state, speed, velocity)
+	_aim_w = _ease(_aim_w, 1.0 if _aim_on else 0.0, 6.0, delta)
+
+
+## Start one of the celebration gestures: fist, brush or point.
+func play_gesture(gesture: String) -> void:
+	_gesture = gesture
+	_gesture_t = 0.0
+
+
+## The nearest character ahead, else the rail he is closing on.
+func _find_interest(state: int, speed: float, velocity: Vector3) -> void:
+	_aim_on = false
+	if not is_inside_tree() or state == BAIL or speed < 2.0:
+		return
+	var pos := skater.global_position
+	var ahead := velocity.normalized()
+	_query.transform = Transform3D(Basis.IDENTITY, pos)
+	var best := 1e9
+	for hit: Dictionary in get_world_3d().direct_space_state.intersect_shape(_query, 8):
+		var body := hit.collider as Node3D
+		if body == null:
+			continue
+		var to := body.global_position - pos
+		var d := to.length()
+		if d < best and d > 1.0 and to.dot(ahead) > 0.2 * d:
+			best = d
+			_aim = body.global_position + Vector3.UP * 1.4
+			_aim_on = true
+	if _aim_on or state == GRIND:
+		return
+	var city: Variant = _game.get("city") if _game else null
+	if city is Object and is_instance_valid(city) and (city as Object).has_method("find_rail"):
+		var found: Dictionary = (city as Object).call("find_rail", pos + velocity * 0.6, velocity, 4.0)
+		if not found.is_empty():
+			_aim = found.point
+			_aim_on = (_aim - pos).dot(ahead) > 1.0
 
 
 func _read_weights(state: int, velocity: Vector3, delta: float) -> void:
@@ -261,6 +483,7 @@ func _read_weights(state: int, velocity: Vector3, delta: float) -> void:
 				break
 	var speed := _num("speed", 0.0)
 	var grounded := state == GROUND or state == MANUAL
+	_flow = _ease(_flow, _num("flow", 0.0), 3.0, delta)
 	_fast = _ease(_fast, smoothstep(7.5, 15.0, speed), 3.0, delta)
 	_tuck = _ease(_tuck, _air * (1.0 - smoothstep(2.5, 8.5, absf(velocity.y))), 10.0, delta)
 	_reach = _ease(_reach, smoothstep(3.0, 9.0, -velocity.y) if state == AIR and grab_kind == "" else 0.0, 10.0, delta)
@@ -268,10 +491,21 @@ func _read_weights(state: int, velocity: Vector3, delta: float) -> void:
 	_idle = _ease(_idle, smoothstep(0.5, 1.4, _still), 9.0 if _still == 0.0 else 4.0, delta)
 	_flip_arms = _ease(_flip_arms, 1.0 if _str("flip_kind") != "" and state == AIR else 0.0, 14.0, delta)
 
+	var held := _str("grind_kind")
+	var stalled := held.contains("lip") or held.contains("stall") or held.contains("natas") or held == "rock" or held == "disaster"
+	_lip = _ease(_lip, 1.0 if state == GRIND and stalled else 0.0, 10.0, delta)
+	var quiet := 1.0 - smoothstep(0.2, 0.5, absf(_raw_lean))
+	_speed_tuck = _ease(_speed_tuck, smoothstep(11.6, 12.8, speed) * quiet if state == GROUND and not pushing and _num("crouch", 0.0) < 0.3 else 0.0, 5.0, delta)
 	var pitch := 0.0
 	if state == GRIND:
 		var kind := _str("grind_kind")
-		if kind.contains("nose"):
+		if kind.contains("nose_stall") or kind.contains("nose stall"):
+			pitch = -0.32
+		elif kind.contains("tail_stall") or kind.contains("lip"):
+			pitch = 0.32
+		elif kind == "rock":
+			pitch = 0.16
+		elif kind.contains("nose"):
 			pitch = -0.24
 		elif kind == "5-0":
 			pitch = 0.24
@@ -279,7 +513,8 @@ func _read_weights(state: int, velocity: Vector3, delta: float) -> void:
 			pitch = 0.17
 	_grind_pitch = _ease(_grind_pitch, pitch, 12.0, delta)
 	if state == MANUAL:
-		_manual_dir = -1.0 if (_str("manual_kind") + _str("grind_kind")).contains("nose") else 1.0
+		var nose: bool = (_str("manual_kind") + _str("grind_kind")).contains("nose") or skater.get("nose_manual") == true or _nose_trick
+		_manual_dir = -1.0 if nose else 1.0
 
 	if state == AIR and _prev_state != AIR and velocity.y > 1.5 and _pop_t > 0.4 and not skater.has_signal("ollied"):
 		_pop_t = 0.0
@@ -293,6 +528,18 @@ func _read_weights(state: int, velocity: Vector3, delta: float) -> void:
 	_spin_rate = _ease(_spin_rate, clampf(rate, -720.0, 720.0), 9.0, delta)
 
 
+## Vector3.slerp complains about its own axis when the two are nearly parallel, so rotate by hand.
+static func _turn_toward(from: Vector3, to: Vector3, weight: float) -> Vector3:
+	var a := from.normalized()
+	var b := to.normalized()
+	var axis := a.cross(b)
+	if axis.length_squared() < 0.000001:
+		if a.dot(b) > 0.0:
+			return b
+		axis = a.cross(Vector3.RIGHT if absf(a.x) < 0.9 else Vector3.UP)
+	return a.rotated(axis.normalized(), a.angle_to(b) * weight).normalized()
+
+
 func _align(state: int, velocity: Vector3, delta: float) -> void:
 	var tf := skater.global_transform
 	if skater.is_inside_tree() and skater.is_physics_interpolated_and_enabled():
@@ -301,7 +548,7 @@ func _align(state: int, velocity: Vector3, delta: float) -> void:
 	var snap := _first or pos.distance_squared_to(_last_pos) > 25.0
 	_last_pos = pos
 	var up := _vec("up_normal", Vector3.UP).normalized()
-	_up = up if snap else _up.slerp(up, 1.0 - exp(-(5.0 if state == AIR else 16.0) * delta)).normalized()
+	_up = up if snap else _turn_toward(_up, up, 1.0 - exp(-(5.0 if state == AIR else 16.0) * delta))
 	# The skater's basis is the body orientation (spins included). Until it has ever turned, use heading.
 	if not _basis_live and not tf.basis.get_rotation_quaternion().is_equal_approx(Quaternion()):
 		_basis_live = true
@@ -315,7 +562,7 @@ func _align(state: int, velocity: Vector3, delta: float) -> void:
 		_fwd = fwd.normalized()
 	var basis_now := Basis.looking_at(_fwd, _up)
 	# carve: the whole rig banks toward the turn (positive lean = toward +X)
-	basis_now = basis_now * Basis(Vector3.BACK, -_lean * (0.3 + 0.16 * _fast + 0.18 * clampf(-_lean * _side, 0.0, 1.0)) * (1.0 - _air))
+	basis_now = basis_now * Basis(Vector3.BACK, -_bank_angle())
 	global_transform = Transform3D(basis_now, pos)
 	var local := velocity * Basis.looking_at(_fwd, _up)
 	if Vector2(local.x, local.z).length() > 0.8:
@@ -347,7 +594,7 @@ func _update_bail(state: int, velocity: Vector3, delta: float) -> void:
 		_board_vel = Vector3(_board_vel.x * 0.6, -_board_vel.y * 0.35, _board_vel.z * 0.6)
 		_board_spin *= 0.5
 		var flat := Basis(Vector3.UP, _board_fly.basis.get_euler().y)
-		_board_fly.basis = _board_fly.basis.slerp(flat, 0.5)
+		_board_fly.basis = Basis(_board_fly.basis.get_rotation_quaternion().slerp(flat.get_rotation_quaternion(), 0.5))
 	elif _board_spin.length_squared() > 0.01:
 		_board_fly.basis = (Basis(_board_spin.normalized(), _board_spin.length() * delta) * _board_fly.basis).orthonormalized()
 
@@ -365,6 +612,8 @@ func _arm(left: bool, flex: float, yaw: float, lift: float, bend: float = 0.0) -
 
 
 func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free: float, pop: float, flip_t: float) -> void:
+	var velocity_now := _vec("velocity", Vector3.ZERO)
+	var speed_now := _num("speed", 0.0)
 	var poses := _mirrored if s < 0.0 else _poses
 	var front_left := s > 0.0
 	var front_hand := Humanoid.ARM_L if front_left else Humanoid.ARM_R
@@ -388,12 +637,32 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var depth := 0.13 + 0.37 * _crouch + 0.09 * _fast * (1.0 - _idle) + 0.05 * _air + 0.12 * _tuck - 0.07 * _reach \
 		+ (0.08 - float(_grab_data.get("rise", 0.0))) * _grab + 0.09 * _grind + 0.22 * _skitch + 0.1 * _wall + 0.09 * _push + 0.03 * _manual \
 		+ 0.06 * absf(_lean) - 0.09 * _idle - 0.1 * throw - _bob * (1.0 if _bob < 0.0 else 1.7) \
-		+ 0.08 * sin(clampf(_push_p / 0.66, 0.0, 1.0) * PI) * _push
+		+ 0.24 * sin(clampf(_push_p / 0.85, 0.0, 1.0) * PI) * _push + 0.22 * _speed_tuck + 0.16 * _lip
+	# landing: down fast, back up inside 0.35 s, a small overshoot after
+	var press := _land_amp * (smoothstep(0.0, 0.06, _land_t) * (1.0 - smoothstep(0.1, 0.4, _land_t)))
+	var bounce := _land_amp * _window(_land_t, 0.3, 0.4, 0.42, 0.58)
+	depth += 0.3 * press - 0.07 * bounce
+	# the air posture chosen for this jump, and what kind of jump it turned into
+	var style: Dictionary = STYLES[_style]
+	var styled := _air * (1.0 - _grab) * (1.0 - _flip_arms * 0.6) * (1.0 - clampf(absf(_spin_rate) / 300.0, 0.0, 1.0))
+	var tall := styled * smoothstep(1.5, 2.6, _num("air_height", 0.0))
+	var falling := styled * smoothstep(0.5, 1.5, _takeoff_y - skater.global_position.y)
+	var flat_speed := Vector2(velocity_now.x, velocity_now.z).length()
+	var gap := styled * smoothstep(11.5, 15.0, flat_speed) * smoothstep(0.4, 0.75, _air_clock) * (1.0 - falling)
+	var vert := styled * (1.0 if skater.get("vert") == true else 0.0)
+	var acid := _air if _acid or skater.get("acid_drop") == true else 0.0
+	depth += sin(_air_clock * 7.5 + _jitter.y) * 0.07 * styled
+	depth += (float(style.tuck) + _jitter.z) * styled - 0.1 * tall * (1.0 - _tuck) + 0.1 * vert + 0.14 * acid
+	# micro motion: nothing on a moving board is ever quite still
+	var life := (0.45 + clampf(speed_now / 11.0, 0.0, 1.0)) * (1.0 - _bail) * (1.0 - _grab * 0.7)
+	depth += (_n(1.0, 1.7) * 0.04 + sin(_time * 2.6) * 0.028) * life * (1.0 - _air) * (1.0 - _grind * 0.5) + _jolt * 0.035
+	depth += 0.028 * _flow * (1.0 - _idle)
 	depth = clampf(depth, 0.02, 0.63) * hero.height / 1.8
 	var breathe := sin(_time * 2.3) * 0.006 + sin(_time * 1.7) * 0.01 * _idle
 	var balancing := maxf(_grind, _manual)
 	# weight over the rail: toward the nose on a nosegrind, back over the tail on a 5-0
-	var along := 0.1 * _manual * _manual_dir - 0.13 * _push
+	var drive := smoothstep(0.18, 0.66, _push_p) * (1.0 - smoothstep(0.7, 1.0, _push_p))
+	var along := 0.1 * _manual * _manual_dir + (-0.13 + 0.2 * drive) * _push
 	var across := 0.0
 	if grind_kind.contains("nose"):
 		along -= 0.15
@@ -406,6 +675,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		s * (-0.015 - 0.11 * depth) + _lean * (0.08 + 0.04 * _fast) + _balance * 0.1 * balancing + across * _grind,
 		-depth + breathe,
 		along + sin(_time * 0.62) * 0.08 * _idle)
+	shift += Vector3(_n(2.0, 0.9) * 0.045, 0.0, _n(3.0, 0.7) * 0.055) * life
 
 	# --- upper body
 	hero.clear_target()
@@ -445,9 +715,12 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	# legs reaching, arms floating out to steady the fall
 	_arm(true, 12.0 * _reach, 0, 22.0 * _reach)
 	_arm(false, -12.0 * _reach, 0, 30.0 * _reach)
-	# squash drives the hands down and forward, the rebound flings them up
-	_arm(true, 20.0 * squash, 55.0 * squash, 66.0 * squash + 30.0 * rebound)
-	_arm(false, 20.0 * squash, -55.0 * squash, 66.0 * squash + 30.0 * rebound)
+	# touchdown: hands drop toward the deck, then float back up through the bounce
+	hero.add_rotation(1, Vector3(-34.0 * press, 0, 0))
+	hero.add_rotation(2, Vector3(-16.0 * press, 0, 0))
+	hero.add_rotation(4, Vector3(24.0 * press, 0, 0))
+	_arm(true, 38.0 * press, 34.0 * s * press, -34.0 * press + 36.0 * bounce, -20.0 * press)
+	_arm(false, 30.0 * press, -34.0 * s * press, -34.0 * press + 36.0 * bounce, -20.0 * press)
 	# high speed: front arm spearing ahead, back arm trailing low
 	var tucked := _fast * (1.0 - _air) * (1.0 - _idle) * (1.0 - _push)
 	_arm(front_left, 22.0 * tucked, 24.0 * s * tucked, 6.0 * tucked, 14.0 * tucked)
@@ -475,10 +748,22 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	_arm(not front_left, 24.0 * toeside + 48.0 * heel, -46.0 * toeside, 42.0 * toeside + 34.0 * heel)
 
 	if _push > 0.01:
-		var swing := sin(_push_p * TAU) * 42.0 * _push * s
-		_arm(true, -swing, 0, 0)
-		_arm(false, swing, 0, 0)
-		hero.add_rotation(1, Vector3(-7.0 * sin(clampf(_push_p / 0.66, 0.0, 1.0) * PI) * _push, 0, 0))
+		# the arm opposite the driving leg swings through, big enough to read from behind
+		var swing := sin((_push_p - 0.2) * TAU) * _push
+		_arm(front_left, 70.0 * swing, 26.0 * s * swing, 30.0 * absf(swing), 25.0 * maxf(swing, 0.0))
+		_arm(not front_left, -68.0 * swing, 26.0 * s * swing, 34.0 * maxf(swing, 0.0), 0.0)
+		hero.add_rotation(1, Vector3(-18.0 * sin(clampf(_push_p / 0.7, 0.0, 1.0) * PI) * _push, 0, 0))
+		hero.add_rotation(2, Vector3(0, 12.0 * swing * s, 0))
+
+	var held := (1.0 - _air) * (1.0 - _idle) * (1.0 - _push) * (1.0 - _speed_tuck) * (1.0 - _grab)
+	_arm(front_left, 0.0, 24.0 * s * held, 10.0 * held)
+	_arm(not front_left, 0.0, -24.0 * s * held, 10.0 * held)
+	hero.add_rotation(1, Vector3(-4.0 * _flow * (1.0 - _idle) * (1.0 - _air), 0, 0))
+	_arm(true, 0, 10.0 * s * _flow * held, 6.0 * _flow * held)
+	_arm(false, 0, -10.0 * s * _flow * held, 6.0 * _flow * held)
+	_life(life * (1.0 + 0.12 * _flow), speed_now)
+	_air_styles(style, styled, tall, falling, gap, vert, acid, s, front_left)
+	_tricks_extra(front_left, s, balancing)
 
 	# spins: head first, then shoulders, the trailing arm whipping across the chest
 	var rel := clampf(_spin_rate / 420.0, -1.0, 1.0)
@@ -554,7 +839,22 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 
 	# head: eyes down the line of travel
 	var look := wrapf(travel - rad_to_deg(yaw) - counter, -180.0, 180.0)
-	look = clampf(look - _lean * 16.0, -100.0, 100.0) * (1.0 - _idle)
+	look = clampf(look - _lean * 16.0, -100.0, 100.0)
+	var nod := 0.0
+	if _aim_w > 0.01:
+		var to := hero_tf.affine_inverse() * _stance.to_local(_aim) - hero.bone_position("head")
+		var yaw_to := rad_to_deg(atan2(-to.x, -to.z))
+		if absf(wrapf(yaw_to - counter, -180.0, 180.0)) < 125.0:
+			look = lerpf(look, clampf(wrapf(yaw_to - counter, -180.0, 180.0), -100.0, 100.0), 0.75 * _aim_w)
+			nod = clampf(rad_to_deg(atan2(to.y, Vector2(to.x, to.z).length())), -30.0, 20.0) * _aim_w
+	var back_glance := _window(1.3 - _lookback_t, 0.0, 0.25, 0.95, 1.3) if _lookback_t > 0.0 else 0.0
+	if back_glance > 0.0:
+		var behind := clampf(wrapf(travel + 180.0 - rad_to_deg(yaw) - counter, -180.0, 180.0), -125.0, 125.0)
+		look = lerpf(look, behind, back_glance)
+		hero.add_rotation(2, Vector3(0, behind * 0.34 * back_glance, 0))
+		_arm(front_left, 20.0 * back_glance, 30.0 * s * back_glance, 24.0 * back_glance)
+	look = look * (1.0 - _idle) + _n(4.0, 0.8) * 7.0
+	hero.add_rotation(4, Vector3(nod + _n(5.0, 1.1) * 4.0, 0, 0))
 	hero.add_rotation(2, Vector3(0, look * 0.1, 0))
 	hero.add_rotation(3, Vector3(0, look * 0.34, 0))
 	hero.add_rotation(4, Vector3(-4.0 * _crouch, look * 0.46, 0))
@@ -562,7 +862,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var attack := _num("attacking_t", 0.0)
 	if attack > 0.001 and attack < 0.999:
 		hero.apply_track(Poses.ATTACK, attack)
-	hero.quickness = 3.0 if attack > 0.001 else 1.35
+	hero.quickness = 3.0 if attack > 0.001 else 1.5
 
 	# on a wall the board lies flat against it but the body still fights gravity: tip up about the board
 	if _wall > 0.01:
@@ -580,6 +880,16 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var tilt := board_tf.basis
 	var up := tilt.y
 	var sole_tilt := Basis(tilt.get_rotation_quaternion().slerp(Quaternion(), 0.5 * _grab))
+	var spinning := _num("body_varial_t", 0.0)
+	if spinning > 0.0:
+		_varial = clampf(spinning, 0.0, 1.0) * TAU * (-1.0 if _str("_flip_name").begins_with("backside") else 1.0)
+	else:
+		_varial = lerp_angle(_varial, 0.0, 1.0 - exp(-16.0 * delta))
+		if absf(_varial) < 0.01:
+			_varial = 0.0
+	var varial := _varial + deg_to_rad(_num("body_spin_deg", 0.0))
+	var body_turn := Basis(Vector3.UP, -varial)
+	var varial_lift := absf(sin(varial)) * 0.2
 	for front: bool in [true, false]:
 		var limb := front_leg if front else 1 - front_leg
 		var z := -FOOT_Z if front else FOOT_Z
@@ -598,7 +908,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 			var flick := _window(flip_t, 0.0, 0.16, 0.3, 0.62)
 			var axis := _vec("flip_axis", Vector3.BACK)
 			if front:
-				sole += Vector3(signf(axis.z + 0.01) * 0.2 * s, 0.02, -0.17) * flick * absf(axis.z)
+				sole += Vector3(signf(axis.z + 0.01) * 0.2 * s, 0.02, -0.17) * flick * absf(axis.z) * (1.6 if _late else 1.0)
 			else:
 				sole += Vector3(-0.2 * s, -0.02, 0.12) * flick * absf(axis.y)
 		if not front and _idle > 0.01:
@@ -608,6 +918,10 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 			sole = sole.lerp(rest, step_off) + Vector3.UP * sin(step_off * PI) * 0.09
 		if not front and _push > 0.01:
 			sole = sole.lerp(_push_foot(sole, s), _push)
+		if varial != 0.0:
+			# the body turns over the board: feet come off, swing round and set back down
+			sole = board_tf.origin + body_turn * (sole - board_tf.origin) + Vector3.UP * varial_lift
+			foot_basis = body_turn * foot_basis
 		var ankle_off := Vector3.UP * hero.ankle_height() + Vector3.FORWARD * -0.055
 		var ankle := sole + foot_basis * ankle_off
 		var goal := inv * ankle
@@ -627,6 +941,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		var edge := board_tf * p + tilt * Vector3(signf(p.x) * 0.03, 0.045, 0.0)
 		var out := Vector3(-1.0 if hand == Humanoid.ARM_L else 1.0, 0.2, 0.4)
 		hero.set_ik(hand, inv * edge, out, _grab)
+	_gesture_hands(s)
 	# a heavy landing puts the back hand down to save it
 	var save := smoothstep(10.0, 13.0, _impact) * _window(_land_t, 0.0, 0.1, 0.28, 0.6) if state == GROUND else 0.0
 	if save > 0.01:
@@ -670,19 +985,139 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 				_board_fly = _board_fly.interpolate_with(Transform3D(Basis.IDENTITY, Vector3(0, 0, 0)), 1.0 - exp(-7.0 * delta))
 		hero_tf = hero_tf.interpolate_with(_hero_fly, _bail)
 
+	if varial != 0.0:
+		hero_tf = Transform3D(body_turn, Vector3.ZERO) * hero_tf
 	hero.transform = hero_tf
 	hero.solve(delta)
+
+
+## Shoulders roll, hands flutter, elbows never lock.
+func _life(life: float, speed: float) -> void:
+	var rate := 1.1 + clampf(speed / 8.0, 0.0, 1.4)
+	hero.add_rotation(1, Vector3(_n(6.0, rate) * 7.0, _n(7.0, rate * 0.7) * 11.0, _n(8.0, rate) * 8.0) * life)
+	hero.add_rotation(2, Vector3(_n(9.0, rate * 1.3) * 6.0, _n(10.0, rate) * 12.0, _n(13.0, rate * 0.9) * 8.0) * life)
+	# an easy pumping sway: the arms trade places while the knees give
+	var pump := sin(_time * 2.6 + _n(14.0, 0.3) * 2.0)
+	for i in 2:
+		var c := 20.0 + i * 10.0
+		var opposite := 1.0 if i == 0 else -1.0
+		_arm(i == 0, (_n(c, rate) * 24.0 + pump * 12.0 * opposite) * life, (_n(c + 1.0, rate * 0.8) * 20.0) * life,
+			(_n(c + 2.0, rate * 1.2) * 24.0 + pump * 9.0 * opposite) * life, _n(c + 3.0, rate * 1.5) * 30.0 * life)
+		var hand := 7 if i == 0 else 13
+		hero.add_rotation(hand, Vector3(_n(c + 4.0, 3.4) * 34.0, _n(c + 5.0, 2.6) * 22.0, _n(c + 6.0, 4.1) * 30.0) * life)
+	# the tucked speed stance: chest to knees, one hand forward, the other behind the back
+	if _speed_tuck > 0.01:
+		var w := _speed_tuck
+		var lead := _side > 0.0
+		hero.add_rotation(1, Vector3(-30.0 * w, 0, 0))
+		hero.add_rotation(2, Vector3(-14.0 * w, 0, 0))
+		hero.add_rotation(4, Vector3(34.0 * w, 0, 0))
+		_arm(lead, 70.0 * w, -18.0 * _side * w, -28.0 * w, 26.0 * w)
+		_arm(not lead, -62.0 * w, 20.0 * _side * w, -26.0 * w, 50.0 * w)
+
+
+func _air_styles(style: Dictionary, styled: float, tall: float, falling: float, gap: float, vert: float, acid: float, s: float, front_left: bool) -> void:
+	var w := styled * (1.0 - maxf(tall, maxf(falling, maxf(gap, vert))))
+	if w > 0.01:
+		var front: Vector3 = style.front
+		var back: Vector3 = style.back
+		var bend: Vector2 = style.bend
+		var bloom := smoothstep(0.08, 0.4, _air_clock)
+		var work := sin(_air_clock * 8.5 + _jitter.x) * 30.0
+		var spread := smoothstep(2.0, 8.0, -_vy)
+		w *= lerpf(0.25, 1.0, bloom) * (1.0 - spread * 0.55)
+		_arm(front_left, work * w, 20.0 * s * spread * styled, (work * 0.7) * w + 46.0 * spread * styled)
+		_arm(not front_left, -work * w, -20.0 * s * spread * styled, (-work * 0.7) * w + 46.0 * spread * styled)
+		hero.add_rotation(1, Vector3(sin(_air_clock * 6.0) * 9.0 * w, work * 0.4 * w, 0))
+		hero.add_rotation(2, Vector3(0, work * 0.6 * w, sin(_air_clock * 7.0 + _jitter.y) * 9.0 * w))
+		_arm(front_left, (front.x + _jitter.x) * w, front.y * s * w, (front.z - 30.0 + _jitter.y) * w, bend.x * w)
+		_arm(not front_left, (back.x - _jitter.y) * w, back.y * s * w, (back.z - 30.0 - _jitter.x) * w, bend.y * w)
+		hero.add_rotation(1, Vector3(float(style.lean) * w, float(style.twist) * 0.4 * s * w, 0))
+		hero.add_rotation(2, Vector3(float(style.lean) * 0.4 * w, float(style.twist) * 0.6 * s * w, _jitter.x * 0.5 * w))
+	if tall > 0.01:
+		# big air: stretched out, both arms high and wide
+		var pump := sin(_air_clock * 5.0) * 12.0
+		_arm(front_left, 30.0 * tall, 30.0 * s * tall, (86.0 + pump) * tall)
+		_arm(not front_left, 30.0 * tall, -30.0 * s * tall, (86.0 - pump) * tall)
+		hero.add_rotation(2, Vector3(16.0 * tall, 0, 0))
+	if falling > 0.01:
+		# drops and stair sets: sit back, one arm thrown up behind
+		hero.add_rotation(1, Vector3(20.0 * falling, 0, 0))
+		_arm(front_left, 62.0 * falling, 18.0 * s * falling, -24.0 * falling, 20.0 * falling)
+		_arm(not front_left, -30.0 * falling, -34.0 * s * falling, 98.0 * falling)
+	if gap > 0.01:
+		# long gaps: chest down, both arms swept back
+		hero.add_rotation(1, Vector3(-28.0 * gap, 0, 0))
+		hero.add_rotation(4, Vector3(24.0 * gap, 0, 0))
+		_arm(true, -68.0 * gap, 36.0 * s * gap, 20.0 * gap)
+		_arm(false, -68.0 * gap, -36.0 * s * gap, 20.0 * gap)
+	if vert > 0.01:
+		# vert: compact, one hand reaching down for the coping, the other high
+		hero.add_rotation(1, Vector3(-16.0 * vert, 0, -18.0 * s * vert))
+		_arm(front_left, 20.0 * vert, 30.0 * s * vert, 112.0 * vert)
+		_arm(not front_left, 62.0 * vert, 0.0, -46.0 * vert, -20.0 * vert)
+	if acid > 0.01:
+		# acid drop: stepped off the edge, leaning back, arms up and behind
+		hero.add_rotation(1, Vector3(22.0 * acid, 0, 0))
+		_arm(true, -40.0 * acid, 26.0 * s * acid, 84.0 * acid, 40.0 * acid)
+		_arm(false, -20.0 * acid, -26.0 * s * acid, 108.0 * acid, 30.0 * acid)
+
+
+func _tricks_extra(front_left: bool, s: float, balancing: float) -> void:
+	if _lip > 0.01:
+		# stalled on the coping: weight back over the deck, arms held out to hover
+		hero.add_rotation(1, Vector3(14.0 * _lip, 0, 0))
+		_arm(front_left, 20.0 * _lip, 40.0 * s * _lip, 70.0 * _lip)
+		_arm(not front_left, -46.0 * _lip, -20.0 * s * _lip, 40.0 * _lip, 40.0 * _lip)
+	# near the edge of balance: windmill
+	var mill := smoothstep(0.5, 0.85, absf(_balance)) * balancing
+	# sketchy landings: catch it with the whole upper body
+	var wobble := _window(_wobble_t, 0.0, 0.08, 0.45, 0.8)
+	var flail := maxf(mill, wobble)
+	if flail > 0.01:
+		var p := _time * 13.0
+		_arm(true, 62.0 * cos(p) * flail, 30.0 * s * flail, (54.0 + 58.0 * sin(p)) * flail)
+		_arm(false, 62.0 * cos(p + 2.4) * flail, -30.0 * s * flail, (54.0 + 58.0 * sin(p + 2.4)) * flail)
+		hero.add_rotation(1, Vector3(0, sin(_time * 8.0) * 9.0 * flail, sin(_time * 11.0) * 15.0 * flail))
+		hero.add_rotation(2, Vector3(sin(_time * 9.0) * 8.0 * flail, 0, sin(_time * 11.0 - 0.8) * 12.0 * flail))
+
+
+## Celebrations after banking a big line. The chrome arm is always the left one.
+func _gesture_hands(s: float) -> void:
+	if _gesture == "":
+		return
+	var w := _window(_gesture_t, 0.0, 0.22, 1.05, 1.35)
+	if _gesture == "fist":
+		# out to the camera's side and above the head, pumping, so it is never hidden behind him
+		var shoulder := hero.bone_position("upper_arm.L")
+		var travel := Basis(Vector3.UP, _travel - hero.transform.basis.get_euler().y)
+		var at := shoulder + travel * Vector3(-0.34 * s, 0.34 + 0.14 * sin(_gesture_t * 15.0), -0.05)
+		hero.set_ik(Humanoid.ARM_L, at, Vector3(-1.0, -0.5, 0.2), w)
+		hero.add_rotation(2, Vector3(10.0 * w, 0, 8.0 * w))
+	elif _gesture == "brush":
+		var shoulder := hero.bone_position("upper_arm.L")
+		var stroke := sin(_gesture_t * 16.0)
+		var at := shoulder + Vector3(0.04 + 0.08 * stroke, 0.06 - 0.03 * stroke, -0.12)
+		hero.set_ik(Humanoid.ARM_R, at, Vector3(1.0, 0.5, -0.2), w)
+		hero.add_rotation(4, Vector3(-6.0 * w, 30.0 * w, 0))
+	else:
+		var shoulder := hero.bone_position("upper_arm.R")
+		var travel := Basis(Vector3.UP, _travel - hero.transform.basis.get_euler().y)
+		# up and off to the side: straight ahead would be hidden behind his own back
+		var at := shoulder + travel * Vector3(0.36 * s, 0.42 + 0.06 * sin(_gesture_t * 14.0), -0.3)
+		hero.set_ik(Humanoid.ARM_R, at, Vector3(1.0, -0.6, 0.3), w)
 
 
 ## Back foot during a push: step down beside the toe edge, drive back along the ground, swing up.
 func _push_foot(deck: Vector3, s: float) -> Vector3:
 	var t := _push_p
-	var plant := Vector3(0.25 * s, 0.0, -0.14)
-	var leave := Vector3(0.24 * s, 0.0, 0.5)
+	var plant := Vector3(0.27 * s, 0.0, -0.1)
+	var leave := Vector3(0.32 * s, 0.0, 0.7)
 	if t < 0.2:
 		var k := smoothstep(0.0, 0.2, t)
 		return deck.lerp(plant, k) + Vector3.UP * sin(k * PI) * 0.05
 	if t < 0.66:
-		return plant.lerp(leave, (t - 0.2) / 0.46)
+		var d := (t - 0.2) / 0.46
+		return plant.lerp(leave, d) + Vector3.UP * smoothstep(0.75, 1.0, d) * 0.06
 	var k := smoothstep(0.66, 1.0, t)
-	return leave.lerp(deck, k) + Vector3.UP * sin(k * PI) * 0.16
+	return (leave + Vector3.UP * 0.06).lerp(deck, k) + Vector3.UP * sin(k * PI) * 0.3

@@ -5,6 +5,7 @@ const KINDS: PackedStringArray = ["hero", "thug", "boss", "enforcer", "ped", "pe
 const HEIGHTS: Dictionary = {"hero": 1.80, "thug": 1.85, "boss": 1.95, "enforcer": 1.90, "ped": 1.68, "ped2": 1.76}
 
 var fails := 0
+var ran := 0 ## rider states that completed
 
 
 func check(ok: bool, what: String) -> void:
@@ -21,6 +22,7 @@ func _run() -> void:
 	for kind in KINDS:
 		_test_kind(kind)
 	await _test_rider()
+	check(ran >= 11, "rider states did not all run (%d)" % ran)
 	print("test_humanoid: %s (%d failures)" % ["OK" if fails == 0 else "FAILED", fails])
 	quit(0 if fails == 0 else 1)
 
@@ -90,6 +92,18 @@ func _test_kind(kind: String) -> void:
 			check(h.current_action() == "", "%s: %s never ended" % [kind, action])
 
 	h.revive()
+	h.play_action("not_a_real_action")
+	check(h.current_action() == "", kind + ": unknown action was not ignored")
+	h.play_action("fall")
+	_step(h, 1.5)
+	h.play_action("getup")
+	_step(h, 2.0)
+	check(not h.downed and h.bone_position("head").y > 1.0, "%s: getup did not stand him up (%.2f)" % [kind, h.bone_position("head").y])
+	h.play_action("tumble")
+	_step(h, 3.0)
+	check(h.current_action() == "" and h.bone_position("head").y > 1.0, "%s: tumble did not recover" % kind)
+
+	h.revive()
 	for pose: String in Poses.LIBRARY:
 		h.set_pose(pose, 1.0)
 		_step(h, 0.3)
@@ -111,11 +125,26 @@ func _test_kind(kind: String) -> void:
 func _test_rider() -> void:
 	var mock: Node3D = load("res://tests/shot_rider.gd").MockSkater.new()
 	root.add_child(mock)
+	var script: GDScript = load("res://player/rider_visual.gd")
+	check(script != null and script.can_instantiate(), "rider_visual.gd does not compile")
+	if script == null or not script.can_instantiate():
+		return
 	var rider := RiderVisual.new()
 	root.add_child(rider)
 	rider.setup(mock)
 	var states: Array = [[0, {}], [0, {"crouch": 1.0}], [1, {"flip_t": 0.5, "flip_kind": "kickflip"}], [1, {"grab_kind": "indy"}],
 		[2, {"grind_kind": "boardslide"}], [3, {}], [4, {}], [5, {}], [6, {"bail_t": 0.4}], [0, {"attacking_t": 0.5}], [0, {"switch_stance": true}]]
+	states.append_array([[2, {"grind_kind": "lip stall"}], [3, {"manual_kind": "nose manual"}], [1, {"flip_kind": "kickflip", "flip_t": 1.5}],
+		[1, {"body_spin_deg": 90.0}], [1, {"acid_drop": true}], [0, {"balance": 0.95}]])
+	states.append_array([[2, {"grind_kind": "nose_stall"}], [2, {"grind_kind": "disaster"}], [1, {"body_varial_t": 0.5}],
+		[1, {"grab_kind": "indy_tweak"}], [0, {"flow": 3}]])
+	# nearly parallel up vectors once spammed "axis must be normalized"
+	for tilt: float in [0.0, 0.00001, 0.0004, 3.14159]:
+		var a := Vector3.UP
+		var b := Vector3(sin(tilt), cos(tilt), 0.0)
+		check(RiderVisual._turn_toward(a, b, 0.5).is_normalized(), "turn_toward %f" % tilt)
+	rider.set_glow(Color("ff2e88"))
+	rider.play_gesture("brush")
 	for s: Array in states:
 		mock.reset()
 		mock.rotation.y = PI * 0.5 if (s[1] as Dictionary).get("grind_kind", "") == "boardslide" else 0.0
@@ -124,6 +153,7 @@ func _test_rider() -> void:
 			mock.set(key, s[1][key])
 		for n in 40:
 			rider.step(1.0 / 60.0)
+		ran += 1
 		check(rider.hero.skeleton != null and rider.hero.bone_position("head").is_finite() and rider.board.global_position.is_finite(), "rider state %s" % [s])
 		if s[0] == 0 and not (s[1] as Dictionary).has("attacking_t"):
 			for side: String in ["L", "R"]:

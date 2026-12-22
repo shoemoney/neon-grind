@@ -46,7 +46,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_combo, t_overclock, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_combo, t_overclock, t_fuzz]:
 		var before := fails
 		rig.set_process(false)
 		await test.call()
@@ -346,6 +346,250 @@ func t_framing() -> void:
 	check(smallest >= 0.28, "rider never under 28%% of screen height (%.1f%%)" % (smallest * 100.0))
 
 
+func line() -> String:
+	return tricks().call("line")
+
+
+func airborne(height := 12.0) -> void:
+	reset(Vector3(0, 0, 60))
+	s.call("launch", Vector3(0, height, -4))
+	run(0.2)
+
+
+func land() -> void:
+	until(func() -> bool: return st() == GROUND or st() == BAIL, 3.0)
+
+
+func t_scoring() -> void:
+	var t := tricks()
+	t.call("lose")
+	for n in ["Kickflip", "50-50", "50-50", "50-50", "50-50", "50-50"]:
+		t.call("add", n, 1000)
+	var entries: Array = t.get("entries")
+	var decays: Array = entries.map(func(e: Dictionary) -> int: return roundi(float(e.decay) * 100.0))
+	check(decays == [100, 100, 60, 35, 15, 15], "decay 100/60/35/15: %s" % str(decays))
+	check(int(t.call("multiplier")) == 3, "a repeat stops multiplying after its 2nd use (x%d)" % int(t.call("multiplier")))
+	check(entries[0].has_all(["name", "points", "decay", "special"]), "entry fields")
+	t.call("lose")
+	# the same rail again within 4 s is one trick carried on
+	reset(Vector3(0.0, 0, -6))
+	s.call("launch", Vector3(0, 3, -9))
+	until(func() -> bool: return st() == GRIND, 1.0, {"grind": 1.0})
+	ollie(0.1)
+	var t2 := until(func() -> bool: return st() == GRIND, 1.5, {"grind": 1.0})
+	check(t2 >= 0.0 and line() == "50-50", "back on the same rail continues: %s" % line())
+
+
+func t_flip_tricks() -> void:
+	airborne()
+	run(DT * 3, {"flip": 1.0})
+	run(0.05)
+	run(DT * 3, {"flip": 1.0})
+	land()
+	check(line() == "Double Kickflip" and st() == GROUND, "double flip: %s" % line())
+	airborne()
+	run(0.55)
+	run(DT * 3, {"flip": 1.0, "left": 1.0})
+	land()
+	check(line() == "Late Heelflip" and st() == GROUND, "late flip: %s %s" % [line(), s.get("bail_reason")])
+	airborne()
+	run(0.2, {"grab": 1.0})
+	run(DT * 3, {"grab": 1.0, "flip": 1.0})
+	check(String(s.get("grab_kind")).ends_with("_tweak"), "tweak pose kind: %s" % s.get("grab_kind"))
+	run(0.2, {"grab": 1.0})
+	run(0.2)
+	land()
+	check(line() == "Tweaked Melon" and st() == GROUND, "grab tweak: %s" % line())
+	airborne()
+	run(DT * 3, {"boost": 1.0, "flip": 1.0, "right": 1.0})
+	check(float(s.get("body_varial_t")) > 0.0, "varial runs")
+	land()
+	check(line() == "Backside Body Varial", "body varial: %s" % line())
+
+
+func t_manuals() -> void:
+	reset(Vector3(0, 0, 60))
+	run(1.2, {"fwd": 1.0})
+	run(0.4, {"fwd": 1.0, "manual": 1.0})
+	check(line() == "Manual" and s.get("manual_kind") == "manual", "manual: %s" % line())
+	reset(Vector3(0, 0, 60))
+	run(1.2, {"fwd": 1.0})
+	run(0.05)
+	run(0.3, {"fwd": 1.0, "manual": 1.0})
+	check(line() == "Nose Manual" and s.get("manual_kind") == "nose", "tap fwd for a nose manual: %s" % line())
+
+
+func t_lip() -> void:
+	for pick: Array in [["", "Axle Stall"], ["back", "Tail Stall"], ["left", "Rock to Fakie"], ["right", "Disaster"]]:
+		reset(Vector3(Fixture.QP_X, 0, -8))
+		until(func() -> bool: return pos().y > 1.0, 4.0, {"fwd": 1.0})
+		until(func() -> bool: return pos().y > 2.7, 2.0, {"fwd": 1.0, "grind": 1.0})
+		var v := {"grind": 1.0, "fwd": 1.0}
+		if pick[0] != "":
+			v[pick[0]] = 1.0
+			v.erase("fwd")
+		var on := until(func() -> bool: return st() == GRIND, 2.0, v)
+		check(on >= 0.0 and line() == pick[1], "lip trick %s: %s (state %d %s)" % [pick[1], line(), st(), str(pos())])
+		run(0.5, {"grind": 1.0})
+		check(st() == GRIND and pos().y > 2.9 and spd() < 0.1, "holds on the coping")
+		run(DT * 3)
+		land()
+		run(0.8)
+		check(st() == GROUND and pos().y < 0.2, "%s drops back in (%s %s)" % [pick[1], str(pos()), s.get("bail_reason")])
+
+
+func t_spine_acid() -> void:
+	# spine: two transitions back to back at x = 55
+	var spine := Node3D.new()
+	var tris := PackedVector3Array()
+	for side: float in [1.0, -1.0]:
+		for i in 16:
+			var a := acos(1.0 - 1.3 / 1.5) * i / 16.0
+			var b := acos(1.0 - 1.3 / 1.5) * (i + 1) / 16.0
+			var run_a := 1.5 * sin(a)
+			var run_b := 1.5 * sin(b)
+			var top := 1.5 * sin(acos(1.0 - 1.3 / 1.5))
+			var za := 30.0 + side * (top - run_a)
+			var zb := 30.0 + side * (top - run_b)
+			var ya := 1.5 - 1.5 * cos(a)
+			var yb := 1.5 - 1.5 * cos(b)
+			var quad := PackedVector3Array([Vector3(52, ya, za), Vector3(52, yb, zb), Vector3(58, yb, zb), Vector3(52, ya, za), Vector3(58, yb, zb), Vector3(58, ya, za)])
+			if side < 0.0:
+				quad.reverse() # mirrored side: keep the faces pointing up
+			tris.append_array(quad)
+	Fixture._mesh(spine, tris)
+	root.add_child(spine)
+	await physics_frame
+	await physics_frame
+	reset(Vector3(55, 0, 42))
+	until(func() -> bool: return pos().y > 0.5, 4.0, {"fwd": 1.0})
+	run(DT * 2)
+	until(func() -> bool: return st() == AIR, 2.0, {"fwd": 1.0})
+	land()
+	check(line().contains("Spine Transfer") and st() == GROUND, "spine transfer: %s state %d %s %s" % [line(), st(), s.get("bail_reason"), str(pos())])
+	run(1.0)
+	check(pos().z < 30.0, "comes down the far side (%s)" % str(pos()))
+	# acid drop: ollie off a ledge into the same transition
+	var ledge := Node3D.new()
+	Fixture._box(ledge, Vector3(55, 1.0, 33), Vector3(6, 2, 3))
+	root.add_child(ledge)
+	await physics_frame
+	await physics_frame
+	reset(Vector3(55, 2.0, 32.4), Vector3.FORWARD)
+	s.set("velocity", Vector3(0, 0, -3.2))
+	run(0.2, {"ollie": 1.0})
+	run(DT)
+	land()
+	check(line().contains("Acid Drop") and st() == GROUND, "acid drop: %s state %d %s %s" % [line(), st(), s.get("bail_reason"), str(pos())])
+	spine.free()
+	ledge.free()
+
+
+func t_rail_tricks() -> void:
+	reset(Vector3(0.0, 0, -6))
+	s.call("launch", Vector3(0, 3, -9))
+	until(func() -> bool: return st() == GRIND, 1.0, {"grind": 1.0})
+	run(0.1, {"right": 1.0, "ollie": 1.0})
+	run(DT, {"right": 1.0})
+	var on := until(func() -> bool: return st() == GRIND, 2.0, {"right": 1.0})
+	check(on >= 0.0 and absf((s.get("rail").call("sample", 0.0) as Vector3).x - 2.6) < 0.1, "rail switch lands the parallel rail (%s)" % str(pos()))
+	check(line().contains("Rail Switch"), "rail switch named: %s" % line())
+	var post: RefCounted = Fixture.RailScript.new(PackedVector3Array([Vector3(0, 0.9, 70), Vector3(0, 0.9, 70.05)]), "post")
+	city.rails.append(post)
+	reset(Vector3(0, 0, 71.5))
+	s.call("launch", Vector3(0, 3, -3))
+	var spun := until(func() -> bool: return st() == GRIND, 1.5, {"grind": 1.0})
+	var h: Vector3 = s.get("heading")
+	run(0.2)
+	check(spun >= 0.0 and line() == "Natas Spin" and h.angle_to(s.get("heading")) > 0.8, "natas spin on a post: %s" % line())
+	ollie(0.1)
+	check(st() == AIR, "pops off the post")
+	# Grind held all the way through the spin and the hop off: one catch, then the ground.
+	reset(Vector3(0, 0, 71.5))
+	s.call("launch", Vector3(0, 3, -3))
+	until(func() -> bool: return st() == GRIND, 1.5, {"grind": 1.0})
+	var left := until(func() -> bool: return st() != GRIND, 4.0, {"grind": 1.0})
+	check(left >= 0.0 and st() == AIR, "the spin times out into a hop")
+	# drop it back down over the same post
+	s.global_position = Vector3(0, 1.4, 70)
+	s.set("velocity", Vector3(0, -0.5, -0.5))
+	var again := until(func() -> bool: return st() != AIR, 2.0, {"grind": 1.0})
+	check(again >= 0.0 and st() != GRIND, "no re-catch before landing (state %d)" % st())
+	until(func() -> bool: return st() == GROUND, 3.0)
+	reset(Vector3(0, 0, 71.5))
+	s.call("launch", Vector3(0, 3, -3))
+	check(until(func() -> bool: return st() == GRIND, 1.5, {"grind": 1.0}) >= 0.0, "catches it again after touching down")
+	ollie(0.1)
+	city.rails.erase(post)
+
+
+## A lamp post is slipped around; a wall is not.
+func t_posts() -> void:
+	var n := Node3D.new()
+	Fixture._box(n, Vector3(0.05, 1.2, 70), Vector3(0.3, 2.4, 0.3))
+	root.add_child(n)
+	await physics_frame
+	await physics_frame
+	reset(Vector3(0, 0, 76))
+	s.set("velocity", Vector3(0, 0, -9))
+	run(1.0, {"fwd": 1.0})
+	check(st() == GROUND and pos().z < 69.6 and spd() > 6.0, "round the post (%s %.1f)" % [str(pos()), spd()])
+	n.free()
+
+
+func t_flow() -> void:
+	reset(Vector3(0, 0, 90))
+	check(int(s.get("flow")) == 0, "starts cold")
+	for i in 3:
+		s.call("launch", Vector3(0, 6, -6))
+		run(0.1)
+		run(DT * 3, {"flip": 1.0})
+		land()
+	check(int(s.get("flow")) == 1, "three clean tricks make Flow 1 (%d)" % int(s.get("flow")))
+	run(4.0, {"fwd": 1.0})
+	check(spd() > 9.3 and spd() < 9.6, "5%% faster (%.2f)" % spd())
+	s.call("force_bail", "test")
+	check(int(s.get("flow")) == 0, "bail loses Flow")
+
+
+func t_camera() -> void:
+	var crowd_script := GDScript.new()
+	crowd_script.source_code = "extends Node3D\nvar actors: Array = []\n"
+	crowd_script.reload()
+	var foe_script := GDScript.new()
+	foe_script.source_code = "extends Node3D\nvar kind := \"thug\"\nvar hp := 40.0\n"
+	foe_script.reload()
+	var crowd: Node3D = crowd_script.new()
+	crowd.add_to_group("crowd")
+	root.add_child(crowd)
+	reset(Vector3(0, 0, 90))
+	rig.call("setup", s)
+	var cam: Camera3D = rig.get("camera")
+	var settle := func() -> Vector3:
+		s.reset_physics_interpolation()
+		for i in 240:
+			await physics_frame
+			rig.call("_process", DT)
+		return cam.global_position - pos()
+	var calm: Vector3 = await settle.call()
+	var foe: Node3D = foe_script.new()
+	crowd.add_child(foe)
+	foe.global_position = pos() + Vector3(3, 0, -3)
+	crowd.set("actors", [foe])
+	var fight: Vector3 = await settle.call()
+	check(absf((fight.z - calm.z) - 0.8) < 0.1 and absf((fight.y - calm.y) - 0.3) < 0.1, "fight pulls back 0.8 and up 0.3 (%.2f %.2f)" % [fight.z - calm.z, fight.y - calm.y])
+	check(absf(fight.x - calm.x) < 0.05, "without spinning")
+	crowd.free()
+	reset(Vector3(0, 0, 90))
+	check(rig.call("action_shot", s) == false, "no side angle when the landing is not ahead in time")
+	s.call("launch", Vector3(0, 9, -5))
+	check(rig.call("action_shot", s) == true, "side angle over a safe flat landing")
+	check(float(rig.get("_action_t")) <= 0.9, "no longer than 0.9 s")
+	land()
+	rig.call("_process", DT)
+	check(float(rig.get("_action_t")) == 0.0, "ends on touchdown")
+
+
 func t_combo() -> void:
 	var t := tricks()
 	t.call("lose")
@@ -355,14 +599,14 @@ func t_combo() -> void:
 	t.call("add", "Kickflip", 300)
 	t.call("add", "Kickflip", 300)
 	t.call("add", "50-50", 220)
-	check(int(t.call("base_points")) == 300 + 225 + 220, "repeat decays to 75%% (%d)" % int(t.call("base_points")))
+	check(int(t.call("base_points")) == 300 + 180 + 220, "repeat decays to 60%% (%d)" % int(t.call("base_points")))
 	check(int(t.call("multiplier")) == 3, "multiplier = tricks")
 	t.call("spin", 360, 0)
 	check(int(t.call("multiplier")) == 5 and (t.call("line") as String) == "360 Kickflip + Kickflip + 50-50", "spin prefix: %s" % t.call("line"))
 	t.call("tick", 0.5, false)
 	check(t.call("active") == true, "grace holds")
 	t.call("tick", 0.3, false)
-	check(t.call("active") == false and int(g.get("money")) == 745 * 5 / 100, "banks total, money %d" % int(g.get("money")))
+	check(t.call("active") == false and int(g.get("money")) == 700 * 5 / 100, "banks total, money %d" % int(g.get("money")))
 	t.call("add", "Kickflip", 300)
 	t.call("lose")
 	check(not t.call("active"), "bail loses combo")

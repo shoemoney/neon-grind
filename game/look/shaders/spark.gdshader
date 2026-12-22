@@ -28,7 +28,7 @@ void process() {
 	VELOCITY.y -= 14.0 * DELTA;
 	VELOCITY *= 1.0 - 1.1 * DELTA;
 	if (TRANSFORM[3].y < floor_y && VELOCITY.y < 0.0) {
-		VELOCITY.y *= -0.45;
+		VELOCITY.y *= -0.6;
 		VELOCITY.xz *= 0.7;
 		TRANSFORM[3].y = floor_y;
 	}

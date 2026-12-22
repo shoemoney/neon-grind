@@ -10,6 +10,7 @@ const PedT := preload("ped.gd")
 const GangsterT := preload("gangster.gd")
 const DroneT := preload("drone.gd")
 const BossT := preload("boss.gd")
+const Fx := preload("fx.gd")
 const THINK_SLICES := 12 ## every actor thinks 10 times a second
 const MAX_ATTACKERS := 2
 
@@ -18,7 +19,11 @@ var music_lock := false
 var auto_populate := true
 var ambient_gangs := true
 var ped_count := 26
+var auto_variants := true ## give unnamed thugs a mix of roles
 var _cursor := 0
+var _spawned: Dictionary = {}
+var _strike := 0
+var _strike_t := 0
 var _tokens: Array = []
 var _bumps := 0
 var _bump_t := 0.0
@@ -50,6 +55,7 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 			a.set("shield", opts.get("shield", false))
 			if opts.has("gunner"):
 				a.set("gunner", opts.gunner)
+			_assign(a, kind, opts)
 	a.kind = kind
 	a.tag = opts.get("tag", "")
 	if kind == "enforcer":
@@ -64,6 +70,78 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 	return a
 
 
+const MIX: PackedStringArray = ["", "pistol", "rider", "", "brute", ""]
+const IDLES: PackedStringArray = ["talk", "talk", "spray", "lean", "taunt", "lean"]
+
+
+## Variant, flank and pre-fight activity, cycled per tag so every crew is mixed.
+func _assign(a: Actor, kind: String, opts: Dictionary) -> void:
+	var tag: String = opts.get("tag", "")
+	var n: int = _spawned.get(tag, 0) if count(tag) > 0 else 0
+	_spawned[tag] = n + 1
+	a.set("role", [0, -1, 1][n % 3])
+	a.set("activity", opts.get("activity", IDLES[n % IDLES.size()]))
+	if kind != "thug":
+		return
+	var variant: String = opts.get("variant", MIX[n % MIX.size()] if auto_variants and not opts.has("gunner") else "")
+	if opts.get("gunner", false) and variant == "":
+		variant = "pistol"
+	a.set("variant", variant)
+	if variant == "brute":
+		a.hp = 80.0
+	elif variant == "rider":
+		a.hp = 30.0
+
+
+## Wake the rest of a crew, each a beat apart.
+func alert_crew(who: Actor) -> void:
+	var delay := 0.1
+	for a: Actor in actors:
+		if a != who and a.alive and a is GangsterT and a.tag == who.tag and a.global_position.distance_to(who.global_position) < 24.0:
+			var mate := a as GangsterT
+			if mate.mode == 0 and mate.alert_in < 0.0:
+				mate.alert_in = delay
+				delay += 0.12
+
+
+func nearest_mate(who: Actor) -> Node3D:
+	var best: Node3D = null
+	var bd := 36.0
+	for a: Actor in actors:
+		if a != who and a.alive and a.kind == who.kind:
+			var d := a.global_position.distance_squared_to(who.global_position)
+			if d < bd:
+				bd = d
+				best = a
+	return best
+
+
+## A flying body takes down whoever it meets: bowling-pin chains.
+func bowl(flyer: Actor, vel: Vector3) -> void:
+	for a: Actor in actors.duplicate():
+		if a.alive and a is GangsterT and a != flyer:
+			var d := a.global_position - flyer.global_position
+			if d.x * d.x + d.z * d.z < 1.7 and absf(d.y) < 1.8:
+				var push := Vector3(vel.x, 0, vel.z) * 0.85 + Vector3.UP * 4.0
+				a.take_hit(100.0, push, "pin")
+
+
+## Count takedowns from one launch (the bashed and everyone they bowl over); three is a strike.
+func _count_strike(source: String) -> void:
+	if source != "bash" and source != "pin":
+		return
+	var now := Time.get_ticks_msec()
+	# a fresh swing starts over, but one swing that catches two bodies counts both
+	if now - _strike_t > (2000 if source == "pin" else 120):
+		_strike = 0
+	_strike_t = now
+	_strike += 1
+	if _strike == 3:
+		U.trick("Strike x3", 1500)
+		G.toast.emit("STRIKE x3", "good")
+		U.sfx("combo_big")
+
+
 func spawn_wave(kind: String, count_: int, center: Vector3, radius: float, tag: String) -> Array:
 	var out: Array = []
 	var a0 := randf() * TAU
@@ -72,7 +150,7 @@ func spawn_wave(kind: String, count_: int, center: Vector3, radius: float, tag: 
 		var p := center + Vector3(cos(a), 0, sin(a)) * radius * randf_range(0.7, 1.0)
 		p.y = center.y + 0.1
 		out.append(spawn(kind, p, {"tag": tag}))
-		U.burst(p, "spray")
+		Fx.pop(p + Vector3.UP, U.MAGENTA, 1.5)
 	return out
 
 
@@ -143,6 +221,19 @@ func notify_down(a: Actor, source: String) -> void:
 	var combat := get_tree().get_first_node_in_group("combat")
 	if combat:
 		combat.call("on_actor_down", a, source)
+	if a is GangsterT:
+		_count_strike(source)
+		if combat and source != "despawn" and _crew_left(a) == 0:
+			combat.call("finisher", a)
+
+
+## Hostile gangsters still standing around the one that just fell.
+func _crew_left(fallen: Actor) -> int:
+	var n := 0
+	for a: Actor in actors:
+		if a.alive and a is GangsterT and a.global_position.distance_to(fallen.global_position) < 25.0:
+			n += 1
+	return n
 
 
 ## Quiet removal of a unit left far behind.

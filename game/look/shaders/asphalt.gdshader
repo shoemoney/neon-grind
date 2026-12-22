@@ -1,6 +1,7 @@
 shader_type spatial;
 render_mode blend_mix, cull_back, diffuse_burley, specular_schlick_ggx;
 #include "common.gdshaderinc"
+#include "detail.gdshaderinc"
 uniform sampler2D agg_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float puddle_amount = 0.8;
 uniform float rain = 1.0;
@@ -45,10 +46,17 @@ void fragment() {
 	col *= 1.0 - crack * 0.7;
 	col = mix(col, vec3(0.008), seam);
 	col = mix(col, col * 0.7, damp);
+	Dirt dirt = street_dirt(uv);
+	float near = 1.0 - smoothstep(5.0, 16.0, dist);
+	col *= 1.0 - dirt.marks * 0.62;
+	col = mix(col, vec3(0.012, 0.011, 0.012), dirt.gum * 0.85);
+	col = mix(col, vec3(0.3, 0.29, 0.26), dirt.fleck * 0.45 * (1.0 - puddle));
+	col *= 1.0 - dirt.crack * 0.75;
 
 	float fade = 1.0 - smoothstep(14.0, 55.0, dist);
 	vec2 nx = (agg.rg * 2.0 - 1.0) * 0.55 * fade;
 	nx *= (1.0 - puddle) * (1.0 - seam * 0.8);
+	nx += (texture(agg_tex, uv * 2.3).rg - 0.5) * 0.7 * near * (1.0 - puddle) * (1.0 - dirt.gum);
 	if (rain > 0.0 && dist < 34.0 && damp > 0.0) {
 		float k = (1.0 - smoothstep(16.0, 34.0, dist)) * rain;
 		vec2 r = ripple(uv * 5.3, TIME, 0.0) + ripple(uv * 4.4 + 0.5, TIME * 1.13, 19.0) + ripple(uv * 3.7 + 0.25, TIME * 0.87, 41.0);
@@ -64,6 +72,7 @@ void fragment() {
 	EMISSION = (col * 0.7 + 0.004) * city_spill(wpos) * flatness * (1.0 - puddle * 0.7);
 	float rough = mix(0.45 - agg.b * 0.2, 0.15 + agg.b * 0.13, damp);
 	rough = mix(rough, 0.17, seam * 0.7);
+	rough = mix(rough, 0.16, max(dirt.gum, dirt.marks * 0.6));
 	ROUGHNESS = mix(rough, 0.025, puddle);
 	SPECULAR = mix(0.4, 0.6, damp);
 	METALLIC = max(puddle * 0.92, damp * 0.45);

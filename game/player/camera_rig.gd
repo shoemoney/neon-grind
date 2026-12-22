@@ -11,8 +11,17 @@ const LOOK_HEIGHT := 1.8 ## above the head, so the rider sits in the lower-middl
 const HERO_HEIGHT := 1.75
 const MIN_HERO := 0.29 ## smallest share of screen height the rider may take on the ground
 const GRIND_SIDE := 0.5 ## radians the camera swings to the side on a rail
-const FOV := 72.0
+const FOV := 68.0 ## standing still
+const FOV_CRUISE := 79.0 ## at 9 m/s
 const FOV_FAST := 92.0
+const FOV_PER_FLOW := 1.5
+const FIGHT_RANGE := 9.0
+const FIGHT_BACK := 0.8
+const FIGHT_UP := 0.3
+const ACTION_TIME := 0.9
+const ACTION_YAW := 0.9
+const WIDE_BACK := 4.0
+const HOSTILE: PackedStringArray = ["thug", "enforcer", "boss", "drone"]
 const POS_TIME := 0.07
 const HEIGHT_TIME := 0.16
 const YAW_TIME := 0.22
@@ -47,6 +56,16 @@ var _was_grind := false
 var _dip := 0.0
 var _dip_vel := 0.0
 var _vert_point := Vector3.ZERO
+var _fight := 0.0
+var _fight_near := false
+var _cover := 0.0
+var _cover_goal := 0.0
+var _scan_t := 0.0
+var _crowd: Node
+var _action_t := 0.0 ## counts down through a big-air side angle
+var _action_sign := 1.0
+var _wide := 0.0
+var _probe := PhysicsRayQueryParameters3D.new()
 var _time := 0.0
 var _noise := FastNoiseLite.new()
 var _sweep := PhysicsShapeQueryParameters3D.new()
@@ -84,7 +103,80 @@ func setup(skater: Node3D) -> void:
 		skater.connect("teleported", snap)
 	if skater.has_signal("landed") and not skater.is_connected("landed", _on_landed):
 		skater.connect("landed", _on_landed)
+	if skater.has_signal("trick_started") and not skater.is_connected("trick_started", _on_trick):
+		skater.connect("trick_started", _on_trick)
 	snap()
+
+
+## Specials, and any air trick on a fat combo, get a short side angle.
+func _on_trick(trick_name: String) -> void:
+	var player: Node3D = target if target else G.player
+	if player == null or int(player.get("state")) != 1 or player.get("vert") or _action_t > 0.0:
+		return
+	var tricks: Object = player.get("tricks")
+	var big := trick_name == "Diamond Drop" or (tricks != null and int(tricks.call("total")) >= 10000)
+	var vel: Vector3 = player.get("velocity")
+	if big or (float(player.get("air_height")) > 2.5 and vel.y > 0.0):
+		action_shot(player)
+
+
+## A side angle of at most ACTION_TIME, only when the landing is flat and far enough off.
+func action_shot(player: Node3D) -> bool:
+	if not _safe_landing(player.global_position, player.get("velocity")):
+		return false
+	_action_t = ACTION_TIME
+	var right := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+	var head := player.global_position + Vector3.UP
+	_action_sign = 1.0 if _clearance(head, right * 3.0) >= _clearance(head, -right * 3.0) else -1.0
+	return true
+
+
+## Follow the arc: true when it comes down on flat ground no sooner than the shot ends.
+func _safe_landing(from: Vector3, vel: Vector3) -> bool:
+	var world := get_world_3d()
+	if world == null:
+		return false
+	var p := from + Vector3.UP * 0.2
+	var v := vel
+	_probe.collision_mask = 1
+	for i in 25:
+		var next := p + v * 0.1 + Vector3.DOWN * 0.1
+		v.y -= 1.9
+		_probe.from = p
+		_probe.to = next
+		var hit := world.direct_space_state.intersect_ray(_probe)
+		if not hit.is_empty():
+			return (hit.normal as Vector3).y > 0.9 and i >= 6
+		p = next
+	return false
+
+
+## Ten times a second: is anyone close enough to fight, and is one standing in front of the hero?
+func _scan_fight(hero: Vector3) -> void:
+	_fight_near = false
+	_cover_goal = 0.0
+	if _crowd == null or not is_instance_valid(_crowd):
+		_crowd = get_tree().get_first_node_in_group("crowd")
+		if _crowd == null:
+			return
+	var actors: Array = _crowd.get("actors")
+	var eye := camera.global_position
+	var to_hero := hero + Vector3.UP - eye
+	var depth := to_hero.length()
+	for actor: Variant in actors:
+		if not is_instance_valid(actor):
+			continue
+		var a := actor as Node3D
+		if a == null or not HOSTILE.has(String(a.get("kind"))) or float(a.get("hp")) <= 0.0:
+			continue
+		var at := a.global_position
+		if at.distance_squared_to(hero) > FIGHT_RANGE * FIGHT_RANGE:
+			continue
+		_fight_near = true
+		var rel := at + Vector3.UP - eye
+		var along := rel.dot(to_hero) / maxf(depth, 0.01)
+		if along > 0.3 and along < depth - 0.4 and (rel - to_hero * (along / depth)).length() < 0.9:
+			_cover_goal = 1.0
 
 
 ## A small knee-bend on touchdown, sized by the impact.
@@ -189,6 +281,10 @@ func _chase(player: Node3D, dt: float) -> void:
 		_side = 0.0
 		_dip = 0.0
 		_dip_vel = 0.0
+		_action_t = 0.0
+		_wide = 0.0
+		_fight = 0.0
+		_cover = 0.0
 
 	# Lead by the spring's own lag so speed never pushes the rider away from the lens.
 	var lead := pos + flat * POS_TIME
@@ -225,19 +321,37 @@ func _chase(player: Node3D, dt: float) -> void:
 	if grind and not _was_grind:
 		var right_now := Vector3(cos(_yaw), 0.0, -sin(_yaw))
 		var back_now := Vector3(sin(_yaw), 0.0, cos(_yaw))
-		var a := _clearance(head, (back_now * DIST + right_now * 2.0))
-		var b := _clearance(head, (back_now * DIST - right_now * 2.0))
-		_side_sign = 1.0 if a >= b else -1.0
+		# The chest (and face) is turned right for a regular stance, left when switch.
+		var face := -1.0 if player.get("switch_stance") else 1.0
+		var a := _clearance(head, (back_now * DIST + right_now * 2.0 * face))
+		var b := _clearance(head, (back_now * DIST - right_now * 2.0 * face))
+		_side_sign = face if a > 0.85 or a >= b else -face
 	_was_grind = grind
 	_side = lerpf(_side, GRIND_SIDE * _side_sign if grind else 0.0, 1.0 - exp(-3.5 * dt))
 
-	var yaw := _yaw + _orbit_yaw + _side
+	_scan_t -= dt
+	if _scan_t <= 0.0:
+		_scan_t = 0.1
+		_scan_fight(pos)
+	_fight = lerpf(_fight, 1.0 if _fight_near else 0.0, 1.0 - exp(-2.5 * dt))
+	_cover = lerpf(_cover, _cover_goal, 1.0 - exp(-4.0 * dt))
+	_wide = lerpf(_wide, 1.0 if player.get("wide_shot") else 0.0, 1.0 - exp(-3.5 * dt))
+	# Big-air side angle: eases out and back, no cut, and drops at once if the rider lands.
+	var action := 0.0
+	if _action_t > 0.0:
+		_action_t = _action_t - dt if air else 0.0
+		action = sin(PI * clampf(1.0 - _action_t / ACTION_TIME, 0.0, 1.0))
+	var swing := _side + action * ACTION_YAW * _action_sign + _wide * 0.85
+
+	var yaw := _yaw + _orbit_yaw + swing
 	var back := Vector3(sin(yaw), 0.0, cos(yaw))
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var lean: float = player.get("lean") if "lean" in player else 0.0
 	_lead = lerpf(_lead, lean * 0.45, 1.0 - exp(-3.0 * dt))
 
-	var fov := lerpf(FOV, FOV_FAST, clampf((spd - 7.0) / 9.0, 0.0, 1.0))
+	var fov := lerpf(FOV, FOV_CRUISE, clampf(spd / 9.0, 0.0, 1.0)) if spd < 9.0 else lerpf(FOV_CRUISE, FOV_FAST, clampf((spd - 9.0) / 7.0, 0.0, 1.0))
+	var level: int = player.get("flow") if "flow" in player else 0
+	fov += FOV_PER_FLOW * level
 	if player.get("boosting"):
 		fov += 4.0
 	camera.fov = clampf(lerpf(camera.fov, fov + Juice.fov_kick, 1.0 - exp(-7.0 * dt)), 40.0, 110.0)
@@ -245,10 +359,12 @@ func _chase(player: Node3D, dt: float) -> void:
 	# Dolly in as the lens widens: speed reads in the background, the rider keeps their size.
 	var reach := minf(DIST, HERO_HEIGHT / (2.0 * MIN_HERO * tan(deg_to_rad(camera.fov) * 0.5)))
 
+	reach += FIGHT_BACK * _fight + WIDE_BACK * _wide
+
 	_dip_vel += (-140.0 * _dip - 17.0 * _dip_vel) * dt
 	_dip += _dip_vel * dt
 
-	var height := HEIGHT + _orbit_pitch * 3.0
+	var height := HEIGHT + _orbit_pitch * 3.0 + FIGHT_UP * _fight + 0.8 * _cover + 0.8 * _wide - 0.25 * action
 	var want_pos := _pivot + back * reach + Vector3.UP * (height + _dip)
 	var look := _pivot + Vector3.UP * (LOOK_HEIGHT + _dip * 0.6) - back * 1.2 + right * _lead
 
@@ -265,6 +381,15 @@ func _chase(player: Node3D, dt: float) -> void:
 		var up_room := _clearance(want_pos, Vector3.UP * 1.3)
 		want_pos.y += 1.3 * up_room * squeeze
 		look.y -= 0.5 * squeeze
+
+	# Life at speed: a slow sway with the push, and a buzz from road asphalt.
+	var grounded := state == 0 or state == 3
+	var k := clampf((spd - 3.0) / 6.0, 0.0, 1.0) if grounded else 0.0
+	var sway := right * sin(_time * 4.6) * 0.014 * k + Vector3.UP * sin(_time * 9.2) * 0.007 * k
+	if pos.y < 0.4 and (absf(absf(pos.x) - 60.0) < 7.0 or absf(absf(pos.z) - 60.0) < 7.0):
+		sway.y += _noise.get_noise_2d(_time * 60.0, 5.0) * 0.022 * k
+	want_pos += sway
+	look += sway * 0.5
 
 	var basis := Basis.looking_at(look - want_pos, Vector3.UP)
 

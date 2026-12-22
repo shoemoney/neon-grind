@@ -19,6 +19,17 @@ class FakeMissions extends Node:
 		started = id
 	func retry() -> void:
 		retried = true
+	func list_jobs() -> Array:
+		return [{"id": "j1", "title": "Courier Run", "district": "The Cut", "reward": 250, "pos": Vector3(-125, 0, 0)}]
+	func legend_lines() -> Array:
+		return [{"name": "Loop Line", "district": "Diamond Plaza", "pos": Vector3(60, 7.5, 0)}]
+	func reputation() -> Dictionary:
+		return {"level": 3, "title": "Local", "xp": 40, "next": 100}
+	var tint := 0
+	func list_tints() -> Array:
+		return [{"color": "#19B5FF", "unlocked": true, "current": tint == 0}, {"color": "#3CFFB4", "unlocked": true, "current": tint == 1}, {"color": "#8A6CFF", "unlocked": false}]
+	func set_tint(i: int) -> void:
+		tint = i
 	func shop_items() -> Array:
 		return shop.call("shop_items")
 	func buy(id: String) -> bool:
@@ -88,6 +99,14 @@ func click(id: String, button: int = MOUSE_BUTTON_LEFT) -> void:
 
 func focus_ok(where: String) -> void:
 	check(menus.sel >= 0 and menus.sel < menus.items.size() and menus.items[menus.sel].enabled, "focus lost " + where)
+
+
+func goto_tint(id: String) -> void:
+	for i in 30:
+		if menus.selected_id() == id:
+			return
+		await press("ui_right")
+	check(false, "could not reach " + id)
 
 
 ## Move to an item by id using only ui_down.
@@ -162,6 +181,22 @@ func _test_menus(missions: FakeMissions) -> void:
 	check(menus.page == "title" and menus.selected_id() == "howto", "back returns to the same title row")
 	await pick("new")
 	check("start_game:true" in emitted and menus.page == "", "new game emits start_game(true)")
+	G.set_state("play")
+	await create_timer(1.8).timeout
+	check(menus.page == "first" and G.state == "pause" and menus.selected_id() == "next", "first time card opens after a new game")
+	await press("ui_accept")
+	check(menus.first_step == 1, "card steps forward")
+	await press("ui_cancel")
+	check(menus.first_step == 0, "card steps back")
+	await press("ui_accept")
+	await press("ui_accept")
+	await press("ui_accept")
+	check(menus.page == "" and G.state == "play", "card finishes into play")
+	menus._start(true)
+	G.set_state("play")
+	await create_timer(1.8).timeout
+	await pick("skip")
+	check(menus.page == "" and G.state == "play", "card can be skipped")
 
 	# Title with save: continue preselected, new game confirms.
 	menus.has_save_override = 1
@@ -265,6 +300,12 @@ func _test_menus(missions: FakeMissions) -> void:
 		focus_ok("shop grid " + dir)
 	await press("ui_accept")
 	focus_ok("unaffordable buy")
+	await goto_tint("tint:1")
+	await press("ui_accept")
+	check(missions.tint == 1 and menus.selected_id() == "tint:1", "unlocked glow is picked")
+	await press("ui_right")
+	await press("ui_accept")
+	check(missions.tint == 1, "locked glow stays locked")
 	await press("ui_cancel")
 	check(menus.page == "" and G.state == "play", "shop opened in world returns to play")
 
@@ -303,6 +344,36 @@ func _test_menus(missions: FakeMissions) -> void:
 	check(menus.page == "pause", "right click goes back")
 	await click("resume")
 	check(menus.page == "" and G.state == "play", "click resumes")
+
+	# Photo mode.
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.current = true
+	await press("pause")
+	await pick("photo")
+	check(menus.page == "photo" and menus.photo.active() and menus.photo.camera.current and paused, "photo mode takes the camera")
+	var before: float = menus.photo.yaw
+	menus.photo.orbit(0.5, 0.1)
+	check(menus.photo.yaw != before and not hud.visible, "camera orbits, hud hidden")
+	await pad(JOY_BUTTON_B)
+	check(menus.page == "pause" and cam.current and not menus.photo.active(), "leaving restores the camera")
+	await press("ui_cancel")
+	cam.queue_free()
+
+	# Map tabs for jobs, legend lines and reputation.
+	await press("map")
+	check(menus.map_tabs.size() == 3 and menus.map_tab == 0, "jobs and lines tabs appear")
+	await press("ui_right")
+	check(menus.map_tab == 1 and menus.selected_id() == "mission:j1", "jobs tab lists jobs")
+	await press("ui_accept")
+	check(menus.page == "mission" and menus.selected_id() == "waypoint", "a job offers a waypoint")
+	await press("ui_cancel")
+	await pad(JOY_BUTTON_RIGHT_SHOULDER)
+	check(menus.map_tab == 2 and menus.selected_id() == "mission:0", "RB reaches legend lines")
+	check(menus.reputation().level == 3, "reputation read")
+	await press("ui_left")
+	await press("ui_left")
+	await press("ui_cancel")
 
 	# Restart and quit to title.
 	await press("pause")
@@ -343,7 +414,21 @@ func _test_menus(missions: FakeMissions) -> void:
 	await press("ui_cancel")
 
 
+class FakeTricks extends RefCounted:
+	var entries: Array[Dictionary] = []
+
+
+class FakeSkater extends Node3D:
+	var state := 0
+	var balance := 0.0
+	var flow := 0
+	var tricks := FakeTricks.new()
+
+
 func _test_hud() -> void:
+	var skater := FakeSkater.new()
+	root.add_child(skater)
+	G.player = skater
 	G.set_state("play")
 	await frames()
 	check(hud.visible, "hud visible in play")
@@ -351,7 +436,17 @@ func _test_hud() -> void:
 	check(hud.combo.tricks.size() == 2 and hud.combo.points == 900 and hud.combo.mult == 2, "combo_updated")
 	G.combo_banked.emit(1800, "Kickflip + 50-50")
 	check(hud.combo.mode == "bank" and hud.combo.banked_total == 1800, "combo_banked")
+	G.combo_updated.emit("Kickflip + 360 Kickflip + Diamond Drop + Kickflip", 6000, 4)
+	var segs: Array = hud.combo.segments()
+	check(segs[0].factor == 1.0 and segs[1].factor == 0.75 and segs[3].factor == 0.5625, "repeat decay, spin prefix ignored")
+	check(segs[2].special and not segs[0].special, "special tricks marked")
+	check(hud.callout == "FILTHY", "score milestone at 20k total")
+	skater.tricks.entries = [{"name": "Indy", "points": 100, "decay": 0.42, "special": true}]
 	G.combo_updated.emit("Indy", 300, 1)
+	check(hud.combo.segments()[0].factor == 0.42 and hud.combo.segments()[0].special, "decay and special come from Tricks.entries")
+	skater.flow = 2
+	await frames()
+	check(hud.flow == 2, "flow pips follow the skater")
 	G.combo_lost.emit()
 	check(hud.combo.mode == "shatter", "combo_lost shatters")
 	G.combo_updated.emit("Method", 300, 1)
@@ -370,7 +465,7 @@ func _test_hud() -> void:
 	G.heat_changed.emit(3)
 	check(hud.heat == 3, "heat_changed")
 	G.toast.emit("hello", "info")
-	check(hud.toasts.back().text == "hello", "toast")
+	check(hud.has_toast("hello"), "toast")
 	G.subtitle.emit("DELLA", "Welcome home.", 2.0)
 	check(hud.sub_speaker == "DELLA" and hud.sub_time > 0.0, "subtitle")
 	G.mission_started.emit("m1", "Homecoming")
@@ -383,17 +478,36 @@ func _test_hud() -> void:
 	check(hud.boss_frac < 0.0, "boss hidden")
 	G.waypoint_changed.emit(true, Vector3(1, 0, 2))
 	check(hud.minimap.waypoint_active and hud.minimap.waypoint == Vector3(1, 0, 2), "waypoint_changed")
-	var n: int = hud.toasts.size()
 	G.turf_changed.emit("The Cut", 0.5)
-	check(str(hud.toasts.back().text).begins_with("THE CUT"), "turf_changed")
+	check(hud.has_toast("THE CUT  50% YOURS"), "turf_changed")
 	G.collected.emit("logo", 2, 10)
-	check(str(hud.toasts.back().text) == "LOGO  2 / 10", "collected")
+	check(hud.has_toast("LOGO  2 / 10"), "collected")
+	G.collected.emit("logo", 3, 10)
+	check(hud.has_toast("LOGO  3 / 10") and not hud.has_toast("LOGO  2 / 10"), "toasts that differ by numbers merge")
 	G.enemy_downed.emit("boss", Vector3.ZERO)
-	check(str(hud.toasts.back().text) == "BOSS DOWN", "enemy_downed")
+	check(hud.has_toast("BOSS DOWN"), "enemy_downed")
 	G.air_ended.emit(2.0, 3.0)
-	check(str(hud.toasts.back().text).begins_with("AIR"), "air_ended")
+	check(hud.has_toast("AIR 2.0s   3.0 m"), "air_ended")
+	check(hud.toast.text == "hello" and hud.toasts.size() <= 5, "one toast on screen, the rest queued")
 	await frames(5)
 	check(hud.ammo == 7 and hud.max_ammo == 12, "ammo read from combat")
+	var combat := get_first_node_in_group("combat")
+	var doomed := Node3D.new()
+	root.add_child(doomed)
+	combat.aim_target = doomed
+	var view_cam := Camera3D.new()
+	root.add_child(view_cam)
+	G.camera = view_cam
+	await frames()
+	doomed.free()
+	await frames(4)
+	G.camera = null
+	view_cam.free()
+	G.mission_started.emit("m1", "Homecoming")
+	G.mission_objective.emit("", -1.0)
+	G.mission_timer.emit(-1.0)
+	check(hud.mission_title == "" and hud.objective == "" and hud.timer < 0.0, "abort clears the panel")
+	G.mission_started.emit("m1", "Homecoming")
 	G.mission_finished.emit("m1", "Homecoming", true, 1)
 	check(hud.mission_title == "" and hud.objective == "" and hud.timer < 0.0, "mission_finished clears the panel")
 	menus.close_all()
@@ -406,4 +520,4 @@ func _test_hud() -> void:
 	G.set_state("pause")
 	check(not hud.visible, "hud hidden while paused")
 	G.set_state("title")
-	check(hud.toasts.is_empty(), "title resets the hud")
+	check(hud.toasts.is_empty() and hud.toast.is_empty(), "title resets the hud")

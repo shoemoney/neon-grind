@@ -14,10 +14,10 @@ void fragment() {
 	vec2 uv = SCREEN_UV;
 	vec2 dir = uv - 0.5;
 	float r2 = dot(dir, dir);
-	float ca = 0.0016 + speed * speed * 0.006 + overclock * 0.006 + damage * 0.012;
+	float ca = 0.0008 + speed * speed * 0.003 + overclock * 0.006 + damage * 0.012;
 	vec2 off = dir * ca * (0.3 + r2 * 3.0);
 	vec3 col = vec3(texture(screen_tex, uv - off).r, texture(screen_tex, uv).g, texture(screen_tex, uv + off).b);
-	float blur = max(speed - 0.35, 0.0) * 0.09 + overclock * 0.012;
+	float blur = max(speed - 0.5, 0.0) * 0.06 + overclock * 0.012;
 	if (blur > 0.001) {
 		float mask = smoothstep(0.03, 0.3, r2);
 		if (mask > 0.0) {
@@ -46,8 +46,10 @@ void fragment() {
 	float l2 = luma(col);
 	col += vec3(-0.002, 0.0, 0.006) * (1.0 - smoothstep(0.0, 0.3, l2));
 	col *= 1.0 - smoothstep(0.1, 0.62, r2) * vignette;
-	col = mix(col, vec3(1.0, 0.45, 0.1) * (l2 + 0.25), chase * smoothstep(0.18, 0.5, r2) * (0.18 + 0.12 * sin(TIME * 4.0)));
-	col = mix(col, vec3(0.75, 0.02, 0.02), damage * smoothstep(0.04, 0.45, r2) * 0.85 + damage * 0.08);
+	float beat = sin(TIME * 5.0);
+	vec3 police = dir.x < 0.0 ? vec3(0.5, 0.02, 0.03) * max(beat, 0.0) : vec3(0.02, 0.07, 0.55) * max(-beat, 0.0);
+	col += police * chase * smoothstep(0.16, 0.45, r2) * 0.22;
+	col = mix(col, vec3(0.75, 0.02, 0.02), damage * smoothstep(0.1, 0.48, r2) * 0.7);
 	float n = fract(sin(dot(FRAGCOORD.xy + fract(TIME * 13.0) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
 	col += (n - 0.5) * grain * (1.0 - l2 * 0.6);
 	COLOR = vec4(col, 1.0);

@@ -140,6 +140,9 @@ static func _dress(k: Kit) -> void:
 		k.barrel(Vector3(s * 21.0, 1.8, 47.2), "container_blue", "neon_blue")
 		k.barrel(Vector3(s * 20.1, 1.8, 47.4), "metal_dark", "hazard")
 		for z: float in [-40.0, -34.0, 22.0, 26.0]:
-			k.box(Vector3(s * 46.8, Y + 0.35, z), Vector3(0.25, 0.7, 0.25), 0.0, "metal_dark")
-			k.box(Vector3(s * 46.8, Y + 0.72, z), Vector3(0.27, 0.06, 0.27), 0.0, "neon_blue", false)
+			var p := Vector3(s * 46.8, Y, z)
+			k.cylinder(p, 0.13, 0.7, "metal_dark", true, 12)
+			k.cylinder(p + Vector3(0, 0.62, 0), 0.14, 0.04, "neon_blue", false, 12)
+			k.cylinder(p + Vector3(0, 0.7, 0), 0.15, 0.04, "chrome", false, 12)
+			k.post(p + Vector3(0, 0.74, 0))
 	k.light(BOWL + Vector3(0, -0.6, 0), BLUE, 1.6, 12.0)

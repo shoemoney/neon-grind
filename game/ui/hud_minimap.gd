@@ -2,28 +2,37 @@ extends Control
 ## Diamond minimap: rotates with the camera; enemies, mission rings and the waypoint clamp to the frame.
 
 const Kit := preload("res://ui/ui_kit.gd")
-const PX_PER_M := 1.9
+const PX_PER_M := 1.7
 
 var waypoint_active := false
 var waypoint := Vector3.ZERO
 
+var district := ""
+var district_t := 0.0 ## seconds left on the "entering" label
+
 var _mask := Control.new()
-var _map := Control.new()
+var _back := ColorRect.new()
+var _map := Node2D.new()
 var _marks := Control.new()
 var _missions: Array = []
-var _missions_t := 0.0
+var _jobs: Array = []
+var _slow_t := 0.0
+var _turf_seen := ""
 
 
 func _ready() -> void:
 	_mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 	_mask.draw.connect(func() -> void: _mask.draw_colored_polygon(shape(), Color.WHITE))
-	for c: Control in [_mask, _map, _marks]:
+	_back.color = Color(0.012, 0.02, 0.038, 0.94)
+	for c: Control in [_mask, _back, _marks]:
 		c.set_anchors_preset(Control.PRESET_FULL_RECT)
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_mask)
+	_mask.add_child(_back)
 	_mask.add_child(_map)
 	add_child(_marks)
-	_map.draw.connect(_draw_map)
+	# Drawn once in world metres; only its transform changes per frame.
+	_map.draw.connect(func() -> void: Kit.district_map(_map, G.turf))
 	_marks.draw.connect(_draw_marks)
 
 
@@ -39,12 +48,23 @@ func shape() -> PackedVector2Array:
 
 
 func tick(delta: float) -> void:
-	_missions_t -= delta
-	if _missions_t <= 0.0:
-		_missions_t = 0.5
+	_slow_t -= delta
+	district_t = maxf(0.0, district_t - delta)
+	if _slow_t <= 0.0:
+		_slow_t = 0.4
 		var m := get_tree().get_first_node_in_group("missions")
 		_missions = m.call("list") if m and m.has_method("list") else []
-	_map.queue_redraw()
+		_jobs = m.call("list_jobs") if m and m.has_method("list_jobs") else []
+		var turf := str(G.turf)
+		if Kit.city_geo(G.city) or turf != _turf_seen:
+			_turf_seen = turf
+			_map.queue_redraw()
+		if G.city and G.city.has_method("district_at") and is_instance_valid(G.player):
+			var here: String = G.city.call("district_at", G.player.global_position)
+			if here != district:
+				district = here
+				district_t = 3.5 if not here.is_empty() else 0.0
+	_map.transform = _xf()
 	_marks.queue_redraw()
 
 
@@ -77,22 +97,21 @@ func _project(world: Vector3) -> Vector2:
 	return _centre() + rel.limit_length(limit)
 
 
-func _draw_map() -> void:
-	_map.draw_rect(Rect2(Vector2.ZERO, size), Color(0.012, 0.02, 0.038, 0.94))
-	_map.draw_set_transform_matrix(_xf())
-	Kit.district_map(_map, G.turf)
-
-
 func _draw_marks() -> void:
 	var pts := shape()
 	Kit.outline(_marks, pts, Color(0, 0, 0, 0.8), 7.0)
 	Kit.outline(_marks, pts, Kit.BLUE, 2.5)
+	var o := _origin()
+	for j: Dictionary in _jobs:
+		if j.has("pos") and not j.get("done", false) and (j.pos as Vector3).distance_to(o) < 90.0:
+			Kit.pin(_marks, _project(j.pos), "J", Kit.WHITE, Color(0.01, 0.03, 0.08), 8.0)
+	if G.city:
+		var marks: Variant = G.city.get("marks")
+		if marks is Dictionary and (marks as Dictionary).has("shop"):
+			Kit.pin(_marks, _project(marks["shop"]), "$", Kit.WHITE, Kit.BLUE_DEEP, 9.0)
 	for m: Dictionary in _missions:
 		if m.get("unlocked", true) and not m.get("done", false) and m.has("pos"):
-			var p := _project(m.pos)
-			_marks.draw_arc(p, 7.0, 0, TAU, 20, Kit.WHITE, 2.5, true)
-			_marks.draw_circle(p, 2.0, Kit.BLUE)
-	var o := _origin()
+			Kit.pin(_marks, _project(m.pos), "!", Kit.BLUE, Color(0.01, 0.03, 0.08), 10.0)
 	for n in get_tree().get_nodes_in_group("npcs"):
 		var a := n as Node3D
 		if a == null or a.get("dead") == true:
@@ -102,8 +121,9 @@ func _draw_marks() -> void:
 			continue
 		var col := Kit.AMBER if kind in ["cop", "drone"] else (Kit.CRIMSON if kind == "boss" else Kit.MAGENTA)
 		var q := _project(a.global_position)
-		_marks.draw_circle(q, 6.0 if kind == "boss" else 4.5, Color.BLACK)
-		_marks.draw_circle(q, 4.5 if kind == "boss" else 3.2, col)
+		var r := 7.0 if kind == "boss" else 5.0
+		_marks.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -r - 1.5), q + Vector2(r + 1.5, r), q + Vector2(-r - 1.5, r)]), Color.BLACK)
+		_marks.draw_colored_polygon(PackedVector2Array([q + Vector2(0, -r), q + Vector2(r, r - 1), q + Vector2(-r, r - 1)]), col)
 	if waypoint_active:
 		var w := _project(waypoint)
 		var d := PackedVector2Array([w + Vector2(0, -10), w + Vector2(8, 0), w + Vector2(0, 10), w + Vector2(-8, 0)])
@@ -121,6 +141,6 @@ func _draw_marks() -> void:
 			heading = h
 	var a_rot := Vector2(heading.x, heading.z).angle() + _rot()
 	var c := _centre()
-	var arrow := PackedVector2Array([c + Vector2(11, 0).rotated(a_rot), c + Vector2(-8, 8).rotated(a_rot), c + Vector2(-3, 0).rotated(a_rot), c + Vector2(-8, -8).rotated(a_rot)])
+	var arrow := PackedVector2Array([c + Vector2(12, 0).rotated(a_rot), c + Vector2(-8, 9).rotated(a_rot), c + Vector2(-3, 0).rotated(a_rot), c + Vector2(-8, -9).rotated(a_rot)])
 	_marks.draw_colored_polygon(arrow, Kit.BLUE)
-	Kit.outline(_marks, arrow, Kit.WHITE, 1.5)
+	Kit.outline(_marks, arrow, Kit.WHITE, 2.0)

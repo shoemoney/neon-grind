@@ -27,8 +27,8 @@ static func _course(k: Kit) -> void:
 		k.flat_rail(Vector3(s * 29, Y, 101), Vector3(s * 29, Y, 115), 0.65)
 		k.wedge(Vector3(s * 29, Y, 126), PI, 3.2, 3.5, 0.8, "ramp_ply", "neon_blue")
 		k.planter(Vector3(s * 38, Y, 76), Vector2(8.0, 1.2))
-		k.barrel(Vector3(s * 16, Y, 134.5), "container_blue", "neon_blue")
-		k.barrel(Vector3(s * 17, Y, 135.0), "metal_dark", "hazard")
+		k.barrel(Vector3(s * 19.2, Y, 139.45), "container_blue", "neon_blue")
+		k.barrel(Vector3(s * 18.4, Y, 139.5), "metal_dark", "hazard")
 		k.mast(Vector3(s * 46.5, Y, 78), 9.0, Vector3(s * 10, 0, 100), Color(0.85, 0.92, 1.0), 2.4)
 		k.tag(Vector3(s * 8, 1.05, 76.98), Vector3(0, 0, -1), "Diamond Plaza")
 		for z: float in [84.0, 126.0]:

@@ -1,5 +1,6 @@
 ## P4 Chrome Heights: corporate terraces, double 14-stair, mega ramp, Voss Tower lobby.
 const Kit := preload("res://world/skate_kit.gd")
+const Mega := preload("res://world/parks/mega_art.gd")
 const Y := 0.15
 const GOLD := Color(1.0, 0.76, 0.3)
 const RED := Color("e0183c")
@@ -65,15 +66,6 @@ static func _terraces(k: Kit) -> void:
 		k.ledge(PackedVector3Array([Vector3(x, 6.0, -152), Vector3(x, 6.0, -128)]), 0.45, 0.8, "concrete", "neon_red")
 	k.flat_rail(Vector3(123, 3.0, -114), Vector3(123, 3.0, -132), 0.6, "neon_amber")
 	k.quarter_pipe(Vector3(126, 3.0, -153.5), 0.0, 11.0, 2.0, 1.6, 0.8, "ramp_ply", "neon_amber")
-	# boss arena inlay
-	k.ribbon(Kit.arc_points(Vector3(98, 6.012, -138), 15.0, 0.0, TAU, 72), 0.18, "gold", true)
-	k.ribbon(Kit.arc_points(Vector3(98, 6.012, -138), 14.4, 0.0, TAU, 72), 0.07, "neon_red", true)
-	k.logo(Vector3(98, 6.015, -138), Vector3.UP, Vector3(0, 0, -1), 9.0)
-	for i in 4:
-		var a := PI * 0.25 + PI * 0.5 * i
-		var p := Vector3(98 + cos(a) * 19.0, 6.0, -138 + sin(a) * 17.0)
-		k.mast(p, 6.0, Vector3(98, 6, -138), RED, 0.0, "neon_red")
-	k.light(Vector3(98, 11.0, -138), RED, 2.0, 22.0)
 	for x: float in [89.5, 106.5]:
 		k.tag(Vector3(x, 1.5, -107.98), Vector3(0, 0, 1), "Chrome Heights")
 		k.tag(Vector3(x, 4.4, -119.98), Vector3(0, 0, 1), "Chrome Heights")
@@ -128,7 +120,8 @@ static func _mega(k: Kit) -> void:
 	k.round_rail(PackedVector3Array([Vector3(159.8, 16.9, z - 3.0), Vector3(159.8, 16.9, z + 3.85)]), 16.0, "neon_red")
 	# access ramp from the plaza floor
 	var af := Vector3(157, Y, -136)
-	k.ramp(af, PI, 6.0, Kit.bank_profile(48.0, 16.0 - Y, true), "ramp_steel", "metal_dark", "neon_amber")
+	var access := Kit.bank_profile(48.0, 16.0 - Y, true)
+	k.ramp(af, PI, 6.0, access, "ramp_steel", "", "neon_amber")
 	k.joins.append({"foot": af, "dir": Vector3(0, 0, 1)})
 	# roll-in, 14 m gap, landing, quarter
 	var lip_y := 2.4 - Y
@@ -136,7 +129,7 @@ static func _mega(k: Kit) -> void:
 	var straight := (probe[probe.size() - 1].y - lip_y) / sin(deg_to_rad(32.0))
 	var roll := Kit.angle_profile(16.0 - Y, [[6.0, -32.0], [straight, -32.0], [10.0, 15.0]])
 	var rf := Vector3(146, Y, z)
-	k.ramp(rf, PI / 2, 8.0, roll, "ramp_ply", "metal_dark", "neon_red")
+	k.ramp(rf, PI / 2, 8.0, roll, "ramp_ply", "", "neon_red")
 	var lip_x := 146.0 - roll[roll.size() - 1].x
 	var lip_top := Y + roll[roll.size() - 1].y
 	k.tube(PackedVector3Array([Vector3(lip_x, lip_top, z - 4), Vector3(lip_x, lip_top, z + 4)]), 0.05, "neon_red")
@@ -153,10 +146,7 @@ static func _mega(k: Kit) -> void:
 		k.box(Vector3(land_x + 0.02, Y + 1.7, z - 4.0 + i), Vector3(0.03, 0.55, 0.4), 0.0, "hazard", false)
 		k.box(Vector3(lip_x - 0.02, Y + 1.5, z - 4.0 + i), Vector3(0.03, 0.55, 0.4), 0.0, "hazard", false)
 	k.quarter_pipe(Vector3(land_x - land[land.size() - 1].x - 4.0, Y, z), PI / 2, 10.0, 6.0, 5.2, 2.0, "ramp_ply", "neon_red")
-	k.truss(Vector3(146, 19.0, z - 4.2), Vector3(146, 19.0, z + 4.2), 0.5, "gold")
-	for dz: float in [-4.2, 4.2]:
-		k.truss(Vector3(146, 16.0, z + dz), Vector3(146, 19.0, z + dz), 0.4, "gold")
-	k.logo(Vector3(145.7, 19.9, z), Vector3(-1, 0, 0), Vector3.UP, 2.4)
+	Mega.build(k, af, access, rf, roll, Vector3(land_x, Y, z), land)
 	k.light(Vector3(146, 18.5, z), GOLD, 2.2, 14.0)
 	k.light(Vector3(land_x + 5.0, 7.0, z + 6.0), RED, 2.4, 18.0)
 	k.tag(Vector3(136, 3.0, z + 4.02), Vector3(0, 0, 1), "Chrome Heights")

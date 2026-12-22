@@ -70,6 +70,14 @@ void fragment() {
 		else if (style == 2) { cell = vec2(2.4, 3.2); win = vec4(0.22, 0.78, 0.24, 0.82); lit_ratio = 0.35; }
 		else if (style == 3) { cell = vec2(1.4, 4.0); win = vec4(0.1, 0.9, 0.04, 0.9); lit_ratio = 0.27; }
 		float face = floor(dot(wpos, n) * 0.37 + 0.173) + dot(floor(n * 1.3 + 0.5), vec3(17.0, 0.0, 41.0));
+		// every frontage gets its own proportions, stone colour, occupancy and lamp temperature
+		vec3 bld = hash32(vec2(face, 7.7));
+		vec3 bld2 = hash32(vec2(face, 19.3));
+		cell.x *= 0.75 + bld.x * 0.8;
+		cell.y *= 0.9 + bld.y * 0.22;
+		win.xy = clamp(win.xy + vec2(1.0, -1.0) * (bld.z - 0.5) * 0.16, vec2(0.02), vec2(0.98));
+		if (style != 0) win.zw += vec2((bld2.x - 0.5) * 0.14, (bld2.y - 0.5) * 0.14);
+		lit_ratio *= bld2.z < 0.35 ? 0.3 : 0.6 + bld2.x * 0.6;
 		bool shop = wpos.y < 4.2 && style != 3;
 		if (shop) { cell = vec2(4.0, 4.05); win = vec4(0.08, 0.92, 0.06, 0.72); lit_ratio = 0.36; }
 		vec2 g = vec2(uv.x, wpos.y - (shop ? 0.15 : 0.0)) / cell;
@@ -114,6 +122,8 @@ void fragment() {
 			nx.x += sign(f.x - 0.5) * -fin * 0.4;
 			wm *= 1.0 - gm;
 		}
+		vec3 stone = bld.y < 0.3 ? vec3(0.62, 0.7, 0.86) : (bld.y < 0.55 ? vec3(1.08, 0.94, 0.8) : (bld.y < 0.75 ? vec3(0.55) : vec3(1.0)));
+		if (style != 3) col *= stone;
 		// streaked grime under sills, rain darkening near the ground
 		float streak = smoothstep(0.5, 0.82, texture(noise_tex, vec2(uv.x * 0.62, wpos.y * 0.028 + face * 0.1)).g);
 		col *= 1.0 - streak * (style == 0 ? 0.25 : 0.55);
@@ -137,8 +147,10 @@ void fragment() {
 		if (wm > 0.001) {
 			vec3 tint = room_tint(rnd.y);
 			if (style == 3) tint = rnd.y < 0.8 ? vec3(1.0, 0.7, 0.32) : vec3(0.8, 0.85, 1.0);
-			float power = lit * (0.45 + rnd.z * rnd.z * 1.5);
+			float power = lit * (0.45 + rnd.z * rnd.z * 1.5) * (style == 3 ? 0.65 : 1.0);
 			if (shop) power = lit * (0.6 + rnd.z * 0.7);
+			else power *= mix(0.55, 1.0, smoothstep(5.0, 18.0, wpos.y)); // keep the wall behind the lines quiet
+			tint = mix(tint, bld.x < 0.6 ? vec3(1.0, 0.74, 0.46) : vec3(0.62, 0.78, 1.0), 0.45);
 			if (rnd2.x > 0.965) power *= 0.55 + 0.45 * step(0.25, hash12(vec2(floor(TIME * 7.0), id.x + id.y * 13.0)));
 			// interior mapping, faded to its average once a window is only a few pixels
 			float detail = 1.0 - smoothstep(0.12, 0.34, px);
@@ -185,9 +197,15 @@ void fragment() {
 		float h = max(wpos.y, 0.0);
 		emit += (col + 0.012) * city_spill(wpos) * street_glow * (exp(-h * 0.16) * 0.9 + 0.14);
 	}
-	// aerial perspective: far towers pick up their district's haze instead of going flat navy
-	float far = smoothstep(35.0, 190.0, length(wpos - CAMERA_POSITION_WORLD));
-	emit = emit * (1.0 - far * 0.35) + city_spill(wpos * vec3(1.0, 0.0, 1.0)) * far * (0.03 + 0.055 * exp(-max(wpos.y, 0.0) * 0.045));
+	// three depth planes: crisp foreground, a dimmer midground, then towers lifted into pale haze
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	float mid = smoothstep(28.0, 75.0, dist);
+	float far = smoothstep(85.0, 210.0, dist);
+	vec3 haze = city_spill(wpos * vec3(1.0, 0.0, 1.0));
+	haze = mix(haze, vec3(dot(haze, vec3(0.33))), 0.45);
+	emit *= 1.0 - mid * 0.25 - far * 0.35;
+	emit += haze * (mid * 0.012 + far * (0.055 + 0.05 * exp(-max(wpos.y, 0.0) * 0.04)));
+	col *= 1.0 - far * 0.6;
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = metal;
