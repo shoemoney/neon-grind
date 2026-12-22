@@ -478,3 +478,8 @@ func _on_death(_source: String) -> void:
 	U.burst(aim_point(), "coin")
 	Juice.shake(0.8)
 	boss_defeated.emit()
+
+
+## Cleared or freed mid-fight: the boss bar and boss mood must go with him.
+func _exit_tree() -> void:
+	G.boss_hp.emit(TITLE, -1.0)

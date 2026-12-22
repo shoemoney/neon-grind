@@ -10,31 +10,31 @@ const NEON_COLORS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": C
 
 const MOODS: Dictionary = {
 	"title": {
-		"key_yaw": -38.0, "exposure": 0.9, "ambient": 0.7, "amb_c": Color(0.4, 0.34, 0.46), "glow": 1.0, "saturation": 1.12, "contrast": 1.08,
+		"key_yaw": -38.0, "exposure": 1.02, "ambient": 0.8, "amb_c": Color(0.4, 0.34, 0.46), "glow": 1.0, "saturation": 1.12, "contrast": 1.08,
 		"moon": Color(0.66, 0.66, 0.88), "moon_e": 0.6, "rim": Color(1.0, 0.36, 0.55), "rim_e": 0.45,
 		"zenith": Color(0.024, 0.02, 0.045), "horizon": Color(0.14, 0.085, 0.17), "glow_a": Color(0.75, 0.14, 0.45), "glow_b": Color(0.16, 0.36, 0.68),
 		"fog": Color(0.19, 0.13, 0.24), "fog_d": 0.0072, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.6},
 	"play": {
-		"key_yaw": -38.0, "exposure": 0.9, "ambient": 0.82, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.8, "saturation": 1.1, "contrast": 1.05,
+		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.8, "saturation": 1.1, "contrast": 1.05,
 		"moon": Color(0.74, 0.78, 0.94), "moon_e": 0.7, "rim": Color(1.0, 0.56, 0.36), "rim_e": 0.4,
 		"zenith": Color(0.026, 0.032, 0.06), "horizon": Color(0.13, 0.11, 0.18), "glow_a": Color(0.62, 0.2, 0.4), "glow_b": Color(0.18, 0.4, 0.62),
 		"fog": Color(0.16, 0.15, 0.24), "fog_d": 0.0058, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.42},
 	"overclock": {
-		"key_yaw": -38.0, "exposure": 0.95, "ambient": 0.9, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.25, "saturation": 0.9, "contrast": 1.14,
+		"key_yaw": -38.0, "exposure": 1.1, "ambient": 1.0, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.25, "saturation": 0.9, "contrast": 1.14,
 		"moon": Color(0.35, 0.8, 1.0), "moon_e": 1.0, "rim": Color(0.1, 0.71, 1.0), "rim_e": 0.6,
 		"zenith": Color(0.004, 0.018, 0.05), "horizon": Color(0.02, 0.12, 0.2), "glow_a": Color(0.05, 0.45, 0.75), "glow_b": Color(0.05, 0.55, 0.9),
 		"fog": Color(0.04, 0.2, 0.32), "fog_d": 0.0075, "haze": 0.02, "haze_c": Color(0.4, 0.75, 1.0), "haze_e": Color(0.0, 0.1, 0.18),
 		"overclock": 1.0, "chase": 0.0, "vignette": 0.65},
 	"chase": {
-		"key_yaw": -38.0, "exposure": 0.92, "ambient": 0.8, "amb_c": Color(0.43, 0.41, 0.46), "glow": 0.9, "saturation": 1.08, "contrast": 1.08,
+		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.43, 0.41, 0.46), "glow": 0.9, "saturation": 1.08, "contrast": 1.08,
 		"moon": Color(0.72, 0.74, 0.9), "moon_e": 0.65, "rim": Color(0.9, 0.3, 0.3), "rim_e": 0.3,
 		"zenith": Color(0.022, 0.024, 0.052), "horizon": Color(0.12, 0.08, 0.15), "glow_a": Color(0.7, 0.1, 0.14), "glow_b": Color(0.1, 0.2, 0.75),
 		"fog": Color(0.14, 0.12, 0.2), "fog_d": 0.0062, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
 		"overclock": 0.0, "chase": 1.0, "vignette": 0.5},
 	"boss": {
-		"key_yaw": -105.0, "exposure": 1.05, "ambient": 0.85, "amb_c": Color(0.36, 0.4, 0.5), "glow": 0.95, "saturation": 1.08, "contrast": 1.14,
+		"key_yaw": -105.0, "exposure": 1.32, "ambient": 1.1, "amb_c": Color(0.36, 0.4, 0.5), "glow": 0.95, "saturation": 1.08, "contrast": 1.14,
 		"moon": Color(1.0, 0.36, 0.3), "moon_e": 0.7, "rim": Color(1.0, 0.76, 0.36), "rim_e": 0.55,
 		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.13, 0.03, 0.045), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.6, 0.38, 0.06),
 		"fog": Color(0.11, 0.08, 0.13), "fog_d": 0.006, "haze": 0.017, "haze_c": Color(0.62, 0.52, 0.6), "haze_e": Color(0.035, 0.012, 0.02),

@@ -12,6 +12,7 @@ const BLUE := Color("#19B5FF")
 const GOLD := Color("#FFC93C")
 const MAGENTA := Color("#FF2E88")
 const LOGO_TOTAL := 30
+const SPAWN_CLEAR := 8.0 ## no pickup floats closer than this to the spawn mark
 const TAG_HOLD := 0.8
 const SCORE_TIME := 120.0
 const MEDALS: Array[int] = [10000, 25000, 50000]
@@ -28,7 +29,9 @@ var time_left := -1.0
 var turf := TurfWar.new()
 var legends := LegendLines.new()
 var phones: Array[Node3D] = []
-var job_type: String = "" ## next job offered at a phone
+var _pending_first := false ## first mission waiting for the FIRST TIME card to close
+var _pin := Vector3.INF ## waypoint set from the map
+var _pinning := false ## true while we emit waypoint_changed ourselves
 
 var _job_mult := 1
 var _phone_hold := 0.0
@@ -73,6 +76,9 @@ var _taunt_i := 0
 var _player_hooked: Node = null
 var _last_heat := 0
 var _gaps: Array[Dictionary] = [
+	{"name": "Mega Gap", "a": AABB(Vector3(108, 1, -90), Vector3(12, 9, 12)), "b": AABB(Vector3(84, -1, -90), Vector3(17, 9, 12)), "reward": 750},
+	# "over": any direction, as long as both ends are outside and the jump crosses it
+	{"name": "Mirror Pool", "over": Rect2(136, -119, 12, 14), "reward": 600},
 	{"name": "Drain Clearance", "a": AABB(Vector3(-152, -1, -165), Vector3(15, 12, 330)), "b": AABB(Vector3(-113, -1, -165), Vector3(15, 12, 330)), "reward": 400},
 	{"name": "North Street Hop", "a": AABB(Vector3(-48, -1, -53), Vector3(96, 14, 8)), "b": AABB(Vector3(-48, -1, -75), Vector3(96, 14, 8)), "reward": 300},
 	{"name": "Alley Oop", "a": AABB(Vector3(-46, 5, -158), Vector3(36, 8, 84)), "b": AABB(Vector3(10, 5, -158), Vector3(36, 8, 84)), "reward": 500},
@@ -85,7 +91,7 @@ func _ready() -> void:
 	turf.missions = self
 	add_child(turf)
 	add_child(legends)
-	job_type = StreetJobs.TYPES[randi() % StreetJobs.TYPES.size()]
+	G.waypoint_changed.connect(_on_waypoint)
 	var path: String = (get_script() as Script).resource_path.get_base_dir() + "/lines.json"
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(path))
 	if data is Array:
@@ -119,6 +125,16 @@ func list() -> Array[Dictionary]:
 	return out
 
 func start(id: String) -> void:
+	if id.begins_with("job_"):
+		start_job(id.trim_prefix("job_"))
+		return
+	if id.begins_with("legend_"):
+		var at: Vector3 = LegendLines.LINES[clampi(int(id.trim_prefix("legend_")), 0, LegendLines.LINES.size() - 1)]["start"]
+		G.waypoint_changed.emit(true, at)
+		return
+	if id == _defs[0]["id"] and not G.missions_done.has(id) and _first_card_due():
+		_pending_first = true
+		return
 	for d in _defs:
 		if d["id"] == id:
 			start_def(d, 0)
@@ -139,6 +155,7 @@ func start_def(def: Dictionary, from_step: int = 0) -> void:
 	_begin_step(from_step)
 
 func abort() -> void:
+	_pending_first = false
 	_clear_step()
 	_clear_mission()
 	_failed_id = ""
@@ -267,14 +284,77 @@ func targets() -> PackedVector3Array:
 				out.append(_long_rail_point())
 	return out
 
+# ---------------------------------------------------------------- map pages
+
+func list_jobs() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var level := StreetJobs.rep()
+	for i in StreetJobs.TYPES.size():
+		var type := StreetJobs.TYPES[i]
+		out.append({"id": "job_" + type, "title": StreetJobs.TITLES[type], "blurb": StreetJobs.BLURBS[type], "reward": StreetJobs.pay(type, level),
+			"pos": phone_pos(i), "done": false, "unlocked": true, "active": active == "job_" + type})
+	return out
+
+func legend_lines() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for i in LegendLines.LINES.size():
+		var line: Dictionary = LegendLines.LINES[i]
+		var best := LegendLines.best(i)
+		var goal := PackedStringArray()
+		if float(line["grind"]) > 0.0:
+			goal.append("grind %d m" % int(line["grind"]))
+		if float(line["air"]) > 0.0:
+			goal.append("%.1f s of air" % float(line["air"]))
+		if not (line["via"] as Array).is_empty():
+			goal.append("hit %d points" % (line["via"] as Array).size())
+		var blurb := "Start on the mark: %s in %d s." % [", ".join(goal), int(line["time"])]
+		if best > 0:
+			blurb += " Best %d." % best
+		out.append({"id": "legend_%d" % i, "title": line["name"], "name": line["name"], "blurb": blurb, "best": best,
+			"reward": 0 if best > 0 else LegendLines.CLEAR_CASH, "pos": line["start"], "done": best > 0, "unlocked": true, "active": legends.active == i})
+	return out
+
+func reputation() -> Dictionary:
+	var level := StreetJobs.rep()
+	return {"level": level, "title": StreetJobs.RANKS[mini(level / 4, StreetJobs.RANKS.size() - 1)],
+		"xp": level, "next": StreetJobs.MAX_REP, "progress": float(level) / StreetJobs.MAX_REP}
+
+func list_tints() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	var level := StreetJobs.rep()
+	var current := int(G.collectibles.get("tint", 0))
+	for i in StreetJobs.TINTS.size():
+		out.append({"index": i, "color": StreetJobs.TINTS[i], "unlocked": i <= level, "current": i == current})
+	return out
+
+func phone_pos(index: int) -> Vector3:
+	var at := mark(StreetJobs.PHONE_MARKS[index]) + Vector3(-6, 0, 2)
+	at.y = ground_at(at)
+	return at
+
+func _on_waypoint(on: bool, at: Vector3) -> void:
+	if _pinning:
+		return
+	_pin = at if on else Vector3.INF
+	_waypoint = _pin
+	_beam.visible = on
+	if on:
+		_beam.position = at
+
+## The menus hold the FIRST TIME card back for a moment after a new game.
+func _first_card_due() -> bool:
+	var menus := get_tree().get_first_node_in_group("menus")
+	if menus == null or not "_first_wait" in menus:
+		return false
+	return float(menus.get("_first_wait")) >= 0.0 or menus.get("page") == "first"
+
 # ---------------------------------------------------------------- street jobs
 
-## Start a generated job. An empty type takes the one the phones are offering.
+## Start a generated job. An empty type picks one at random.
 func start_job(type: String = "", from: Vector3 = Vector3.INF) -> void:
-	var kind := type if StreetJobs.TYPES.has(type) else job_type
+	var kind: String = type if StreetJobs.TYPES.has(type) else StreetJobs.TYPES.pick_random()
 	if from == Vector3.INF:
 		from = G.player.position if G.player else mark("hq")
-	job_type = StreetJobs.TYPES[(StreetJobs.TYPES.find(kind) + 1) % StreetJobs.TYPES.size()]
 	start_def(StreetJobs.make(kind, self, from), 0)
 
 func _finish_job(def: Dictionary) -> int:
@@ -298,11 +378,12 @@ func _tick_phones(p: Node3D, pos: Vector3, delta: float) -> void:
 	if near != _phone_near:
 		_phone_near = near
 		if near >= 0:
-			G.toast.emit("%s job, pays $%d (rep %d). Hold [C] / (L3)" % [StreetJobs.TITLES[job_type], StreetJobs.pay(job_type, StreetJobs.rep()), StreetJobs.rep()], "info")
+			var type := StreetJobs.TYPES[near]
+			G.toast.emit("%s job, pays $%d (rep %d). Hold [C] / (L3)" % [StreetJobs.TITLES[type], StreetJobs.pay(type, StreetJobs.rep()), StreetJobs.rep()], "info")
 	_phone_hold = _phone_hold + delta if near >= 0 and _held(p) and _failed_id == "" else 0.0
 	if _phone_hold >= 0.4:
 		_phone_hold = 0.0
-		start_job("", phones[near].position)
+		start_job(StreetJobs.TYPES[near], phones[near].position)
 
 ## Cosmetic glow tint: any unlocked level may be picked.
 func set_tint(index: int) -> void:
@@ -536,6 +617,9 @@ func tick(delta: float) -> void:
 	var moved := pos.distance_to(_prev_pos)
 	if moved > 60.0 * delta + 1.0:
 		moved = 0.0
+	if _pending_first and not _first_card_due():
+		_pending_first = false
+		start(_defs[0]["id"])
 	_tick_voice()
 	turf.tick(delta, active == "" and score_district == "")
 	if active == "" and score_district == "":
@@ -698,12 +782,17 @@ func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
 		ring.visible = m["unlocked"]
 		if next == "" and m["unlocked"] and not m["done"]:
 			next = id
-	_set_waypoint((_rings[next] as Node3D).position if next != "" else Vector3.INF)
+	if _pin != Vector3.INF and _near(pos, _pin, 4.0):
+		_pin = Vector3.INF
+		_set_waypoint(Vector3.INF)
+	_set_waypoint(_pin if _pin != Vector3.INF else ((_rings[next] as Node3D).position if next != "" else Vector3.INF))
 	var inside := ""
 	for key: String in _rings:
 		var ring: Node3D = _rings[key]
 		(ring.get_node(^"logo") as Node3D).rotate_y(delta * 1.5)
 		(ring.get_node(^"dash") as Node3D).rotate_y(delta * 0.6)
+		# never a floating logo on top of the hero
+		(ring.get_node(^"logo") as Node3D).visible = not _near(pos, ring.position, 4.0)
 		if ring.visible and _near(pos, ring.position, 2.5):
 			# several missions can share a mark: the next story mission wins
 			if inside == "" or key == next:
@@ -834,10 +923,18 @@ func _tick_gaps(pos: Vector3, state: int) -> void:
 		_takeoff = _prev_pos
 	elif _prev_state == AIR and state != AIR and state != BAIL:
 		for gap in _gaps:
-			var a: AABB = gap["a"]
-			var b: AABB = gap["b"]
-			if (a.has_point(_takeoff) and b.has_point(pos)) or (b.has_point(_takeoff) and a.has_point(pos)):
+			if _cleared(gap, _takeoff, pos):
 				_award_gap(gap)
+
+func _cleared(gap: Dictionary, from: Vector3, to: Vector3) -> bool:
+	if gap.has("over"):
+		var r: Rect2 = gap["over"]
+		var a := Vector2(from.x, from.z)
+		var b := Vector2(to.x, to.z)
+		return not r.has_point(a) and not r.has_point(b) and r.grow(-1.0).has_point((a + b) * 0.5) and maxf(from.y, to.y) < 5.0
+	var one: AABB = gap["a"]
+	var two: AABB = gap["b"]
+	return (one.has_point(from) and two.has_point(to)) or (two.has_point(from) and one.has_point(to))
 
 func _award_gap(gap: Dictionary) -> void:
 	var gap_name: String = gap["name"]
@@ -981,11 +1078,9 @@ func _place_world() -> void:
 		_add_ring(d["id"], mark(d["mark"]), false)
 	for district: String in DISTRICT_MARKS:
 		_add_ring("sa:" + district, mark(DISTRICT_MARKS[district]) + Vector3(7, 0, 0), true)
-	for mark_name in StreetJobs.PHONE_MARKS:
-		var at := mark(mark_name) + Vector3(-6, 0, 2)
-		at.y = ground_at(at)
+	for i in StreetJobs.PHONE_MARKS.size():
 		var ph := Markers.phone()
-		ph.position = at
+		ph.position = phone_pos(i)
 		add_child(ph)
 		phones.append(ph)
 	var spots: Array = []
@@ -1028,6 +1123,8 @@ func logo_points() -> PackedVector3Array:
 		if not is_equal_approx(a.x, b.x):
 			return a.x < b.x
 		return a.z < b.z)
+	var spawn := mark("spawn")
+	cand = cand.filter(func(c: Vector3) -> bool: return Vector2(c.x - spawn.x, c.z - spawn.z).length() >= SPAWN_CLEAR)
 	var out := PackedVector3Array()
 	for gap: float in [28.0, 16.0, 8.0, 3.0]:
 		for c in cand:
@@ -1147,7 +1244,9 @@ func _set_waypoint(pos: Vector3) -> void:
 	_beam.visible = on
 	if on:
 		_beam.position = pos
+	_pinning = true
 	G.waypoint_changed.emit(on, pos if on else Vector3.ZERO)
+	_pinning = false
 
 # ---------------------------------------------------------------- helpers
 

@@ -8,7 +8,7 @@ const SCN := {
 	"cut": {"mark": "cut_south", "face": Vector3(0, 0, -1), "secs": 8.0, "goals": ["cut", "cut_north"]},
 	"row": {"mark": "neon_row", "face": Vector3(0, 0, -1), "secs": 6.0, "goals": []},
 	"roof": {"mark": "roof_west", "face": Vector3(0, 0, -1), "secs": 7.0, "goals": ["roof_east"]},
-	"yard": {"mark": "yard", "face": Vector3(0, 0, 1), "secs": 8.0, "goals": [], "fight": "thug"},
+	"yard": {"mark": "yard", "face": Vector3(0, 0, 1), "secs": 8.0, "goals": [], "fight": "thug", "near": 9.0},
 	"heights": {"mark": "heights", "face": Vector3(0, 0, -1), "secs": 7.0, "goals": ["boss_arena"]},
 	"mega": {"mark": "mega_top", "face": Vector3.ZERO, "secs": 8.0, "goals": []},
 	"loop": {"mark": "loop_a", "face": Vector3(1, 0, 0), "secs": 9.0, "goals": [], "rail": true},
@@ -78,7 +78,7 @@ func _scenario(name: String, s: Dictionary) -> void:
 	sk.set("velocity", f * 9.0)
 	fight = s.has("fight") or s.has("boss")
 	if s.has("fight"):
-		main.get("crowd").call("spawn_wave", s.fight, 6, p + f * 14.0, 6.0, "bot")
+		main.get("crowd").call("spawn_wave", s.fight, 6, p + f * float(s.get("near", 14.0)), 5.0, "bot")
 	if s.has("boss"):
 		main.get("crowd").call("spawn", "boss", p + f * 12.0, {"tag": "bot"})
 	g.call("add_heat", float(s.get("heat", 0.0)) - float(g.get("heat")))
@@ -122,7 +122,7 @@ func _drive() -> void:
 		if fight:
 			var bd := 1e9
 			for n: Node in main.get("crowd").get("actors"):
-				if is_instance_valid(n) and n is Node3D:
+				if is_instance_valid(n) and n is Node3D and str(n.get("tag")).begins_with("bot") and float(n.get("hp")) > 0.0:
 					var q := (n as Node3D).global_position.distance_to(sk.global_position)
 					if q < bd:
 						bd = q
@@ -141,7 +141,8 @@ func _drive() -> void:
 				v["left"] = clampf(a * 1.5, 0.0, 1.0)
 			elif a < -0.12:
 				v["right"] = clampf(-a * 1.5, 0.0, 1.0)
-		var hit: Dictionary = main.get("city").call("find_rail", sk.global_position + flat * 0.45 + Vector3.UP * 0.5, vel, 1.8)
+		var brawl := fight and target != Vector3.ZERO and target.distance_to(sk.global_position) < 24.0
+		var hit: Dictionary = {} if brawl else main.get("city").call("find_rail", sk.global_position + flat * 0.45 + Vector3.UP * 0.5, vel, 1.8)
 		if hold_ollie > 0.0:
 			hold_ollie += d
 			v["ollie"] = 1.0
@@ -149,12 +150,19 @@ func _drive() -> void:
 				v["ollie"] = 0.0
 				hold_ollie = 0.0
 				trick_cd = 0.12
-		elif not hit.is_empty() or fmod(t, 2.6) < 0.02:
+		elif not hit.is_empty() or (not brawl and fmod(t, 2.6) < 0.02):
 			hold_ollie = 0.001 if hit.is_empty() else 0.2
 			v["ollie"] = 1.0
 	elif st == 1:
-		if trick_cd < 0.0 and trick_cd > -0.05 and int(t) % 2 == 0:
+		var style := int(t * 0.7 + float(sk.global_position.x) * 0.0) % 4
+		if trick_cd < 0.0 and trick_cd > -0.05 and style != 3:
 			v["flip"] = 1.0
+			if style == 1:
+				v["left"] = 1.0
+			elif style == 2:
+				v["back"] = 1.0
+		if style == 3 and trick_cd < 0.0 and float(sk.get("air_time")) < 0.42:
+			v["right"] = 1.0
 		v["grind"] = 1.0
 		if float(sk.get("air_height")) > 2.0:
 			v["grab"] = 1.0 if float(sk.get("air_time")) < 0.7 else 0.0

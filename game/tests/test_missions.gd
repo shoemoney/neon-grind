@@ -137,6 +137,8 @@ func _run() -> void:
 	_test_m8()
 	_test_goal_types()
 	_test_side()
+	_test_map_pages()
+	_test_followup()
 	print("test_missions: %d failure(s)" % fails)
 	quit(1 if fails > 0 else 0)
 
@@ -335,6 +337,99 @@ func _test_m8() -> void:
 	G.enemy_downed.emit("boss", m.mark("boss_arena"))
 	tick()
 	check(won("m8") and credit_count == 1, "boss down wins, credits signal")
+
+func _test_map_pages() -> void:
+	print("menu pages")
+	var shape := ["id", "title", "blurb", "reward", "pos", "done", "unlocked", "active"]
+	for method: String in ["list_jobs", "legend_lines"]:
+		var rows: Array = m.call(method)
+		var ok := rows.all(func(r: Dictionary) -> bool: return r.has_all(shape))
+		check(ok and rows.size() == (6 if method == "list_jobs" else 12), "%s(): %d rows in the menu shape" % [method, rows.size()])
+	G.collectibles["rep"] = 3
+	var rep: Dictionary = m.reputation()
+	check(rep["level"] == 3 and rep["progress"] > 0.0 and rep["title"] != "", "reputation(): level, title, progress")
+	m.set_tint(2)
+	var tints: Array = m.list_tints()
+	check(tints.size() == 21 and tints[2]["current"] and tints[3]["unlocked"] and not tints[4]["unlocked"], "list_tints()")
+	m.set_tint(20)
+	check(G.collectibles["tint"] == 3, "set_tint() cannot skip levels")
+	put(Vector3(0, 0.2, 60))
+	var row: Dictionary = m.legend_lines()[2]
+	G.waypoint_changed.emit(true, row["pos"])
+	var seen: Array = []
+	var spy := func(_on: bool, at: Vector3) -> void: seen.append(at)
+	G.waypoint_changed.connect(spy)
+	tick(0.5)
+	check(seen.is_empty() or seen.back() == row["pos"], "a waypoint set from the map is not overwritten")
+	G.waypoint_changed.disconnect(spy)
+	G.waypoint_changed.emit(false, Vector3.ZERO)
+
+class StubMenus extends Node:
+	var _first_wait := 1.0
+	var page := ""
+
+func _jump(from: Vector3, to: Vector3) -> void:
+	put(from, 0, 8.0)
+	tick()
+	put((from + to) * 0.5 + Vector3.UP * 2.0, 1, 8.0)
+	tick()
+	put(to, 0, 8.0)
+	tick()
+
+func _test_followup() -> void:
+	print("follow-up")
+	# silent legend line
+	m.abort()
+	var said: Array = []
+	var toast := func(t: String, _k: String) -> void:
+		if t.begins_with("Legend"):
+			said.append(t)
+	var clock := func(s: float) -> void:
+		if s >= 0.0:
+			said.append(s)
+	G.toast.connect(toast)
+	G.mission_timer.connect(clock)
+	var legends: Node = m.legends
+	var start: Vector3 = legends.LINES[0]["start"]
+	put(start + Vector3(0, 0, 5), 0, 6.0)
+	tick()
+	put(start, 0, 6.0)
+	tick(1.0)
+	check(legends.active == 0 and said.is_empty(), "rolling over a Legend Line start shows nothing")
+	ride(2, 12.0)
+	check(not said.is_empty(), "it appears once the line is being performed")
+	legends.stop("")
+	G.toast.disconnect(toast)
+	G.mission_timer.disconnect(clock)
+	# pickups clear of spawn
+	var spawn: Vector3 = m.mark("spawn")
+	var nearest := INF
+	for at: Vector3 in m.logo_points():
+		nearest = minf(nearest, Vector2(at.x - spawn.x, at.z - spawn.z).length())
+	check(nearest >= 8.0 and Vector2(start.x - spawn.x, start.z - spawn.z).length() >= 8.0, "no pickup within 8 m of spawn (nearest %.1f)" % nearest)
+	# named gaps
+	_jump(Vector3(113, 2.4, -84), Vector3(96, 1.0, -84))
+	check(G.collectibles.get("gaps", {}).has("Mega Gap"), "Mega Gap")
+	_jump(Vector3(134, 0.2, -112), Vector3(150, 0.2, -112))
+	check(G.collectibles.get("gaps", {}).has("Mirror Pool"), "Mirror Pool")
+	# first mission waits for the card
+	G.missions_done.clear()
+	var menus := StubMenus.new()
+	menus.add_to_group("menus")
+	root.add_child(menus)
+	put(Vector3(30, 0.2, 60))
+	m.start("m1")
+	tick()
+	check(m.active == "", "m1 waits while the card is due")
+	menus._first_wait = -1.0
+	menus.page = "first"
+	tick()
+	check(m.active == "", "m1 waits while the card is open")
+	menus.page = ""
+	tick()
+	check(m.active == "m1", "m1 begins once the card closes")
+	m.abort()
+	menus.free()
 
 func _test_goal_types() -> void:
 	print("tricks list / deliver with combo alive")

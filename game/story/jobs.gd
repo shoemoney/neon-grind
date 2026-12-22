@@ -10,7 +10,12 @@ const FIRST: Array[String] = ["Soggy", "Discount", "Lil", "Big", "Greasy", "Two-
 const LAST: Array[String] = ["Tusk", "Snout", "Bacon Bits", "Mullet", "Pork Chop", "Hubcap", "Sausage", "Trotter", "Gristle", "Kneepads"]
 const BET_TRICKS: Array[String] = ["Kickflip", "Heelflip", "360 Shove-It", "Tre Flip", "Manual", "Melon", "Indy"]
 const RUN_MARKS: Array[String] = ["plaza", "yard", "heights", "neon_row", "hq", "cut"]
-const PHONE_MARKS: Array[String] = ["hq", "plaza", "yard", "heights", "neon_row"]
+## One fixer phone per job type, in TYPES order.
+const PHONE_MARKS: Array[String] = ["hq", "plaza", "yard", "heights", "neon_row", "cut"]
+const BLURBS: Dictionary = {"collect": "Shake down three marks.", "run": "Deliver across districts without bailing.",
+	"rush": "Gate race over rails and ramps.", "hit": "Take down a Razorback lieutenant.",
+	"heat": "Get to heat 3, then lose Nova.", "bet": "Land the trick they say you can't."}
+const RANKS: Array[String] = ["Nobody", "Runner", "Hustler", "Operator", "Shot Caller", "Legend"]
 ## Board and jacket glow, one per reputation level (0 is factory blue).
 const TINTS: Array[String] = ["#19B5FF", "#3CFFB4", "#FFFFFF", "#8A6CFF", "#FF5A36", "#B6FF3C", "#FF6FD8", "#00E5D0",
 	"#FFD23C", "#6C8CFF", "#FF3355", "#9CFFF4", "#C04CFF", "#FF8A00", "#57FF57", "#4CD6FF", "#FFB0C8", "#D8FF00", "#FF00AA", "#A8C4FF", "#FFC400"]

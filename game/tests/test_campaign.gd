@@ -307,6 +307,15 @@ func c_legends() -> void:
 		if absf(pos().y - at.y) > 1.0 or st() == BAIL:
 			bad.append("%s %s" % [line["name"], pos()])
 	check(bad.is_empty(), "12 Legend Line starts stand on solid ground %s" % [bad])
+	for gap: Array in [["Mega Gap", "mega"], ["Mirror Pool", "pool"]]:
+		if gap[1] == "mega":
+			put(city.get("marks")["mega_top"], Vector3.LEFT)
+		else:
+			put(Vector3(134, 0.5, -112), Vector3.RIGHT)
+			await wait(0.3)
+			s.call("launch", Vector3(19, 9, 0))
+		await play(8.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool: return g.get("collectibles").get("gaps", {}).has(gap[0]))
+		check(g.get("collectibles").get("gaps", {}).has(gap[0]), "gap '%s' jumped for real" % gap[0])
 	await rail_run(func() -> bool: return g.get("collectibles").has("legend_0"))
 	await play(6.0, func() -> Dictionary: return balance({"fwd": 1.0}) if st() == GRIND else {"fwd": 1.0},
 		func() -> bool: return g.get("collectibles").has("legend_0"))

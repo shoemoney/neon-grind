@@ -7,7 +7,7 @@ enum { GRIND_STATE = 2, AIR_STATE = 1, BAIL_STATE = 6 }
 
 const CLEAR_CASH := 1000
 const LINES: Array[Dictionary] = [
-	{"name": "Spawn Statement", "start": Vector3(0, 0.2, 31), "via": [Vector3(0, -1, -20)], "grind": 20.0, "air": 0.0, "time": 15.0},
+	{"name": "Spawn Statement", "start": Vector3(0, 0.2, 29.5), "via": [Vector3(0, -1, -20)], "grind": 20.0, "air": 0.0, "time": 15.0},
 	{"name": "Loop Legend", "start": Vector3(49, 0.2, 44), "via": [], "grind": 120.0, "air": 0.0, "time": 30.0},
 	{"name": "Mega Drop", "start": Vector3(151, 16.1, -84), "via": [Vector3(122, 0.2, -84)], "grind": 0.0, "air": 0.6, "time": 15.0},
 	{"name": "Drain Surfer", "start": Vector3(-125, -4.9, 132), "via": [Vector3(-125, -5, 0), Vector3(-125, -5, -132)], "grind": 0.0, "air": 0.0, "time": 35.0},
@@ -31,6 +31,7 @@ var _banked := 0
 var _armed := -1 ## line whose start we are standing in, so it cannot re-trigger
 var _hud_t := 0.0
 var _last := Vector3.ZERO
+var _shown := false ## stays silent until the player is actually performing the line
 
 func _ready() -> void:
 	G.combo_banked.connect(func(total: int, _line: String) -> void: _banked += total)
@@ -48,6 +49,9 @@ func stop(why: String) -> void:
 	if active < 0:
 		return
 	active = -1
+	if not _shown:
+		return
+	_shown = false
 	if why != "":
 		G.toast.emit(why, "bad")
 	G.mission_objective.emit("", -1.0)
@@ -91,6 +95,12 @@ func tick(pos: Vector3, state: int, speed: float, moved: float, delta: float) ->
 	if _via >= via.size() and _grind >= float(line["grind"]) and _air >= float(line["air"]) and state != AIR_STATE and state != BAIL_STATE:
 		_finish()
 		return
+	if not _shown:
+		if not _committed(line):
+			return
+		_shown = true
+		_hud_t = 0.0
+		G.toast.emit("Legend Line: %s  best %d" % [line["name"], best(active)], "info")
 	_hud_t -= delta
 	if _hud_t <= 0.0:
 		_hud_t = 0.1
@@ -112,8 +122,15 @@ func _begin(i: int) -> void:
 	_via = 0
 	_banked = 0
 	_time = LINES[i]["time"]
-	_hud_t = 0.0
-	G.toast.emit("Legend Line: %s  best %d" % [LINES[i]["name"], best(i)], "info")
+	_shown = false
+
+## Half the grind, the whole air, or the first point: rolling over the start is not enough.
+func _committed(line: Dictionary) -> bool:
+	if float(line["grind"]) > 0.0:
+		return _grind >= float(line["grind"]) * 0.5
+	if float(line["air"]) > 0.0:
+		return _air >= float(line["air"])
+	return _via >= 1
 
 func _finish() -> void:
 	var i := active
