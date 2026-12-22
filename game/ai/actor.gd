@@ -1,0 +1,286 @@
+class_name Actor
+extends CharacterBody3D
+## Base for every NPC. Crowd calls think() on a budget; movement runs every physics frame.
+
+const U := preload("ai_util.gd")
+const Fx := preload("fx.gd")
+const GRAVITY := 22.0
+
+var kind := "thug"
+var tag := ""
+var hp := 40.0
+var max_hp := 40.0
+var alive := true
+var hostile := false
+var crowd: Node3D
+var vis: Node3D
+var height := 1.8
+var radius := 0.35
+var think_accum := 0.0
+var knock := Vector3.ZERO
+var dead_t := 0.0
+var _lean := Vector2.ZERO
+var _axis := Vector3.RIGHT
+var _twist := 0.0
+var _yaw := 0.0
+var _down_pose := "fall"
+var _freeze := 0.0
+var _spin := 0.0
+var _tumble := 0.0
+var _landed := false
+var _fade := 0.0
+var _meshes: Array = []
+var far := false ## beyond LOD range or behind the camera: no skeleton work
+
+
+func _init() -> void:
+	collision_layer = 4
+	collision_mask = 1
+	floor_snap_length = 0.3
+
+
+func _ready() -> void:
+	var col := CollisionShape3D.new()
+	var cap := CapsuleShape3D.new()
+	cap.radius = radius
+	cap.height = height
+	col.shape = cap
+	col.position.y = height * 0.5
+	add_child(col)
+	vis = make_visual()
+	add_child(vis)
+
+
+## Skip skeleton updates past 45 m or behind the camera; thin them out past 18 m.
+func lod() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var eye := cam.global_position if cam else U.player_pos()
+	var to := global_position - eye
+	var d := to.length()
+	var behind := cam != null and d > 10.0 and to.dot(-cam.global_basis.z) < 0.0
+	var off := d > 45.0 or behind
+	if off != far:
+		far = off
+		vis.process_mode = Node.PROCESS_MODE_DISABLED if far else Node.PROCESS_MODE_INHERIT
+	vis.visible = d < 80.0
+	vis.set("update_rate", 1 if d < 18.0 else 3)
+
+
+func make_visual() -> Node3D:
+	return U.humanoid(kind)
+
+
+func aim_point() -> Vector3:
+	return global_position + Vector3.UP * height * 0.6
+
+
+func anim(action: String) -> void:
+	if vis and vis.has_method("play_action"):
+		vis.call("play_action", action)
+
+
+## Stand up again after a fall.
+func recover() -> void:
+	if vis and vis.has_method("revive"):
+		vis.call("revive")
+
+
+func pose_move(speed: float, delta: float) -> void:
+	if vis and vis.has_method("locomotion"):
+		vis.call("locomotion", speed, delta)
+
+
+func face(dir: Vector3, delta: float, rate: float = 10.0) -> void:
+	dir.y = 0.0
+	if dir.length_squared() < 0.0004:
+		return
+	rotation.y = lerp_angle(rotation.y, atan2(-dir.x, -dir.z), 1.0 - exp(-rate * delta))
+
+
+func think(_dt: float) -> void:
+	pass
+
+
+func step(_delta: float) -> void:
+	pass
+
+
+func take_hit(damage: float, impulse: Vector3, source: String) -> void:
+	if not alive:
+		return
+	hp -= damage
+	U.sfx_at("coin_hit" if source == "coin" else "hit", global_position)
+	var at := aim_point() - impulse.normalized() * radius
+	Fx.impact(at, impulse, hit_color(), 1.0 if source == "bash" or source == "pin" else 0.55)
+	Fx.number(aim_point() + Vector3.UP * 0.7, str(roundi(minf(damage, hp + damage))), Color.WHITE if source != "coin" else U.GOLD, 0.8)
+	if hp <= 0.0:
+		die(impulse, source)
+	else:
+		knock += impulse * 0.45
+		# lean in the direction the blow pushes, in the body's own frame
+		var local := global_basis.inverse() * impulse.normalized()
+		_lean = Vector2(local.z, -local.x) * 0.35
+		anim(reaction(impulse))
+
+
+## Knocked out: three frames of squash, then a tumbling arc that bounces off walls and bowls mates over.
+## Which flinch fits the blow: struck from the left, the right, behind or in front.
+func reaction(impulse: Vector3) -> String:
+	var local := global_basis.inverse() * impulse.normalized()
+	if absf(local.x) > absf(local.z):
+		return "hit_l" if local.x > 0.0 else "hit_r"
+	if local.z < 0.0:
+		return "hit_back"
+	return "hit" if randf() < 0.6 else "stagger"
+
+
+func hit_color() -> Color:
+	var c: Variant = get("color")
+	return c if c is Color else U.AMBER
+
+
+func die(impulse: Vector3, source: String) -> void:
+	alive = false
+	hp = 0.0
+	collision_layer = 0
+	dead_t = 0.0
+	var fling := impulse
+	fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
+	knock = fling
+	# reel on the spot for a few frames, then launch along the blow
+	_freeze = 0.07
+	_spin = randf_range(7.0, 13.0) * (1.0 if randf() < 0.75 else -1.0)
+	var flinch := reaction(impulse)
+	# no two go down the same way: turn the body, tumble about its own axis, curl or lie flat
+	var local := global_basis.inverse() * Vector3(impulse.x, 0, impulse.z).normalized()
+	_axis = Vector3.UP.cross(local).normalized() if local.length_squared() > 0.1 else Vector3.RIGHT
+	_axis = _axis.rotated(Vector3.UP, randf_range(-0.6, 0.6))
+	_twist = randf_range(-5.0, 5.0)
+	_down_pose = ["fall", "fall", "dive"][randi() % 3]
+	rotation.y += [0.0, PI * 0.5, -PI * 0.5, PI][randi() % 4]
+	if vis.has_method("play_action"):
+		vis.set("update_rate", 1)
+		vis.process_mode = Node.PROCESS_MODE_INHERIT
+		vis.visible = true
+		anim(flinch)
+	_on_death(source)
+	if crowd:
+		crowd.call("notify_down", self, source)
+
+
+func _on_death(_source: String) -> void:
+	pass
+
+
+func _physics_process(delta: float) -> void:
+	if alive:
+		step(delta)
+	else:
+		_fly(delta)
+
+
+func _fly(delta: float) -> void:
+	if _freeze > 0.0:
+		_freeze -= delta
+		if _freeze <= 0.0:
+			anim(_down_pose)
+		return
+	dead_t += delta
+	if not _landed:
+		knock.y -= GRAVITY * delta
+		velocity = knock
+		move_and_slide()
+		if is_on_wall():
+			var n := get_wall_normal()
+			knock = knock.bounce(n) * 0.55
+			Fx.pop(global_position + Vector3.UP - n * 0.3, U.MAGENTA)
+			U.sfx_at("land_hard", global_position, -4.0)
+		if crowd and Vector2(knock.x, knock.z).length() > 4.0:
+			crowd.call("bowl", self, knock)
+		_tumble += _spin * delta
+		if is_on_floor() and dead_t > 0.1:
+			if knock.y < -7.0:
+				knock = Vector3(knock.x * 0.6, -knock.y * 0.3, knock.z * 0.6)
+				Fx.pop(global_position + Vector3.UP * 0.2, U.MAGENTA)
+				U.sfx_at("land", global_position)
+			else:
+				_landed = true
+	else:
+		knock = knock.move_toward(Vector3.ZERO, 22.0 * delta)
+		knock.y = 0.0
+		velocity = knock + Vector3.DOWN
+		move_and_slide()
+		_tumble = lerp_angle(_tumble, 0.0, 1.0 - exp(-12.0 * delta))
+	# spin about the hips rather than the soles
+	var c := Vector3(0, 0.9, 0)
+	if not _landed:
+		_yaw += _twist * delta
+	var turn := Basis(Vector3.UP, _yaw) * Basis(_axis, _tumble)
+	vis.basis = turn.scaled_local(Vector3.ONE * vis.scale.y)
+	vis.position = c - turn * c
+	if _landed and _down_pose == "dive" and vis.has_method("current_action") and vis.call("current_action") == "getup":
+		vis.set("downed", true)
+		vis.set("_action", "")
+		anim("fall")
+	if dead_t > 2.2:
+		_set_fade(clampf(dead_t - 2.2, 0.0, 1.0))
+	if dead_t > 3.2:
+		queue_free()
+
+
+func _set_fade(t: float) -> void:
+	if absf(t - _fade) < 0.04:
+		return
+	_fade = t
+	if _meshes.is_empty():
+		_meshes = find_children("*", "GeometryInstance3D", true, false)
+	# untyped: shields and boards get freed under us, and a typed loop var chokes on that
+	for g: Variant in _meshes:
+		if is_instance_valid(g):
+			(g as GeometryInstance3D).transparency = t
+
+
+## Sideways velocity that takes this body out of the cone between the camera and the skater.
+func camera_steer() -> Vector3:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null or not is_instance_valid(G.player):
+		return Vector3.ZERO
+	var a := cam.global_position
+	var ab := U.player_pos() - a
+	ab.y = 0.0
+	var len2 := ab.length_squared()
+	if len2 < 0.5:
+		return Vector3.ZERO
+	var rel := global_position - a
+	rel.y = 0.0
+	var t := rel.dot(ab) / len2
+	if t > 0.9 or t < -0.4:
+		return Vector3.ZERO
+	var off := rel - ab * clampf(t, 0.0, 1.0)
+	# wider near the lens: that is where a body covers the most screen
+	var lim := radius + 0.7 + (1.0 - clampf(t, 0.0, 1.0)) * 1.1
+	var d := off.length()
+	if d >= lim:
+		return Vector3.ZERO
+	var side := off / d if d > 0.05 else Vector3(-ab.z, 0, ab.x).normalized()
+	return side * (lim - d) * 7.0
+
+
+## Fade anything crowding the lens or standing between it and the skater.
+func _process(_delta: float) -> void:
+	if not alive and dead_t > 2.2:
+		return
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var at := cam.global_position
+	var rel := at - global_position
+	if rel.length_squared() > 144.0:
+		if _fade > 0.0:
+			_set_fade(0.0)
+		return
+	var near := Vector3(rel.x, rel.y - clampf(rel.y, 0.0, height), rel.z).length() - radius
+	var fade := clampf((1.6 - near) / 0.6, 0.0, 1.0)
+	if kind != "boss" and is_instance_valid(G.player) and near < at.distance_to(U.player_pos()) - 1.2 and camera_steer() != Vector3.ZERO:
+		fade = maxf(fade, 0.7)
+	_set_fade(fade)

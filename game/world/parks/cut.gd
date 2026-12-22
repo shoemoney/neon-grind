@@ -1,0 +1,199 @@
+## P2 The Cut: storm drain with banked walls, bridges, roll-ins, spine, pyramids and pipes.
+const Kit := preload("res://world/skate_kit.gd")
+const CX := -125.0
+const FLOOR := -5.0
+const RIM := 0.15
+const HX := 9.0 ## half width of the flat floor
+const HZ := 160.0
+const R := 5.0
+const CORNER := 3.0
+const ROLL_INS: Array = [[-100.0, -94.0], [12.0, 18.0], [94.0, 100.0]]
+const BRIDGES: Array = [-60.0, 60.0]
+const TEAL := Color("1fe0c8")
+
+
+static func build(k: Kit) -> void:
+	k.begin("CutBanks")
+	_shell(k)
+	k.commit()
+	k.begin("CutProps")
+	_props(k)
+	k.commit()
+	k.mark("cut", Vector3(CX, FLOOR + 0.1, 0))
+	k.mark("cut_north", Vector3(CX, FLOOR + 0.1, -132))
+	k.mark("cut_south", Vector3(CX, FLOOR + 0.1, 132))
+
+
+## Outline of the flat floor as [pos, outward], with breakpoints at bridges and roll-ins.
+static func _outline() -> Array:
+	var out: Array = []
+	var cuts: Array = [-HZ + CORNER, HZ - CORNER]
+	for b: float in BRIDGES:
+		cuts.append_array([b - 12.0, b + 12.0])
+	var east: Array = cuts.duplicate()
+	for r: Array in ROLL_INS:
+		east.append_array(r)
+	for base: Array in [east, cuts]:
+		var z: float = -HZ + CORNER + 8.0
+		while z < HZ - CORNER:
+			var near := false
+			for e: float in base:
+				near = near or absf(e - z) < 2.0
+			if not near:
+				base.append(z)
+			z += 8.0
+		base.sort()
+	for z: float in east:
+		out.append([Vector2(HX, z), Vector2(1, 0)])
+	_corner(out, Vector2(HX - CORNER, HZ - CORNER), 0.0)
+	_corner(out, Vector2(-HX + CORNER, HZ - CORNER), PI * 0.5)
+	cuts.reverse()
+	for z: float in cuts:
+		out.append([Vector2(-HX, z), Vector2(-1, 0)])
+	_corner(out, Vector2(-HX + CORNER, -HZ + CORNER), PI)
+	_corner(out, Vector2(HX - CORNER, -HZ + CORNER), PI * 1.5)
+	return out
+
+
+static func _corner(out: Array, c: Vector2, from: float) -> void:
+	for i in 13:
+		var a := from + PI * 0.5 * float(i) / 12.0
+		var n := Vector2(cos(a), sin(a))
+		var p := c + n * CORNER
+		if (out[out.size() - 1][0] as Vector2).distance_to(p) > 0.01:
+			out.append([p, n])
+
+
+static func _in_ranges(z: float, ranges: Array) -> bool:
+	for r: Array in ranges:
+		if z > float(r[0]) and z < float(r[1]):
+			return true
+	return false
+
+
+static func _shell(k: Kit) -> void:
+	var outline := _outline()
+	var full := Kit.arc_profile(R, RIM - FLOOR)
+	# under the bridges the wall stops below the deck
+	var low := Kit.arc_profile(R, 4.4)
+	low.append(Vector2(R, 4.4))
+	var rim2: Array = []
+	var lip: PackedVector3Array = []
+	var lip_outs: PackedVector3Array = []
+	for i in outline.size():
+		var a: Vector2 = outline[i][0]
+		var b: Vector2 = outline[(i + 1) % outline.size()][0]
+		var na: Vector2 = outline[i][1]
+		var nb: Vector2 = outline[(i + 1) % outline.size()][1]
+		var pa := Vector3(CX + a.x, FLOOR, a.y)
+		var pb := Vector3(CX + b.x, FLOOR, b.y)
+		var oa := Vector3(na.x, 0, na.y)
+		var ob := Vector3(nb.x, 0, nb.y)
+		rim2.append(Vector2(CX + a.x + na.x * R, a.y + na.y * R))
+		var mid := (a + b) * 0.5
+		var bridge := false
+		for bz: float in BRIDGES:
+			bridge = bridge or absf(mid.y - bz) < 12.0
+		var gap := mid.x > HX - 0.1 and _in_ranges(mid.y, ROLL_INS)
+		if not gap:
+			k.sweep(PackedVector3Array([pa, pb]), PackedVector3Array([oa, ob]), low if bridge else full, "concrete")
+		if gap or bridge:
+			_flush(k, lip, lip_outs)
+			lip.clear()
+			lip_outs.clear()
+		else:
+			if lip.is_empty():
+				lip.append(pa + oa * R + Vector3.UP * (RIM - FLOOR))
+				lip_outs.append(oa)
+			lip.append(pb + ob * R + Vector3.UP * (RIM - FLOOR))
+			lip_outs.append(ob)
+		# flat floor, fanned to the centre line
+		var ca := Vector3(CX, FLOOR, a.y)
+		var cb := Vector3(CX, FLOOR, b.y)
+		k.tri("concrete_dark", pa, pb, cb, Vector3.UP, Vector3.UP, Vector3.UP)
+		k.tri("concrete_dark", pa, cb, ca, Vector3.UP, Vector3.UP, Vector3.UP)
+		# teal guide light along the foot of the wall
+		if not gap:
+			k.ribbon(PackedVector3Array([pa + Vector3.UP * 0.012, pb + Vector3.UP * 0.012]), 0.09, "neon_teal")
+	_flush(k, lip, lip_outs)
+	k.floor_around(rim2, Rect2(CX - HX - R, -HZ - R, (HX + R) * 2.0, (HZ + R) * 2.0), RIM, "concrete")
+
+
+static func _flush(k: Kit, lip: PackedVector3Array, outs: PackedVector3Array) -> void:
+	if lip.size() > 1:
+		k.coping(lip.duplicate(), outs.duplicate())
+
+
+static func _props(k: Kit) -> void:
+	# shallow water down the middle (visual only, the floor under it is the collider)
+	var z := -HZ
+	while z < HZ:
+		var w := 1.3 + 0.35 * sin(z * 0.11)
+		var w2 := 1.3 + 0.35 * sin((z + 4.0) * 0.11)
+		k.quad("water", Vector3(CX - w, FLOOR + 0.006, z), Vector3(CX + w, FLOOR + 0.006, z), Vector3(CX + w2, FLOOR + 0.006, z + 4.0), Vector3(CX - w2, FLOOR + 0.006, z + 4.0), Vector3.UP, false)
+		z += 4.0
+	for r: Array in ROLL_INS:
+		var zc := (float(r[0]) + float(r[1])) * 0.5
+		var prof := Kit.s_profile(18.0, RIM - FLOOR)
+		var foot := Vector3(CX + HX + R - 18.0, FLOOR, zc)
+		k.ramp(foot, -PI / 2, 6.0, prof, "ramp_steel", "concrete_dark", "neon_teal")
+		k.joins.append({"foot": foot, "dir": Vector3(1, 0, 0)})
+		for s: float in [-1.0, 1.0]:
+			var edge: PackedVector3Array = []
+			for p: Vector2 in prof:
+				edge.append(foot + Vector3(p.x, p.y, s * 2.97))
+			k.edge_rail(edge, "rail")
+	k.spine(Vector3(CX, FLOOR, -32), 0.0, 10.0, 1.5, 1.3, "ramp_ply", "neon_teal")
+	for pz: float in [-116.0, 34.0, 118.0]:
+		k.pyramid(Vector3(CX, FLOOR, pz), Vector2(1.6, 2.0), 3.0, 1.0, "concrete", "neon_teal")
+		k.flat_rail(Vector3(CX, FLOOR + 1.0, pz - 1.8), Vector3(CX, FLOOR + 1.0, pz + 1.8), 0.45, "neon_teal")
+	# grind pipes: [x, z0, z1, height]
+	for p: Array in [[-130.0, -90.0, -74.0, 0.65], [-120.0, -52.0, -40.0, 0.6], [-130.0, -20.0, -4.0, 0.55], [-129.0, -2.0, 10.0, 0.7],
+			[-120.5, 44.0, 76.0, 0.7], [-129.5, 78.0, 92.0, 0.6], [-121.0, -156.0, -130.0, 0.65], [-129.0, 130.0, 152.0, 0.65], [-121.0, -84.0, -70.0, 0.5]]:
+		var x: float = p[0]
+		var z0: float = p[1]
+		var z1: float = p[2]
+		var h: float = p[3]
+		var a := Vector3(x, FLOOR + h, z0)
+		var b := Vector3(x, FLOOR + h, z1)
+		k.tube(PackedVector3Array([a + Vector3.DOWN * 0.14, b + Vector3.DOWN * 0.14]), 0.14, "ramp_steel", false, 12)
+		k.register(PackedVector3Array([a, b]), "rail")
+		var n := int((z1 - z0) / 5.0) + 1
+		for i in n + 1:
+			var zz := lerpf(z0 + 0.3, z1 - 0.3, float(i) / n)
+			k.tube(PackedVector3Array([Vector3(x, FLOOR + h - 0.14, zz - 0.09), Vector3(x, FLOOR + h - 0.14, zz + 0.09)]), 0.175, "metal_dark", false, 12)
+			k.box(Vector3(x, FLOOR + (h - 0.27) * 0.5, zz), Vector3(0.14, h - 0.27, 0.14), 0.0, "metal_dark", false)
+		for end: float in [z0, z1]:
+			k.tube(PackedVector3Array([Vector3(x, FLOOR + h - 0.14, end - 0.06), Vector3(x, FLOOR + h - 0.14, end + 0.06)]), 0.17, "neon_teal", false, 12)
+	for bz: float in BRIDGES:
+		_bridge(k, bz)
+	# outfall gratings and glow at both ends
+	for s: float in [-1.0, 1.0]:
+		k.logo(Vector3(CX, FLOOR + 0.02, s * 146.0), Vector3.UP, Vector3(0, 0, -s), 5.0)
+		k.light(Vector3(CX, -1.2, s * 138.0), TEAL, 1.6, 16.0)
+		for x: float in [-13.0, 13.0]:
+			k.mast(Vector3(CX + x, RIM, s * 163.0), 7.0, Vector3(CX, 0, s * 130.0), TEAL, 0.0, "neon_teal")
+
+
+static func _bridge(k: Kit, z0: float) -> void:
+	var x0 := CX - HX - R
+	var x1 := CX + HX + R
+	var mid := (x0 + x1) * 0.5
+	var w := x1 - x0
+	k.floor_rect(x0, z0 - 6.85, x1, z0 + 6.85, 0.0, "asphalt_wet")
+	for off: float in [-0.16, 0.16]:
+		k.quad("hazard", Vector3(x0, 0.006, z0 + off - 0.06), Vector3(x1, 0.006, z0 + off - 0.06), Vector3(x1, 0.006, z0 + off + 0.06), Vector3(x0, 0.006, z0 + off + 0.06), Vector3.UP, false)
+	for s: float in [-1.0, 1.0]:
+		k.quad("curb", Vector3(x0, 0, z0 + s * 6.85), Vector3(x1, 0, z0 + s * 6.85), Vector3(x1, RIM, z0 + s * 7.0), Vector3(x0, RIM, z0 + s * 7.0), Vector3(0, 1, -s).normalized())
+		k.floor_rect(x0, minf(z0 + s * 7.0, z0 + s * 12.0), x1, maxf(z0 + s * 7.0, z0 + s * 12.0), RIM, "concrete")
+		k.quad("concrete_dark", Vector3(x0, RIM, z0 + s * 12.0), Vector3(x1, RIM, z0 + s * 12.0), Vector3(x1, -0.7, z0 + s * 12.0), Vector3(x0, -0.7, z0 + s * 12.0), Vector3(0, 0, s))
+		k.box(Vector3(mid, -0.45, z0 + s * 12.03), Vector3(w, 0.07, 0.04), 0.0, "neon_teal", false)
+		k.round_rail(PackedVector3Array([Vector3(x0 + 0.6, RIM + 0.85, z0 + s * 11.7), Vector3(x1 - 0.6, RIM + 0.85, z0 + s * 11.7)]), RIM, "neon_teal")
+		# girders and service pipes under the deck
+		k.box(Vector3(mid, -0.82, z0 + s * 9.0), Vector3(w - 4.0, 0.44, 0.35), 0.0, "metal_dark", false)
+		for i in 3:
+			k.tube(PackedVector3Array([Vector3(x0 + 2.0, -0.75 - 0.05 * i, z0 + s * (2.0 + i * 0.7)), Vector3(x1 - 2.0, -0.75 - 0.05 * i, z0 + s * (2.0 + i * 0.7))]), 0.09 + 0.03 * i, "ramp_steel", false, 10)
+		for x: float in [-7.0, 0.0, 7.0]:
+			k.box(Vector3(mid + x, -0.66, z0 + s * 5.6), Vector3(1.3, 0.08, 0.28), 0.0, "neon_teal", false)
+		k.light(Vector3(mid, -1.3, z0 + s * 5.6), TEAL, 1.8, 13.0)
+	k.quad("concrete_dark", Vector3(x0, -0.6, z0 - 12), Vector3(x1, -0.6, z0 - 12), Vector3(x1, -0.6, z0 + 12), Vector3(x0, -0.6, z0 + 12), Vector3.DOWN)

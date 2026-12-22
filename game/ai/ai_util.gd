@@ -1,0 +1,283 @@
+extends RefCounted
+## Guarded access to modules that other builders own, plus the telegraph meshes.
+
+const HUMANOID := "res://player/humanoid.gd"
+const AMBER := Color("ffb020")
+const MAGENTA := Color("ff2e88")
+const CRIMSON := Color("e01838")
+const GOLD := Color("ffcc44")
+const BLUE := Color("19b5ff")
+
+static var _mats: Dictionary = {}
+
+
+static func _sfx_node() -> Node:
+	return (Engine.get_main_loop() as SceneTree).root.get_node_or_null("Sfx")
+
+
+static func sfx(id: String, volume_db: float = 0.0, pitch: float = 1.0) -> void:
+	var s := _sfx_node()
+	if s and s.has_method("play"):
+		s.call("play", id, volume_db, pitch)
+
+
+static func sfx_at(id: String, pos: Vector3, volume_db: float = 0.0, pitch: float = 1.0) -> void:
+	var s := _sfx_node()
+	if s and s.has_method("play_at"):
+		s.call("play_at", id, pos, volume_db, pitch)
+
+
+static func loop(id: String, volume: float, pitch: float = 1.0) -> void:
+	var s := _sfx_node()
+	if s and s.has_method("set_loop"):
+		s.call("set_loop", id, volume, pitch)
+
+
+static func music(track: String) -> void:
+	var s := _sfx_node()
+	if s and s.has_method("music"):
+		s.call("music", track)
+
+
+## Unshaded glow; alpha < 1 or add = true makes it blend.
+static func glow(color: Color, energy: float = 2.0, add: bool = false) -> StandardMaterial3D:
+	var key := "%s_%s_%s" % [color.to_html(), energy, add]
+	if _mats.has(key):
+		return _mats[key]
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = Color(color.r * energy, color.g * energy, color.b * energy, color.a)
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	if add or color.a < 1.0:
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	if add:
+		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_mats[key] = m
+	return m
+
+
+static func mesh_node(mesh: Mesh, mat: Material, parent: Node, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.position = pos
+	parent.add_child(mi)
+	return mi
+
+
+static func box(size: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = size
+	return b
+
+
+static func sphere(radius: float, segments: int = 8) -> SphereMesh:
+	var s := SphereMesh.new()
+	s.radius = radius
+	s.height = radius * 2.0
+	s.radial_segments = segments
+	s.rings = maxi(3, segments / 2)
+	return s
+
+
+## A beam that stretches between two world points (laser sights, lanes of attack).
+static func beam(parent: Node, color: Color, width: float, energy: float = 1.0) -> MeshInstance3D:
+	var mi := mesh_node(box(Vector3(width, width, 1.0)), glow(Color(color, 0.55), energy, true), parent)
+	mi.top_level = true
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.visible = false
+	return mi
+
+
+static func aim_beam(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
+	var d := b - a
+	var len_ := d.length()
+	if len_ < 0.05:
+		mi.visible = false
+		return
+	var up := Vector3.UP if absf(d.y) / len_ < 0.99 else Vector3.RIGHT
+	mi.global_transform = Transform3D(Basis.looking_at(d / len_, up).scaled_local(Vector3(1, 1, len_)), a + d * 0.5)
+	mi.visible = true
+
+
+## Flat ring on the ground (danger zone / shockwave).
+static func ring(parent: Node, color: Color, radius: float, thickness: float = 0.18, energy: float = 2.2) -> MeshInstance3D:
+	var t := TorusMesh.new()
+	t.inner_radius = maxf(0.01, radius - thickness)
+	t.outer_radius = radius
+	t.rings = 48
+	t.ring_segments = 3
+	var mi := mesh_node(t, glow(Color(color, 0.75), energy, true), parent)
+	mi.top_level = true
+	mi.scale = Vector3(1, 0.2, 1)
+	return mi
+
+
+static func disc(parent: Node, color: Color, radius: float) -> MeshInstance3D:
+	var c := CylinderMesh.new()
+	c.top_radius = radius
+	c.bottom_radius = radius
+	c.height = 0.02
+	c.radial_segments = 32
+	c.rings = 0
+	var mi := mesh_node(c, glow(Color(color, 0.22), 1.6, true), parent)
+	mi.top_level = true
+	return mi
+
+
+## Ground strip from a to b (charge lanes).
+static func strip(parent: Node, color: Color, a: Vector3, b: Vector3, width: float) -> MeshInstance3D:
+	var mi := mesh_node(box(Vector3(width, 0.02, 1.0)), glow(Color(color, 0.28), 1.6, true), parent)
+	mi.top_level = true
+	var d := b - a
+	d.y = 0.0
+	var l := maxf(0.1, d.length())
+	mi.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP).scaled_local(Vector3(1, 1, l)), a + d * 0.5 + Vector3.UP * 0.06)
+	mi.reset_physics_interpolation()
+	return mi
+
+
+## A danger lane drawn as two edges and chevrons pointing the way: shape, not a wash of colour.
+static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: float) -> Node3D:
+	var root := Node3D.new()
+	root.top_level = true
+	parent.add_child(root)
+	var d := b - a
+	d.y = 0.0
+	var l := maxf(0.5, d.length())
+	root.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP), a + Vector3.UP * 0.07)
+	root.reset_physics_interpolation()
+	var mat := glow(Color(color, 0.9), 1.6, true)
+	for x: float in [-0.5, 0.5]:
+		mesh_node(box(Vector3(0.09, 0.02, l)), mat, root, Vector3(x * width, 0, -l * 0.5))
+	var z := 1.2
+	while z < l:
+		for x: float in [-1.0, 1.0]:
+			var arm := mesh_node(box(Vector3(width * 0.45, 0.02, 0.14)), mat, root, Vector3(x * width * 0.17, 0, -z + 0.2))
+			arm.rotation.y = -x * 0.65
+		z += 1.8
+	return root
+
+
+const ARC := preload("shaders/arc.gdshader")
+
+static var _arc_mats: Dictionary = {}
+
+
+## Thin closing arc on the ground; drive it with set_arc().
+static func arc(parent: Node, color: Color, radius: float) -> MeshInstance3D:
+	var key := color.to_html()
+	if not _arc_mats.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = ARC
+		m.set_shader_parameter("tint", color)
+		_arc_mats[key] = m
+	var plane := PlaneMesh.new()
+	plane.size = Vector2.ONE * (radius + 0.05) * 2.0
+	var mi := mesh_node(plane, _arc_mats[key], parent)
+	mi.top_level = true
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.set_instance_shader_parameter("radius", radius)
+	mi.visible = false
+	return mi
+
+
+static func set_arc(mi: MeshInstance3D, at: Vector3, progress: float) -> void:
+	mi.visible = true
+	mi.global_position = at + Vector3.UP * 0.05
+	mi.set_instance_shader_parameter("progress", progress)
+
+
+## Hurt the skater through Combat's fairness rules. kind: melee | shot | heavy. False when he is immune.
+static func hurt(damage: float, from: Vector3, kind: String = "heavy") -> bool:
+	var combat := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("combat")
+	if combat:
+		return combat.call("hurt", damage, from, kind)
+	G.damage_player(damage, from)
+	return true
+
+
+static func can_hurt() -> bool:
+	var combat := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("combat")
+	return combat == null or combat.call("can_hurt")
+
+
+static func player_down_now() -> bool:
+	var combat := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("combat")
+	return combat != null and combat.call("is_down")
+
+
+static func place(n: Node3D, pos: Vector3) -> void:
+	n.global_position = pos
+	n.reset_physics_interpolation()
+
+
+static func ground_y(world: Node3D, pos: Vector3) -> float:
+	var q := PhysicsRayQueryParameters3D.create(pos + Vector3.UP * 1.2, pos + Vector3.DOWN * 40.0, 1)
+	var hit := world.get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var p: Vector3 = hit.position
+		return p.y
+	if G.city and G.city.has_method("ground_height"):
+		var h: float = G.city.call("ground_height", pos.x, pos.z)
+		return h
+	return 0.0
+
+
+static func player_pos() -> Vector3:
+	return G.player.global_position if is_instance_valid(G.player) else Vector3(0, -1000, 0)
+
+
+static func player_vel() -> Vector3:
+	if not is_instance_valid(G.player):
+		return Vector3.ZERO
+	var v: Variant = G.player.get("velocity")
+	return v if v is Vector3 else Vector3.ZERO
+
+
+static func player_state() -> int:
+	if not is_instance_valid(G.player):
+		return 0
+	var v: Variant = G.player.get("state")
+	return v if v is int else 0
+
+
+static func trick(trick_name: String, points: int) -> void:
+	if not is_instance_valid(G.player):
+		return
+	var t := G.player.get_node_or_null("Tricks")
+	if t and t.has_method("add"):
+		t.call("add", trick_name, points)
+
+
+static func burst(pos: Vector3, kind: String) -> void:
+	VFX.burst(pos, kind)
+
+
+## The rigged Humanoid if it has landed, else a capsule with a visor so facing still reads.
+static func humanoid(kind: String) -> Node3D:
+	if kind == "ped" and not ResourceLoader.exists("res://assets/models/ped.glb"):
+		kind = "ped2"
+	if ResourceLoader.exists(HUMANOID) and ResourceLoader.exists("res://assets/models/%s.glb" % kind):
+		var script: GDScript = load(HUMANOID)
+		if script and script.can_instantiate():
+			var h: Node3D = script.call("create", kind)
+			if h:
+				return h
+	var col: Color = {"thug": MAGENTA, "enforcer": AMBER, "boss": CRIMSON, "ped": Color("5a6b8c"), "ped2": Color("7a5a8c")}.get(kind, BLUE)
+	var root := Node3D.new()
+	root.set_meta("stand_in", true)
+	var body := StandardMaterial3D.new()
+	body.albedo_color = col.darkened(0.45)
+	body.emission_enabled = true
+	body.emission = col
+	body.emission_energy_multiplier = 0.15
+	var cap := CapsuleMesh.new()
+	cap.radius = 0.3
+	cap.height = 1.5
+	mesh_node(cap, body, root, Vector3(0, 0.75, 0))
+	mesh_node(sphere(0.18), body, root, Vector3(0, 1.66, 0))
+	mesh_node(box(Vector3(0.28, 0.07, 0.1)), glow(col, 2.0), root, Vector3(0, 1.68, -0.15))
+	return root
