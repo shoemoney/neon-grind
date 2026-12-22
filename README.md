@@ -29,7 +29,7 @@ Skate a big wet city, bash the Razorbacks, lose the drones. All in one combo.
 > ✅ **Proof:** 204 to 281 fps average by place (Mac Studio M3 Ultra, 1920x928, High). On Linux, one line:
 >
 > ```bash
-> curl -LO \
+> curl -fLO \
 >   https://github.com/shoemoney/neon-grind/releases/latest/download/NeonGrind.x86_64 &&
 > chmod +x NeonGrind.x86_64 &&
 > ./NeonGrind.x86_64
@@ -141,8 +141,8 @@ Razorbacks, a coin blaster and police who take it personally. **Baron Voss** nev
 %%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
 flowchart TB
     T["🛹 Land a trick"] --> K{"Keep<br/>moving?"}
-    K -->|"yes: x goes up"| T
-    K -->|"stop 0.7 s"| B["🏦 Bank it"]
+    K -->|"new trick: x goes up"| T
+    K -->|"0.7 s, no trick"| B["🏦 Bank it"]
     K -->|"bail"| L["💥 All gone"]
     classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
     classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
@@ -150,7 +150,7 @@ flowchart TB
     class B,L p
 ```
 
-Manuals and reverts join one rail or ramp to the next. Every 100 points you bank is **$1**, and dollars buy upgrades. The fine print is in [Combos and money](docs/PLAY.md#-combos-and-money).
+Manuals and reverts join one rail or ramp to the next. The multiplier counts each trick twice at most, so mix them up. Roll for 0.7 seconds without a trick and the combo banks. Every 100 points you bank is **$1**, and dollars buy upgrades. The fine print is in [Combos and money](docs/PLAY.md#-combos-and-money).
 
 <p align="center"><img src="docs/images/rail.svg" width="100%" alt="Divider: a skateboard grinding a neon rail"></p>
 

@@ -45,7 +45,7 @@ xattr -dr com.apple.quarantine "/Applications/ShoeMoney- Neon Grind.app"
 One line, download to skating:
 
 ```bash
-curl -LO \
+curl -fLO \
   https://github.com/shoemoney/neon-grind/releases/latest/download/NeonGrind.x86_64 &&
 chmod +x NeonGrind.x86_64 &&
 ./NeonGrind.x86_64

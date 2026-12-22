@@ -80,7 +80,7 @@ Hit the rail from the side and you get a **Boardslide**, whatever you were holdi
 
 ### 💎 Specials
 
-The **special** meter is the blue bar under your health. Landing tricks fills it (5,000 points of tricks fills it from empty), and knockouts add a bit more. Boost and Overclock burn it, and it leaks slowly when you skate around without a combo. Fill it to 90%, then spend half of it on something silly.
+The **special** meter is the blue bar under your health. Landing tricks fills it (5,000 points of tricks, counted before the multiplier, fills it from empty), and knockouts add a bit more. Boost and Overclock burn it, and it leaks slowly when you skate around without a combo. Fill it to 90%, then spend half of it on something silly.
 
 
 | Special | How | Starts at |
@@ -119,6 +119,8 @@ You have a chrome arm and a gun that fires coins. The Razorbacks have poor judge
 
 Nova Security starts at zero stars and goes to five. Fighting near witnesses raises it. So does hurting Nova staff, blowing up cars and repeatedly bumping into pedestrians.
 
+
+This is what they send at each level. Units already on you stay when the heat drops, except the cars, which leave below three stars.
 
 | Heat | Enforcers | Drones | Cars | Heavy |
 |---|---|---|---|---|
