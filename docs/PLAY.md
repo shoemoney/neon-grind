@@ -27,7 +27,7 @@
 
 All of these are being fixed for the next version.
 
-- The mouse does not turn the camera. The camera follows you by itself.
+- The mouse does not turn the camera while you skate. The camera follows you by itself. (Photo mode works: hold the left button and drag.)
 - Bash has no gamepad button.
 - Enemies do not show on the minimap.
 
