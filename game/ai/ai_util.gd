@@ -83,8 +83,8 @@ static func sphere(radius: float, segments: int = 8) -> SphereMesh:
 
 
 ## A beam that stretches between two world points (laser sights, lanes of attack).
-static func beam(parent: Node, color: Color, width: float) -> MeshInstance3D:
-	var mi := mesh_node(box(Vector3(width, width, 1.0)), glow(Color(color, 0.8), 2.5, true), parent)
+static func beam(parent: Node, color: Color, width: float, energy: float = 1.0) -> MeshInstance3D:
+	var mi := mesh_node(box(Vector3(width, width, 1.0)), glow(Color(color, 0.55), energy, true), parent)
 	mi.top_level = true
 	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	mi.visible = false

@@ -81,7 +81,7 @@ func _ready() -> void:
 	_ring = U.ring(self, U.CRIMSON, 1.0, 0.07)
 	_ring.visible = false
 	for i in 2:
-		_lasers.append(U.beam(self, U.CRIMSON, 0.14))
+		_lasers.append(U.beam(self, U.CRIMSON, 0.1, 1.8))
 	_stun_star = U.ring(self, U.GOLD, 0.45, 0.1)
 	_stun_star.top_level = false
 	_stun_star.position.y = 2.7

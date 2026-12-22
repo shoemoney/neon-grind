@@ -23,5 +23,15 @@ void sky() {
 	float bolt = smoothstep(0.55, 1.0, dot(normalize(d.xz + 1e-4), vec2(-0.6, -0.8)));
 	col += vec3(0.5, 0.6, 0.9) * flash * bolt * (0.2 + cloud) * (1.0 - smoothstep(0.1, 0.7, up));
 	col = mix(col, horizon * 0.35, smoothstep(0.0, -0.15, d.y));
+	if (AT_CUBEMAP_PASS) {
+		// signage that only reflections see: wet and polished surfaces pick up neon SSR cannot reach
+		float az = atan(d.x, d.z) * 4.138; // 26 slots around the horizon
+		float slot = floor(az);
+		float h = fract(sin(slot * 91.73) * 4375.85);
+		float h2 = fract(sin(slot * 47.11) * 2917.33);
+		vec3 sign_col = h < 0.3 ? vec3(0.1, 0.71, 1.0) : (h < 0.55 ? vec3(1.0, 0.18, 0.53) : (h < 0.85 ? vec3(1.0, 0.56, 0.12) : vec3(0.2, 1.0, 0.8)));
+		float bar = step(0.25, fract(az)) * step(fract(az), 0.3 + h2 * 0.45) * step(0.03, d.y) * step(d.y, 0.1 + h2 * 0.32);
+		col += sign_col * bar * step(0.2, h2) * 2.2;
+	}
 	COLOR = col;
 }

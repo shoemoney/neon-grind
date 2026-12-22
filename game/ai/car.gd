@@ -4,7 +4,7 @@ extends AnimatableBody3D
 
 const U := preload("ai_util.gd")
 const LENGTHS := {"car_muscle": 4.6, "car_van": 5.6, "car_cop": 4.8, "car_lux": 6.2}
-const SIZES := {"car_muscle": Vector3(2.0, 1.26, 4.6), "car_van": Vector3(2.2, 2.3, 5.6), "car_cop": Vector3(2.1, 1.5, 4.8), "car_lux": Vector3(2.1, 1.7, 6.2)}
+const SIZES := {"car_muscle": Vector3(2.0, 1.26, 4.6), "car_van": Vector3(2.3, 2.6, 5.6), "car_cop": Vector3(2.1, 1.5, 4.8), "car_lux": Vector3(2.1, 1.7, 6.2)}
 const TAIL := {"car_muscle": U.BLUE, "car_van": Color("ff3355"), "car_cop": Color("ff2222"), "car_lux": U.GOLD}
 
 static var _models: Dictionary = {}

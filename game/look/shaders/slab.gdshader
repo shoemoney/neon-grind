@@ -50,12 +50,16 @@ void fragment() {
 	col = mix(col, col * 0.4, scuff * floor_k * wear);
 	col *= 1.0 - joint * 0.6;
 	// wet film: darker, glossier, pooling in patches
-	float film = smoothstep(0.5, 0.7, big.r * 0.7 + mid.r * 0.3) * floor_k * wet;
-	col *= 1.0 - wet * 0.22 - film * 0.25;
-	rough = mix(rough, 0.3, wet * 0.6 * mix(0.6, 1.0, floor_k));
-	rough = mix(rough, 0.05, film);
+	float film = smoothstep(0.48, 0.68, big.r * 0.7 + mid.r * 0.3) * floor_k * wet;
+	col *= 1.0 - wet * 0.1;
+	rough = mix(rough, 0.2, wet * 0.75 * mix(0.5, 1.0, floor_k));
+	rough = mix(rough, 0.045, smoothstep(0.0, 0.6, film));
 	nx *= 1.0 - film * 0.9;
-	ALBEDO = col;
+	// pooled water is pushed towards a mirror so neon streaks across the stone
+	float mirror = clamp(film * 0.9, 0.0, 0.7);
+	ALBEDO = mix(col, vec3(0.36, 0.37, 0.41), mirror);
+	METALLIC = mirror;
+	EMISSION = col * city_spill(wpos) * floor_k * 0.45 * (1.0 - mirror);
 	ROUGHNESS = clamp(rough + joint * 0.2, 0.03, 1.0);
 	SPECULAR = 0.45;
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);

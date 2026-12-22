@@ -9,8 +9,10 @@ uniform float street_glow = 1.0; // coloured light spilling up the walls from th
 #include "vert.gdshaderinc"
 
 vec3 room_tint(float h) {
-	if (h < 0.44) return vec3(1.0, 0.62, 0.3);
-	if (h < 0.74) return vec3(0.45, 0.72, 1.0);
+	if (h < 0.2) return vec3(1.0, 0.5, 0.16);
+	if (h < 0.42) return vec3(1.0, 0.68, 0.34);
+	if (h < 0.56) return vec3(1.0, 0.84, 0.58);
+	if (h < 0.74) return vec3(0.45, 0.76, 1.0);
 	if (h < 0.86) return vec3(1.0, 0.22, 0.62);
 	if (h < 0.93) return vec3(0.2, 0.95, 0.85);
 	return vec3(0.85, 0.88, 0.95);
@@ -63,10 +65,10 @@ void fragment() {
 		nx = (soft.rg - 0.5) * 0.3 * (1.0 - pool);
 	} else {
 		vec2 cell = vec2(1.7, 3.5); vec4 win = vec4(0.03, 0.97, 0.16, 0.97); // x0 x1 y0 y1
-		float lit_ratio = 0.24;
-		if (style == 1) { cell = vec2(3.0, 3.4); win = vec4(0.2, 0.8, 0.34, 0.76); lit_ratio = 0.3; }
-		else if (style == 2) { cell = vec2(2.4, 3.2); win = vec4(0.22, 0.78, 0.24, 0.82); lit_ratio = 0.3; }
-		else if (style == 3) { cell = vec2(1.4, 4.0); win = vec4(0.1, 0.9, 0.04, 0.9); lit_ratio = 0.22; }
+		float lit_ratio = 0.28;
+		if (style == 1) { cell = vec2(3.0, 3.4); win = vec4(0.2, 0.8, 0.34, 0.76); lit_ratio = 0.33; }
+		else if (style == 2) { cell = vec2(2.4, 3.2); win = vec4(0.22, 0.78, 0.24, 0.82); lit_ratio = 0.35; }
+		else if (style == 3) { cell = vec2(1.4, 4.0); win = vec4(0.1, 0.9, 0.04, 0.9); lit_ratio = 0.27; }
 		float face = floor(dot(wpos, n) * 0.37 + 0.173) + dot(floor(n * 1.3 + 0.5), vec3(17.0, 0.0, 41.0));
 		bool shop = wpos.y < 4.2 && style != 3;
 		if (shop) { cell = vec2(4.0, 4.05); win = vec4(0.08, 0.92, 0.06, 0.72); lit_ratio = 0.36; }
@@ -86,11 +88,11 @@ void fragment() {
 
 		// wall
 		if (style == 0) {
-			col = vec3(0.06, 0.08, 0.13) * (0.8 + rnd2.z * 0.4); rough = 0.22; metal = 0.5;
+			col = vec3(0.085, 0.09, 0.11) * (0.8 + rnd2.z * 0.4); rough = 0.22; metal = 0.5;
 			float spandrel = 1.0 - aa_step(0.13, f.y, gw.y);
 			col = mix(col, vec3(0.05, 0.055, 0.07), spandrel * (1.0 - smoothstep(0.2, 0.6, px)));
 		} else if (style == 1) {
-			col = vec3(0.19, 0.19, 0.22) * (0.7 + big.r * 0.5 + soft.b * 0.3);
+			col = vec3(0.23, 0.215, 0.21) * (0.7 + big.r * 0.5 + soft.b * 0.3);
 			rough = 0.6;
 			nx = (soft.rg * 2.0 - 1.0) * 0.3;
 			float band = aa_line((f.y - 0.06) * cell.y, 0.2, fw.y);
@@ -100,7 +102,7 @@ void fragment() {
 			col *= 1.0 - 0.6 * aa_line((f.x - 0.5) * cell.x - cell.x * 0.5, 0.012, fw.x);
 		} else if (style == 2) {
 			float r2;
-			brick_surface(uv, fw, vec3(0.3, 0.12, 0.1), vec3(0.16, 0.08, 0.09), col, nx, r2);
+			brick_surface(uv, fw, vec3(0.36, 0.14, 0.09), vec3(0.2, 0.1, 0.08), col, nx, r2);
 			rough = r2;
 		} else {
 			col = vec3(0.012, 0.012, 0.015); rough = 0.14; metal = 0.6;
@@ -135,7 +137,7 @@ void fragment() {
 		if (wm > 0.001) {
 			vec3 tint = room_tint(rnd.y);
 			if (style == 3) tint = rnd.y < 0.8 ? vec3(1.0, 0.7, 0.32) : vec3(0.8, 0.85, 1.0);
-			float power = lit * (0.25 + rnd.z * rnd.z * 1.1);
+			float power = lit * (0.45 + rnd.z * rnd.z * 1.5);
 			if (shop) power = lit * (0.6 + rnd.z * 0.7);
 			if (rnd2.x > 0.965) power *= 0.55 + 0.45 * step(0.25, hash12(vec2(floor(TIME * 7.0), id.x + id.y * 13.0)));
 			// interior mapping, faded to its average once a window is only a few pixels
@@ -180,11 +182,12 @@ void fragment() {
 		}
 	}
 	if (abs(n.y) <= 0.6) {
-		float patchy = texture(noise_tex, vec2((uv.x + wpos.z) * 0.021, 0.37)).r;
-		vec3 spill = mix(vec3(0.05, 0.28, 0.75), vec3(0.8, 0.08, 0.45), smoothstep(0.38, 0.62, patchy));
 		float h = max(wpos.y, 0.0);
-		emit += (col + 0.012) * spill * street_glow * (exp(-h * 0.16) * 0.75 + 0.12);
+		emit += (col + 0.012) * city_spill(wpos) * street_glow * (exp(-h * 0.16) * 0.9 + 0.14);
 	}
+	// aerial perspective: far towers pick up their district's haze instead of going flat navy
+	float far = smoothstep(35.0, 190.0, length(wpos - CAMERA_POSITION_WORLD));
+	emit = emit * (1.0 - far * 0.35) + city_spill(wpos * vec3(1.0, 0.0, 1.0)) * far * (0.03 + 0.055 * exp(-max(wpos.y, 0.0) * 0.045));
 	ALBEDO = col;
 	ROUGHNESS = rough;
 	METALLIC = metal;

@@ -11,7 +11,8 @@ static func build(k: Kit) -> void:
 		var x := s * 28.0
 		k.kicker(Vector3(x, Y, -84), 0.0, 4.0, 0.75, 30.0, "ramp_steel", "neon_magenta")
 		# gap pair
-		k.kicker(Vector3(x, Y, -97), 0.0, 4.0, 0.8, 30.0, "ramp_steel", "neon_blue")
+		var run := k.kicker(Vector3(x, Y, -97), 0.0, 4.0, 0.8, 30.0, "ramp_steel", "neon_blue")
+		k.launcher(Vector3(x, Y + 0.8, -97 - run), Vector3.FORWARD, 2.0, Vector3(x, Y + 0.45, -112.2), null, 1.1)
 		k.wedge(Vector3(x, Y, -114), PI, 4.0, 3.6, 0.8, "ramp_steel", "neon_blue")
 		k.flat_rail(Vector3(s * 16, Y, -118), Vector3(s * 16, Y, -136), 0.55, "neon_magenta")
 		# kept clear of the CityBlocks water tanks at x -35 and x 21

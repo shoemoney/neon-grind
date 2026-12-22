@@ -36,7 +36,7 @@ func _ready() -> void:
 		height = 1.8
 		hover_h = 7.5
 	super()
-	_laser = U.beam(self, U.AMBER, 0.05)
+	_laser = U.beam(self, U.AMBER, 0.03)
 	_mark = U.ring(self, U.AMBER, 1.4)
 	_mark.visible = false
 

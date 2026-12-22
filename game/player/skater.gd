@@ -41,7 +41,10 @@ const SNAP := 0.36
 const CREST_ANGLE := 25.0
 # Walls
 const HEAD_ON := 0.82
-const HEAD_ON_BAIL := 9.0
+const HEAD_ON_BAIL := 12.5
+const AIR_REBOUND := 3.0
+const SPIN_COUNTS := 45.0 ## degrees of player spin before a crooked landing can bail
+const MAGNET_APEX := 0.9
 # Air
 const POP_MIN := 4.6
 const POP_MAX := 8.2
@@ -184,6 +187,9 @@ var _safe_heading := Vector3.FORWARD
 var _safe_t := 0.0
 var _was_boost := false
 var _predicted := Vector3.UP
+var _rolled := false ## air came from rolling off an edge, not from a pop
+var _magnet_rail: Rail
+var _magnet := false
 
 
 func _init() -> void:
@@ -587,7 +593,7 @@ func _follow_ground(dt: float) -> void:
 	if spd > 6.0 and up.angle_to(target) > deg_to_rad(CREST_ANGLE) and (target - up).dot(velocity) > 0.0:
 		_leave_ground()
 		return
-	var next := up.slerp(target, 1.0 - exp(-NORMAL_SMOOTH * dt)).normalized()
+	var next := _blend_up(up, target, 1.0 - exp(-NORMAL_SMOOTH * dt))
 	_rotate_frame(up, next)
 	global_position = pos + up * offset
 	_safe_t += dt
@@ -616,8 +622,11 @@ func _leave_ground() -> void:
 	_no_land = 0.05
 	if manual_was:
 		balance = 0.0
+	_rolled = true
 	if up.y < VERT_NORMAL_Y and velocity.y > 1.0:
 		_start_vert(up, 0.0)
+	else:
+		_launch_assist()
 
 
 func _pop() -> void:
@@ -632,9 +641,51 @@ func _pop() -> void:
 		_start_vert(up, (power - POP_MIN) * 0.5 + 0.8)
 	else:
 		velocity += (up + Vector3.UP).normalized() * power
+		_launch_assist()
 	crouch = 0.0
 	ollied.emit(power)
 	_sfx("ollie")
+
+
+## Kickers and gap ramps declare a Marker3D in group "launchers". Taking one roughly straight
+## replaces the arc with one that reaches its rail or landing, so the big lines feel heroic.
+func _launch_assist() -> void:
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if flat.length() < 2.0:
+		return
+	var pos := global_position
+	for node in get_tree().get_nodes_in_group("launchers"):
+		var mk := node as Node3D
+		if mk == null:
+			continue
+		var d := pos - mk.global_position
+		if absf(d.y) > 1.2 or d.length_squared() > 36.0:
+			continue
+		var fwd: Vector3 = mk.get_meta("forward")
+		var f := d.dot(fwd)
+		var half: float = mk.get_meta("half")
+		if f < -1.8 or f > 1.2 or absf(d.dot(fwd.cross(Vector3.UP))) > half + 0.4 or flat.normalized().dot(fwd) < 0.82:
+			continue
+		var rail_target: Rail = mk.get_meta("rail") if mk.has_meta("rail") else null
+		var target: Vector3 = mk.get_meta("target") if rail_target == null else rail_target.closest(mk.global_position).point
+		var apex := maxf(pos.y, target.y) + (MAGNET_APEX if rail_target else float(mk.get_meta("apex")))
+		var vy := sqrt(2.0 * GRAVITY_RISE * (apex - pos.y))
+		var t := vy / GRAVITY_RISE + sqrt(2.0 * (apex - target.y) / GRAVITY_FALL)
+		var reach := target - pos
+		reach.y = 0.0
+		var out := reach / t
+		if rail_target:
+			var tan := _flat(rail_target.tangent(rail_target.closest(target).dist), fwd)
+			if tan.dot(flat) < 0.0:
+				tan = -tan
+			out = reach.slide(tan) / t + tan * maxf(flat.dot(tan), GRIND_MIN_SPEED)
+		velocity = out + Vector3.UP * vy
+		heading = _flat(out, heading)
+		_rotate_frame(up_normal, Vector3.UP)
+		_magnet = true
+		_magnet_rail = rail_target
+		_rolled = false
+		return
 
 
 func _start_vert(n: Vector3, extra: float) -> void:
@@ -762,6 +813,10 @@ func _move(motion: Vector3) -> void:
 				_sfx("bash")
 		else:
 			velocity = velocity.slide(n)
+			# Kick off a wall met square in the air instead of hanging on it.
+			if state == State.AIR and into > 4.0 and not vert:
+				velocity += n * AIR_REBOUND
+				_magnet = false
 
 
 # --- air ----------------------------------------------------------------------
@@ -777,6 +832,9 @@ func _start_air() -> void:
 	_spin_held_over = _held("left") or _held("right")
 	_air_trick_index = -1
 	_wall_used = false
+	_magnet = false
+	_magnet_rail = null
+	_rolled = false
 	_grab_release = 9.0
 	push_phase = 0.0
 	boosting = false
@@ -804,7 +862,7 @@ func _air(dt: float) -> void:
 	if steer == 0.0:
 		_spin_held_over = false
 	var ramp := 1400.0 if _spin_held_over else 5200.0
-	var want := steer * SPIN_RATE
+	var want := steer * SPIN_RATE * (0.3 if _rolled and air_time < 0.35 else 1.0)
 	_spin_vel = move_toward(_spin_vel, want, (ramp if steer != 0.0 else 6000.0) * dt)
 	if _spin_vel != 0.0:
 		var d := _spin_vel * dt
@@ -815,13 +873,15 @@ func _air(dt: float) -> void:
 
 	# Nudge.
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
-	if not vert and flat.length_squared() > 0.25:
+	if not vert and not _magnet and flat.length_squared() > 0.25:
 		velocity += flat.normalized() * (_strength("fwd") - _strength("back")) * 1.8 * dt
 
 	_flips(dt)
 	_grabs(dt)
 
 	if (_held("grind") or _grind_buffer > 0.0) and _try_grind(false):
+		return
+	if _magnet_rail and velocity.y < 0.0 and _magnet_catch():
 		return
 	if _held("grind") and _try_wallride():
 		return
@@ -830,9 +890,9 @@ func _air(dt: float) -> void:
 	if vert:
 		_vert_air(dt)
 	else:
-		var next := up_normal.slerp(Vector3.UP, 1.0 - exp(-4.0 * dt)).normalized()
+		var next := _blend_up(up_normal, Vector3.UP, 1.0 - exp(-4.0 * dt))
 		if impact_in.x < ASSIST_TIME:
-			next = up_normal.slerp(_predicted, 1.0 - exp(-16.0 * dt)).normalized()
+			next = _blend_up(up_normal, _predicted, 1.0 - exp(-16.0 * dt))
 		_rotate_frame(up_normal, next)
 	if impact_in.x < ASSIST_TIME and absf(steer) < 0.3:
 		_assist_yaw(dt)
@@ -924,6 +984,14 @@ func _land(n: Vector3) -> void:
 		var err := rad_to_deg(head.angle_to(travel))
 		reversed = err > 90.0
 		fold = 180.0 - err if reversed else err
+	# Never spun: the board follows the line of travel (drop-ins, deflections, vert).
+	if absf(spin_deg) < SPIN_COUNTS:
+		fold = 0.0
+	# A flip pressed just before touchdown simply never happened.
+	if flip_kind != "" and flip_t < 0.2:
+		flip_kind = ""
+		flip_t = 0.0
+		_has_queued = false
 	var sketchy := false
 	var stomped := false
 	var reason := ""
@@ -1037,7 +1105,7 @@ func _start_flip(title: String, kind: String, duration: float, points: int, axis
 
 
 func _finish_flip() -> void:
-	_air_add(_flip_name, _flip_points)
+	_air_add(_flip_name, _flip_points, flip_kind != "diamond_drop")
 	flip_kind = ""
 	flip_t = 0.0
 
@@ -1061,10 +1129,10 @@ func _finish_grab() -> void:
 	grab_kind = ""
 
 
-func _air_add(title: String, points: int) -> void:
+func _air_add(title: String, points: int, fill: bool = true) -> void:
 	if _air_trick_index < 0:
 		_air_trick_index = tricks.names.size()
-	tricks.add(title, points)
+	tricks.add(title, points, fill)
 
 
 func _clear_air_tricks() -> void:
@@ -1077,6 +1145,16 @@ func _clear_air_tricks() -> void:
 
 
 # --- grind --------------------------------------------------------------------
+
+## A launcher's rail is caught without a button: the arc was built to meet it.
+func _magnet_catch() -> bool:
+	var c := _magnet_rail.closest(global_position)
+	var p: Vector3 = c.point
+	if float(c.gap) > 1.1 or global_position.y - p.y > 0.5:
+		return false
+	_enter_grind(_magnet_rail, c.dist)
+	return true
+
 
 func _try_grind(from_ground: bool) -> bool:
 	var city: Node = G.city
@@ -1163,7 +1241,7 @@ func _enter_grind(r: Rail, d: float) -> void:
 	velocity = along * _rail_speed
 	_set_state(State.GRIND)
 	_orient_grind()
-	tricks.add(title, 3000 if payday else 220)
+	tricks.add(title, 3000 if payday else 220, not payday)
 	trick_started.emit(title)
 	G.grind_started.emit(r.kind)
 	_sfx("grind_start")
@@ -1269,7 +1347,7 @@ func _try_wallride() -> bool:
 func _wallride(dt: float) -> void:
 	_wall_t += dt
 	velocity.y -= WALLRIDE_GRAVITY * dt
-	var next := up_normal.slerp(_wall_n, 1.0 - exp(-14.0 * dt)).normalized()
+	var next := _blend_up(up_normal, _wall_n, 1.0 - exp(-14.0 * dt))
 	up_normal = next
 	heading = _tangent(velocity, next)
 	tricks.accrue(400.0 * dt)
@@ -1326,7 +1404,7 @@ func _bail(dt: float) -> void:
 		global_position = hit.position
 		velocity = velocity.slide(n)
 		velocity = velocity.move_toward(Vector3.ZERO, 7.0 * dt)
-		_rotate_frame(up_normal, up_normal.slerp(n, 1.0 - exp(-12.0 * dt)).normalized())
+		_rotate_frame(up_normal, _blend_up(up_normal, n, 1.0 - exp(-12.0 * dt)))
 	if bail_t <= 0.0:
 		bail_t = 0.0
 		_invuln = INVULN
@@ -1386,13 +1464,19 @@ func _cast(from: Vector3, to: Vector3) -> Dictionary:
 
 
 func _rotate_frame(old_up: Vector3, new_up: Vector3) -> void:
-	var axis := old_up.cross(new_up)
-	if axis.length_squared() > 1e-10:
-		var q := Quaternion(axis.normalized(), old_up.angle_to(new_up))
+	if old_up.dot(new_up) < 0.9999999:
+		# Shortest arc: stays well conditioned for the tiny rotations of a smooth surface.
+		var q := Quaternion(old_up.normalized(), new_up.normalized()).normalized()
 		heading = (q * heading).normalized()
 		if state == State.GROUND or state == State.MANUAL:
 			velocity = q * velocity
 	up_normal = new_up
+
+
+## Normalised lerp: Vector3.slerp errors on nearly parallel normals.
+func _blend_up(a: Vector3, b: Vector3, weight: float) -> Vector3:
+	var v := a.lerp(b, weight)
+	return v.normalized() if v.length_squared() > 1e-6 else b
 
 
 func _tangent(v: Vector3, up: Vector3) -> Vector3:

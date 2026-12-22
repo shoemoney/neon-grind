@@ -10,7 +10,7 @@ var pace := 1.3
 var mode := WALK
 var mode_t := 0.0
 var dive_vel := Vector3.ZERO
-var _lod_far := false
+var _parked := false
 
 
 func _init() -> void:
@@ -24,15 +24,11 @@ func _init() -> void:
 func think(_dt: float) -> void:
 	var p := U.player_pos()
 	var d := global_position.distance_to(p)
-	var far := d > 55.0
-	if far != _lod_far:
-		_lod_far = far
-		vis.visible = not far
-		vis.process_mode = Node.PROCESS_MODE_DISABLED if far else Node.PROCESS_MODE_INHERIT
-	if far and walk:
+	lod()
+	_parked = d > 55.0
+	if _parked and walk:
 		# out of sight: keep them on the loop without paying for movement
 		U.place(self, walk.sample(dist))
-	vis.set("update_rate", 1 if d < 18.0 else 3)
 	if mode == WALK and d < 4.5:
 		var v := U.player_vel()
 		var to := global_position - p
@@ -59,7 +55,7 @@ func cheer() -> void:
 
 
 func step(delta: float) -> void:
-	if _lod_far:
+	if _parked:
 		dist += pace * walk_dir * delta
 		return
 	mode_t += delta
@@ -71,7 +67,8 @@ func step(delta: float) -> void:
 			var d := target - global_position
 			global_position = global_position.move_toward(target, (pace + 2.0) * delta)
 			face(d if d.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
-			pose_move(pace, delta)
+			if not far:
+				pose_move(pace, delta)
 		if global_position.distance_squared_to(p) < 0.55 and U.player_vel().length() > 3.0:
 			_bumped()
 	elif mode == DIVE:

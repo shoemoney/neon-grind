@@ -11,13 +11,13 @@ const BONES: PackedStringArray = [
 ]
 const PARENTS: PackedInt32Array = [-1, 0, 1, 2, 3, 2, 5, 6, 0, 8, 9, 2, 11, 12, 0, 14, 15]
 ## Spring stiffness per bone: low values lag behind and give follow-through.
-const OMEGA: PackedFloat32Array = [18, 13, 11, 12, 14, 10, 9, 8, 20, 22, 22, 10, 9, 8, 20, 22, 22]
+const OMEGA: PackedFloat32Array = [18, 14, 12, 12, 14, 12, 11, 10, 20, 22, 22, 12, 11, 10, 20, 22, 22]
 const LEG_L := 0
 const LEG_R := 1
 const ARM_L := 2
 const ARM_R := 3
 const IK_CHAINS: Array = [[8, 9, 10], [14, 15, 16], [5, 6, 7], [11, 12, 13]]
-const EMISSION: Dictionary = {"hero": 0.55, "thug": 1.2, "enforcer": 2.0}
+const EMISSION: Dictionary = {"hero": 1.05, "thug": 1.3, "enforcer": 2.0}
 
 var kind := "hero"
 var skeleton: Skeleton3D

@@ -658,10 +658,27 @@ func manual_pad(origin: Vector3, yaw: float, width: float, length: float, height
 		register(PackedVector3Array([a, b]), "ledge")
 
 
-func register(pts: PackedVector3Array, kind: String, closed: bool = false) -> void:
+func register(pts: PackedVector3Array, kind: String, closed: bool = false) -> Rail:
 	rail_count += 1
+	var rail := Rail.new(pts.duplicate(), kind, closed)
 	if city != null and city.has_method("add_rail"):
-		city.call("add_rail", Rail.new(pts.duplicate(), kind, closed))
+		city.call("add_rail", rail)
+	return rail
+
+
+## Launch assist for the Skater: leaving `lip` heading `forward` arcs to `rail`, or to `target`
+## rising `apex` above the higher of the two.
+func launcher(lip: Vector3, forward: Vector3, half_width: float, target: Vector3, rail: Rail = null, apex: float = 0.6) -> void:
+	var m := Marker3D.new()
+	m.position = lip
+	m.set_meta("forward", forward)
+	m.set_meta("half", half_width)
+	m.set_meta("target", target)
+	m.set_meta("apex", apex)
+	if rail != null:
+		m.set_meta("rail", rail)
+	m.add_to_group("launchers")
+	root.add_child(m)
 
 
 func tube(pts: PackedVector3Array, radius: float, mat: String, closed: bool = false, sides: int = 8) -> void:
@@ -772,7 +789,8 @@ func floor_around(outline: Array, rect: Rect2, y: float, mat: String) -> void:
 
 
 ## Shipping container 6 long (local X), 2.6 high, 2.5 deep; top edges grindable, sides wallridable.
-func container(at: Vector3, yaw: float, mat: String = "container_rust", neon: String = "") -> void:
+## `edges` lists which long sides get a grind rail (+1 local +Z, -1 local -Z): leave out buried ones.
+func container(at: Vector3, yaw: float, mat: String = "container_rust", neon: String = "", edges: Array = [-1.0, 1.0]) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	box(at + Vector3(0, 1.3, 0), Vector3(6.0, 2.6, 2.5), yaw, mat)
 	for sz: float in [-1.0, 1.0]:
@@ -782,7 +800,8 @@ func container(at: Vector3, yaw: float, mat: String = "container_rust", neon: St
 			box(at + b * Vector3(0, y, sz * 1.25), Vector3(6.04, 0.12, 0.09), yaw, "metal_dark", false)
 			for i in 13:
 				box(at + b * Vector3(-2.88 + 0.48 * i, y, sz * 1.3), Vector3(0.045, 0.045, 0.02), yaw, "chrome", false)
-		register(PackedVector3Array([at + b * Vector3(-3, 2.62, sz * 1.25), at + b * Vector3(3, 2.62, sz * 1.25)]), "ledge")
+		if sz in edges:
+			register(PackedVector3Array([at + b * Vector3(-3, 2.62, sz * 1.25), at + b * Vector3(3, 2.62, sz * 1.25)]), "ledge")
 	for sx: float in [-1.0, 1.0]:
 		for x: float in [-0.55, 0.0, 0.55]:
 			box(at + b * Vector3(sx * 3.012, 1.3, x), Vector3(0.03, 2.3, 0.07), yaw, "chrome", false)

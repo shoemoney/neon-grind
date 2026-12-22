@@ -71,6 +71,13 @@ const LIBRARY: Dictionary = {
 		"thigh.L": Vector3(70, 0, 20), "shin.L": Vector3(-95, 0, 0),
 		"thigh.R": Vector3(10, 0, 28), "shin.R": Vector3(-40, 0, 0),
 	},
+	"kneel": {
+		"spine": Vector3(-26, 0, 0), "chest": Vector3(-8, 0, 0), "head": Vector3(22, 0, 0),
+		"upper_arm.L": Vector3(40, 0, 14), "forearm.L": Vector3(20, 0, 0),
+		"upper_arm.R": Vector3(10, 0, 40), "forearm.R": Vector3(30, 0, 0),
+		"thigh.L": Vector3(92, 0, 6), "shin.L": Vector3(-100, 0, 0),
+		"thigh.R": Vector3(-6, 0, 6), "shin.R": Vector3(-112, 0, 0),
+	},
 	"sprawl": {
 		# flat enough to read whether lying on the back or the front
 		"spine": Vector3(0, 0, 8), "head": Vector3(8, 40, 0),

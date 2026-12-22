@@ -19,6 +19,7 @@ var think_accum := 0.0
 var knock := Vector3.ZERO
 var dead_t := 0.0
 var _self_ragdoll := false
+var far := false ## beyond LOD range or behind the camera: no skeleton work
 
 
 func _init() -> void:
@@ -37,6 +38,21 @@ func _ready() -> void:
 	add_child(col)
 	vis = make_visual()
 	add_child(vis)
+
+
+## Skip skeleton updates past 45 m or behind the camera; thin them out past 18 m.
+func lod() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var eye := cam.global_position if cam else U.player_pos()
+	var to := global_position - eye
+	var d := to.length()
+	var behind := cam != null and d > 10.0 and to.dot(-cam.global_basis.z) < 0.0
+	var off := d > 45.0 or behind
+	if off != far:
+		far = off
+		vis.process_mode = Node.PROCESS_MODE_DISABLED if far else Node.PROCESS_MODE_INHERIT
+	vis.visible = d < 80.0
+	vis.set("update_rate", 1 if d < 18.0 else 3)
 
 
 func make_visual() -> Node3D:

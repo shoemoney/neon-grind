@@ -1,34 +1,62 @@
 extends Node3D
-## Rim and key lights that orbit the hero to stay opposite and beside the camera.
+## Character lighting that follows the camera: soft neutral key from camera-left-above, warm bounce
+## from below, a cyan back light and a cyan fresnel edge. Everything is limited to the hero's meshes.
 
-var _rim: OmniLight3D
+const LAYER := 1 << 10 ## render layer only the hero's meshes carry
+
 var _key: OmniLight3D
+var _bounce: OmniLight3D
+var _rim: OmniLight3D
+var _edge: ShaderMaterial
+var _scan := 0.0
 
 func _ready() -> void:
 	top_level = true
-	_rim = _make(Color("19b5ff"), 2.6, 3.6)
-	_key = _make(Color(0.85, 0.88, 1.0), 0.55, 4.0)
+	_key = _make(Color(1.0, 0.94, 0.9), 1.7, 6.0)
+	_bounce = _make(Color(1.0, 0.56, 0.3), 0.8, 3.5)
+	_rim = _make(Color("19b5ff"), 3.8, 4.5)
+	_edge = ShaderMaterial.new()
+	_edge.shader = load("res://look/shaders/hero_edge.gdshader")
 
 func _make(color: Color, energy: float, reach: float) -> OmniLight3D:
 	var l := OmniLight3D.new()
 	l.light_color = color
 	l.light_energy = energy
 	l.omni_range = reach
-	l.omni_attenuation = 1.3
+	l.omni_attenuation = 0.8
+	l.light_cull_mask = LAYER
 	l.light_volumetric_fog_energy = 0.0
-	l.light_specular = 0.35
+	l.light_specular = 0.6
 	add_child(l)
 	return l
 
-func _process(_delta: float) -> void:
-	var cam := get_viewport().get_camera_3d()
+## Meshes can arrive after this node (boards get rebuilt, models load late), so look again now and then.
+func _tag(node: Node) -> void:
+	var mesh := node as MeshInstance3D
+	if mesh:
+		mesh.layers |= LAYER
+		if mesh.material_overlay == null:
+			mesh.material_overlay = _edge
+	for child in node.get_children():
+		if child != self:
+			_tag(child)
+
+func _process(delta: float) -> void:
 	var target := get_parent() as Node3D
-	if cam == null or target == null:
+	if target == null:
+		return
+	_scan -= delta
+	if _scan <= 0.0:
+		_scan = 1.0
+		_tag(target)
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
 		return
 	var base := target.get_global_transform_interpolated().origin
 	var to_cam := cam.global_position - base
 	to_cam.y = 0.0
 	to_cam = to_cam.normalized()
-	var side := to_cam.cross(Vector3.UP)
-	_rim.global_position = base - to_cam * 1.2 + side * 0.7 + Vector3(0.0, 2.1, 0.0)
-	_key.global_position = base + to_cam * 1.9 - side * 1.1 + Vector3(0.0, 2.3, 0.0)
+	var right := cam.global_basis.x
+	_key.global_position = base + to_cam * 1.6 - right * 1.5 + Vector3(0.0, 2.6, 0.0)
+	_bounce.global_position = base + to_cam * 1.0 + right * 0.9 + Vector3(0.0, 0.25, 0.0)
+	_rim.global_position = base - to_cam * 1.3 + right * 0.8 + Vector3(0.0, 2.0, 0.0)

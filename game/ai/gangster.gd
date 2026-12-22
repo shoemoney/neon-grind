@@ -37,7 +37,7 @@ func _ready() -> void:
 	var col := U.AMBER if kind == "enforcer" else U.MAGENTA
 	_flash = U.mesh_node(U.sphere(0.16), U.glow(Color(1, 0.95, 0.8), 4.0), self, Vector3(0, 2.15, 0))
 	_flash.visible = false
-	_laser = U.beam(self, col, 0.025)
+	_laser = U.beam(self, col, 0.02)
 	if shield:
 		_shield = U.mesh_node(U.box(Vector3(0.75, 1.15, 0.05)), U.glow(Color(U.AMBER, 0.3), 1.4, true), self, Vector3(0, 0.95, -0.55))
 
@@ -52,6 +52,7 @@ func _set_mode(m: int) -> void:
 
 
 func think(dt: float) -> void:
+	lod()
 	cool = maxf(0.0, cool - dt)
 	var p := U.player_pos()
 	var to := p - global_position
@@ -133,7 +134,9 @@ func step(delta: float) -> void:
 				aim_at = p + Vector3.UP * 0.9
 			face(aim_at - global_position, delta, 14.0)
 			U.aim_beam(_laser, muzzle(), aim_at)
-			_laser.transparency = 0.0 if mode_t < AIM_TIME - 0.25 or fmod(mode_t, 0.08) < 0.04 else 0.7
+			# fades in over the telegraph, blinks once the sight has locked
+			var fade := 1.0 - clampf(mode_t / 0.3, 0.0, 1.0)
+			_laser.transparency = fade if mode_t < AIM_TIME - 0.25 or fmod(mode_t, 0.08) < 0.04 else 0.7
 			if mode_t >= AIM_TIME:
 				shots_left = 3
 				_set_mode(SHOOT)
@@ -160,7 +163,8 @@ func step(delta: float) -> void:
 	knock = knock.move_toward(Vector3.ZERO, 25.0 * delta)
 	if velocity.x * velocity.x + velocity.z * velocity.z > 0.01 or not is_on_floor():
 		move_and_slide()
-	pose_move(Vector2(velocity.x, velocity.z).length(), delta)
+	if not far:
+		pose_move(Vector2(velocity.x, velocity.z).length(), delta)
 
 
 func muzzle() -> Vector3:

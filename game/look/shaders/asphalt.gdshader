@@ -33,7 +33,7 @@ void fragment() {
 	float damp = smoothstep(-0.16, 0.02, level - (0.74 - puddle_amount * 0.3)) * flatness;
 	// patched tarmac
 	float patch_m = step(0.66, texture(noise_tex, floor(uv / 3.7) * 0.131 + 0.5).g) * step(0.5, mid.r);
-	vec3 col = vec3(0.032, 0.033, 0.038) * (0.65 + agg.b * 0.9) * (0.8 + mid.g * 0.4);
+	vec3 col = vec3(0.07, 0.068, 0.07) * (0.65 + agg.b * 0.9) * (0.8 + mid.g * 0.4);
 	col += vec3(0.05) * step(0.86, mid.b) * agg.b;
 	col *= 1.0 - patch_m * 0.45;
 	// cracks and tar seams
@@ -44,15 +44,15 @@ void fragment() {
 	float seam = max(aa_line(sx, 0.022, fwidth(uv.x)), aa_line(sy, 0.022, fwidth(uv.y)) * step(0.5, big.g));
 	col *= 1.0 - crack * 0.7;
 	col = mix(col, vec3(0.008), seam);
-	col = mix(col, col * 0.45, damp);
+	col = mix(col, col * 0.7, damp);
 
 	float fade = 1.0 - smoothstep(14.0, 55.0, dist);
 	vec2 nx = (agg.rg * 2.0 - 1.0) * 0.55 * fade;
 	nx *= (1.0 - puddle) * (1.0 - seam * 0.8);
 	if (rain > 0.0 && dist < 34.0 && damp > 0.0) {
 		float k = (1.0 - smoothstep(16.0, 34.0, dist)) * rain;
-		vec2 r = ripple(uv * 2.6, TIME, 0.0) + ripple(uv * 2.6 + 0.5, TIME * 1.13, 19.0) + ripple(uv * 1.7 + 0.25, TIME * 0.87, 41.0);
-		nx += r * k * (puddle * 0.32 + damp * 0.05);
+		vec2 r = ripple(uv * 5.3, TIME, 0.0) + ripple(uv * 4.4 + 0.5, TIME * 1.13, 19.0) + ripple(uv * 3.7 + 0.25, TIME * 0.87, 41.0);
+		nx += r * k * (puddle * 0.2 + damp * 0.04);
 	}
 	// slow standing-water wobble
 	nx += (texture(soft_tex, uv * 0.13).rg - 0.5) * 0.035 * puddle;
@@ -60,11 +60,12 @@ void fragment() {
 	nx += (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.09 * damp;
 
 	// standing water mirrors the neon far more than real water would: that is the look
-	ALBEDO = mix(mix(col, vec3(0.22, 0.25, 0.34), damp * 0.6), vec3(0.62, 0.68, 0.85), puddle);
-	float rough = mix(0.5 - agg.b * 0.2, 0.19 + agg.b * 0.14, damp);
+	ALBEDO = mix(mix(col, vec3(0.24, 0.24, 0.27), damp * 0.5), vec3(0.52, 0.54, 0.6), puddle);
+	EMISSION = (col * 0.7 + 0.004) * city_spill(wpos) * flatness * (1.0 - puddle * 0.7);
+	float rough = mix(0.45 - agg.b * 0.2, 0.15 + agg.b * 0.13, damp);
 	rough = mix(rough, 0.17, seam * 0.7);
 	ROUGHNESS = mix(rough, 0.025, puddle);
 	SPECULAR = mix(0.4, 0.6, damp);
-	METALLIC = max(puddle * 0.92, damp * 0.6);
+	METALLIC = max(puddle * 0.92, damp * 0.45);
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
 }

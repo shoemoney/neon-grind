@@ -30,6 +30,7 @@ void fragment() {
 	ALBEDO = col * (1.0 - wet * 0.35) * 0.95;
 	ROUGHNESS = mix(0.5, 0.14, wet) + joint * 0.2;
 	METALLIC = screw * 0.8;
+	EMISSION = ALBEDO * city_spill(wpos) * 0.25;
 	vec2 nx = (texture(soft_tex, uv * 0.5).rg - 0.5) * 0.1;
 	nx += sign(fract(g) - 0.5) * vec2(aa_line(d.x, 0.01, fw.x), aa_line(d.y, 0.01, fw.y)) * 0.25;
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);

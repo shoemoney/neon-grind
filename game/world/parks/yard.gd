@@ -65,14 +65,17 @@ static func _fence(k: Kit) -> void:
 
 static func _containers(k: Kit) -> void:
 	# wallride / gap line along the north side
+	# Upper boxes sit back (north) so the south top edges stay one clean grind line.
 	for c: Array in [[84.0, 0.0, "container_rust"], [93.8, 0.0, "container_blue"], [103.6, 0.0, "container_rust"], [103.6, 2.6, "container_blue"],
-			[122.0, 0.0, "container_blue"], [131.8, 0.0, "container_rust"], [131.8, 2.6, "container_rust"], [146.0, 0.0, "container_blue"]]:
-		k.container(Vector3(c[0], Y + float(c[1]), 84), 0.0, c[2], "neon_magenta")
+			[122.0, 0.0, "container_blue"], [131.8, 0.0, "container_rust"], [131.8, 2.6, "container_rust"], [141.4, 0.0, "container_blue"]]:
+		var upper := float(c[1]) > 0.0
+		var covered: bool = not upper and (c[0] == 103.6 or c[0] == 131.8)
+		k.container(Vector3(c[0], Y + float(c[1]), 82.4 if upper else 84.0), 0.0, c[2], "neon_magenta", [1.0] if covered else [-1.0, 1.0])
 	for x: float in [84.0, 122.0]:
 		k.wedge(Vector3(x, Y, 93.2), 0.0, 4.0, 7.95, 2.6, "ramp_steel", "neon_magenta")
 	k.container(Vector3(153, Y, 100), PI / 2, "container_rust", "neon_magenta")
 	k.container(Vector3(153, Y, 116), PI / 2, "container_blue", "neon_magenta")
-	for x: float in [93.8, 122.0, 146.0]:
+	for x: float in [93.8, 122.0, 141.4]:
 		k.tag(Vector3(x, Y + 1.35, 85.3), Vector3(0, 0, 1), "Razorback Yard")
 		k.tag(Vector3(x, Y + 1.35, 82.7), Vector3(0, 0, -1), "Razorback Yard")
 

@@ -46,7 +46,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_combo, t_overclock, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_combo, t_overclock, t_fuzz]:
 		var before := fails
 		test.call()
 		print("%s %s" % ["ok  " if fails == before else "FAIL", test.get_method()])
@@ -275,7 +275,7 @@ func t_bad_landing() -> void:
 	run(1.2, {"fwd": 1.0})
 	ollie(0.45, {"fwd": 1.0})
 	run(0.3)
-	s.set("heading", (s.get("heading") as Vector3).rotated(Vector3.UP, PI * 0.5))
+	run(0.22, {"right": 1.0})
 	var t := until(func() -> bool: return st() != AIR, 2.0)
 	check(t >= 0.0 and st() == BAIL, "sideways landing bails")
 	var back := until(func() -> bool: return st() == GROUND, 2.5)
@@ -320,10 +320,28 @@ func t_main_api() -> void:
 	rig.call("follow")
 	rig.call("_process", DT)
 	var rel := cam.global_position - pos()
-	check(rel.x < -4.0 and absf(rel.z) < 0.2, "follow snaps behind the skater (%s)" % str(rel))
+	check(rel.x < -3.4 and absf(rel.z) < 0.2, "follow snaps behind the skater (%s)" % str(rel))
 	s.call("teleport", Vector3(5, 0, 58), Vector3.LEFT)
 	rig.call("_process", DT)
-	check((cam.global_position - pos()).x > 4.0, "teleport snaps the camera (%s)" % str(cam.global_position - pos()))
+	check((cam.global_position - pos()).x > 3.4, "teleport snaps the camera (%s)" % str(cam.global_position - pos()))
+
+
+## On the ground the rider fills at least 28% of the screen height, flat out included.
+func t_framing() -> void:
+	reset(Vector3(0, 0, 90))
+	rig.call("follow")
+	g.set("special", 1.0)
+	var cam: Camera3D = rig.get("camera")
+	var smallest := 1.0
+	input({"fwd": 1.0, "boost": 1.0})
+	for i in int(5.0 / DT):
+		s.call("step", DT)
+		s.reset_physics_interpolation()
+		rig.call("_process", DT)
+		var depth := (pos() + Vector3.UP * 0.9 - cam.global_position).dot(-cam.global_basis.z)
+		smallest = minf(smallest, 1.75 / (2.0 * depth * tan(deg_to_rad(cam.fov) * 0.5)))
+	check(spd() > 14.0, "boosting (%.1f)" % spd())
+	check(smallest >= 0.28, "rider never under 28%% of screen height (%.1f%%)" % (smallest * 100.0))
 
 
 func t_combo() -> void:

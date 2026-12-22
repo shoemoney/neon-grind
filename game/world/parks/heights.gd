@@ -145,6 +145,7 @@ static func _mega(k: Kit) -> void:
 		land[i].y = maxf(0.0, land[i].y)
 	land[land.size() - 1].y = 0.0
 	var land_x := lip_x - 14.0
+	k.launcher(Vector3(lip_x, lip_top, z), Vector3(-1, 0, 0), 4.0, Vector3(land_x - 1.4, Y + lip_y - 0.35, z), null, 1.3)
 	k.ramp(Vector3(land_x, Y, z), PI / 2, 9.0, land, "ramp_ply", "metal_dark", "neon_red")
 	k.joins.append({"foot": Vector3(land_x - land[land.size() - 1].x, Y, z), "dir": Vector3(1, 0, 0)})
 	k.tube(PackedVector3Array([Vector3(land_x, Y + lip_y, z - 4.5), Vector3(land_x, Y + lip_y, z + 4.5)]), 0.05, "neon_amber")

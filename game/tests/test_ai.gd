@@ -265,7 +265,12 @@ func _test_traffic() -> void:
 	var car: Node3D = traffic.cars[0]
 	var rail: Rail = city.lanes[car.lane]
 	car.speed = 10.0
-	player.global_position = rail.sample(car.dist + 22.0)
+	var room := rail.length
+	for o: Node3D in traffic.cars:
+		if o != car and o.lane == car.lane:
+			room = minf(room, fposmod(o.dist - car.dist, rail.length))
+	# stand in the clear stretch ahead, not on top of the car in front
+	player.global_position = rail.sample(car.dist + minf(22.0, room * 0.75))
 	var launched: int = player.launched
 	for step in 360:
 		traffic._physics_process(1.0 / 60.0)

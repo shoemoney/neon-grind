@@ -5,8 +5,12 @@ extends Node3D
 
 enum Mode {CHASE, ORBIT, CINEMATIC}
 
-const DIST := 4.6
-const HEIGHT := 1.9
+const DIST := 3.7
+const HEIGHT := 1.45
+const LOOK_HEIGHT := 1.8 ## above the head, so the rider sits in the lower-middle third
+const HERO_HEIGHT := 1.75
+const MIN_HERO := 0.29 ## smallest share of screen height the rider may take on the ground
+const GRIND_SIDE := 0.5 ## radians the camera swings to the side on a rail
 const FOV := 72.0
 const FOV_FAST := 92.0
 const POS_TIME := 0.07
@@ -37,6 +41,12 @@ var _orbit_pitch := 0.0
 var _orbit_idle := 9.0
 var _mouse := Vector2.ZERO
 var _ready_snap := true
+var _side := 0.0
+var _side_sign := 1.0
+var _was_grind := false
+var _dip := 0.0
+var _dip_vel := 0.0
+var _vert_point := Vector3.ZERO
 var _time := 0.0
 var _noise := FastNoiseLite.new()
 var _sweep := PhysicsShapeQueryParameters3D.new()
@@ -64,7 +74,7 @@ func _ready() -> void:
 	var ball := SphereShape3D.new()
 	ball.radius = 0.25
 	_sweep.shape = ball
-	_sweep.collision_mask = 1
+	_sweep.collision_mask = 1 | 2
 
 
 ## Follow `skater` and snap instead of flying whenever it teleports.
@@ -72,7 +82,14 @@ func setup(skater: Node3D) -> void:
 	target = skater
 	if skater.has_signal("teleported") and not skater.is_connected("teleported", snap):
 		skater.connect("teleported", snap)
+	if skater.has_signal("landed") and not skater.is_connected("landed", _on_landed):
+		skater.connect("landed", _on_landed)
 	snap()
+
+
+## A small knee-bend on touchdown, sized by the impact.
+func _on_landed(impact: float) -> void:
+	_dip_vel -= clampf(impact * 0.13, 0.15, 1.6)
 
 
 ## Title orbit around the skater.
@@ -169,10 +186,15 @@ func _chase(player: Node3D, dt: float) -> void:
 		_yaw_goal = _yaw
 		_yaw_vel = 0.0
 		_vert_w = 0.0
+		_side = 0.0
+		_dip = 0.0
+		_dip_vel = 0.0
 
-	var px := _damp(_pivot.x, pos.x, _pivot_vel.x, POS_TIME, dt)
+	# Lead by the spring's own lag so speed never pushes the rider away from the lens.
+	var lead := pos + flat * POS_TIME
+	var px := _damp(_pivot.x, lead.x, _pivot_vel.x, POS_TIME, dt)
 	var py := _damp(_pivot.y, pos.y, _pivot_vel.y, HEIGHT_TIME, dt)
-	var pz := _damp(_pivot.z, pos.z, _pivot_vel.z, POS_TIME, dt)
+	var pz := _damp(_pivot.z, lead.z, _pivot_vel.z, POS_TIME, dt)
 	_pivot = Vector3(px.x, py.x, pz.x)
 	_pivot_vel = Vector3(px.y, py.y, pz.y)
 
@@ -196,40 +218,73 @@ func _chase(player: Node3D, dt: float) -> void:
 	_orbit_input(dt)
 
 	var spd := vel.length()
-	var yaw := _yaw + _orbit_yaw
+	var head := pos + Vector3.UP * 1.1
+
+	# On a rail swing a little to whichever side has room.
+	var grind := state == 2
+	if grind and not _was_grind:
+		var right_now := Vector3(cos(_yaw), 0.0, -sin(_yaw))
+		var back_now := Vector3(sin(_yaw), 0.0, cos(_yaw))
+		var a := _clearance(head, (back_now * DIST + right_now * 2.0))
+		var b := _clearance(head, (back_now * DIST - right_now * 2.0))
+		_side_sign = 1.0 if a >= b else -1.0
+	_was_grind = grind
+	_side = lerpf(_side, GRIND_SIDE * _side_sign if grind else 0.0, 1.0 - exp(-3.5 * dt))
+
+	var yaw := _yaw + _orbit_yaw + _side
 	var back := Vector3(sin(yaw), 0.0, cos(yaw))
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var lean: float = player.get("lean") if "lean" in player else 0.0
-	_lead = lerpf(_lead, lean * 0.6, 1.0 - exp(-3.0 * dt))
-	var height := HEIGHT + _orbit_pitch * 3.0
-	var head := _pivot + Vector3.UP * 1.1
-	var want_pos := _pivot + back * DIST + Vector3.UP * height
-	var look := _pivot + Vector3.UP * 1.25 - back * 1.2 + right * _lead
+	_lead = lerpf(_lead, lean * 0.45, 1.0 - exp(-3.0 * dt))
 
-	# Wall avoidance: sweep a ball from the rider's chest to the camera.
+	var fov := lerpf(FOV, FOV_FAST, clampf((spd - 7.0) / 9.0, 0.0, 1.0))
+	if player.get("boosting"):
+		fov += 4.0
+	camera.fov = clampf(lerpf(camera.fov, fov + Juice.fov_kick, 1.0 - exp(-7.0 * dt)), 40.0, 110.0)
+
+	# Dolly in as the lens widens: speed reads in the background, the rider keeps their size.
+	var reach := minf(DIST, HERO_HEIGHT / (2.0 * MIN_HERO * tan(deg_to_rad(camera.fov) * 0.5)))
+
+	_dip_vel += (-140.0 * _dip - 17.0 * _dip_vel) * dt
+	_dip += _dip_vel * dt
+
+	var height := HEIGHT + _orbit_pitch * 3.0
+	var want_pos := _pivot + back * reach + Vector3.UP * (height + _dip)
+	var look := _pivot + Vector3.UP * (LOOK_HEIGHT + _dip * 0.6) - back * 1.2 + right * _lead
+
+	# Wall avoidance: sweep a ball from the rider's chest to the camera, never past what it hits.
 	var full := want_pos - head
-	var free := 1.0
-	var world := get_world_3d()
-	if world:
-		_sweep.transform = Transform3D(Basis.IDENTITY, head)
-		_sweep.motion = full
-		free = world.direct_space_state.cast_motion(_sweep)[0]
-	var allowed := maxf(1.2, full.length() * free)
+	var length := full.length()
+	var allowed := maxf(0.3, length * _clearance(head, full))
 	_dist = allowed if allowed < _dist else lerpf(_dist, allowed, 1.0 - exp(-4.0 * dt))
-	want_pos = head + full.normalized() * minf(_dist, full.length())
+	var used := minf(_dist, length)
+	want_pos = head + full / maxf(length, 0.001) * used
+	# Squeezed against a wall: ride up over the rider instead of into their back.
+	var squeeze := clampf((2.2 - used) / 1.6, 0.0, 1.0)
+	if squeeze > 0.0:
+		var up_room := _clearance(want_pos, Vector3.UP * 1.3)
+		want_pos.y += 1.3 * up_room * squeeze
+		look.y -= 0.5 * squeeze
 
 	var basis := Basis.looking_at(look - want_pos, Vector3.UP)
 
-	# Vert air: rise over the lip on the deck side and look down, keeping screen-up toward the deck.
+	# Vert air: rise over the lip on the deck side and look down at rider and coping together,
+	# keeping screen-up toward the deck so the view never spins.
 	if vert:
 		_vert_normal = player.get("vert_normal")
+		var lip: Variant = player.get("_vert_point")
+		_vert_point = lip if lip is Vector3 else pos
 	_vert_w = move_toward(_vert_w, 1.0 if vert else 0.0, dt * (2.6 if vert else 2.0))
 	if _vert_w > 0.0:
 		var w := smoothstep(0.0, 1.0, _vert_w)
-		var top := _pivot + Vector3.UP * 4.2 - _vert_normal * 0.9
-		var down := Basis.looking_at((pos + Vector3.UP * 0.4) - top, -_vert_normal)
-		want_pos = want_pos.lerp(top, w)
-		basis = basis.slerp(down, w)
+		var rider := pos + Vector3.UP * 0.4
+		var offset := Vector3.UP * 3.0 - _vert_normal * 1.0
+		var top := rider + offset * _clearance(rider, offset)
+		var aim := rider.lerp(_vert_point, 0.3)
+		if top.distance_squared_to(aim) > 0.04:
+			var down := Basis.looking_at(aim - top, -_vert_normal)
+			want_pos = want_pos.lerp(top, w)
+			basis = basis.slerp(down, w)
 
 	_roll = lerpf(_roll, -lean * 0.055, 1.0 - exp(-6.0 * dt))
 	var shake := Juice.trauma * Juice.trauma
@@ -240,10 +295,15 @@ func _chase(player: Node3D, dt: float) -> void:
 		_roll + _noise.get_noise_2d(t, 41.0) * shake * 0.12))
 	camera.global_transform = Transform3D(basis, want_pos)
 
-	var fov := lerpf(FOV, FOV_FAST, clampf((spd - 7.0) / 9.0, 0.0, 1.0))
-	if player.get("boosting"):
-		fov += 4.0
-	camera.fov = clampf(lerpf(camera.fov, fov + Juice.fov_kick, 1.0 - exp(-7.0 * dt)), 40.0, 110.0)
+
+## Fraction of `motion` a camera-sized ball can travel from `from` before touching geometry.
+func _clearance(from: Vector3, motion: Vector3) -> float:
+	var world := get_world_3d()
+	if world == null:
+		return 1.0
+	_sweep.transform = Transform3D(Basis.IDENTITY, from)
+	_sweep.motion = motion
+	return world.direct_space_state.cast_motion(_sweep)[0]
 
 
 func _orbit_input(dt: float) -> void:

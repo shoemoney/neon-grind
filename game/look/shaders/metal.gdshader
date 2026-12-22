@@ -74,6 +74,7 @@ void fragment() {
 	rough = mix(rough, rough * 0.55, smoothstep(0.5, 0.7, fine.r) * step(0.3, n.y));
 	ALBEDO = col;
 	METALLIC = metal;
+	EMISSION = col * city_spill(wpos) * 0.18 * (1.0 - metal * 0.7);
 	ROUGHNESS = clamp(rough, 0.03, 1.0);
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
 }

@@ -30,16 +30,16 @@ func _ready() -> void:
 	sm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	sm.emission_box_extents = Vector3(13.0, 0.0, 13.0)
 	sm.gravity = Vector3.ZERO
-	sm.scale_min = 0.6
+	sm.scale_min = 0.45
 	sm.scale_max = 1.4
 	sm.color = Color(0.65, 0.75, 1.0, 1.0)
 	sm.color_ramp = _fade()
 	var ring := PlaneMesh.new()
-	ring.size = Vector2(0.15, 0.15)
+	ring.size = Vector2(0.075, 0.075)
 	var ring_mat := ShaderMaterial.new()
 	ring_mat.shader = load("res://look/shaders/splash.gdshader")
 	ring.material = ring_mat
-	_splash = _emitter(sm, 650, 0.3, ring, 18.0)
+	_splash = _emitter(sm, 800, 0.3, ring, 18.0)
 
 	var dm := ParticleProcessMaterial.new()
 	dm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX

@@ -1,0 +1,669 @@
+extends SceneTree
+## Signature lines in the REAL City, driven by the real Skater with pad-like inputs, then a snag hunt.
+## godot --headless --path . --script res://tests/test_lines.gd
+## Env: LINE=name (run one), TRACE=1 (state log), HUNT=seconds per mark (default 300, 0 skips).
+
+const DT := 1.0 / 120.0
+const GROUND := 0
+const AIR := 1
+const GRIND := 2
+const MANUAL := 3
+const WALLRIDE := 4
+const BAIL := 6
+const CX := -125.0
+
+var g: Node
+var city: Node3D
+var s: CharacterBody3D
+var fails := 0
+var checks := 0
+var trace := false
+
+# per-run record
+var t := 0.0
+var bails: Array = []
+var grinds: Array = []
+var states: Dictionary = {}
+var _state := 0
+var _ollie_on := false
+var _correct := 0.0
+
+
+func _initialize() -> void:
+	OS.set_environment("NG_NOSAVE", "1")
+	_run.call_deferred()
+
+
+func _run() -> void:
+	await process_frame
+	g = root.get_node("G")
+	g.set("save_enabled", false)
+	trace = OS.has_environment("TRACE")
+	city = load("res://world/city.gd").new()
+	root.add_child(city)
+	city.call("build")
+	s = load("res://player/skater.gd").new()
+	s.set("use_virtual_input", true)
+	root.add_child(s)
+	s.set_physics_process(false)
+	for i in 4:
+		await physics_frame
+	var only := OS.get_environment("LINE")
+	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
+			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials]:
+		var name := line.get_method().trim_prefix("l_")
+		if only != "" and only != name:
+			continue
+		var before := fails
+		line.call()
+		print("%s %s" % ["ok  " if fails == before else "FAIL", name])
+		await process_frame
+	var seconds := float(OS.get_environment("HUNT")) if OS.has_environment("HUNT") else 300.0
+	if seconds > 0.0 and (only == "" or only == "hunt"):
+		hunt(seconds)
+	print("%d checks, %d failed" % [checks, fails])
+	print("ALL PASS" if fails == 0 else "FAILED")
+	s.queue_free()
+	city.queue_free()
+	await process_frame
+	await process_frame
+	quit(0 if fails == 0 else 1)
+
+
+# --- harness ------------------------------------------------------------------
+
+func check(ok: bool, what: String) -> void:
+	checks += 1
+	if not ok:
+		fails += 1
+		print("  FAIL: " + what)
+	elif trace:
+		print("  ok: " + what)
+
+
+func mark(id: String) -> Vector3:
+	return city.get("marks")[id]
+
+
+func place(at: Vector3, facing: Vector3, speed: float = 0.0, special: float = 0.0) -> void:
+	s.set("virtual_input", {})
+	s.call("step", DT)
+	s.call("teleport", at, facing)
+	s.set("velocity", facing.normalized() * speed)
+	g.set("special", special)
+	s.set("_invuln", 0.0)
+	s.set("_rail_cool", 0.0)
+	s.set("bail_reason", "")
+	t = 0.0
+	bails.clear()
+	grinds.clear()
+	states.clear()
+	_state = 0
+	_ollie_on = false
+	_correct = 0.0
+
+
+func pos() -> Vector3:
+	return s.global_position
+
+
+func vel() -> Vector3:
+	return s.get("velocity")
+
+
+func st() -> int:
+	return s.get("state")
+
+
+func spd() -> float:
+	return vel().length()
+
+
+func tick(v: Dictionary) -> void:
+	s.set("virtual_input", v)
+	s.call("step", DT)
+	t += DT
+	var now := st()
+	if now != _state:
+		if now == BAIL:
+			bails.append("%s at %s" % [s.get("bail_reason"), str(pos().snappedf(0.1))])
+		if now == GRIND:
+			var rail: RefCounted = s.get("rail")
+			grinds.append(rail)
+		if trace:
+			print("    t %.2f %d->%d pos %s v %s %s" % [t, _state, now, str(pos().snappedf(0.1)), str(vel().snappedf(0.1)), s.get("bail_reason") if now == BAIL else ""])
+		_state = now
+	states[now] = true
+
+
+## Run `drive` (returns the input dictionary) until `done` is true or `limit` seconds pass.
+func play(limit: float, drive: Callable, done: Callable) -> bool:
+	for i in int(limit / DT):
+		tick(drive.call())
+		if done.call():
+			return true
+	return false
+
+
+## Digital-ish steering toward a point.
+func steer(v: Dictionary, at: Vector3, dead: float = 0.04) -> Dictionary:
+	if st() == AIR:
+		return v
+	var f := Vector3(vel().x, 0, vel().z)
+	if f.length() < 0.5:
+		f = s.get("heading")
+	f.y = 0.0
+	var to := at - pos()
+	to.y = 0.0
+	var a := f.signed_angle_to(to, Vector3.UP)
+	if a > dead:
+		v["left"] = clampf(a * 4.0, 0.35, 1.0)
+	elif a < -dead:
+		v["right"] = clampf(-a * 4.0, 0.35, 1.0)
+	return v
+
+
+## A player's balance correction, re-decided ten times a second.
+func balance(v: Dictionary) -> Dictionary:
+	if fmod(t, 0.1) < DT:
+		var b: float = s.get("balance")
+		_correct = -signf(b) if absf(b) > 0.18 else 0.0
+	if _correct > 0.0:
+		v["right"] = 1.0
+	elif _correct < 0.0:
+		v["left"] = 1.0
+	return v
+
+
+## Hold ollie while `when` is true (release pops).
+func ollie(v: Dictionary, when: bool) -> Dictionary:
+	if when:
+		v["ollie"] = 1.0
+	return v
+
+
+func no_bails(what: String) -> void:
+	check(bails.is_empty(), "%s: bails %s" % [what, str(bails)])
+
+
+# --- lines ----------------------------------------------------------------------
+
+## Spawn: kicker, long S rail round the statue, drop into the bowl.
+func l_spawn_wow() -> void:
+	for style: String in ["ollie", "roll"]:
+		place(mark("spawn"), Vector3.FORWARD)
+		var drive := func() -> Dictionary:
+			var v := {"fwd": 1.0}
+			if st() == GRIND:
+				return balance(v)
+			if pos().z > 29.0:
+				steer(v, Vector3(0, 0, 26))
+			if style == "ollie":
+				ollie(v, st() == GROUND and pos().z < 33.0 and pos().z > 30.2)
+			if st() == AIR and pos().z > 0.0:
+				v["grind"] = 1.0
+			return v
+		var on := play(5.0, drive, func() -> bool: return st() == GRIND)
+		check(on, "%s: onto the long rail (%s)" % [style, str(pos())])
+		var off := play(8.0, drive, func() -> bool: return st() != GRIND)
+		check(off and pos().z < -13.0, "%s: rides the whole rail, left at %s" % [style, str(pos())])
+		play(2.5, drive, func() -> bool: return st() == GROUND and pos().y < -1.5)
+		check(pos().y < -1.5 and st() != BAIL, "%s: into the bowl (%s state %d)" % [style, str(pos()), st()])
+		play(1.5, drive, func() -> bool: return false)
+		check(spd() > 3.0, "%s: still flowing in the bowl (%.1f)" % [style, spd()])
+		no_bails(style)
+
+
+func l_loop_kickers() -> void:
+	var ids: Array = ["loop_b", "loop_c", "loop_d", "loop_a"]
+	for i in 4:
+		var turn := -PI * 0.5 * i
+		var yaw := turn - deg_to_rad(20.0)
+		var fwd := Basis(Vector3.UP, yaw) * Vector3(0, 0, -1)
+		place(mark(ids[i]) - fwd * 2.0, fwd)
+		var drive := func() -> Dictionary:
+			var v := {"fwd": 1.0}
+			if st() == GRIND:
+				return balance(v)
+			return v
+		var on := play(5.0, drive, func() -> bool: return st() == GRIND)
+		var rail: RefCounted = s.get("rail")
+		check(on and rail != null and bool(rail.get("closed")) and pos().y > 6.0, "%s: kicker onto the Loop (%s state %d %s)" % [ids[i], str(pos()), st(), str(bails)])
+		play(3.0, drive, func() -> bool: return st() != GRIND)
+		check(st() == GRIND, "%s: stays on the Loop" % ids[i])
+
+
+func l_loop_lap() -> void:
+	var fwd := Basis(Vector3.UP, -deg_to_rad(20.0)) * Vector3(0, 0, -1)
+	place(mark("loop_b") - fwd * 2.0, fwd)
+	var drive := func() -> Dictionary:
+		var v := {"fwd": 1.0}
+		if st() == GRIND:
+			return balance(v)
+		return v
+	if not play(5.0, drive, func() -> bool: return st() == GRIND):
+		check(false, "lap: could not get on")
+		return
+	var rail: RefCounted = s.get("rail")
+	var length: float = rail.get("length")
+	var done := [0.0, pos(), 99.0]
+	var lapped := play(90.0, drive, func() -> bool:
+		done[0] += pos().distance_to(done[1])
+		done[1] = pos()
+		done[2] = minf(done[2], spd())
+		return st() != GRIND or done[0] >= length)
+	check(lapped and st() == GRIND, "full lap %.0f of %.0f m in %.0f s, state %d %s" % [done[0], length, t, st(), str(bails)])
+	check(done[2] > 7.0, "lap keeps speed (min %.1f)" % done[2])
+
+
+## Roll in from the tower, clear the 14 m gap, ride the landing into the big quarter.
+func l_mega() -> void:
+	place(mark("mega_top"), Vector3(-1, 0, 0))
+	var seen := {"air": 0.0, "landed_x": 999.0, "vert": false, "from": 0.0}
+	var was := [GROUND]
+	var drive := func() -> Dictionary:
+		return {"fwd": 1.0}
+	play(9.0, drive, func() -> bool:
+		if st() == AIR and was[0] == GROUND:
+			seen.from = pos().x
+		if st() == GROUND and was[0] == AIR and seen.landed_x > 900.0:
+			if seen.from - pos().x > 13.0:
+				seen.landed_x = pos().x
+		if s.get("vert"):
+			seen.vert = true
+		was[0] = st()
+		return seen.vert and st() == GROUND)
+	check(seen.landed_x < 999.0, "clears the gap (took off x %.1f, landed x %.1f)" % [seen.from, seen.landed_x])
+	check(seen.vert, "airs the big quarter (%s)" % str(pos()))
+	check(st() == GROUND, "rides away from it (state %d)" % st())
+	play(1.5, drive, func() -> bool: return false)
+	check(spd() > 5.0 and st() != BAIL, "keeps rolling (%.1f)" % spd())
+	no_bails("mega")
+
+
+func l_cut_run() -> void:
+	place(mark("cut_south") + Vector3(0, 0, 20), Vector3.FORWARD)
+	var seen := {"e": -5.0, "w": -5.0, "i": 0, "slow": 0.0}
+	var drive := func() -> Dictionary:
+		var v := {"fwd": 1.0}
+		var z := pos().z
+		# weave up each wall in turn; run straight past the bridges and roll-in
+		var side := 1.0 if int(floorf((152.0 - z) / 26.0)) % 2 == 0 else -1.0
+		var x := CX + side * 12.5
+		if absf(z + 32.0) < 14.0:
+			x = CX
+		return steer(v, Vector3(x, -5, z - 11.0))
+	var done := play(80.0, drive, func() -> bool:
+		if pos().x > CX:
+			seen.e = maxf(seen.e, pos().y)
+		else:
+			seen.w = maxf(seen.w, pos().y)
+		if spd() < 2.0 and st() == GROUND:
+			seen.slow += DT
+		return pos().z < -148.0)
+	check(done, "end to end (%s after %.0f s)" % [str(pos()), t])
+	check(seen.e > -2.5 and seen.w > -2.5, "rides both banks (east %.1f west %.1f)" % [seen.e, seen.w])
+	check(seen.slow < 0.5, "never crawls (%.2f s)" % seen.slow)
+	no_bails("cut")
+
+
+func l_cut_airs() -> void:
+	for side: float in [1.0, -1.0]:
+		place(Vector3(CX, -5, -108), Vector3(side, 0, 0))
+		var top := [-9.0, false]
+		var drive := func() -> Dictionary:
+			return {"fwd": 1.0, "boost": 1.0}
+		g.set("special", 1.0)
+		play(6.0, drive, func() -> bool:
+			top[0] = maxf(top[0], pos().y)
+			if s.get("vert"):
+				top[1] = true
+			return top[1] and st() == GROUND)
+		check(top[1] and top[0] > 0.6, "side %+d: air off the rim (top %.2f)" % [int(side), top[0]])
+		check(st() == GROUND and pos().y < 0.2 and absf(pos().x - CX) < 14.1, "side %+d: lands back in (%s)" % [int(side), str(pos())])
+		no_bails("cut air")
+
+
+## Roll in from the street, air the far wall, ride back up and out onto the street.
+func l_cut_in_out() -> void:
+	for z: float in [-97.0, 15.0, 97.0]:
+		place(Vector3(-104, 0.2, z), Vector3(-1, 0, 0))
+		var went := [false, false]
+		var drive := func() -> Dictionary:
+			var v := {"fwd": 1.0}
+			if went[1]:
+				return steer(v, Vector3(-90, 0, z), 0.01)
+			if not went[0]:
+				return steer(v, Vector3(CX - 12, -5, z), 0.01)
+			return v
+		var out := play(12.0, drive, func() -> bool:
+			if pos().y < -4.0:
+				went[0] = true
+			if went[0] and vel().x > 2.0 and st() == GROUND:
+				went[1] = true
+			return went[1] and pos().x > -107.0 and pos().y > -0.2)
+		check(went[0], "z %d: rolls in" % int(z))
+		check(out, "z %d: back out onto the street (%s speed %.1f)" % [int(z), str(pos()), spd()])
+		no_bails("roll-in %d" % int(z))
+
+
+func l_halfpipe() -> void:
+	place(Vector3(132, 0.2, 112), Vector3.RIGHT)
+	var airs: Array = []
+	var peak := [0.0, false]
+	var drive := func() -> Dictionary:
+		return {"fwd": 1.0}
+	play(30.0, drive, func() -> bool:
+		if s.get("vert"):
+			peak[1] = true
+			peak[0] = maxf(peak[0], pos().y - 4.15)
+		elif peak[1]:
+			airs.append(snappedf(peak[0], 0.01))
+			peak[0] = 0.0
+			peak[1] = false
+		return airs.size() >= 5)
+	check(airs.size() >= 5, "5 airs in a row: %s" % str(airs))
+	if airs.size() >= 5:
+		check(float(airs[4]) >= float(airs[0]) - 0.1 and float(airs[0]) > 0.4, "height held or gained: %s" % str(airs))
+	no_bails("halfpipe")
+
+
+## Alley ramp up to the west roof, turn, grind the neon bridge rail to the east roof.
+func l_roof() -> void:
+	place(Vector3(-7.5, 0.2, -157.5), Vector3.BACK)
+	var way: Array[Vector3] = [Vector3(-7.5, 0, -130), Vector3(-7.7, 0, -117), Vector3(-14, 0, -106), Vector3(-23, 0, -106),
+			Vector3(-25, 0, -112), Vector3(-19, 0, -114.2), Vector3(-6, 0, -114)]
+	var i := [0]
+	var drive := func() -> Dictionary:
+		var v := {"fwd": 1.0}
+		if st() == GRIND:
+			return balance(v)
+		if i[0] < way.size() - 1 and Vector2(pos().x - way[i[0]].x, pos().z - way[i[0]].z).length() < 2.6:
+			i[0] += 1
+		if i[0] >= 4:
+			ollie(v, st() == GROUND and i[0] >= 6 and pos().x > -18.5 and pos().x < -14.5)
+			if st() == AIR:
+				v["grind"] = 1.0
+		return steer(v, way[i[0]])
+	var up := play(9.0, drive, func() -> bool: return pos().y > 5.9)
+	check(up, "up the alley ramp (%s)" % str(pos()))
+	var on := play(12.0, drive, func() -> bool: return st() == GRIND)
+	check(on, "onto the bridge rail (%s way %d state %d)" % [str(pos()), i[0], st()])
+	var across := play(6.0, drive, func() -> bool: return st() == GROUND and pos().x > 10.0)
+	check(across and pos().y > 5.9, "lands on the east roof (%s state %d)" % [str(pos()), st()])
+	no_bails("roof")
+	# the gap pair on the west roof: kicker, air, wedge
+	place(Vector3(-28, 6.05, -88), Vector3.FORWARD)
+	var flown := [0.0]
+	play(5.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool:
+		flown[0] = maxf(flown[0], float(s.get("air_time")) if st() == AIR else 0.0)
+		return pos().z < -120.0)
+	check(pos().z < -119.0 and flown[0] > 0.35 and pos().y > 5.9, "roof kicker gap (%s air %.2f)" % [str(pos()), flown[0]])
+	no_bails("roof gap")
+
+
+func l_stairs14() -> void:
+	for flight: Array in [[6.0, -130.0, -123.0, -108.0], [3.0, -117.5, -111.0, -96.0]]:
+		for x: float in [100.0, 96.0]:
+			place(Vector3(x, float(flight[0]) + 0.05, flight[1]), Vector3.BACK)
+			var lip: float = flight[2]
+			var drive := func() -> Dictionary:
+				var v := {"fwd": 1.0}
+				if st() == GRIND:
+					return balance(v)
+				ollie(v, st() == GROUND and pos().z > lip - 2.0 and pos().z < lip + 0.3)
+				if st() == AIR:
+					v["grind"] = 1.0
+				elif st() == GROUND and pos().z < lip:
+					steer(v, Vector3(x, 0, lip + 3.0))
+				return v
+			var on := play(4.0, drive, func() -> bool: return st() == GRIND)
+			check(on, "y%d x%d: onto the 14-stair rail (%s)" % [int(flight[0]), int(x), str(pos())])
+			var done := play(4.0, drive, func() -> bool: return st() == GROUND and pos().z > float(flight[3]))
+			check(done and spd() > 6.0, "y%d x%d: rides it out (%s speed %.1f state %d)" % [int(flight[0]), int(x), str(pos()), spd(), st()])
+			no_bails("stairs")
+
+
+## Up the wedge, grind along the container tops, carry across the gaps.
+func l_containers() -> void:
+	for run: Array in [[84.0, 1.0], [122.0, 1.0]]:
+		var x: float = run[0]
+		var dir: float = run[1]
+		place(Vector3(x - dir * 4.0, 0.2, 104), Vector3(dir * 0.3, 0, -1))
+		var drive := func() -> Dictionary:
+			var v := {"fwd": 1.0}
+			if st() == GRIND:
+				return balance(v)
+			if pos().z > 90.0 and st() == GROUND:
+				steer(v, Vector3(x + dir * 0.5, 0, 87.0))
+			elif st() == GROUND:
+				steer(v, Vector3(x + dir * 6.0, 0, 84.2))
+			ollie(v, st() == GROUND and pos().z < 88.5 and pos().z > 86.0 and pos().y > 1.4)
+			if pos().y > 1.4:
+				v["grind"] = 1.0
+			return v
+		var on := play(5.0, drive, func() -> bool: return st() == GRIND)
+		check(on and pos().y > 2.4, "x%d: onto the container edge (%s state %d)" % [int(x), str(pos()), st()])
+		var far := [pos().x, 0.0]
+		var from := pos().x
+		play(3.0, drive, func() -> bool:
+			if st() == GRIND:
+				far[1] += DT
+			far[0] = maxf(far[0], pos().x) if dir > 0.0 else minf(far[0], pos().x)
+			return st() == GROUND and pos().y < 0.5)
+		check(absf(far[0] - from) > 4.0 and far[1] > 0.35, "x%d: grinds the line (%.1f m, %.2f s, %d grinds)" % [int(x), far[0] - from, far[1], grinds.size()])
+		check(st() != BAIL, "x%d: lands it" % int(x))
+		no_bails("containers")
+
+
+func l_hq_lap() -> void:
+	place(Vector3(-14, 0.2, 116), Vector3.FORWARD)
+	var way: Array[Vector3] = [Vector3(-14, 0, 94), Vector3(-6, 0, 85.5), Vector3(8, 0, 85.5), Vector3(14, 0, 94),
+			Vector3(14, 0, 116), Vector3(6, 0, 125), Vector3(-8, 0, 125), Vector3(-14, 0, 116)]
+	var i := [0, 0]
+	var drive := func() -> Dictionary:
+		var v := {"fwd": 1.0}
+		var w := way[i[0]]
+		if Vector2(pos().x - w.x, pos().z - w.z).length() < 3.5:
+			i[0] = (i[0] + 1) % way.size()
+			i[1] += 1
+		return steer(v, way[i[0]])
+	var done := play(40.0, drive, func() -> bool: return i[1] >= way.size() * 2)
+	check(done, "two laps of the course (%d of %d gates, %s)" % [i[1], way.size() * 2, str(pos())])
+	no_bails("hq")
+
+
+func l_wallride() -> void:
+	var dir := Vector3(1, 0, -0.42).normalized()
+	place(Vector3(95.5, 0.2, 88.4), dir, 9.0)
+	var rode := [0.0]
+	var drive := func() -> Dictionary:
+		var v := {"fwd": 1.0}
+		ollie(v, t < 0.12)
+		if st() == AIR or st() == WALLRIDE:
+			v["grind"] = 1.0
+		if st() == WALLRIDE and rode[0] > 0.45:
+			v["ollie"] = 1.0 if rode[0] < 0.5 else 0.0
+		return v
+	var on := play(2.0, drive, func() -> bool: return st() == WALLRIDE)
+	check(on, "wallride on the containers (%s state %d)" % [str(pos()), st()])
+	play(3.0, drive, func() -> bool:
+		if st() == WALLRIDE:
+			rode[0] += DT
+		return st() == GROUND)
+	check(rode[0] > 0.3 and st() == GROUND, "rides %.2f s and lands (%s)" % [rode[0], str(pos())])
+	check(String(s.get("tricks").call("line")).contains("Wallie") or rode[0] < 0.5, "wallie out: %s" % s.get("tricks").call("line"))
+	no_bails("wallride")
+
+
+## Drop in off the deck and carve round the bowl.
+func l_bowl() -> void:
+	var c := Vector3(0, 0, -28)
+	for from: Array in [[Vector3(0, 0.2, -9), Vector3.FORWARD], [Vector3(13, 0.2, -28), Vector3.LEFT], [Vector3(-9, 0.2, -37), Vector3(1, 0, 1)]]:
+		place(from[0], (from[1] as Vector3).normalized(), 7.0)
+		var seen := {"slow": 0.0, "out": 0.0, "in": false}
+		var drive := func() -> Dictionary:
+			var v := {"fwd": 1.0}
+			var rel := pos() - c
+			rel.y = 0.0
+			if pos().y < -0.6:
+				seen.in = true
+			if not seen.in:
+				return v
+			var ahead := rel.rotated(Vector3.UP, 0.7).normalized() * 8.6
+			return steer(v, c + ahead)
+		play(10.0, drive, func() -> bool:
+			if seen.in and spd() < 2.0 and st() == GROUND:
+				seen.slow += DT
+			if seen.in and pos().y > 0.0 and st() == GROUND:
+				seen.out += DT
+			return false)
+		check(seen.in, "drops in from %s" % str(from[0]))
+		check(seen.slow < 0.3 and pos().y < 0.3, "carves 10 s without stalling (slow %.2f, %s)" % [seen.slow, str(pos())])
+		no_bails("bowl")
+
+
+## The moves nothing else reaches: Diamond Drop, Payday Slide, balance tip-over, on_hit, launch.
+func l_specials() -> void:
+	place(Vector3(0, 0.2, 20), Vector3.FORWARD, 0.0, 1.0)
+	s.call("launch", Vector3(0, 9, -4))
+	check(st() == AIR, "launch() puts the skater in the air")
+	play(0.2, func() -> Dictionary: return {}, func() -> bool: return false)
+	play(DT * 3, func() -> Dictionary: return {"grab": 1.0, "flip": 1.0}, func() -> bool: return false)
+	check(s.get("flip_kind") == "diamond_drop", "Diamond Drop starts (%s)" % s.get("flip_kind"))
+	play(3.0, func() -> Dictionary: return {}, func() -> bool: return st() != AIR)
+	check(st() == GROUND and String(s.get("tricks").call("line")).contains("Diamond Drop"), "Diamond Drop lands: %s %s" % [s.get("tricks").call("line"), str(bails)])
+	check(float(g.get("special")) < 0.9, "Diamond Drop spends special")
+
+	place(mark("loop_b") + Vector3(11.0, 0, 0), Vector3.FORWARD, 0.0, 1.0)
+	var rail: RefCounted = null
+	for r: RefCounted in city.get("rails"):
+		if bool(r.get("closed")) and (rail == null or float(r.get("length")) > float(rail.get("length"))):
+			rail = r
+	var d: float = rail.call("closest", Vector3(60, 8, 20)).dist
+	var at: Vector3 = rail.call("sample", d)
+	var along: Vector3 = rail.call("tangent", d)
+	place(at + Vector3.UP * 1.2, along, 0.0, 1.0)
+	s.call("launch", along * 10.0)
+	play(1.5, func() -> Dictionary: return {"grab": 1.0, "grind": 1.0}, func() -> bool: return st() == GRIND)
+	check(st() == GRIND and s.get("grind_kind") == "payday", "Payday Slide (%s state %d)" % [s.get("grind_kind"), st()])
+	# no corrections: the pendulum must tip
+	var tipped := play(14.0, func() -> Dictionary: return {}, func() -> bool: return st() != GRIND)
+	check(tipped and st() == BAIL and s.get("bail_reason") == "balance", "uncorrected balance tips over after %.1f s (%s)" % [t, s.get("bail_reason")])
+	check(t > 2.0, "but not at once")
+
+	place(Vector3(0, 0.2, 20), Vector3.FORWARD, 6.0)
+	s.call("on_hit", 4.0, pos() + Vector3(0, 0, -2))
+	check(st() == GROUND and vel().z > -6.0, "light hit only knocks")
+	s.call("on_hit", 20.0, pos() + Vector3(0, 0, -2))
+	check(st() == BAIL and s.get("bail_reason") == "hit", "heavy hit bails")
+	s.call("on_hit", 20.0, pos())
+	play(2.0, func() -> Dictionary: return {}, func() -> bool: return st() == GROUND)
+	check(st() == GROUND, "gets up")
+	s.call("on_hit", 20.0, pos() + Vector3(0, 0, -2))
+	check(st() == GROUND, "invulnerable just after getting up")
+
+
+# --- snag hunt ------------------------------------------------------------------
+
+## Semi-random skating from every mark: steer to random marks, ollie, flip, grind.
+func hunt(seconds: float) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var marks: Dictionary = city.get("marks")
+	var names: Array = marks.keys()
+	var total_bails := {}
+	var total_dead: Array = []
+	var total_stuck: Array = []
+	var total_oob: Array = []
+	var bail_count := 0
+	var total := 0.0
+	var began := Time.get_ticks_msec()
+	for name: String in names:
+		place(marks[name], Vector3.FORWARD.rotated(Vector3.UP, rng.randf() * TAU))
+		var goal: Vector3 = marks[names[rng.randi() % names.size()]]
+		var history := PackedFloat32Array()
+		var hold := 0.0
+		var still := 0.0
+		var anchor := pos()
+		var anchor_t := 0.0
+		var last_bails := 0
+		var reach := 0.0
+		var spin := 0.0
+		for i in int(seconds / DT):
+			if i % 960 == 0:
+				goal = marks[names[rng.randi() % names.size()]] if rng.randf() < 0.6 else pos() + Vector3(rng.randf_range(-25, 25), 0, rng.randf_range(-25, 25))
+			var v := {"fwd": 1.0}
+			var state := st()
+			if state == GROUND or state == MANUAL:
+				steer(v, goal, 0.15)
+				if hold <= 0.0 and rng.randf() < DT * 0.45:
+					hold = rng.randf_range(0.05, 0.5)
+				if hold > 0.0:
+					hold -= DT
+					if hold > 0.0:
+						v["ollie"] = 1.0
+				spin = rng.randf()
+			elif state == GRIND:
+				balance(v)
+				v["grind"] = 1.0
+				if float(s.get("_rail_t")) > 2.5 and fmod(t, 1.0) < 0.1:
+					v["ollie"] = 1.0
+			elif state == AIR:
+				v["grind"] = 1.0
+				var at: float = s.get("air_time")
+				if spin < 0.25 and at > 0.08 and at < 0.12 and vel().y > 3.0:
+					v["flip"] = 1.0
+			elif state == BAIL:
+				hold = 0.0
+			tick(v)
+			total += DT
+			var now_spd := spd()
+			history.append(now_spd)
+			if history.size() > 18:
+				history.remove_at(0)
+				if history[0] > 6.0 and now_spd < 1.5 and st() != BAIL and bails.size() == last_bails:
+					total_dead.append("%s %s %.1f->%.1f state %d" % [name, str(pos().snappedf(0.1)), history[0], now_spd, st()])
+					history.clear()
+			if bails.size() > last_bails:
+				last_bails = bails.size()
+				var why: String = s.get("bail_reason")
+				total_bails[why] = int(total_bails.get(why, 0)) + 1
+				bail_count += 1
+				if trace:
+					print("  bail ", name, " ", bails[bails.size() - 1])
+				history.clear()
+			if now_spd < 0.6 and st() != BAIL:
+				still += DT
+				if still > 1.5:
+					total_stuck.append("%s %s state %d" % [name, str(pos().snappedf(0.1)), st()])
+					still = 0.0
+					place_again(marks[name])
+			else:
+				still = 0.0
+			anchor_t += DT
+			reach = maxf(reach, pos().distance_to(anchor))
+			if anchor_t > 8.0:
+				if reach < 2.5:
+					total_stuck.append("%s circling/trapped %s" % [name, str(pos().snappedf(0.1))])
+					place_again(marks[name])
+				anchor = pos()
+				anchor_t = 0.0
+				reach = 0.0
+			var p := pos()
+			if absf(p.x) > 168.0 or absf(p.z) > 168.0 or p.y < -5.6:
+				total_oob.append("%s %s" % [name, str(p.snappedf(0.1))])
+				place_again(marks[name])
+	var per := total / maxf(1.0, bail_count)
+	print("HUNT %.0f s from %d marks in %.1f s wall: %d bails (1 per %.0f s) %s, %d dead stops, %d stuck, %d out of bounds" % [total, names.size(), (Time.get_ticks_msec() - began) / 1000.0, bail_count, per, str(total_bails), total_dead.size(), total_stuck.size(), total_oob.size()])
+	for list: Array in [total_dead, total_stuck, total_oob]:
+		for line: String in list.slice(0, 12):
+			print("    ", line)
+	check(per > 40.0, "bot bails under 1 per 40 s (1 per %.0f)" % per)
+	check(total_dead.size() <= names.size() / 3, "dead stops near zero (%d)" % total_dead.size())
+	check(total_stuck.size() <= 2, "stuck (%d)" % total_stuck.size())
+	check(total_oob.is_empty(), "out of bounds (%d)" % total_oob.size())
+
+
+func place_again(at: Vector3) -> void:
+	s.call("teleport", at, Vector3.FORWARD)

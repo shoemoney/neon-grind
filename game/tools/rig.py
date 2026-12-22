@@ -17,7 +17,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.environ.get("RIG_SRC", "/tmp/claude-1000/-home-shoemoney--t3-projects-5-6skate/7c1b73ae-3307-468f-b8d8-6946202e6345/scratchpad/gen")
+SRC = os.environ.get("RIG_SRC", "/data/Projects/GameAssets/source/originals/neon-grind")
 
 # kind: source file, height (m), triangle budget, texture size, emissive hue range (deg) or None
 CHARS = {
@@ -584,7 +584,186 @@ def retouch_hero(obj, base, concept_path: str) -> None:
     base.pack()
 
 
-def textures(obj, kind: str, size: int, hue, H: float, src: str) -> None:
+def load_art(path: str) -> np.ndarray:
+    """RGBA rows top-down, cropped to the opaque area."""
+    img = bpy.data.images.load(path)
+    a = pixels(img)[::-1].copy()
+    bpy.data.images.remove(img)
+    ys, xs = np.where(a[:, :, 3] > 0.5)
+    return a[ys.min():ys.max() + 1, xs.min():xs.max() + 1]
+
+
+def spread(mask: np.ndarray, radius: int) -> np.ndarray:
+    out = mask.copy()
+    for _ in range(radius):
+        grown = out.copy()
+        grown[1:] |= out[:-1]
+        grown[:-1] |= out[1:]
+        grown[:, 1:] |= out[:, :-1]
+        grown[:, :-1] |= out[:, 1:]
+        out = grown
+    return out
+
+
+def hero_badge() -> tuple:
+    """The diamond-dollar-S as albedo, emission and coverage, outlined so the black diamond reads on black."""
+    a = load_art(os.path.join(GAME, "assets", "tex", "logo.png"))
+    a = np.pad(a, ((40, 40), (40, 40), (0, 0)))
+    rgb, alpha = a[:, :, :3], a[:, :, 3] > 0.5
+    mx, mn = rgb.max(axis=2), rgb.min(axis=2)
+    blue = alpha & (rgb[:, :, 2] > rgb[:, :, 0] + 0.2)
+    white = alpha & (mn > 0.8)
+    ring = spread(alpha, max(6, a.shape[1] // 34)) & ~alpha
+    col = np.where(ring[:, :, None], np.array((0.1, 0.71, 1.0)), rgb)
+    glow = np.zeros_like(rgb)
+    glow[blue] = rgb[blue] * np.array((0.3, 0.6, 0.75))
+    glow[white] = 0.2
+    glow[ring] = (0.07, 0.6, 1.0)
+    return col, glow, (alpha | ring).astype(float)
+
+
+# outline of the skull inside the tag, in tag pixels, so no lettering comes with it
+BOAR = ((42, 28), (75, 55), (110, 45), (150, 48), (198, 38), (196, 120), (208, 160), (196, 222), (180, 250),
+        (150, 297), (80, 300), (30, 270), (0, 228), (0, 158), (22, 152), (55, 105), (40, 60))
+
+
+def boar_badge() -> tuple:
+    """The Razorback boar skull cut out of the gang tag."""
+    img = bpy.data.images.load(os.path.join(GAME, "assets", "tex", "ads", "tag_rival.png"))
+    a = pixels(img)[::-1].copy()[:310, :212]
+    bpy.data.images.remove(img)
+    yy, xx = np.mgrid[0:a.shape[0], 0:a.shape[1]]
+    inside = np.zeros(xx.shape, dtype=bool)
+    for (x0, y0), (x1, y1) in zip(BOAR, BOAR[1:] + BOAR[:1]):
+        crosses = (y0 > yy) != (y1 > yy)
+        inside ^= crosses & (xx < (x1 - x0) * (yy - y0) / ((y1 - y0) or 1) + x0)
+    rgb = a[:, :, :3]
+    bright = np.clip((rgb[:, :, 0] - 0.25) * 2.0, 0.0, 1.0)
+    return rgb, rgb * bright[:, :, None] * 0.75, a[:, :, 3] * inside
+
+
+def stamp(badge: tuple, p: np.ndarray, centre_z: float, width: float, facing: np.ndarray) -> tuple:
+    """Planar projection onto the back: image right is +X, which is screen right seen from behind."""
+    col, glow, alpha = badge
+    h, w = alpha.shape
+    u = (p[:, 0] / width + 0.5) * (w - 1)
+    v = ((centre_z - p[:, 2]) / (width * h / w) + 0.5) * (h - 1)
+    inside = (u >= 0) & (u <= w - 1) & (v >= 0) & (v <= h - 1)
+    ui, vi = np.clip(u.astype(int), 0, w - 1), np.clip(v.astype(int), 0, h - 1)
+    weight = alpha[vi, ui] * inside * facing
+    return col[vi, ui], glow[vi, ui], weight
+
+
+def noise3(p: np.ndarray, scale: float) -> np.ndarray:
+    q = p * scale
+    i = np.floor(q).astype(np.int64)
+    f = q - i
+    f = f * f * (3 - 2 * f)
+    out = 0.0
+    for dx in (0, 1):
+        for dy in (0, 1):
+            for dz in (0, 1):
+                n = ((i[:, 0] + dx) * 73856093) ^ ((i[:, 1] + dy) * 19349663) ^ ((i[:, 2] + dz) * 83492791)
+                val = (n % 1009) / 1008.0
+                out = out + val * (f[:, 0] if dx else 1 - f[:, 0]) * (f[:, 1] if dy else 1 - f[:, 1]) * (f[:, 2] if dz else 1 - f[:, 2])
+    return out
+
+
+def segment_distance(q: np.ndarray, a, b) -> np.ndarray:
+    a, b = np.array(a, dtype=float), np.array(b, dtype=float)
+    d = b - a
+    t = np.clip((q - a) @ d / (d @ d), 0.0, 1.0)
+    return np.linalg.norm(q - a - t[:, None] * d, axis=1)
+
+
+# half of the back piping in metres (x, z) on a 1.8 m body; mirrored
+BACK_PIPING = (((0.0, 1.425), (0.085, 1.45)), ((0.085, 1.45), (0.2, 1.47)), ((0.085, 1.45), (0.17, 1.37)),
+               ((0.17, 1.37), (0.165, 1.2)), ((0.165, 1.2), (0.125, 1.08)), ((0.125, 1.08), (0.125, 0.99)),
+               ((0.0, 1.035), (0.125, 1.035)))
+
+
+def dress_back(obj, kind: str, j: dict, H: float, base) -> tuple:
+    """Gang colours on the back, the side the chase camera sees. Returns (emission overlay, texel mask)."""
+    me = obj.data
+    me.calc_loop_triangles()
+    co = coords(me)
+    cen = np.array([co[list(t.vertices)].mean(axis=0) for t in me.loop_triangles])
+    size = base.size[0]
+    faces = np.where((cen[:, 2] > 0.5 * H) & (cen[:, 2] < 0.87 * H) & (np.abs(cen[:, 0]) < 0.27 * H))[0]
+    pos, nrm, hit = texel_surface(me, faces, size)
+    yy, xx = np.where(hit)
+    p, n = pos[yy, xx], nrm[yy, xx]
+    px = pixels(base)
+    col = px[yy, xx, :3].astype(float)
+    glow = np.zeros_like(col)
+    backward = smoothstep(0.08, 0.34, -n[:, 1])
+    torso = (np.abs(p[:, 0]) < 0.13 * H) & (p[:, 2] > 0.53 * H) & (p[:, 2] < 0.85 * H)
+
+    if kind == "hero":
+        skin = (col[:, 0] > col[:, 2] * 1.12) & (col[:, 0] > 0.2)
+        shirt = (n[:, 1] > 0.0) & (np.abs(p[:, 0]) < 0.075 * H)
+        arms = []
+        for side, sx in SIDES:
+            S, E = j["shoulder_" + side.lower()], j["elbow_" + side.lower()]
+            arms.append((sx, S, E, (segment_distance(p, S, E) < 0.06 * H) & (p[:, 0] * sx > 0.095 * H)))
+        jacket = (torso | arms[0][3] | arms[1][3]) & ~skin & ~shirt
+        # leather: lift it off pure black and vary the sheen so the folds catch light
+        dark = jacket & (col.max(axis=1) < 0.32)
+        grain = noise3(p, 90.0)
+        col[dark] = col[dark] * 1.3 + 0.028 + (grain[dark, None] - 0.5) * 0.018
+        blue = np.array((0.1, 0.62, 1.0))
+        flat = p[:, [0, 2]] / (H / 1.8)
+        dist = np.full(len(p), 9.0)
+        for a, b in BACK_PIPING:
+            for sx in (1.0, -1.0):
+                dist = np.minimum(dist, segment_distance(flat, (a[0] * sx, a[1]), (b[0] * sx, b[1])))
+        line = (1.0 - smoothstep(0.0035, 0.0065, dist)) * backward * (torso & ~skin)
+        for sx, S, E, mask in arms:
+            axis = (E - S) / np.linalg.norm(E - S)
+            want = np.array((sx * 0.55, -1.0, 0.45))
+            want -= axis * (want @ axis)
+            want /= np.linalg.norm(want)
+            t = (p - S) @ axis / np.linalg.norm(E - S)
+            radial = p - S - np.outer((p - S) @ axis, axis)
+            radius = np.maximum(np.linalg.norm(radial, axis=1), 1e-4)
+            arc = np.arccos(np.clip(radial @ want / radius, -1.0, 1.0)) * radius
+            stripe = (1.0 - smoothstep(0.004, 0.0075, arc)) * mask * ~skin * (t > 0.02) * (t < 0.93)
+            line = np.maximum(line, stripe)
+        col += (blue - col) * line[:, None]
+        glow = np.maximum(glow, blue * line[:, None] * 0.8)
+        badge, centre, width = hero_badge(), 0.705 * H, 0.158 * H
+        rough_value = 0.4 + (noise3(p, 34.0) - 0.5) * 0.26 + (grain - 0.5) * 0.12
+    else:
+        jacket = np.zeros(len(p), dtype=bool)
+        badge, centre, width = boar_badge(), 0.71 * H, 0.14 * H
+        rough_value = None
+
+    art_col, art_glow, weight = stamp(badge, p, centre, width, backward * torso)
+    col += (art_col - col) * weight[:, None]
+    glow = glow * (1.0 - weight[:, None]) + art_glow * weight[:, None]
+    px[yy, xx, :3] = np.clip(col, 0, 1)
+    base.pixels.foreach_set(px.ravel())
+    base.pack()
+
+    if rough_value is not None:
+        for node in obj.data.materials[0].node_tree.nodes:
+            if node.type == "TEX_IMAGE" and "rough" in node.image.name and node.image.size[0] == size:
+                data = pixels(node.image)
+                leather = jacket & (col.max(axis=1) < 0.45) & (weight < 0.5)
+                data[yy[leather], xx[leather], 1] = rough_value[leather]
+                data[yy[leather], xx[leather], 2] = 0.05
+                node.image.pixels.foreach_set(data.ravel())
+                node.image.pack()
+
+    overlay_glow = np.zeros((size, size, 3))
+    overlay_glow[yy, xx] = glow
+    covered = np.zeros((size, size), dtype=bool)
+    covered[yy, xx] = (weight > 0.05) | (glow.max(axis=1) > 0.02)
+    print("  back art: %d texels" % int((weight > 0.5).sum()))
+    return overlay_glow, covered
+
+
+def textures(obj, kind: str, size: int, hue, H: float, src: str, j: dict) -> None:
     mat = obj.data.materials[0]
     nt = mat.node_tree
     bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
@@ -601,7 +780,7 @@ def textures(obj, kind: str, size: int, hue, H: float, src: str) -> None:
         retouch_hero(obj, base, os.path.join(src, "hero.png"))
     if hue is None:
         return
-    px = pixels(base)
+    px = pixels(base).copy()
     rgb = px[:, :, :3]
     mx, mn = rgb.max(axis=2), rgb.min(axis=2)
     d = np.maximum(mx - mn, 1e-5)
@@ -619,8 +798,12 @@ def textures(obj, kind: str, size: int, hue, H: float, src: str) -> None:
         skip |= (np.abs(cen[:, 0]) < 0.072 * H) & (cen[:, 1] > 0.02) & (cen[:, 2] > 0.66 * H) & (cen[:, 2] < 0.81 * H)
     mask &= ~uv_mask(me, skip, base.size[0])
     out = np.zeros_like(px)
-    out[:, :, :3] = np.where(mask[:, :, None], rgb / np.maximum(mx, 1e-5)[:, :, None], 0.0)
+    level = 0.55 if kind == "hero" else 1.0
+    out[:, :, :3] = np.where(mask[:, :, None], rgb / np.maximum(mx, 1e-5)[:, :, None] * level, 0.0)
     out[:, :, 3] = 1.0
+    if kind in ("hero", "thug"):
+        back_glow, covered = dress_back(obj, kind, j, H, base)
+        out[:, :, :3] = np.where(covered[:, :, None], back_glow, out[:, :, :3])
     emit = bpy.data.images.new(kind + "_emit", base.size[0], base.size[1], alpha=True)
     emit.pixels.foreach_set(out.ravel())
     emit.file_format = "PNG"
@@ -696,7 +879,7 @@ def rig(kind: str, src: str, overlay_dir: str) -> None:
         for o in list(bpy.data.objects):
             if o.type == "CAMERA":
                 bpy.data.objects.remove(o)
-    textures(obj, kind, tex, hue, H, src)
+    textures(obj, kind, tex, hue, H, src, j)
     ao = build_armature(j)
     names, W = proxy_weights(obj, ao)
     W = clean_weights(obj, names, W, j, H)

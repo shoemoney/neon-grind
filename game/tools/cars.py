@@ -6,13 +6,15 @@ import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 OUT = os.path.join(HERE, "..", "assets", "models", "cars")
-# name: (length m, max triangles, sits on ground). Sources face Blender -Y.
+# name: (length m, max triangles, sits on ground, height squash, glow strength, metallic, roughness).
+# Sources face Blender -Y.
 SPECS = {
-    "car_muscle": (4.6, 15000, True),
-    "car_van": (5.6, 15000, True),
-    "car_cop": (4.8, 15000, True),
-    "car_lux": (6.2, 15000, True),
-    "drone": (1.7, 9000, False),
+    "car_muscle": (4.6, 15000, True, 1.0, 3.0, 0.55, 0.32),
+    "car_van": (5.6, 15000, True, 0.78, 0.8, 0.35, 0.45),
+    "car_cop": (4.8, 15000, True, 1.0, 3.0, 0.55, 0.32),
+    # the limo has no light strips and must stay deep crimson under blue moonlight
+    "car_lux": (6.2, 15000, True, 1.0, 0.0, 0.15, 0.55),
+    "drone": (1.7, 9000, False, 1.0, 3.0, 0.55, 0.32),
 }
 argv = sys.argv[sys.argv.index("--") + 1:]
 src_dir = argv[0]
@@ -42,7 +44,7 @@ for name in names:
     if not os.path.exists(src):
         print("MISSING", src)
         continue
-    length, max_tris, grounded = SPECS[name]
+    length, max_tris, grounded, squash, glow, metal, rough = SPECS[name]
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.gltf(filepath=src)
     meshes = [o for o in bpy.data.objects if o.type == "MESH"]
@@ -71,7 +73,7 @@ for name in names:
     z0 = mn[2] if grounded else c[2]
     # turn 180 degrees about Z so the nose is +Y in Blender, which exports as -Z
     for v in ob.data.vertices:
-        v.co = mathutils.Vector((-(v.co.x - c[0]) * s, -(v.co.y - c[1]) * s, (v.co.z - z0) * s))
+        v.co = mathutils.Vector((-(v.co.x - c[0]) * s, -(v.co.y - c[1]) * s, (v.co.z - z0) * s * squash))
     ob.data.update()
     ob.name = name
 
@@ -88,17 +90,27 @@ for name in names:
         for sock in ("Normal", "Metallic", "Roughness"):
             for l in list(bsdf.inputs[sock].links):
                 nt.links.remove(l)
-        bsdf.inputs["Metallic"].default_value = 0.55
-        bsdf.inputs["Roughness"].default_value = 0.32
+        bsdf.inputs["Metallic"].default_value = metal
+        bsdf.inputs["Roughness"].default_value = rough
         if base is None:
             continue
         if max(base.size) > 1024:
             base.scale(1024, 1024)
             base.pack()
+        if name == "car_lux":
+            # pull the pale trim down to old gold and the paint toward crimson
+            px = np.empty(base.size[0] * base.size[1] * 4, dtype=np.float32)
+            base.pixels.foreach_get(px)
+            px = px.reshape(-1, 4)
+            px[:, :3] = np.minimum(px[:, :3], 0.5) * np.array([1.0, 0.72, 0.7], dtype=np.float32)
+            base.pixels.foreach_set(px.ravel())
+            base.pack()
+        if glow <= 0.0:
+            continue
         tex = nt.nodes.new("ShaderNodeTexImage")
         tex.image = emission_from(base)
         nt.links.new(tex.outputs["Color"], bsdf.inputs["Emission Color"])
-        bsdf.inputs["Emission Strength"].default_value = 3.0
+        bsdf.inputs["Emission Strength"].default_value = glow
 
     dst = os.path.join(OUT, name + ".glb")
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="JPEG", export_jpeg_quality=90, export_yup=True)

@@ -42,7 +42,8 @@ func line() -> String:
 	return SEP.join(names)
 
 
-func add(trick_name: String, points: int) -> void:
+## `fill` is false for special tricks, which spend the meter instead of refilling it.
+func add(trick_name: String, points: int, fill: bool = true) -> void:
 	var seen: int = _repeats.get(trick_name, 0)
 	_repeats[trick_name] = seen + 1
 	_last_factor = pow(REPEAT_DECAY, seen) * (2.0 if double else 1.0)
@@ -50,7 +51,8 @@ func add(trick_name: String, points: int) -> void:
 	names.append(trick_name)
 	values.append(worth)
 	grace = GRACE
-	_fill_special(worth)
+	if fill:
+		_fill_special(worth)
 	G.trick_landed.emit(trick_name, roundi(worth))
 	_sfx("combo_tick", 1.0 + 0.05 * minf(names.size(), 12.0))
 	_emit()

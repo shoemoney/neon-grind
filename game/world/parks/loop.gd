@@ -39,9 +39,9 @@ static func build(k: Kit) -> void:
 		glow.append(p + Vector3.DOWN * 0.26)
 	k.tube(vis, 0.09, "rail_metal", true, 10)
 	k.tube(glow, 0.055, "neon_blue", true, 6)
-	k.register(pts, "neon", true)
+	var rail := k.register(pts, "neon", true)
 	_pylons(k, pts)
-	_kickers(k)
+	_kickers(k, rail)
 	for x: float in [-28.0, 28.0]:
 		var top := _near(pts, Vector2(x, -HALF))
 		k.tube(PackedVector3Array([Vector3(x, 6.33, -74), top + Vector3.DOWN * 0.02]), 0.025, "neon_blue")
@@ -74,13 +74,14 @@ static func _pylons(k: Kit, pts: PackedVector3Array) -> void:
 			k.box(Vector3(r.x, r.y - 0.48, r.z), Vector3(0.16, 0.55, 0.16), 0.0, "chrome", false)
 
 
-static func _kickers(k: Kit) -> void:
+static func _kickers(k: Kit, rail: Rail) -> void:
 	# one per side on the inner sidewalk, angled 20 degrees in toward the rail
 	var ids: Array = ["loop_b", "loop_c", "loop_d", "loop_a"]
 	for i in 4:
 		var turn := -PI * 0.5 * i
 		var foot := Basis(Vector3.UP, turn) * Vector3(49.8, 0.15, 42)
 		var yaw := turn - deg_to_rad(20.0)
-		k.kicker(foot, yaw, 3.0, 3.0, 50.0, "ramp_steel", "neon_blue")
+		var run := k.kicker(foot, yaw, 3.0, 3.0, 50.0, "ramp_steel", "neon_blue")
+		k.launcher(foot + Kit.fwd(yaw) * run + Vector3.UP * 3.0, Kit.fwd(yaw), 1.5, Vector3.ZERO, rail)
 		var m := foot - Kit.fwd(yaw) * 2.5
 		k.mark(ids[i], Vector3(m.x, 0.25, m.z))

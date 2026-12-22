@@ -10,29 +10,29 @@ const NEON_COLORS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": C
 
 const MOODS: Dictionary = {
 	"title": {
-		"exposure": 0.95, "ambient": 2.6, "glow": 1.0, "saturation": 1.14, "contrast": 1.08,
-		"moon": Color(0.45, 0.55, 0.95), "moon_e": 0.6, "rim": Color(1.0, 0.2, 0.6), "rim_e": 0.4,
-		"zenith": Color(0.014, 0.014, 0.05), "horizon": Color(0.1, 0.05, 0.19), "glow_a": Color(0.75, 0.08, 0.5), "glow_b": Color(0.08, 0.28, 0.75),
-		"fog": Color(0.2, 0.13, 0.38), "fog_d": 0.01, "haze": 0.032, "haze_c": Color(0.55, 0.45, 0.8), "haze_e": Color(0.14, 0.04, 0.2),
-		"overclock": 0.0, "chase": 0.0, "vignette": 0.75},
+		"exposure": 0.9, "ambient": 0.7, "amb_c": Color(0.4, 0.34, 0.46), "glow": 1.0, "saturation": 1.12, "contrast": 1.08,
+		"moon": Color(0.66, 0.66, 0.88), "moon_e": 0.6, "rim": Color(1.0, 0.36, 0.55), "rim_e": 0.45,
+		"zenith": Color(0.024, 0.02, 0.045), "horizon": Color(0.14, 0.085, 0.17), "glow_a": Color(0.75, 0.14, 0.45), "glow_b": Color(0.16, 0.36, 0.68),
+		"fog": Color(0.19, 0.13, 0.24), "fog_d": 0.0072, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
+		"overclock": 0.0, "chase": 0.0, "vignette": 0.6},
 	"play": {
-		"exposure": 1.05, "ambient": 3.0, "glow": 0.85, "saturation": 1.1, "contrast": 1.06,
-		"moon": Color(0.55, 0.68, 1.0), "moon_e": 0.9, "rim": Color(0.85, 0.25, 0.75), "rim_e": 0.28,
-		"zenith": Color(0.025, 0.04, 0.095), "horizon": Color(0.13, 0.13, 0.3), "glow_a": Color(0.55, 0.12, 0.48), "glow_b": Color(0.06, 0.34, 0.72),
-		"fog": Color(0.17, 0.22, 0.4), "fog_d": 0.0085, "haze": 0.024, "haze_c": Color(0.5, 0.58, 0.82), "haze_e": Color(0.05, 0.07, 0.16),
-		"overclock": 0.0, "chase": 0.0, "vignette": 0.55},
+		"exposure": 0.9, "ambient": 0.82, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.8, "saturation": 1.1, "contrast": 1.05,
+		"moon": Color(0.74, 0.78, 0.94), "moon_e": 0.7, "rim": Color(1.0, 0.56, 0.36), "rim_e": 0.4,
+		"zenith": Color(0.026, 0.032, 0.06), "horizon": Color(0.13, 0.11, 0.18), "glow_a": Color(0.62, 0.2, 0.4), "glow_b": Color(0.18, 0.4, 0.62),
+		"fog": Color(0.16, 0.15, 0.24), "fog_d": 0.0058, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
+		"overclock": 0.0, "chase": 0.0, "vignette": 0.42},
 	"overclock": {
-		"exposure": 0.98, "ambient": 2.4, "glow": 1.25, "saturation": 0.9, "contrast": 1.14,
+		"exposure": 0.95, "ambient": 0.9, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.25, "saturation": 0.9, "contrast": 1.14,
 		"moon": Color(0.35, 0.8, 1.0), "moon_e": 1.0, "rim": Color(0.1, 0.71, 1.0), "rim_e": 0.6,
 		"zenith": Color(0.004, 0.018, 0.05), "horizon": Color(0.02, 0.12, 0.2), "glow_a": Color(0.05, 0.45, 0.75), "glow_b": Color(0.05, 0.55, 0.9),
-		"fog": Color(0.05, 0.27, 0.45), "fog_d": 0.0095, "haze": 0.028, "haze_c": Color(0.4, 0.75, 1.0), "haze_e": Color(0.0, 0.11, 0.2),
-		"overclock": 1.0, "chase": 0.0, "vignette": 0.7},
+		"fog": Color(0.04, 0.2, 0.32), "fog_d": 0.0075, "haze": 0.02, "haze_c": Color(0.4, 0.75, 1.0), "haze_e": Color(0.0, 0.1, 0.18),
+		"overclock": 1.0, "chase": 0.0, "vignette": 0.65},
 	"chase": {
-		"exposure": 1.05, "ambient": 2.8, "glow": 1.05, "saturation": 1.16, "contrast": 1.1,
-		"moon": Color(0.6, 0.55, 0.85), "moon_e": 0.8, "rim": Color(1.0, 0.45, 0.08), "rim_e": 0.6,
-		"zenith": Color(0.03, 0.012, 0.028), "horizon": Color(0.17, 0.06, 0.055), "glow_a": Color(0.85, 0.12, 0.08), "glow_b": Color(0.8, 0.45, 0.05),
-		"fog": Color(0.4, 0.15, 0.14), "fog_d": 0.0095, "haze": 0.029, "haze_c": Color(0.85, 0.55, 0.45), "haze_e": Color(0.19, 0.05, 0.03),
-		"overclock": 0.0, "chase": 1.0, "vignette": 0.65},
+		"exposure": 0.92, "ambient": 0.82, "amb_c": Color(0.5, 0.38, 0.38), "glow": 1.0, "saturation": 1.14, "contrast": 1.08,
+		"moon": Color(0.8, 0.66, 0.78), "moon_e": 0.75, "rim": Color(1.0, 0.45, 0.08), "rim_e": 0.6,
+		"zenith": Color(0.036, 0.018, 0.032), "horizon": Color(0.19, 0.085, 0.08), "glow_a": Color(0.85, 0.16, 0.1), "glow_b": Color(0.8, 0.47, 0.1),
+		"fog": Color(0.3, 0.14, 0.13), "fog_d": 0.0068, "haze": 0.018, "haze_c": Color(0.85, 0.6, 0.5), "haze_e": Color(0.14, 0.05, 0.03),
+		"overclock": 0.0, "chase": 1.0, "vignette": 0.55},
 }
 
 static var _cache: Dictionary = {}
@@ -221,7 +221,8 @@ func _build_environment() -> void:
 	var e := Environment.new()
 	e.background_mode = Environment.BG_SKY
 	e.sky = sky
-	e.ambient_light_source = Environment.AMBIENT_SOURCE_SKY
+	e.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	e.ambient_light_sky_contribution = 0.15
 	e.reflected_light_source = Environment.REFLECTION_SOURCE_SKY
 	e.tonemap_mode = Environment.TONE_MAPPER_ACES
 	e.tonemap_white = 6.0
@@ -241,7 +242,7 @@ func _build_environment() -> void:
 	e.ssr_fade_out = 2.5
 	e.ssr_depth_tolerance = 0.35
 	e.ssao_radius = 1.1
-	e.ssao_intensity = 2.4
+	e.ssao_intensity = 2.2
 	e.ssao_power = 1.6
 	e.ssil_radius = 4.0
 	e.ssil_intensity = 1.2
@@ -297,6 +298,7 @@ func _apply() -> void:
 	var e := environment
 	e.tonemap_exposure = v.exposure
 	e.ambient_light_energy = v.ambient
+	e.ambient_light_color = v.amb_c
 	e.glow_intensity = v.glow
 	e.adjustment_saturation = v.saturation
 	e.adjustment_contrast = v.contrast

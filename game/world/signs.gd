@@ -80,9 +80,10 @@ void fragment() {
 	float power = COLOR.a;
 	float a;
 	if (cone) {
-		a = (1.0 - UV.y) * (1.0 - UV.y);
-		a *= pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 1.5);
-		a *= 1.0 - smoothstep(30.0, 60.0, length(VERTEX));
+		// soft shaft: brightest under the lamp head, silhouette melts away, gone when near or far
+		a = pow(1.0 - UV.y, 2.0) * smoothstep(0.0, 0.15, 1.0 - UV.y) * 0.45;
+		a *= pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 3.5);
+		a *= smoothstep(3.0, 9.0, length(VERTEX)) * (1.0 - smoothstep(16.0, 38.0, length(VERTEX)));
 	} else {
 		a = max(0.0, 1.0 - length(UV - 0.5) * 2.0);
 		a *= a;
@@ -124,11 +125,17 @@ void fragment() {
 	float up = 1.0 - UV.y;
 	if (up > top || fract(x) < 0.04) { discard; }
 	vec2 w = vec2(x * 7.0, up * 70.0);
-	float lit = step(0.83, h(floor(w) + col)) * step(0.3, fract(w.x)) * step(0.35, fract(w.y));
-	vec3 wc = mix(vec3(0.1, 0.45, 0.8), vec3(0.8, 0.35, 0.5), step(0.6, h(vec2(col, 5.0))));
-	vec3 base = mix(vec3(0.035, 0.03, 0.075), vec3(0.012, 0.016, 0.035), up);
+	float lit = step(0.7, h(floor(w) + col)) * step(0.3, fract(w.x)) * step(0.35, fract(w.y));
+	float pick = h(floor(w) * 1.7 + col);
+	vec3 wc = pick < 0.35 ? vec3(1.0, 0.5, 0.15) : (pick < 0.6 ? vec3(1.0, 0.75, 0.42) : (pick < 0.85 ? vec3(0.2, 0.6, 0.9) : vec3(0.95, 0.28, 0.55)));
+	// haze colour depends on which way you look: magenta south-east, gold north-east, cyan elsewhere
+	vec3 dir = normalize((INV_VIEW_MATRIX * vec4(-VIEW, 0.0)).xyz);
+	vec3 haze = vec3(0.04, 0.1, 0.14);
+	haze = mix(haze, vec3(0.16, 0.035, 0.1), smoothstep(0.2, 0.8, dot(dir.xz, vec2(0.7, 0.7))));
+	haze = mix(haze, vec3(0.16, 0.09, 0.035), smoothstep(0.2, 0.8, dot(dir.xz, vec2(0.7, -0.7))));
+	vec3 base = mix(haze, vec3(0.025, 0.024, 0.04), up);
 	float crown = step(top - 0.006, up) * step(0.6, h(vec2(col, 9.0)));
-	ALBEDO = base + wc * lit * 0.55 + wc * crown * 1.5;
+	ALBEDO = base + wc * lit * 0.85 + wc * crown * 1.5;
 }
 """
 

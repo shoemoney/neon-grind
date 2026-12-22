@@ -1,5 +1,8 @@
 extends SceneTree
-## Contact sheet of rider poses. tools/shot.sh res://tests/shot_rider.gd out.png [MODE=sheet|face|chars|motion] [YAW=deg] [ONLY=a,b]
+## Contact sheet of rider poses. tools/shot.sh res://tests/shot_rider.gd out.png
+##   [MODE=sheet|face|chars|back|motion|strip] [YAW=deg] [ONLY=a,b]
+## MODE=strip drives the real Skater on the test park and writes one 6x2 film strip per move to OUTDIR,
+## seen from the chase camera (VIEW=side for profile).
 
 
 class MockSkater extends Node3D:
@@ -82,6 +85,10 @@ func _run() -> void:
 	match mode:
 		"face":
 			sheet = await _face()
+		"back":
+			sheet = await _back()
+		"strip":
+			sheet = await _strips()
 		"motion":
 			sheet = await _motion()
 		"chars":
@@ -118,10 +125,17 @@ func _build_studio() -> void:
 	key.shadow_bias = 0.03
 	var floor_mesh := MeshInstance3D.new()
 	var plane := PlaneMesh.new()
-	plane.size = Vector2(30, 30)
+	plane.size = Vector2(400, 400)
 	var mat := StandardMaterial3D.new()
 	mat.albedo_color = Color(0.22, 0.23, 0.27)
 	mat.roughness = 0.8
+	var tile := Image.create(64, 64, false, Image.FORMAT_RGB8)
+	tile.fill(Color.WHITE)
+	for i in 64:
+		tile.set_pixel(i, 0, Color(0.6, 0.6, 0.6))
+		tile.set_pixel(0, i, Color(0.6, 0.6, 0.6))
+	mat.albedo_texture = ImageTexture.create_from_image(tile)
+	mat.uv1_scale = Vector3(400, 400, 1)
 	plane.material = mat
 	floor_mesh.mesh = plane
 	root.add_child(floor_mesh)
@@ -215,6 +229,141 @@ func _face() -> Image:
 		_look(Vector3(0, view[1], 0), view[0], 3.0, view[2])
 		images.append(await _capture(800))
 	return _grid(images, 4)
+
+
+# move -> start, speed, frame times, and [time, held actions] / [time, call] script
+const STRIPS: Dictionary = {
+	"push": {"z": 60.0, "v": 0.6, "from": 0.04, "to": 0.62, "input": [[0.0, {"fwd": 1.0}]]},
+	"ollie": {"z": 60.0, "v": 8.0, "from": 0.5, "to": 1.75, "input": [[0.6, {"ollie": 1.0}], [1.05, {}]]},
+	"kickflip": {"z": 60.0, "v": 8.0, "from": 0.9, "to": 1.65, "input": [[0.4, {"ollie": 1.0}], [0.85, {}], [1.0, {"flip": 1.0}], [1.1, {}]]},
+	"spin360": {"z": 60.0, "v": 8.0, "pop": 3, "from": 0.8, "to": 2.05, "input": [[0.4, {"ollie": 1.0}], [0.85, {"left": 1.0}], [1.71, {}]]},
+	"grind": {"z": 0.5, "v": 9.0, "from": 0.2, "to": 2.5, "input": [[0.0, {"ollie": 1.0}], [0.4, {"grind": 1.0}], [1.7, {}]]},
+	"land_small": {"z": 60.0, "v": 8.0, "drop": 0.35, "from": 0.1, "to": 0.75, "input": []},
+	"land_mid": {"z": 60.0, "v": 8.0, "drop": 1.6, "from": 0.3, "to": 1.05, "input": []},
+	"land_big": {"z": 60.0, "v": 9.0, "drop": 4.5, "from": 0.55, "to": 1.5, "input": []},
+	"bail": {"z": 60.0, "v": 9.0, "from": 0.45, "to": 2.1, "input": [[0.5, "bail"]]},
+	"carve_left": {"z": 60.0, "v": 10.0, "from": 0.45, "to": 1.6, "input": [[0.5, {"left": 1.0}], [1.25, {}]]},
+	"carve_right": {"z": 60.0, "v": 15.0, "from": 0.45, "to": 1.6, "input": [[0.5, {"right": 1.0}], [1.25, {}]]},
+	"idle": {"z": 60.0, "v": 0.0, "from": 0.3, "to": 7.0, "input": []},
+}
+const GRAB_NAMES: PackedStringArray = ["melon", "indy", "method", "nosegrab", "tailgrab"]
+
+
+func _strips() -> Image:
+	var fixture: GDScript = load("res://tests/skate_fixture.gd")
+	var park: Node3D = fixture.build()
+	root.add_child(park)
+	root.get_node("G").set("city", park)
+	var rail := MeshInstance3D.new()
+	var pipe := CylinderMesh.new()
+	pipe.top_radius = 0.035
+	pipe.bottom_radius = 0.035
+	pipe.height = 18.0
+	rail.mesh = pipe
+	rail.rotation.x = PI * 0.5
+	rail.position = Vector3(0, 0.47, -17)
+	root.add_child(rail)
+	var sk: CharacterBody3D = load("res://player/skater.gd").new()
+	sk.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	root.add_child(sk)
+	sk.set_physics_process(false)
+	sk.set("use_virtual_input", true)
+	for n in 4:
+		await physics_frame
+	var out_dir := OS.get_environment("OUTDIR")
+	DirAccess.make_dir_recursive_absolute(out_dir)
+	var side := OS.get_environment("VIEW") == "side"
+	var only := OS.get_environment("ONLY")
+	var last: Image
+	var events: PackedStringArray = []
+	sk.connect("state_changed", func(st: int) -> void: events.append(str(st)))
+	for move: String in STRIPS:
+		if only != "" and not move in only.split(","):
+			continue
+		var data: Dictionary = STRIPS[move]
+		var rider := RiderVisual.new()
+		root.add_child(rider)
+		sk.set("virtual_input", {})
+		root.get_node("G").get("upgrades")["pop"] = data.get("pop", 0)
+		sk.call("teleport", Vector3(0, 0.02, data.z), Vector3.FORWARD)
+		sk.set("velocity", Vector3.FORWARD * float(data.v))
+		rider.setup(sk)
+		rider.set_process(false)
+		if data.has("drop"):
+			sk.position.y = data.drop
+			sk.call("launch", Vector3.FORWARD * float(data.v))
+		var images: Array[Image] = []
+		var time := 0.0
+		var next := 0
+		var heading := Vector3.FORWARD
+		var eye := Vector3.ZERO
+		while images.size() < 12:
+			for entry: Array in data.input:
+				if time >= float(entry[0]) and time - 1.0 / 120.0 < float(entry[0]):
+					if entry[1] is String:
+						sk.call("force_bail", "strip")
+					else:
+						sk.set("virtual_input", entry[1])
+			sk.call("step", 1.0 / 120.0)
+			rider.step(1.0 / 120.0)
+			time += 1.0 / 120.0
+			var vel: Vector3 = sk.get("velocity")
+			var flat := Vector3(vel.x, 0, vel.z)
+			if flat.length() > 0.5:
+				heading = heading.slerp(flat.normalized(), 0.04).normalized()
+			# the chase camera: behind and above, height lagging a little
+			eye = sk.global_position if eye == Vector3.ZERO else Vector3(sk.global_position.x, lerpf(eye.y, sk.global_position.y, 0.14), sk.global_position.z)
+			if time >= lerpf(data.from, data.to, next / 11.0):
+				next += 1
+				var back := heading.cross(Vector3.UP) if side else -heading
+				_camera.fov = 40.0
+				_camera.position = eye + back * 5.0 + Vector3.UP * (1.2 if side else 2.1)
+				_camera.look_at(eye + Vector3.UP * 0.9)
+				_label.text = "%s %.2fs" % [move, time]
+				images.append(await _capture(340))
+		print(move, " states ", events)
+		events.clear()
+		last = _grid(images, 6)
+		last.save_png("%s/%s.png" % [out_dir, move])
+		rider.free()
+	if only == "" or "grabs" in only.split(","):
+		var mock := MockSkater.new()
+		mock.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		root.add_child(mock)
+		var images: Array[Image] = []
+		for grab in GRAB_NAMES:
+			var rider := RiderVisual.new()
+			root.add_child(rider)
+			rider.setup(mock)
+			rider.set_process(false)
+			_pose(rider, mock, {"state": 1, "grab_kind": grab}, {"y": 0.9})
+			_label.text = grab
+			_camera.fov = 34.0
+			var back := Vector3(1, 0, 0) if side else Vector3(0, 0, 1)
+			_camera.position = Vector3(0, 0.9, 0) + back * 5.0 + Vector3.UP * 2.0
+			_camera.look_at(Vector3(0, 1.8, 0))
+			images.append(await _capture(340))
+			rider.free()
+		last = _grid(images, 5)
+		last.save_png("%s/grabs.png" % out_dir)
+	return last
+
+
+## The gameplay side: backs of the hero and a thug, relaxed and hunched.
+func _back() -> Image:
+	var images: Array[Image] = []
+	for kind: String in ["hero", "thug"]:
+		var h := Humanoid.create(kind)
+		root.add_child(h)
+		h.set_process(false)
+		for n in 60:
+			h.advance(1.0 / 60.0)
+		for view: Array in [["back", 180.0, 1.2, 2.2], ["back 3/4", 145.0, 1.2, 2.6], ["far", 180.0, 0.95, 9.0]]:
+			_label.text = "%s %s" % [kind, view[0]]
+			_look(Vector3(0, view[2], 0), view[1], 6.0, view[3])
+			images.append(await _capture(600))
+		h.free()
+	return _grid(images, 3)
 
 
 ## Sequences: a hard landing, then a bail and the get-up.

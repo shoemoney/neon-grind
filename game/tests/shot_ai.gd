@@ -1,0 +1,164 @@
+extends SceneTree
+## tools/shot.sh res://tests/shot_ai.gd out.png VIEW=cars|fight|boss
+
+var g: Node
+var cam: Camera3D
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func frames(n: int) -> void:
+	for i in n:
+		await process_frame
+
+
+func _run() -> void:
+	await process_frame
+	seed(7)
+	g = root.get_node("G")
+	root.get_node("Juice").process_mode = Node.PROCESS_MODE_DISABLED
+	g.save_enabled = false
+	g.state = "play"
+	var stub: GDScript = load("res://tests/ai_stub.gd")
+	var city: Node3D = stub.StubCity.new()
+	city.lanes.clear()
+	city.walks.clear()
+	root.add_child(city)
+	var floor_mesh := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(300, 300)
+	floor_mesh.mesh = plane
+	var look_script: GDScript = load("res://look/look.gd")
+	floor_mesh.material_override = look_script.mat("asphalt_wet")
+	root.add_child(floor_mesh)
+	var look: Node3D = look_script.new()
+	root.add_child(look)
+	look.set_mood("play", 0.0)
+	cam = Camera3D.new()
+	root.add_child(cam)
+	cam.current = true
+	g.camera = cam
+	g.city = city
+	await frames(20)
+	match OS.get_environment("VIEW"):
+		"fight":
+			await _fight(stub)
+		"boss":
+			await _boss(stub)
+		_:
+			await _cars(stub)
+	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	quit()
+
+
+func _view(from: Vector3, at: Vector3, fov: float) -> void:
+	cam.fov = fov
+	cam.look_at_from_position(from, at)
+	cam.reset_physics_interpolation()
+
+
+func _lamp(pos: Vector3, color: Color, energy: float) -> void:
+	var l := OmniLight3D.new()
+	l.light_color = color
+	l.light_energy = energy
+	l.omni_range = 16.0
+	root.add_child(l)
+	l.position = pos
+
+
+func _cars(_stub: GDScript) -> void:
+	var car_script: GDScript = load("res://ai/car.gd")
+	var types := ["car_muscle", "car_van", "car_cop", "car_lux"]
+	for i in types.size():
+		var c: Node3D = car_script.new()
+		c.setup(types[i])
+		root.add_child(c)
+		# near row shows noses, far row shows tails
+		c.set_pose(Vector3(-6.0 + i * 4.0, 0, 0), Vector3(0.55, 0, 0.83).normalized())
+		var back: Node3D = car_script.new()
+		back.setup(types[i])
+		root.add_child(back)
+		back.set_pose(Vector3(-7.5 + i * 5.0, 0, -10), Vector3(0.45, 0, -0.9).normalized())
+		back.chasing = true
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var d: Node3D = crowd.spawn("drone", Vector3(-3.5, 3.0, -2), {})
+	var h: Node3D = crowd.spawn("drone", Vector3(5.5, 3.4, -5), {"heavy": true})
+	crowd.set_physics_process(false)
+	for x: Node3D in [d, h]:
+		x.set_physics_process(false)
+		x.rotation.y = PI - 0.4
+	_lamp(Vector3(-5, 5, 6), Color("dfe8ff"), 3.0)
+	_lamp(Vector3(7, 4, 3), Color("ff2e88"), 2.0)
+	_view(Vector3(1.0, 5.2, 12.5), Vector3(0.6, 0.6, -2.5), 58.0)
+	await frames(40)
+
+
+func _fight(stub: GDScript) -> void:
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	g.player = player
+	var hero: Node3D = load("res://ai/ai_util.gd").humanoid("hero")
+	player.add_child(hero)
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	combat.police_enabled = false
+	var flyer: Node3D = crowd.spawn("thug", Vector3(1.4, 0.05, -1.2), {"gunner": false})
+	crowd.spawn("thug", Vector3(-2.2, 0.05, -1.4), {"gunner": false})
+	crowd.spawn("thug", Vector3(-4.5, 0.05, -7.0), {"gunner": true})
+	crowd.spawn("thug", Vector3(3.8, 0.05, -5.0), {"gunner": true})
+	crowd.spawn("enforcer", Vector3(0.6, 0.05, -6.5), {"shield": true, "gunner": true})
+	crowd.spawn("ped", Vector3(-6.5, 0.05, -3.0), {})
+	crowd.spawn("drone", Vector3(4.0, 3.5, -4.0), {})
+	_lamp(Vector3(-4, 4, 2), Color("19b5ff"), 2.5)
+	_lamp(Vector3(4, 4, -4), Color("ff2e88"), 2.5)
+	_view(Vector3(2.0, 3.4, 6.5), Vector3(-0.3, 1.0, -3.0), 62.0)
+	g.hp = 100000.0
+	# wait until someone is telegraphing with the laser, then bash and shoot
+	for i in 500:
+		await process_frame
+		var aiming := false
+		for a: Node3D in crowd.actors:
+			if a.get("mode") == 5 and a.mode_t > 0.35 and a.kind != "drone":
+				aiming = true
+		if aiming and i > 90:
+			break
+	player.velocity = Vector3(3, 0, -11)
+	flyer.take_hit(100.0, Vector3(7, 7, -5), "bash")
+	player.blasted.emit()
+	await frames(12)
+
+
+func _boss(stub: GDScript) -> void:
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	g.player = player
+	player.global_position = Vector3(0, 0, 6)
+	player.add_child(load("res://ai/ai_util.gd").humanoid("hero"))
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	combat.police_enabled = false
+	var boss: Node3D = crowd.spawn("boss", Vector3.ZERO, {"hp": 600.0})
+	g.hp = 100000.0
+	_lamp(Vector3(-6, 6, 4), Color("dfe8ff"), 2.5)
+	_view(Vector3(7.0, 6.5, 14.0), Vector3(0.0, 1.2, -3.0), 65.0)
+	await frames(150)
+	boss.on_combo(9000)
+	var want := 4 if OS.get_environment("PHASE") != "3" else 8
+	if want == 8:
+		boss.take_hit(70.0, Vector3.FORWARD, "coin")
+		boss.hp = 190.0
+		boss.phase = 3
+	for i in 3000:
+		await process_frame
+		if boss.mode == want and boss.mode_t > (0.45 if want == 4 else 1.6):
+			break
