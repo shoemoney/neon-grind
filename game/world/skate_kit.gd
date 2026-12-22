@@ -7,6 +7,18 @@ extends RefCounted
 
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
+const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "plaza_tile", "brick", "ramp_ply", "ply_dark", "graphite", "graphite_dark",
+		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite"]
+## Flat colours merged into one material per district: alpha = self-light.
+const NEONS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": Color("ff2e88"), "neon_amber": Color("ffb020"),
+		"neon_teal": Color("19ffd0"), "neon_red": Color("ff2430"), "neon_white": Color("e6f0ff")}
+const PAINTS: Dictionary = {"paint_white": Color(0.75, 0.78, 0.85, 0.25), "paint_blue": Color(0.05, 0.45, 0.85, 0.35),
+		"paint_magenta": Color(0.8, 0.1, 0.42, 0.35), "paint_amber": Color(0.85, 0.55, 0.08, 0.3), "scar": Color(0.55, 0.57, 0.62, 0.05),
+		"cloth": Color(0.14, 0.2, 0.36, 0.12), "banner": Color(0.3, 0.01, 0.05, 0.35), "brass": Color(0.55, 0.42, 0.2, 0.16),
+		"leaf": Color(0.08, 0.55, 0.4, 0.8), "grass": Color(0.2, 0.75, 0.55, 0.7), "lamp": Color(1.0, 0.85, 0.6, 2.2),
+		"plant": Color(0.04, 0.22, 0.1, 0.0), "hazard_flat": Color(0.9, 0.65, 0.05, 0.1)}
+const WASHES: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.26), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
+		"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
 const WOOD_CHUNKS: Array = ["Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den"]
 const Dress := preload("res://world/parks/dress.gd")
 
@@ -19,6 +31,7 @@ var transitions: Array[Dictionary] = [] ## {foot, dir, run} curved quarters, for
 
 var _chunk: Node3D
 var _batch: Dictionary = {}
+var _pending: Dictionary = {}
 var _col := PackedVector3Array()
 var _body: StaticBody3D
 var _mats: Dictionary = {}
@@ -48,29 +61,40 @@ func begin(chunk_name: String) -> void:
 	_chunk.add_child(_body)
 
 
+## Collision stays per chunk; geometry is pooled by district and material and built by flush().
 func commit() -> void:
 	var wood: bool = String(_chunk.name) in WOOD_CHUNKS
+	var region := _region(String(_chunk.name))
 	for id: String in _batch:
 		var b: Dictionary = _batch[id]
-		var arr: Array = []
-		arr.resize(Mesh.ARRAY_MAX)
-		arr[Mesh.ARRAY_VERTEX] = b.v
-		arr[Mesh.ARRAY_NORMAL] = b.n
-		arr[Mesh.ARRAY_TEX_UV] = b.uv
-		var mesh := ArrayMesh.new()
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
 		var mid: String = id
 		if not wood and id == "ramp_ply":
 			mid = "graphite"
 		elif not wood and id == "ply_dark":
 			mid = "graphite_dark"
-		mesh.surface_set_material(0, material(mid))
-		var mi := MeshInstance3D.new()
-		mi.name = id
-		mi.mesh = mesh
-		if id.begins_with("neon") or id.begins_with("ad:") or id.begins_with("tag:") or id == "logo" or id == "water" or id == "pool" or id.begins_with("px:") or id.begins_with("tint_"):
-			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_chunk.add_child(mi)
+		var colour := Color.WHITE
+		if NEONS.has(mid):
+			colour = Color(NEONS[mid], (2.0 if mid == "neon_white" else 2.8) / 4.0)
+			mid = "neon_v"
+		elif PAINTS.has(mid):
+			colour = PAINTS[mid]
+			colour.a /= 4.0
+			mid = "paint_v"
+		elif WASHES.has(mid):
+			colour = WASHES[mid]
+			mid = "tint_v"
+		var key := region + "|" + mid
+		if not _pending.has(key):
+			_pending[key] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "uv": PackedVector2Array(), "c": PackedColorArray()}
+		var p: Dictionary = _pending[key]
+		p.v.append_array(b.v)
+		p.n.append_array(b.n)
+		p.uv.append_array(b.uv)
+		if mid in ["neon_v", "paint_v", "tint_v"]:
+			var cs: PackedColorArray = []
+			cs.resize((b.v as PackedVector3Array).size())
+			cs.fill(colour)
+			p.c.append_array(cs)
 	if not _col.is_empty():
 		var shape := ConcavePolygonShape3D.new()
 		shape.set_faces(_col)
@@ -78,6 +102,44 @@ func commit() -> void:
 		cs.shape = shape
 		_body.add_child(cs)
 	_batch = {}
+
+
+static func _region(chunk: String) -> String:
+	for key: String in ["Plaza", "Cut", "Yard", "Heights", "HQ"]:
+		if chunk.contains(key):
+			return key
+	if chunk in ["Den"]:
+		return "Yard"
+	if chunk in ["Mega", "Arena"]:
+		return "Heights"
+	if chunk == "Hideout":
+		return "HQ"
+	return "Street" if chunk != "Rooftops" else "Roof"
+
+
+## One mesh per district per material. Only the big solids cast shadows: every caster is redrawn
+## once per shadow cascade, which was most of the parks' draw calls.
+func flush() -> void:
+	for key: String in _pending:
+		var p: Dictionary = _pending[key]
+		var id := key.get_slice("|", 1)
+		var arr: Array = []
+		arr.resize(Mesh.ARRAY_MAX)
+		arr[Mesh.ARRAY_VERTEX] = p.v
+		arr[Mesh.ARRAY_NORMAL] = p.n
+		arr[Mesh.ARRAY_TEX_UV] = p.uv
+		if not (p.c as PackedColorArray).is_empty():
+			arr[Mesh.ARRAY_COLOR] = p.c
+		var mesh := ArrayMesh.new()
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
+		mesh.surface_set_material(0, material(id))
+		var mi := MeshInstance3D.new()
+		mi.name = key.replace("|", "_").replace(":", "_")
+		mi.mesh = mesh
+		if not id in SHADOW_CASTERS:
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		root.add_child(mi)
+	_pending = {}
 
 
 func material(id: String) -> Material:
@@ -197,38 +259,20 @@ func _pool() -> Material:
 
 
 func _accent(id: String) -> Material:
-	# thin washes for slab-to-slab variation and worn floor paint
-	var washes: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.26), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
-			"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
-	if washes.has(id):
+	if id == "neon_v" or id == "paint_v":
+		var sm := ShaderMaterial.new()
+		sm.shader = load("res://world/parks/merge_%s.gdshader" % id.get_slice("_", 0))
+		return sm
+	if id == "tint_v":
 		var w := StandardMaterial3D.new()
-		w.albedo_color = washes[id]
+		w.vertex_color_use_as_albedo = true
+		w.vertex_color_is_srgb = true
 		w.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 		w.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 		w.roughness = 0.6
-		w.render_priority = -3 if id in ["tint_dark", "tint_light", "tint_warm"] else 0
+		w.render_priority = -3
 		return w
-	# [albedo, emission energy, metallic, roughness]
-	var table: Dictionary = {
-		"brass": [Color(0.55, 0.42, 0.2), 0.16, 0.75, 0.3], "banner": [Color(0.3, 0.01, 0.05), 0.35, 0.0, 0.8],
-		"leaf": [Color(0.08, 0.55, 0.4), 0.8, 0.0, 0.7], "grass": [Color(0.2, 0.75, 0.55), 0.7, 0.0, 0.8],
-		"paint_white": [Color(0.75, 0.78, 0.85), 0.25, 0.0, 0.7], "paint_blue": [Color(0.05, 0.45, 0.85), 0.35, 0.0, 0.7],
-		"paint_magenta": [Color(0.8, 0.1, 0.42), 0.35, 0.0, 0.7], "paint_amber": [Color(0.85, 0.55, 0.08), 0.3, 0.0, 0.7],
-		"scar": [Color(0.55, 0.57, 0.62), 0.05, 0.3, 0.5],
-		"lamp": [Color(1.0, 0.85, 0.6), 2.2, 0.0, 0.5],
-		"cloth": [Color(0.14, 0.2, 0.36), 0.12, 0.0, 0.95],
-	}
-	if not table.has(id):
-		return null
-	var v: Array = table[id]
-	var m := StandardMaterial3D.new()
-	m.albedo_color = v[0]
-	m.emission_enabled = true
-	m.emission = v[0]
-	m.emission_energy_multiplier = v[1]
-	m.metallic = v[2]
-	m.roughness = v[3]
-	return m
+	return null
 
 
 func _fallback(id: String) -> StandardMaterial3D:
@@ -1118,7 +1162,7 @@ func label(text: String, pos: Vector3, rot: Vector3, px: float, color: Color) ->
 	l.position = pos
 	l.rotation = rot
 	l.double_sided = false
-	l.visibility_range_end = 80.0
+	l.visibility_range_end = 45.0
 	_chunk.add_child(l)
 
 

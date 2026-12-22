@@ -37,6 +37,14 @@ var _outline: ShaderMaterial
 ## Loose things that keep moving when the pose holds: verlet strands pinned to a bone.
 var _strands: Array[Dictionary] = []
 var _strand_dt := 1.0 / 60.0
+## Stepping feet: world anchors used while an action with "steps" runs.
+var _foot_at := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _foot_from := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _foot_t := PackedFloat32Array([-1.0, -1.0])
+var _foot_wait := PackedFloat32Array([-1.0, -1.0])
+var _feet_live := false
+var _gp_last := Vector3.INF
+var _world_vel := Vector3.ZERO
 static var _rim_shader: Shader
 var ragdolling := false
 var downed := false
@@ -233,6 +241,12 @@ func play_action(action: String) -> void:
 		return
 	_action = action
 	_action_t = 0.0
+	if Poses.ACTIONS[action].has("steps"):
+		# every startle takes at least one step with each foot
+		_speed = 0.0
+		_feet_live = false
+		_foot_wait[0] = 0.0
+		_foot_wait[1] = 0.0 if Poses.ACTIONS[action].has("hop") else 0.16
 	if action == "fall":
 		downed = true
 
@@ -385,6 +399,8 @@ func solve(delta: float) -> void:
 			# parent delta without its canonical correction, then this bone's offset and correction
 			_delta[i] = _delta[p] * _canon[p].inverse() * _cur[i] * _canon[i]
 			_pos[i] = _pos[p] + _delta[p] * (_rest_p[i] - _rest_p[p])
+	if kind != "hero":
+		_guard_arms()
 	for limb in 4:
 		if _ik_weight[limb] > 0.001:
 			_solve_ik(limb)
@@ -408,6 +424,84 @@ func _spring(i: int, dt: float) -> void:
 		x += _vel[i] * h
 	var angle := x.length()
 	_cur[i] = (Quaternion(x / angle, angle) * _tgt[i]).normalized() if angle > 0.00001 else _tgt[i]
+
+
+## Nobody stands like a scarecrow: an upper arm never goes more than 45 degrees out from the side,
+## and both are never out past 35 at once. Celebrations, tumbles and knockdowns are free.
+func _guard_arms() -> void:
+	if ragdolling or downed or _action in ["cheer", "tumble", "fall", "dive"]:
+		return
+	var striking := _action in ["punch", "swing_a", "swing_b", "block"]
+	var out := [0.0, 0.0]
+	for n in 2:
+		var a := 5 if n == 0 else 11
+		var side := _delta[2] * Vector3(-1.0 if n == 0 else 1.0, 0, 0)
+		out[n] = asin(clampf((_pos[a + 1] - _pos[a]).normalized().dot(side), -1.0, 1.0))
+	var limit := [PI if striking else deg_to_rad(44.0), PI if striking else deg_to_rad(44.0)]
+	var wide := deg_to_rad(34.0)
+	if out[0] > wide and out[1] > wide:
+		limit[0 if out[0] < out[1] else 1] = deg_to_rad(20.0)
+	for n in 2:
+		if out[n] <= limit[n]:
+			continue
+		var a := 5 if n == 0 else 11
+		var side := _delta[2] * Vector3(-1.0 if n == 0 else 1.0, 0, 0)
+		var dir := (_pos[a + 1] - _pos[a]).normalized()
+		var flat := dir - side * dir.dot(side)
+		if flat.length_squared() < 0.0001:
+			flat = _delta[2] * Vector3.DOWN
+		var want := side * sin(limit[n]) + flat.normalized() * cos(limit[n])
+		var turn := Quaternion(dir, want.normalized())
+		for k in 3:
+			_delta[a + k] = turn * _delta[a + k]
+		_pos[a + 1] = _pos[a] + _delta[a] * (_rest_p[a + 1] - _rest_p[a])
+		_pos[a + 2] = _pos[a + 1] + _delta[a + 1] * (_rest_p[a + 2] - _rest_p[a + 1])
+
+
+## Feet stay put on the ground until the body leaves them behind, then pick up and land: no gliding.
+func _step_feet(delta: float, hop: bool) -> void:
+	if not is_inside_tree():
+		return
+	var xf := get_global_transform_interpolated() if is_physics_interpolated_and_enabled() else global_transform
+	if _gp_last.is_finite() and delta > 0.0:
+		_world_vel = _world_vel.lerp((xf.origin - _gp_last) / delta, minf(1.0, delta * 20.0))
+	_gp_last = xf.origin
+	if not _feet_live:
+		_feet_live = true
+		_world_vel = Vector3.ZERO
+		for i in 2:
+			_foot_at[i] = xf * _rest_p[10 if i == 0 else 16]
+			_foot_t[i] = -1.0
+	var lead := Vector3(_world_vel.x, 0.0, _world_vel.z).limit_length(5.0) * 0.11
+	var inv := xf.affine_inverse()
+	for i in 2:
+		var ankle := 10 if i == 0 else 16
+		var home := xf * _rest_p[ankle]
+		if _foot_t[i] < 0.0:
+			var due := false
+			if _foot_wait[i] >= 0.0:
+				_foot_wait[i] -= delta
+				due = _foot_wait[i] < 0.0
+			var left := Vector2(_foot_at[i].x - home.x, _foot_at[i].z - home.z).length()
+			if due or left > 0.55 or (left > 0.26 and (hop or _foot_t[1 - i] < 0.0)):
+				_foot_wait[i] = -1.0
+				_foot_from[i] = _foot_at[i]
+				_foot_t[i] = 0.0
+		var at := _foot_at[i]
+		if _foot_t[i] >= 0.0:
+			_foot_t[i] += delta / (0.2 if hop else 0.14)
+			var k := clampf(_foot_t[i], 0.0, 1.0)
+			# a sideways shuffle also splays a touch, so two feet never land on one spot
+			var goal := home + lead + xf.basis.x * (-0.05 if i == 0 else 0.05)
+			at = _foot_from[i].lerp(goal, smoothstep(0.0, 1.0, k)) + Vector3.UP * sin(k * PI) * (0.2 if hop else 0.13)
+			if _foot_t[i] >= 1.0:
+				_foot_at[i] = goal
+				_foot_t[i] = -1.0
+		else:
+			at = _foot_at[i]
+		var limb := LEG_L if i == 0 else LEG_R
+		set_ik(limb, inv * at, Vector3(_rest_p[ankle].x * 0.8, 0.0, -1.0), 1.0)
+		set_ik_end(limb, Quaternion())
 
 
 static func _frame_of(dir: Vector3, pole: Vector3) -> Basis:
@@ -490,6 +584,7 @@ func _add_accessories() -> void:
 		for side: float in [-1.0, 1.0]:
 			_strand(0, Vector3(0.075 * side, 0.92, 0.17) * k, 4, 0.11 * k, 0.11, 0.008, coat, trim)
 		_gauntlet(trim)
+		_revolver(trim)
 
 
 static func _flat(color: Color, roughness: float, metallic: float, glow: Color = Color.BLACK) -> StandardMaterial3D:
@@ -549,6 +644,39 @@ func _gauntlet(gold: Material) -> void:
 		mi.mesh = tube
 		mi.position.y = part[3]
 		hold.add_child(mi)
+
+
+## The gold revolver, laid along the forearm so it points wherever the arm does.
+func _revolver(gold: Material) -> void:
+	var hold := BoneAttachment3D.new()
+	hold.bone_name = "hand.R"
+	skeleton.add_child(hold)
+	var rest := skeleton.get_bone_global_rest(_idx[13])
+	var along := (_rest_p[13] - _rest_p[12]).normalized()
+	var up := (Vector3.FORWARD - along * along.dot(Vector3.FORWARD)).normalized()
+	var gun := Node3D.new()
+	# +Y runs down the barrel, +Z is the top of the gun
+	gun.transform = Transform3D(rest.basis.inverse() * Basis(along.cross(up), along, up), Vector3.ZERO)
+	hold.add_child(gun)
+	var dark := _flat(Color(0.05, 0.045, 0.06), 0.4, 0.3)
+	for part: Array in [[0.022, 0.24, Vector3(0, 0.22, 0.045), gold], [0.042, 0.075, Vector3(0, 0.085, 0.035), gold]]:
+		var tube := CylinderMesh.new()
+		tube.top_radius = part[0]
+		tube.bottom_radius = part[0]
+		tube.height = part[1]
+		tube.radial_segments = 10
+		tube.material = part[3]
+		var mi := MeshInstance3D.new()
+		mi.mesh = tube
+		mi.position = part[2]
+		gun.add_child(mi)
+	var grip := BoxMesh.new()
+	grip.size = Vector3(0.035, 0.055, 0.12)
+	grip.material = dark
+	var handle := MeshInstance3D.new()
+	handle.mesh = grip
+	handle.position = Vector3(0, 0.05, -0.035)
+	gun.add_child(handle)
 
 
 func _swing_strands(dt: float) -> void:
@@ -627,8 +755,9 @@ func advance(delta: float) -> void:
 		_ragdoll(delta)
 	else:
 		_stand_and_walk()
-		if _pose_name != "" and Poses.LIBRARY.has(_pose_name):
-			add_pose(Poses.LIBRARY[_pose_name], _pose_blend)
+		var shown := "ride_npc" if _pose_name == "ride" and kind != "hero" else _pose_name
+		if shown != "" and Poses.LIBRARY.has(shown):
+			add_pose(Poses.LIBRARY[shown], _pose_blend)
 		if _action != "":
 			_apply_action(delta)
 		elif downed:
@@ -636,6 +765,10 @@ func advance(delta: float) -> void:
 			_ik_weight[LEG_L] = 0.0
 			_ik_weight[LEG_R] = 0.0
 		_apply_look(delta)
+		if _action != "" and Poses.ACTIONS[_action].has("steps"):
+			_step_feet(delta, Poses.ACTIONS[_action].has("hop"))
+		else:
+			_feet_live = false
 	solve(delta)
 
 

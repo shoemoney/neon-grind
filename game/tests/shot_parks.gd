@@ -60,6 +60,7 @@ const VIEWS: Dictionary = {
 	"g_hq": [Vector3(-30, 9, 78), Vector3(8, 0, 118), 72.0],
 	"g_yard": [Vector3(80, 7, 76), Vector3(108, 0, 108), 72.0],
 	"g_heights": [Vector3(78, 7, -76), Vector3(116, 0, -100), 72.0],
+	"h_boss": [Vector3(98, 9.2, -127), Vector3(98, 7.6, -152), 75.0],
 	"d_yardwall": [Vector3(110, 4, 100), Vector3(124, 2, 116), 75.0],
 }
 

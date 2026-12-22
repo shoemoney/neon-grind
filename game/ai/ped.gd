@@ -85,8 +85,9 @@ func _dive(to: Vector3, v: Vector3) -> void:
 		side = -side
 	mode = DIVE
 	mode_t = 0.0
-	dive_vel = side * 5.0
-	anim("hit_l" if side.dot(global_basis.x) > 0.0 else "hit_r")
+	dive_vel = side * 4.2
+	# everyone startles their own way, and keeps to it
+	anim(["startle_hop", "startle_shield", "startle_clutch"][get_instance_id() % 3])
 
 
 func cheer() -> void:
@@ -138,7 +139,7 @@ func step(delta: float) -> void:
 				_act_t -= delta
 				if _act_t <= 0.0:
 					_act_t = randf_range(2.0, 5.0)
-					anim(["idle_phone", "taunt", "cheer", "idle_phone", "hit_r"][randi() % 5])
+					anim(["idle_phone", "taunt", "cheer", "idle_phone", "crossed"][randi() % 5])
 		elif walk:
 			dist = walk.wrap_dist(dist + pace * walk_dir * delta)
 			var target := walk.sample(dist)

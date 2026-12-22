@@ -90,13 +90,38 @@ func _test_kind(kind: String) -> void:
 			check(h.downed and h.bone_position("head").y < 0.45, "%s: did not stay down (head %.2f)" % [kind, h.bone_position("head").y])
 		elif not Poses.ACTIONS[action].get("loop", false) and not Poses.ACTIONS[action].get("hold", false):
 			_step(h, 2.0)
-			check(h.current_action() == "", "%s: %s never ended" % [kind, action])
+			var after: String = Poses.ACTIONS[action].get("then", "")
+			var looping: bool = after != "" and Poses.ACTIONS[after].get("loop", false)
+			check(h.current_action() == (after if looping else ""), "%s: %s never ended" % [kind, action])
 
 	if kind == "thug":
 		for archetype: String in ["brawler", "pistol", "rider", "brute"]:
 			h.set_archetype(archetype)
 		check(h.scale.x > 1.1, "brute is not bigger")
 		h.set_archetype("brawler", Color("ff2e88"))
+	# no T-poses: neither arm past 45 out from the side, never both past 35
+	if kind != "hero":
+		for action: String in ["", "taunt", "hit_l", "hit_r", "stagger", "shoot", "startle_hop", "startle_shield", "startle_clutch",
+				"voss_idle", "voss_point", "voss_beckon", "voss_laugh", "voss_aim", "lean", "crossed", "film", "spray", "cower"]:
+			h.revive()
+			h.set_pose("ride", 1.0 if action == "" else 0.0)
+			if action != "":
+				h.play_action(action)
+			var worst := 0.0
+			var both := 0.0
+			for n in 100:
+				h.locomotion(1.3 if action == "" and n > 50 else 0.0, 1.0 / 60.0)
+				h.advance(1.0 / 60.0)
+				var out: Array[float] = []
+				for side: String in ["L", "R"]:
+					var d := (h.bone_position("forearm." + side) - h.bone_position("upper_arm." + side)).normalized()
+					var chest := h.skeleton.get_bone_global_pose(h.skeleton.find_bone("chest")).basis * h.skeleton.get_bone_global_rest(h.skeleton.find_bone("chest")).basis.inverse()
+					out.append(rad_to_deg(asin(clampf(d.dot(chest * Vector3(-1 if side == "L" else 1, 0, 0)), -1.0, 1.0))))
+				worst = maxf(worst, maxf(out[0], out[1]))
+				both = maxf(both, minf(out[0], out[1]))
+			check(worst < 46.0 and both < 36.0, "%s: %s arms spread (%.0f, both %.0f)" % [kind, action, worst, both])
+		h.set_pose("", 0.0)
+
 	h.revive()
 	h.play_action("not_a_real_action")
 	check(h.current_action() == "", kind + ": unknown action was not ignored")

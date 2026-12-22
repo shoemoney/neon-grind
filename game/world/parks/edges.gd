@@ -78,6 +78,6 @@ static func _pylons(k: Kit) -> void:
 				k.box(hang + Vector3(0, y, 0), Vector3(size.x + 0.04, 0.035, size.z + 0.04), 0.0, tone, false)
 			for off: float in [-1.0, 1.0]:
 				k.tube(PackedVector3Array([hang + across * off + Vector3(0, 0.4, 0), hang + across * off + Vector3(0, 1.25, 0)]), 0.012, "chrome", false, 4)
-				var yaw := atan2(forward.x * off, forward.z * off)
-				k.label(BRANDS[i % BRANDS.size()], hang + forward * off * 0.055, Vector3(0, yaw, 0), 0.0022, Color(1.1, 1.15, 1.3))
+			# lettering on one face only, facing the way traffic comes
+			k.label(BRANDS[i % BRANDS.size()], hang + forward * 0.055, Vector3(0, atan2(forward.x, forward.z), 0), 0.0022, Color(1.1, 1.15, 1.3))
 			i += 1

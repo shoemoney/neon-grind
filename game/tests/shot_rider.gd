@@ -433,7 +433,7 @@ func _npc() -> Image:
 	var h := Humanoid.create(OS.get_environment("KIND") if OS.has_environment("KIND") else "thug")
 	root.add_child(h)
 	h.set_process(false)
-	var rows := ["hit_l", "hit_r", "hit_back", "stagger", "tumble", "getup", "swing_a", "swing_b", "block", "dive",
+	var rows := ["startle_hop", "startle_shield", "startle_clutch", "taunt", "voss_idle", "voss_point", "voss_beckon", "voss_laugh", "voss_aim", "hit_l", "hit_r", "hit_back", "stagger", "tumble", "getup", "swing_a", "swing_b", "block", "dive",
 		"cheer", "film", "lean", "crossed", "crouch", "smoke", "spray", "run0", "run1"]
 	for action: String in rows:
 		if only != "" and not action in only.split(","):

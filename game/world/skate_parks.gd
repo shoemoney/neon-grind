@@ -19,3 +19,4 @@ func build(city: Node3D) -> void:
 	kit = Kit.new(self, city)
 	for part: GDScript in PARTS:
 		part.call("build", kit)
+	kit.flush()

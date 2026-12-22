@@ -403,11 +403,13 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	_gesture_t -= delta
 	if _gesture_t <= 0.0 and shot_t > 1.0:
 		_gesture_t = 2.6
-		anim("taunt")
+		anim(["voss_point", "voss_beckon", "voss_laugh"][randi() % 3])
+	elif vis.has_method("current_action") and vis.call("current_action") == "":
+		anim("voss_idle")
 	shot_t -= delta
 	if shot_t < 0.8 and shot_t + delta >= 0.8:
 		mode = THRONE
-		anim("shoot")
+		anim("voss_aim")
 	var muzzle := aim_point() - global_transform.basis.z * 0.8
 	if shot_t < 0.8:
 		if shot_t > 0.25:

@@ -75,14 +75,43 @@ func _ready() -> void:
 	G.heat_changed.connect(_on_heat)
 	G.hp_changed.connect(_on_hp)
 	skater.teleport(_mark("spawn", Vector3(0, 0.3, 38)), Vector3.FORWARD)
-	for i in 4:
-		await get_tree().process_frame
+	await _warm_up()
 	ready_to_play = true
 	menus.show_loading(1.0, "")
-	if OS.has_environment("NG_AUTOSTART"):
+	if OS.has_environment("NG_BENCH"):
+		G.missions_done = {"m1": true}
+		_on_start(false)
+		var bench: Node = load("res://core/bench.gd").new()
+		add_child(bench)
+	elif OS.has_environment("NG_AUTOSTART"):
 		_on_start(OS.get_environment("NG_AUTOSTART") == "new")
 	else:
 		_to_title()
+
+## Draws every enemy and effect once behind the loading screen, so shaders and models never hitch in play.
+func _warm_up() -> void:
+	rig.follow()
+	for i in 3:
+		await get_tree().process_frame
+	var ahead := skater.global_position + Vector3(0, 0.2, -7)
+	var kinds: PackedStringArray = ["thug", "enforcer", "drone", "ped", "ped2", "boss"]
+	for i in kinds.size():
+		crowd.spawn(kinds[i], ahead + Vector3((i - 2.5) * 1.6, 0, 0), {"tag": "warm"})
+	for variant: String in ["brawler", "pistol", "rider", "brute"]:
+		crowd.spawn("thug", ahead + Vector3(randf_range(-4, 4), 0, -2), {"tag": "warm", "variant": variant})
+	for kind: String in ["land", "coin", "explosion", "hit", "bail_dust", "ricochet", "cash", "spray"]:
+		VFX.burst(ahead + Vector3.UP, kind)
+	var sparks := VFX.sparks(self, Color(1.0, 0.7, 0.3))
+	sparks.global_position = ahead
+	sparks.emitting = true
+	for mood: String in ["chase", "overclock", "boss", "play"]:
+		look.set_mood(mood)
+		for i in 5:
+			await get_tree().process_frame
+	sparks.queue_free()
+	crowd.clear("warm")
+	for i in 3:
+		await get_tree().process_frame
 
 func _step(p: float, tip: String) -> void:
 	menus.show_loading(p, tip)
