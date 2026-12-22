@@ -89,6 +89,7 @@ func _run() -> void:
 	await _test_police()
 	await _test_traffic()
 	await _test_crowd()
+	await _test_round2()
 	await _test_boss()
 
 	print("test_ai: %d checks, %d failed" % [checks, fails])
@@ -385,7 +386,7 @@ func _test_crowd() -> void:
 	check(peds >= 20, "%d peds walking the sidewalk loop" % peds)
 	var ped: Node3D = crowd.actors[0]
 	for a: Node3D in crowd.actors:
-		if a.global_position.distance_to(player.global_position) < ped.global_position.distance_to(player.global_position):
+		if not a.loiter and (ped.loiter or a.global_position.distance_to(player.global_position) < ped.global_position.distance_to(player.global_position)):
 			ped = a
 	var at := ped.global_position
 	await wait(1.0)
@@ -398,6 +399,33 @@ func _test_crowd() -> void:
 	player.velocity = Vector3.ZERO
 
 
+func _test_round2() -> void:
+	print("round 2")
+	crowd.clear("")
+	_reset_player()
+	crowd.auto_variants = true
+	var crew: Array = crowd.spawn_wave("thug", 5, Vector3(0, 0, -14), 5.0, "ride")
+	for a: Node3D in crew:
+		a.alert(false)
+	var t := 0.0
+	var close := 0.0
+	var samples := 0
+	while t < 6.0:
+		await physics_frame
+		var dt := Engine.time_scale / Engine.physics_ticks_per_second
+		t += dt
+		player.velocity = Vector3(0, 0, -9)
+		player.global_position += player.velocity * dt
+		g.hp = g.max_hp
+		if t > 3.0:
+			samples += 1
+			close += crew.filter(func(a: Node3D) -> bool: return a.global_position.distance_to(player.global_position) < 8.0).size()
+	check(close / samples >= 3.0, "a crew rides with a moving skater (%.1f of 5 within 8 m)" % (close / samples))
+	check(combat.threats.size() > 0 and combat.threats[0].has("pos"), "attackers are listed for the HUD (%d)" % combat.threats.size())
+	crowd.auto_variants = false
+	crowd.clear("")
+
+
 func _test_boss() -> void:
 	print("boss")
 	_reset_player(Vector3(0, 0, 6))
@@ -405,6 +433,13 @@ func _test_boss() -> void:
 	var won := [false]
 	crowd.boss_defeated.connect(func() -> void: won[0] = true)
 	var boss: Node3D = crowd.spawn("boss", Vector3.ZERO, {"tag": "mission", "hp": 600.0})
+	check(city.rails.size() == 2 and boss.arena.kickers.size() == 2, "two rails and two kickers appear for the fight")
+	player.global_position = Vector3(17.5, 0, 0)
+	player.velocity = Vector3(12, 0, 0)
+	await wait(0.1)
+	check(player.velocity.x < 0.0 and player.global_position.x <= 16.6, "the arena ring bounces the skater back")
+	player.velocity = Vector3.ZERO
+	player.global_position = Vector3(0, 0, 6)
 	await wait(5.0)
 	check(boss.phase == 1 and crowd.count("boss_wave") > 0, "phase 1: throne and %d wave thugs" % crowd.count("boss_wave"))
 	check(boss.global_position.y > 2.5, "phase 1: out of reach on the throne")
@@ -416,7 +451,7 @@ func _test_boss() -> void:
 	check(boss.phase == 2 and boss.hp == 400.0, "a 5000 combo breaks the shield -> phase 2")
 	check(crowd.count("boss_wave") == 0, "wave cleared")
 	var seen := {}
-	for i in 900:
+	for i in 1500:
 		await physics_frame
 		seen[boss.mode] = true
 	check(seen.has(3) and seen.has(4) and seen.has(5) and seen.has(6) and seen.has(7), "phase 2: slam, shockwave, dash, stun all ran")
@@ -437,4 +472,6 @@ func _test_boss() -> void:
 		await until(func() -> bool: return boss.mode == 7, 8.0)
 		boss.take_hit(100.0, Vector3.FORWARD * 5, "bash")
 	check(won[0], "boss_defeated fires")
+	await wait(0.1)
+	check(city.rails.is_empty(), "the fight's rails are taken away afterwards")
 	crowd.clear("")

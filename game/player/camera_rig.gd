@@ -15,9 +15,17 @@ const FOV := 68.0 ## standing still
 const FOV_CRUISE := 79.0 ## at 9 m/s
 const FOV_FAST := 92.0
 const FOV_PER_FLOW := 1.5
-const FIGHT_RANGE := 9.0
-const FIGHT_BACK := 0.8
+const FIGHT_RANGE := 14.0
+const FIGHT_DIST := 4.6
 const FIGHT_UP := 0.3
+const FIGHT_YAW := 0.61 ## 35 degrees toward the pack
+const BOSS_RANGE := 22.0
+const GRIND_LOW := 1.1 ## first second of a grind: low and close
+const GRIND_CLOSE := 3.2
+const MOMENT_POINTS := 10000
+const MOMENT_TIME := 0.8
+const MOMENT_SLOW := 0.6
+const MOMENT_YAW := 1.7
 const ACTION_TIME := 0.9
 const ACTION_YAW := 0.9
 const WIDE_BACK := 4.0
@@ -66,6 +74,22 @@ var _action_t := 0.0 ## counts down through a big-air side angle
 var _action_sign := 1.0
 var _wide := 0.0
 var _probe := PhysicsRayQueryParameters3D.new()
+var _combat: Node
+var _centroid := Vector3.ZERO
+var _boss: Node3D
+var _boss_w := 0.0
+var _bias := 0.0 ## yaw toward the fight
+var _open := 0.0 ## yaw away from a wall at the rider's back
+var _open_goal := 0.0
+var _slide := 0.0 ## metres sideways round a prop
+var _slide_goal := 0.0
+var _check_t := 0.0
+var _props: Array[AABB] = [] ## visual bounds of big set pieces whose colliders are smaller or absent
+var _props_city: Node
+var _prop_reach := 0.0 ## fallback when stepping sideways cannot clear a prop: come in front of it
+var _grind_t := 9.0
+var _moment := 0.0 ## real seconds left of the hero moment
+var _moment_sign := 1.0
 var _time := 0.0
 var _noise := FastNoiseLite.new()
 var _sweep := PhysicsShapeQueryParameters3D.new()
@@ -94,7 +118,33 @@ func _ready() -> void:
 	ball.radius = 0.25
 	_sweep.shape = ball
 	_sweep.collision_mask = 1 | 2
+	_probe.collision_mask = 1
+	G.combo_banked.connect(_on_banked)
 
+
+func _exit_tree() -> void:
+	_end_moment()
+
+
+## A huge bank earns a beat of slow motion and a swing round the rider.
+func _on_banked(total: int, _line: String) -> void:
+	var player: Node3D = target if target else G.player
+	if total < MOMENT_POINTS or mode != Mode.CHASE or G.state != "play" or player == null:
+		return
+	if player.get("overclock") or (player.has_method("steering") and float(player.call("steering")) > 0.3):
+		return
+	_moment = MOMENT_TIME
+	_moment_sign = -1.0 if player.get("switch_stance") else 1.0
+	Juice.set_slow(MOMENT_SLOW)
+
+
+func _end_moment() -> void:
+	if _moment <= 0.0:
+		return
+	_moment = 0.0
+	var player: Node3D = target if target else G.player
+	var clocked: bool = player != null and is_instance_valid(player) and player.get("overclock") == true
+	Juice.set_slow(0.45 if clocked else 1.0)
 
 ## Follow `skater` and snap instead of flying whenever it teleports.
 func setup(skater: Node3D) -> void:
@@ -138,7 +188,6 @@ func _safe_landing(from: Vector3, vel: Vector3) -> bool:
 		return false
 	var p := from + Vector3.UP * 0.2
 	var v := vel
-	_probe.collision_mask = 1
 	for i in 25:
 		var next := p + v * 0.1 + Vector3.DOWN * 0.1
 		v.y -= 1.9
@@ -151,33 +200,139 @@ func _safe_landing(from: Vector3, vel: Vector3) -> bool:
 	return false
 
 
-## Ten times a second: is anyone close enough to fight, and is one standing in front of the hero?
+## Whoever says they are a threat: Combat.threats, the "npcs" group, or the crowd's actors.
+func _threats() -> Array:
+	if _combat == null or not is_instance_valid(_combat):
+		_combat = get_tree().get_first_node_in_group("combat")
+	if _combat != null and "threats" in _combat:
+		return _combat.get("threats")
+	var npcs := get_tree().get_nodes_in_group("npcs")
+	if not npcs.is_empty():
+		return npcs
+	if _crowd == null or not is_instance_valid(_crowd):
+		_crowd = get_tree().get_first_node_in_group("crowd")
+	return _crowd.get("actors") if _crowd != null else []
+
+
+## Ten times a second: who is close, where is the pack, is someone standing in front of the hero?
 func _scan_fight(hero: Vector3) -> void:
 	_fight_near = false
 	_cover_goal = 0.0
-	if _crowd == null or not is_instance_valid(_crowd):
-		_crowd = get_tree().get_first_node_in_group("crowd")
-		if _crowd == null:
-			return
-	var actors: Array = _crowd.get("actors")
+	_boss = null
 	var eye := camera.global_position
 	var to_hero := hero + Vector3.UP - eye
 	var depth := to_hero.length()
-	for actor: Variant in actors:
+	var near: Array[Vector3] = []
+	for actor: Variant in _threats():
 		if not is_instance_valid(actor):
 			continue
 		var a := actor as Node3D
-		if a == null or not HOSTILE.has(String(a.get("kind"))) or float(a.get("hp")) <= 0.0:
+		if a == null or ("alive" in a and not a.get("alive")) or ("hp" in a and float(a.get("hp")) <= 0.0):
+			continue
+		var kind := String(a.get("kind")) if "kind" in a else ""
+		if not (a.get("hostile") if "hostile" in a else HOSTILE.has(kind)):
 			continue
 		var at := a.global_position
-		if at.distance_squared_to(hero) > FIGHT_RANGE * FIGHT_RANGE:
+		var far := at.distance_to(hero)
+		if kind == "boss" and far < BOSS_RANGE:
+			_boss = a
+		if far > FIGHT_RANGE:
 			continue
-		_fight_near = true
+		near.append(at)
 		var rel := at + Vector3.UP - eye
 		var along := rel.dot(to_hero) / maxf(depth, 0.01)
 		if along > 0.3 and along < depth - 0.4 and (rel - to_hero * (along / depth)).length() < 0.9:
 			_cover_goal = 1.0
+	_fight_near = near.size() >= 2 or _boss != null
+	if _boss != null:
+		_centroid = _boss.global_position
+	elif near.size() >= 2:
+		near.sort_custom(func(x: Vector3, y: Vector3) -> bool: return x.distance_squared_to(hero) < y.distance_squared_to(hero))
+		var sum := Vector3.ZERO
+		var count := mini(3, near.size())
+		for i in count:
+			sum += near[i]
+		_centroid = sum / count
 
+
+## Yaw toward the fight. Never argues with the stick and never swings the lens into a wall.
+func _fight_yaw(hero: Vector3, steer: float) -> float:
+	if not _fight_near:
+		return 0.0
+	var dir := _centroid - hero
+	var diff := angle_difference(_yaw, atan2(-dir.x, -dir.z))
+	if absf(diff) > 2.3:
+		return 0.0 # they are behind: turning would be a spin
+	var goal := clampf(diff, -FIGHT_YAW, FIGHT_YAW)
+	if absf(steer) > 0.2 and signf(goal) == signf(steer):
+		return 0.0
+	var head := hero + Vector3.UP * 1.1
+	var turned := _yaw + goal
+	return goal if _clearance(head, Vector3(sin(turned), 0.25, cos(turned)) * FIGHT_DIST) > 0.8 else 0.0
+
+
+## With a wall at the rider's back, look for the open side instead of pressing into it.
+func _open_side(head: Vector3, height: float) -> float:
+	var best := 0.0
+	var room := _clearance(head, Vector3(sin(_yaw), (height - 1.1) / DIST, cos(_yaw)) * DIST)
+	if room > 0.6:
+		return 0.0
+	for offset: float in [0.7, -0.7, 1.4, -1.4]:
+		var yaw := _yaw + offset
+		var clear := _clearance(head, Vector3(sin(yaw), (height - 1.1) / DIST, cos(yaw)) * DIST)
+		if clear > room + 0.2:
+			room = clear
+			best = offset
+	return best
+
+
+## A prop between lens and rider: how far to step sideways to see past it (0 = no need or no use).
+func _around_prop(cam: Vector3, chest: Vector3, right: Vector3) -> float:
+	var world := get_world_3d()
+	_prop_reach = 0.0
+	_find_props()
+	if world == null or _sees(world, cam, chest):
+		return 0.0
+	for offset: float in [1.2, -1.2, 2.4, -2.4, 3.6, -3.6]:
+		var at := cam + right * offset
+		if _sees(world, at, chest) and _clearance(chest, at - chest) > 0.95:
+			return offset
+	# No way round: only then move in front of it (colliders are handled by the sweep).
+	for box in _props:
+		var hit: Variant = box.intersects_segment(chest, cam)
+		if hit != null:
+			_prop_reach = maxf(1.6, chest.distance_to(hit) - 0.3)
+	return 0.0
+
+
+## The statue, plus anything that joins the "occluders" group. Gathered once per city.
+func _find_props() -> void:
+	if _props_city == G.city and not _props.is_empty():
+		return
+	_props_city = G.city
+	_props.clear()
+	var roots: Array = get_tree().get_nodes_in_group("occluders")
+	if G.city != null:
+		roots.append_array(G.city.find_children("statue", "Node3D", true, false))
+	for node: Node in roots:
+		var meshes := node.find_children("*", "MeshInstance3D", true, false)
+		if node is MeshInstance3D:
+			meshes.append(node)
+		var whole := AABB()
+		for m: MeshInstance3D in meshes:
+			var box := m.global_transform * m.get_aabb()
+			whole = box if whole.size == Vector3.ZERO else whole.merge(box)
+		if whole.size != Vector3.ZERO:
+			_props.append(whole)
+
+
+func _sees(world: World3D, from: Vector3, to: Vector3) -> bool:
+	for box in _props:
+		if box.intersects_segment(from, to) != null:
+			return false
+	_probe.from = from
+	_probe.to = to
+	return world.direct_space_state.intersect_ray(_probe).is_empty()
 
 ## A small knee-bend on touchdown, sized by the impact.
 func _on_landed(impact: float) -> void:
@@ -221,6 +376,7 @@ func chase() -> void:
 
 
 func snap() -> void:
+	_end_moment()
 	_ready_snap = true
 
 
@@ -285,6 +441,13 @@ func _chase(player: Node3D, dt: float) -> void:
 		_wide = 0.0
 		_fight = 0.0
 		_cover = 0.0
+		_bias = 0.0
+		_open = 0.0
+		_open_goal = 0.0
+		_slide = 0.0
+		_slide_goal = 0.0
+		_boss_w = 0.0
+		_grind_t = 9.0
 
 	# Lead by the spring's own lag so speed never pushes the rider away from the lens.
 	var lead := pos + flat * POS_TIME
@@ -327,6 +490,10 @@ func _chase(player: Node3D, dt: float) -> void:
 		var b := _clearance(head, (back_now * DIST - right_now * 2.0 * face))
 		_side_sign = face if a > 0.85 or a >= b else -face
 	_was_grind = grind
+	_grind_t = _grind_t + dt if grind else 9.0
+	if grind and _grind_t > 8.99:
+		_grind_t = 0.0
+	var drama := smoothstep(0.0, 0.25, _grind_t) * (1.0 - smoothstep(1.0, 1.5, _grind_t))
 	_side = lerpf(_side, GRIND_SIDE * _side_sign if grind else 0.0, 1.0 - exp(-3.5 * dt))
 
 	_scan_t -= dt
@@ -341,7 +508,27 @@ func _chase(player: Node3D, dt: float) -> void:
 	if _action_t > 0.0:
 		_action_t = _action_t - dt if air else 0.0
 		action = sin(PI * clampf(1.0 - _action_t / ACTION_TIME, 0.0, 1.0))
-	var swing := _side + action * ACTION_YAW * _action_sign + _wide * 0.85
+	# Hero moment: any steering hands the camera straight back.
+	var moment := 0.0
+	if _moment > 0.0:
+		var steering: float = player.call("steering") if player.has_method("steering") else 0.0
+		if (steering > 0.3 and _moment < MOMENT_TIME - 0.05) or _mouse.length_squared() > 4.0 or state == 6:
+			_end_moment()
+		elif _moment - dt <= 0.0:
+			_end_moment()
+		else:
+			_moment -= dt
+			moment = sin(PI * clampf(1.0 - _moment / MOMENT_TIME, 0.0, 1.0))
+
+	var steer: float = player.get("lean") if "lean" in player else 0.0
+	_bias = lerpf(_bias, _fight_yaw(pos, steer if absf(steer) > 0.2 and not grind else 0.0), 1.0 - exp(-2.0 * dt))
+	_check_t -= dt
+	if _check_t <= 0.0:
+		_check_t = 0.1
+		_open_goal = _open_side(head, HEIGHT) if not vert else 0.0
+	_open = lerpf(_open, _open_goal, 1.0 - exp(-3.0 * dt))
+	_boss_w = lerpf(_boss_w, 1.0 if _boss != null else 0.0, 1.0 - exp(-2.5 * dt))
+	var swing := _side + action * ACTION_YAW * _action_sign + _wide * 0.85 + _bias + _open + moment * MOMENT_YAW * _moment_sign
 
 	var yaw := _yaw + _orbit_yaw + swing
 	var back := Vector3(sin(yaw), 0.0, cos(yaw))
@@ -357,16 +544,30 @@ func _chase(player: Node3D, dt: float) -> void:
 	camera.fov = clampf(lerpf(camera.fov, fov + Juice.fov_kick, 1.0 - exp(-7.0 * dt)), 40.0, 110.0)
 
 	# Dolly in as the lens widens: speed reads in the background, the rider keeps their size.
+	var zoom := clampf(float(G.settings.get("camera_distance", 1.0)), 0.6, 1.6)
 	var reach := minf(DIST, HERO_HEIGHT / (2.0 * MIN_HERO * tan(deg_to_rad(camera.fov) * 0.5)))
 
-	reach += FIGHT_BACK * _fight + WIDE_BACK * _wide
+	reach = lerpf(reach, FIGHT_DIST, _fight)
+	reach = lerpf(reach, minf(reach, GRIND_CLOSE), drama)
+	reach = lerpf(reach, 3.0, moment)
+	reach = (reach + WIDE_BACK * _wide) * zoom
 
 	_dip_vel += (-140.0 * _dip - 17.0 * _dip_vel) * dt
 	_dip += _dip_vel * dt
 
-	var height := HEIGHT + _orbit_pitch * 3.0 + FIGHT_UP * _fight + 0.8 * _cover + 0.8 * _wide - 0.25 * action
+	var base := lerpf(HEIGHT, GRIND_LOW, drama)
+	var height := base + _orbit_pitch * 3.0 + FIGHT_UP * _fight + 0.8 * _cover + 0.8 * _wide - 0.25 * action - 0.25 * moment
 	var want_pos := _pivot + back * reach + Vector3.UP * (height + _dip)
-	var look := _pivot + Vector3.UP * (LOOK_HEIGHT + _dip * 0.6) - back * 1.2 + right * _lead
+	var look := _pivot + Vector3.UP * (LOOK_HEIGHT + _dip * 0.6 - (HEIGHT - base) - moment * 0.6) - back * 1.2 + right * _lead
+
+	# Slide round big props rather than zooming through them.
+	if _check_t > 0.099:
+		_slide_goal = _around_prop(want_pos, pos + Vector3.UP, right) if not vert else 0.0
+	_slide = lerpf(_slide, _slide_goal, 1.0 - exp(-5.0 * dt))
+	want_pos += right * _slide
+	if _prop_reach > 0.0 and _slide_goal == 0.0:
+		var chest := pos + Vector3.UP
+		want_pos = chest + (want_pos - chest).limit_length(_prop_reach)
 
 	# Wall avoidance: sweep a ball from the rider's chest to the camera, never past what it hits.
 	var full := want_pos - head
@@ -392,6 +593,19 @@ func _chase(player: Node3D, dt: float) -> void:
 	look += sway * 0.5
 
 	var basis := Basis.looking_at(look - want_pos, Vector3.UP)
+
+	# Boss: split the frame, rider in the lower third and the boss's upper half above.
+	if _boss_w > 0.01 and is_instance_valid(_boss):
+		var tall: float = _boss.get("height") if "height" in _boss else 2.4
+		var mine := pos + Vector3.UP * 0.9 - want_pos
+		var theirs := _boss.global_position + Vector3.UP * tall * 0.75 - want_pos
+		var low := atan2(mine.y, Vector2(mine.x, mine.z).length())
+		var high := atan2(theirs.y, Vector2(theirs.x, theirs.z).length())
+		var half := deg_to_rad(camera.fov) * 0.5
+		var pitch := clampf((low + high) * 0.5, low + half * 0.24, low + half * 0.5)
+		var ahead := -basis.z
+		var flat_dir := Vector3(ahead.x, 0.0, ahead.z).normalized()
+		basis = basis.slerp(Basis.looking_at(flat_dir * cos(pitch) + Vector3.UP * sin(pitch), Vector3.UP), _boss_w)
 
 	# Vert air: rise over the lip on the deck side and look down at rider and coping together,
 	# keeping screen-up toward the deck so the view never spins.

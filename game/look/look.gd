@@ -10,34 +10,34 @@ const NEON_COLORS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": C
 
 const MOODS: Dictionary = {
 	"title": {
-		"key_yaw": -38.0, "exposure": 1.02, "ambient": 0.8, "amb_c": Color(0.4, 0.34, 0.46), "glow": 1.0, "saturation": 1.12, "contrast": 1.08,
+		"key_yaw": -38.0, "exposure": 1.02, "ambient": 0.8, "amb_c": Color(0.4, 0.34, 0.46), "glow": 0.85, "saturation": 1.12, "contrast": 1.08,
 		"moon": Color(0.66, 0.66, 0.88), "moon_e": 0.6, "rim": Color(1.0, 0.36, 0.55), "rim_e": 0.45,
 		"zenith": Color(0.024, 0.02, 0.045), "horizon": Color(0.14, 0.085, 0.17), "glow_a": Color(0.75, 0.14, 0.45), "glow_b": Color(0.16, 0.36, 0.68),
-		"fog": Color(0.19, 0.13, 0.24), "fog_d": 0.0072, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
+		"fog": Color(0.13, 0.11, 0.27), "fog_d": 0.0072, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.6},
 	"play": {
-		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.8, "saturation": 1.1, "contrast": 1.05,
+		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.44, 0.42, 0.47), "glow": 0.65, "saturation": 1.1, "contrast": 1.05,
 		"moon": Color(0.74, 0.78, 0.94), "moon_e": 0.7, "rim": Color(1.0, 0.56, 0.36), "rim_e": 0.4,
 		"zenith": Color(0.026, 0.032, 0.06), "horizon": Color(0.13, 0.11, 0.18), "glow_a": Color(0.62, 0.2, 0.4), "glow_b": Color(0.18, 0.4, 0.62),
-		"fog": Color(0.16, 0.15, 0.24), "fog_d": 0.0058, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
+		"fog": Color(0.085, 0.14, 0.27), "fog_d": 0.0058, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.42},
 	"overclock": {
-		"key_yaw": -38.0, "exposure": 1.1, "ambient": 1.0, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.25, "saturation": 0.9, "contrast": 1.14,
+		"key_yaw": -38.0, "exposure": 1.1, "ambient": 1.0, "amb_c": Color(0.28, 0.45, 0.58), "glow": 1.0, "saturation": 0.9, "contrast": 1.14,
 		"moon": Color(0.35, 0.8, 1.0), "moon_e": 1.0, "rim": Color(0.1, 0.71, 1.0), "rim_e": 0.6,
 		"zenith": Color(0.004, 0.018, 0.05), "horizon": Color(0.02, 0.12, 0.2), "glow_a": Color(0.05, 0.45, 0.75), "glow_b": Color(0.05, 0.55, 0.9),
 		"fog": Color(0.04, 0.2, 0.32), "fog_d": 0.0075, "haze": 0.02, "haze_c": Color(0.4, 0.75, 1.0), "haze_e": Color(0.0, 0.1, 0.18),
 		"overclock": 1.0, "chase": 0.0, "vignette": 0.65},
 	"chase": {
-		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.43, 0.41, 0.46), "glow": 0.9, "saturation": 1.08, "contrast": 1.08,
+		"key_yaw": -38.0, "exposure": 1.14, "ambient": 1.0, "amb_c": Color(0.43, 0.41, 0.46), "glow": 0.7, "saturation": 1.08, "contrast": 1.08,
 		"moon": Color(0.72, 0.74, 0.9), "moon_e": 0.65, "rim": Color(0.9, 0.3, 0.3), "rim_e": 0.3,
 		"zenith": Color(0.022, 0.024, 0.052), "horizon": Color(0.12, 0.08, 0.15), "glow_a": Color(0.7, 0.1, 0.14), "glow_b": Color(0.1, 0.2, 0.75),
-		"fog": Color(0.14, 0.12, 0.2), "fog_d": 0.0062, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
+		"fog": Color(0.09, 0.11, 0.24), "fog_d": 0.0062, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
 		"overclock": 0.0, "chase": 1.0, "vignette": 0.5},
 	"boss": {
-		"key_yaw": -105.0, "exposure": 1.32, "ambient": 1.1, "amb_c": Color(0.36, 0.4, 0.5), "glow": 0.95, "saturation": 1.08, "contrast": 1.14,
+		"key_yaw": -105.0, "exposure": 1.32, "ambient": 1.1, "amb_c": Color(0.36, 0.4, 0.5), "glow": 0.72, "saturation": 1.08, "contrast": 1.14,
 		"moon": Color(1.0, 0.36, 0.3), "moon_e": 0.7, "rim": Color(1.0, 0.76, 0.36), "rim_e": 0.55,
 		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.13, 0.03, 0.045), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.6, 0.38, 0.06),
-		"fog": Color(0.11, 0.08, 0.13), "fog_d": 0.006, "haze": 0.017, "haze_c": Color(0.62, 0.52, 0.6), "haze_e": Color(0.035, 0.012, 0.02),
+		"fog": Color(0.09, 0.075, 0.17), "fog_d": 0.006, "haze": 0.017, "haze_c": Color(0.62, 0.52, 0.6), "haze_e": Color(0.035, 0.012, 0.02),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.62},
 }
 
@@ -48,6 +48,8 @@ var mood := "play"
 var _requested := "play"
 var _boss := false
 var police: Node3D
+var _city_done := false
+var _dof: CameraAttributesPractical
 var environment: Environment
 var moon: DirectionalLight3D
 var rim: DirectionalLight3D
@@ -153,6 +155,17 @@ static func neon(color: Color, energy: float) -> Material:
 
 static func poster(tex: Texture2D, energy: float) -> Material:
 	return shader_mat("poster", {"tex": tex, "energy": energy})
+
+## Thin fresnel outline for character archetypes: assign to MeshInstance3D.material_overlay.
+static func rim_material(color: Color) -> Material:
+	var key := "rim " + color.to_html()
+	if not _cache.has(key):
+		var m := ShaderMaterial.new()
+		m.shader = load(SHADERS + "hero_edge.gdshader")
+		m.set_shader_parameter("color", color)
+		m.set_shader_parameter("strength", 0.55)
+		_cache[key] = m
+	return _cache[key]
 
 ## Blue rim from behind plus a soft key from the camera side, so the hero reads against any wall.
 static func hero_light(target: Node3D) -> void:
@@ -263,9 +276,9 @@ func _build_environment() -> void:
 	e.adjustment_enabled = true
 	e.glow_enabled = true
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
-	e.glow_hdr_threshold = 0.95
-	e.glow_hdr_scale = 1.6
-	e.glow_bloom = 0.04
+	e.glow_hdr_threshold = 1.3
+	e.glow_hdr_scale = 1.4
+	e.glow_bloom = 0.01
 	e.set("glow_levels/1", 0.0)
 	e.set("glow_levels/2", 0.8)
 	e.set("glow_levels/3", 0.7)
@@ -282,9 +295,13 @@ func _build_environment() -> void:
 	e.ssil_radius = 4.0
 	e.ssil_intensity = 1.2
 	e.fog_enabled = true
-	e.fog_mode = Environment.FOG_MODE_EXPONENTIAL
+	# depth fog: the foreground stays crisp, cool haze builds from the midground out
+	e.fog_mode = Environment.FOG_MODE_DEPTH
+	e.fog_depth_begin = 28.0
+	e.fog_depth_end = 210.0
+	e.fog_depth_curve = 0.8
 	e.fog_sky_affect = 0.15
-	e.fog_aerial_perspective = 0.25
+	e.fog_aerial_perspective = 0.15
 	e.volumetric_fog_density = 0.0015
 	e.volumetric_fog_albedo = Color(0.6, 0.65, 0.85)
 	e.volumetric_fog_anisotropy = 0.45
@@ -332,15 +349,15 @@ func _apply() -> void:
 	var v := _values
 	var e := environment
 	e.tonemap_exposure = v.exposure
-	e.ambient_light_energy = v.ambient
+	e.ambient_light_energy = float(v.ambient) + _flash * 1.4
 	e.ambient_light_color = v.amb_c
 	e.glow_intensity = v.glow
 	e.adjustment_saturation = v.saturation
 	e.adjustment_contrast = v.contrast
-	e.fog_light_color = v.fog
-	e.fog_density = v.fog_d
+	e.fog_light_color = (v.fog as Color).lerp(Color(0.55, 0.65, 1.0), minf(_flash, 1.0) * 0.5)
+	e.fog_density = clampf(float(v.fog_d) * 95.0, 0.0, 0.9) # depth fog: opacity at the far end
 	moon.light_color = v.moon
-	moon.light_energy = float(v.moon_e) + _flash * 1.6
+	moon.light_energy = float(v.moon_e) + _flash * 5.0
 	moon.rotation_degrees.y = v.key_yaw
 	rim.light_color = v.rim
 	rim.light_energy = v.rim_e
@@ -363,12 +380,12 @@ func _process(delta: float) -> void:
 	# distant lightning: two quick pulses
 	_bolt_wait -= real
 	if _bolt_wait <= 0.0:
-		_bolt_wait = randf_range(9.0, 24.0)
+		_bolt_wait = randf_range(8.0, 19.0)
 		_bolt_t = 0.0
 	if _bolt_t >= 0.0:
 		_bolt_t += real
-		_flash = maxf(0.0, 1.0 - _bolt_t * 9.0) + 0.7 * maxf(0.0, 1.0 - absf(_bolt_t - 0.22) * 12.0)
-		if _bolt_t > 0.4:
+		_flash = maxf(0.0, 1.0 - _bolt_t * 5.0) + 0.8 * maxf(0.0, 1.0 - absf(_bolt_t - 0.28) * 9.0)
+		if _bolt_t > 0.45:
 			_bolt_t = -1.0
 			_flash = 0.0
 		_sky_mat.set_shader_parameter("flash", _flash)
@@ -387,6 +404,9 @@ func _process(delta: float) -> void:
 	_post.set_shader_parameter("overclock", over)
 	_post.set_shader_parameter("chase", _values.chase)
 	police.set("strength", _values.chase)
+	rain.call("freeze", over)
+	_city_once()
+	_focus()
 	_post.set_shader_parameter("vignette", _values.vignette)
 	_post.set_shader_parameter("damage", _damage)
 
@@ -394,3 +414,45 @@ func _process(delta: float) -> void:
 	if cam:
 		var p := cam.global_position
 		_fog_volume.global_position = Vector3(snappedf(p.x, 2.0), 10.0, snappedf(p.z, 2.0))
+
+## Once the city exists: cap over-bright materials and add the sign shafts.
+func _city_once() -> void:
+	var g := get_node_or_null("/root/G")
+	var city: Variant = g.get("city") if g else null
+	if _city_done or not (city is Node and is_instance_valid(city)) or (city as Node).get_child_count() == 0:
+		return
+	_city_done = true
+	(load("res://look/city_pass.gd") as GDScript).call("run", city)
+
+## Soft depth of field, only where nobody is steering: title, photo mode and cinematic shots.
+func _focus() -> void:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return
+	var g := get_node_or_null("/root/G")
+	var scene := get_tree().current_scene
+	var rig: Variant = scene.get("rig") if scene else null
+	var menus: Variant = scene.get("menus") if scene else null
+	var want: bool = g != null and g.get("state") == "title"
+	if rig is Node and is_instance_valid(rig):
+		var modes: Dictionary = (rig as Node).get_script().get_script_constant_map().get("Mode", {})
+		want = want or rig.get("mode") == modes.get("CINEMATIC", -1)
+	if menus is Node and is_instance_valid(menus):
+		var photo: Variant = menus.get("photo")
+		want = want or (photo is Node and photo.has_method("active") and photo.active())
+	if want == (cam.attributes != null and cam.attributes == _dof) and not want:
+		return
+	if want:
+		if _dof == null:
+			_dof = CameraAttributesPractical.new()
+			_dof.dof_blur_far_enabled = true
+			_dof.dof_blur_amount = 0.055
+		var focus := 9.0
+		var player: Variant = g.get("player") if g else null
+		if player is Node3D and is_instance_valid(player):
+			focus = cam.global_position.distance_to((player as Node3D).global_position)
+		_dof.dof_blur_far_distance = focus + 7.0
+		_dof.dof_blur_far_transition = 18.0
+		cam.attributes = _dof
+	else:
+		cam.attributes = null

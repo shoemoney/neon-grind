@@ -5,7 +5,7 @@ extends Node3D
 
 enum { GRIND_STATE = 2, AIR_STATE = 1, BAIL_STATE = 6 }
 
-const CLEAR_CASH := 1000
+const CLEAR_CASH := 500
 const LINES: Array[Dictionary] = [
 	{"name": "Spawn Statement", "start": Vector3(0, 0.2, 29.5), "via": [Vector3(0, -1, -20)], "grind": 20.0, "air": 0.0, "time": 15.0},
 	{"name": "Loop Legend", "start": Vector3(49, 0.2, 44), "via": [], "grind": 120.0, "air": 0.0, "time": 30.0},

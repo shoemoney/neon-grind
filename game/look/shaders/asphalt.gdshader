@@ -68,12 +68,12 @@ void fragment() {
 	nx += (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.09 * damp;
 
 	// standing water mirrors the neon far more than real water would: that is the look
-	ALBEDO = mix(mix(col, vec3(0.24, 0.24, 0.27), damp * 0.5), vec3(0.52, 0.54, 0.6), puddle);
+	ALBEDO = mix(mix(col, vec3(0.24, 0.24, 0.27), damp * 0.5), vec3(0.4, 0.42, 0.48), puddle);
 	EMISSION = (col * 0.7 + 0.004) * city_spill(wpos) * flatness * (1.0 - puddle * 0.7);
 	float rough = mix(0.45 - agg.b * 0.2, 0.15 + agg.b * 0.13, damp);
 	rough = mix(rough, 0.17, seam * 0.7);
 	rough = mix(rough, 0.16, max(dirt.gum, dirt.marks * 0.6));
-	ROUGHNESS = mix(rough, 0.025, puddle);
+	ROUGHNESS = mix(rough, 0.055, puddle);
 	SPECULAR = mix(0.4, 0.6, damp);
 	METALLIC = max(puddle * 0.92, damp * 0.45);
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);

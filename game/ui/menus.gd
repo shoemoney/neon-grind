@@ -77,6 +77,8 @@ func _ready() -> void:
 	for key: String in ["fullscreen", "vsync"]:
 		if not G.settings.has(key):
 			G.settings[key] = key == "vsync"
+	if not G.settings.has("camera_distance"):
+		G.settings["camera_distance"] = 1.0
 	_apply_video()
 
 
@@ -257,7 +259,7 @@ func _build(id: String) -> Array[Dictionary]:
 			out.append(_item("restart", "RESTART FROM LAST SPOT"))
 			out.append(_item("quit_title", "QUIT TO TITLE"))
 		"settings":
-			for s: Array in [["music", "MUSIC", "slider", 0.0, 1.0, 0.1], ["sfx", "SOUND FX", "slider", 0.0, 1.0, 0.1], ["voice", "VOICE", "slider", 0.0, 1.0, 0.1], ["shake", "CAMERA SHAKE", "slider", 0.0, 1.0, 0.1], ["sensitivity", "CAMERA SENSITIVITY", "slider", 0.2, 2.0, 0.1]]:
+			for s: Array in [["music", "MUSIC", "slider", 0.0, 1.0, 0.1], ["sfx", "SOUND FX", "slider", 0.0, 1.0, 0.1], ["voice", "VOICE", "slider", 0.0, 1.0, 0.1], ["shake", "CAMERA SHAKE", "slider", 0.0, 1.0, 0.1], ["sensitivity", "CAMERA SENSITIVITY", "slider", 0.2, 2.0, 0.1], ["camera_distance", "CAMERA DISTANCE", "slider", 0.8, 1.3, 0.05]]:
 				out.append(_item(s[0], s[1], {"kind": s[2], "min": s[3], "max": s[4], "step": s[5]}))
 			out.append(_item("invert_y", "INVERT CAMERA Y", {"kind": "toggle"}))
 			out.append(_item("quality", "QUALITY", {"kind": "choice"}))
@@ -269,6 +271,8 @@ func _build(id: String) -> Array[Dictionary]:
 			out.append(_item("back", "GOT IT", {"recommended": true}))
 		"map":
 			_read_map()
+			if stack.is_empty() and page == "map" and items.is_empty():
+				view.map.reset_view()
 			for row: Dictionary in mission_rows:
 				out.append(_item("mission:" + str(row.id), str(row.title), {"kind": "mission", "row": row}))
 			out.append(_item("clear_waypoint", "CLEAR WAYPOINT"))
@@ -367,6 +371,7 @@ func reputation() -> Dictionary:
 func set_tab(i: int) -> void:
 	if page != "map" or map_tabs.size() < 2:
 		return
+	view.map.reset_view()
 	map_tab = posmod(i, map_tabs.size())
 	_sfx("ui_move")
 	_open("map")
@@ -825,6 +830,9 @@ func _mouse(event: InputEvent) -> void:
 	get_viewport().set_input_as_handled()
 	var at: Vector2 = (event as InputEventMouse).position
 	var hit: int = view.item_at(at)
+	if page == "map" and view.map.get_global_rect().has_point(at):
+		_map_mouse(event, at - view.map.global_position)
+		return
 	if page == "photo" and event is InputEventMouseMotion:
 		var mm := event as InputEventMouseMotion
 		if mm.button_mask & MOUSE_BUTTON_MASK_LEFT and hit < 0:
@@ -858,7 +866,49 @@ func _mouse(event: InputEvent) -> void:
 			activate()
 
 
+## Wheel zooms about the cursor, drag pans, clicking a marker picks its row.
+func _map_mouse(event: InputEvent, local: Vector2) -> void:
+	if event is InputEventMouseMotion:
+		var m := event as InputEventMouseMotion
+		if m.button_mask & MOUSE_BUTTON_MASK_LEFT:
+			view.map.pan(-m.relative)
+		return
+	var b := event as InputEventMouseButton
+	if not b.pressed:
+		return
+	match b.button_index:
+		MOUSE_BUTTON_WHEEL_UP: view.map.zoom_by(1.2, local)
+		MOUSE_BUTTON_WHEEL_DOWN: view.map.zoom_by(1.0 / 1.2, local)
+		MOUSE_BUTTON_RIGHT: back()
+		MOUSE_BUTTON_LEFT:
+			var id: String = view.map.poi_at(local)
+			for i in items.size():
+				if items[i].id == "mission:" + id:
+					sel = i
+					activate()
+					return
+
+
+## Title of the mission that has to be finished before `row` opens.
+func unlocked_by(row: Dictionary) -> String:
+	for i in range(1, mission_rows.size()):
+		if mission_rows[i].id == row.get("id"):
+			return mission_rows[i - 1].title
+	return ""
+
+
 func _process(delta: float) -> void:
+	if G.city and not loader.visible:
+		view.map.capture()
+	if page == "map":
+		var dt := minf(delta, 0.05)
+		var stick := Input.get_vector("cam_left", "cam_right", "cam_up", "cam_down")
+		if stick != Vector2.ZERO:
+			view.map.pan(stick * 620.0 * dt)
+		var z := Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) - Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT)
+		z += float(Input.is_physical_key_pressed(KEY_X)) - float(Input.is_physical_key_pressed(KEY_Z))
+		if absf(z) > 0.2:
+			view.map.zoom_by(1.0 + z * dt * 1.8)
 	if _first_wait >= 0.0 and page == "" and G.state == "play" and not _loading_blocks():
 		_first_wait -= delta
 		if _first_wait < 0.0:

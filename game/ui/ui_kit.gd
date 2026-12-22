@@ -211,16 +211,16 @@ static func faction_color(speaker: String) -> Color:
 
 
 ## Nova Security badge: shield with a four point star.
-static func nova_badge(ci: CanvasItem, c: Vector2, r: float, on: bool, pulse: float = 0.0) -> void:
+static func nova_badge(ci: CanvasItem, c: Vector2, r: float, on: bool, pulse: float = 0.0, a: float = 1.0) -> void:
 	var k := r * (1.0 + 0.12 * pulse)
 	var shield := PackedVector2Array([c + Vector2(-k * 0.8, -k * 0.85), c + Vector2(k * 0.8, -k * 0.85), c + Vector2(k * 0.95, k * 0.1), c + Vector2(0, k), c + Vector2(-k * 0.95, k * 0.1)])
-	ci.draw_colored_polygon(shield, Color(AMBER, 0.95) if on else Color(0.03, 0.05, 0.08, 0.7))
-	outline(ci, shield, AMBER if on else Color(1, 1, 1, 0.2), 2.0)
+	ci.draw_colored_polygon(shield, Color(AMBER, 0.95 * a) if on else Color(0.03, 0.05, 0.08, 0.7 * a))
+	outline(ci, shield, Color(AMBER, a) if on else Color(1, 1, 1, 0.2 * a), 2.0)
 	var star := PackedVector2Array()
 	for i in 8:
 		var rad := k * (0.56 if i % 2 == 0 else 0.15)
 		star.append(c + Vector2.from_angle(-PI / 2 + i * PI / 4) * rad + Vector2(0, -k * 0.08))
-	ci.draw_colored_polygon(star, Color(0.04, 0.06, 0.12) if on else Color(1, 1, 1, 0.14))
+	ci.draw_colored_polygon(star, Color(0.04, 0.06, 0.12, a) if on else Color(1, 1, 1, 0.14 * a))
 
 
 const ZONES := {"Diamond Plaza": Rect2(-48, -48, 96, 96), "The Cut": Rect2(-139, -170, 28, 340), "Razorback Yard": Rect2(72, 72, 88, 88), "Chrome Heights": Rect2(72, -160, 88, 88), "Neon Row": Rect2(-48, -160, 96, 88)}

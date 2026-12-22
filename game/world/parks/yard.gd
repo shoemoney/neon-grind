@@ -87,7 +87,8 @@ static func _halfpipe(k: Kit) -> void:
 	for s: float in [-1.0, 1.0]:
 		for z: float in [-11.0, 11.0]:
 			k.mast(Vector3(c.x + s * 9.3, Y + 4.0, c.z + z), 3.2, c, MAG, 0.0, "neon_magenta")
-		k.light(c + Vector3(0, 4.5, s * 13.0), MAG, 2.6, 16.0)
+		# short range so the magenta does not wash through the warehouse wall
+		k.light(c + Vector3(0, 4.5, s * 13.0), MAG, 2.6, 12.0)
 
 
 static func _crane(k: Kit) -> void:
@@ -130,12 +131,10 @@ static func _warehouse(k: Kit) -> void:
 	for x: float in [110.0, 118.0]:
 		k.box(Vector3(x, Y + 1.8, 135.97), Vector3(0.12, 3.6, 0.08), 0.0, "neon_magenta", false)
 	k.box(Vector3(114, Y + 3.65, 135.97), Vector3(8.1, 0.12, 0.08), 0.0, "neon_magenta", false)
-	k.box(Vector3(114, Y + h - 0.1, 150), Vector3(6, 0.06, 0.2), 0.0, "neon_magenta", false)
 	_sign(k, "RAZORBACKS", Vector3(114, top + 1.0, 136.0), PI, MAG)
 	k.box(Vector3(114, top + 1.0, 136.15), Vector3(12, 1.7, 0.15), 0.0, "metal_dark", false)
 	for x: float in [109.0, 119.0]:
 		k.box(Vector3(x, top + 0.2, 136.2), Vector3(0.12, 0.6, 0.12), 0.0, "metal_dark", false)
-	k.light(Vector3(114, 3.0, 146), MAG, 2.2, 13.0)
 	for x: float in [106.0, 122.0]:
 		k.tag(Vector3(x, 1.6, 135.98), Vector3(0, 0, -1), "Razorback Yard")
 		k.tag(Vector3(x, 1.6, 156.02), Vector3(0, 0, 1), "Razorback Yard")

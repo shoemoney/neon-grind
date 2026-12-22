@@ -14,6 +14,18 @@ static func build(k: Kit, access_foot: Vector3, access: PackedVector2Array, rf: 
 	Dress.patch(k, "logo", rf, yaw, roll, total * 0.3, total * 0.3 + 6.6, -3.3, 3.3, 0.018, true)
 	Dress.patch(k, "tag:tag_shoe", rf, yaw, roll, total * 0.3 + 7.6, total * 0.3 + 10.6, -3.5, 3.5, 0.02, true)
 	Dress.patch(k, "logo", lf, yaw, land, 2.4, 6.4, -2.0, 2.0, 0.018, true)
+	# electric-blue inlay running the whole face, chevrons into the logo
+	for lat: float in [-3.78, 3.75]:
+		Dress.patch(k, "neon_blue", rf, yaw, roll, 0.6, total - 0.3, lat - 0.03, lat + 0.06, 0.02)
+	for lat: float in [-3.62, 3.59]:
+		Dress.patch(k, "paint_blue", rf, yaw, roll, 0.6, total - 0.3, lat, lat + 0.09, 0.019)
+	for i in 3:
+		var at_s := total * 0.3 - 1.4 - i * 1.3
+		for j in 6:
+			var lat := 0.35 * j
+			for sgn: float in [-1.0, 1.0]:
+				Dress.patch(k, "paint_blue", rf, yaw, roll, at_s - j * 0.16, at_s - j * 0.16 + 0.3, sgn * lat - 0.18, sgn * lat + 0.18, 0.021)
+	Dress.patch(k, "paint_blue", lf, yaw, land, 0.8, 1.0, -4.4, 4.4, 0.02)
 	_structure(k, rf, yaw, 8.0, roll, "neon_red")
 	_structure(k, access_foot, PI, 6.0, access, "neon_amber")
 	_sponsors(k, rf, roll, z)
@@ -129,6 +141,11 @@ static func _quarter(k: Kit, lf: Vector3, land: PackedVector2Array, z: float) ->
 	var back := foot - run - 2.0
 	var origin := Vector3(foot, Y, z)
 	var face := Kit.arc_profile(6.0, 5.2)
+	for lat: float in [-4.82, 4.79]:
+		Dress.patch(k, "neon_blue", origin, PI / 2, face, 0.3, 7.8, lat, lat + 0.03, 0.022)
+	for s_at: float in [1.4, 6.3]:
+		Dress.patch(k, "neon_blue", origin, PI / 2, face, s_at, s_at + 0.035, -4.8, 4.8, 0.024)
+		Dress.patch(k, "paint_blue", origin, PI / 2, face, s_at + 0.14, s_at + 0.34, -4.8, 4.8, 0.021)
 	Dress.patch(k, "tag:tag_shoe", origin, PI / 2, face, 3.0, 5.6, -3.2, 3.2, 0.018)
 	Dress.patch(k, "logo", origin, PI / 2, face, 2.6, 4.4, -4.8, -3.0, 0.02)
 	Dress.patch(k, "logo", origin, PI / 2, face, 2.6, 4.4, 3.0, 4.8, 0.02)

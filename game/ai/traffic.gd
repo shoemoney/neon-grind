@@ -8,7 +8,7 @@ const ACCEL := 4.0
 const BRAKE := 13.0
 
 var cars: Array = [] ## all Car nodes, cruisers included
-var car_count := 22
+var car_count := 27
 var _by_lane: Array = [] ## per lane: cars in driving order
 var _lanes: Array = []
 var _omni: Array[OmniLight3D] = []
@@ -161,7 +161,12 @@ func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 		if c.horn_cool <= 0.0 and c.speed > 4.0:
 			c.horn_cool = 3.0
 			U.sfx_at("horn", c.global_position)
+	var cx := c.global_position.x
+	var cz := c.global_position.z
 	for at in _peds:
+		# cheap box reject before the function call: this pair count is the hot loop
+		if absf(at.x - cx) > look or absf(at.z - cz) > look:
+			continue
 		var d := _ahead(c, at, look, 1.5)
 		if d < INF:
 			desired = minf(desired, maxf(0.0, d - c.half_length() - 1.5) * 1.6)
@@ -170,6 +175,9 @@ func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 	if c.ignore_t <= 0.0:
 		for o: CarT in cars:
 			if o == c or (o.lane == c.lane and not o.chasing):
+				continue
+			var op := o.global_position
+			if absf(op.x - cx) > 13.0 or absf(op.z - cz) > 13.0:
 				continue
 			var d := _ahead(c, o.global_position, c.half_length() + o.half_length() + 4.0, 2.3)
 			if d < INF:

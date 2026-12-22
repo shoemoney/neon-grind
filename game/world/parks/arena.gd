@@ -7,8 +7,9 @@ static func build(k: Kit) -> void:
 	k.begin("Arena")
 	_floor(k)
 	_pylons(k)
-	for x: float in [82.0, 114.0]:
-		_idol(k, Vector3(x, 6.0, -154.5))
+	_transitions(k)
+	for x: float in [90.0, 106.0]:
+		_idol(k, Vector3(x, 6.0, -156.4))
 	k.commit()
 
 
@@ -51,7 +52,7 @@ static func _floor(k: Kit) -> void:
 
 static func _pylons(k: Kit) -> void:
 	# clear of the stair landing to the south and the grind ledges east and west
-	for deg: float in [0.0, 45.0, 135.0, 180.0, 225.0, 250.0, 290.0, 315.0]:
+	for deg: float in [30.0, 150.0, 210.0, 250.0, 290.0, 330.0]:
 		var a := deg_to_rad(deg)
 		var p := C + Vector3(cos(a) * 16.0, 0, sin(a) * 16.0)
 		var inward := (C - p).normalized()
@@ -71,6 +72,20 @@ static func _pylons(k: Kit) -> void:
 		for s: float in [-1.0, 1.0]:
 			k.tube(PackedVector3Array([top + side * 0.36 * s + inward * 0.04 + Vector3(0, -0.6, 0), top + inward * 0.04 + Vector3(0, -1.9, 0)]), 0.05, "brass", false, 6)
 		k.box(top + inward * 0.03 + Vector3(0, -2.62, 0), Vector3(1.2, 0.08, 0.03), yaw, "brass", false)
+
+
+## The fight is skated: a quarter in every corner and curved ledges on the ring.
+static func _transitions(k: Kit) -> void:
+	# north corners, set on the diagonal
+	for s: float in [-1.0, 1.0]:
+		var dir := Vector3(s * 0.74, 0, -0.67).normalized()
+		var foot := Vector3(C.x, C.y, C.z) + dir * 19.0
+		k.quarter_pipe(foot, atan2(-dir.x, -dir.z), 6.0, 1.6, 1.2, 0.5, "ramp_ply", "neon_red")
+	# south corners, square to the sides so the ramps up from below stay clear
+	k.quarter_pipe(Vector3(80.6, 6.0, -127.0), PI / 2, 5.5, 1.6, 1.2, 0.5, "ramp_ply", "neon_red")
+	k.quarter_pipe(Vector3(115.4, 6.0, -127.0), -PI / 2, 5.5, 1.6, 1.2, 0.5, "ramp_ply", "neon_red")
+	k.arc_ledge(C, 14.6, PI - 0.3, PI + 0.3, 0.42, 0.6, "neon_red")
+	k.arc_ledge(C, 14.6, -0.3, 0.3, 0.42, 0.6, "neon_red")
 
 
 ## A gilded idol of the Baron: plinth, coat, shoulders, head with a gold jaw and a crown.

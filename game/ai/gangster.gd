@@ -10,6 +10,15 @@ const CHASE_SPEED := 6.5
 const WINDUP_TIME := 0.45
 const RIDER_WINDUP := 0.3
 const AIM_TIME := 0.7
+## Trim colours picked to stand out from the pink signage and from each other.
+const LOOKS := {
+	"": ["brawler", Color("ff4a2a"), 1.14],
+	"pistol": ["pistol", Color("ffd23e"), 1.12],
+	"rider": ["rider", Color("8dff2e"), 1.08],
+	"brute": ["brute", Color("9b6bff"), 1.42],
+}
+## Where each crew member holds station around a moving skater: [degrees off his line, metres].
+const SLOTS := [[0.0, 4.6], [42.0, 3.9], [-42.0, 3.9], [82.0, 3.3], [-82.0, 3.3], [20.0, 6.5]]
 const BARKS: PackedStringArray = ["There he is! Box him in!", "Baldy's in the yard! Cut him off!", "Get that board!", "Left side! Don't let him roll!"]
 
 static var _last_bark := -10000
@@ -29,6 +38,11 @@ var cool := 0.0
 var aim_at := Vector3.ZERO
 var strafe := 1.0
 var alert_in := -1.0
+var slot := 0
+var color := Color("ff4a2a")
+var mounted := false
+var _ring: MeshInstance3D
+var _fill: MeshInstance3D
 var _move := Vector3.ZERO
 var _idle_t := 0.0
 var _flash: MeshInstance3D
@@ -59,28 +73,77 @@ func _ready() -> void:
 	_laser = U.beam(self, col, 0.02)
 	_glyph = Fx.glyph(self, "!", col, height + 0.55)
 	if kind == "thug":
+		var look: Array = LOOKS.get(variant, LOOKS[""])
+		color = look[1]
+		Gear.archetype(vis, look[0], color)
+		# after the archetype call, which sets a scale of its own
+		vis.scale = Vector3.ONE * look[2]
 		match variant:
 			"pistol":
 				gunner = true
-				Gear.pistol(self, vis)
-				Gear.tint(vis, Color(U.GOLD, 0.1))
+				Gear.pistol(self, vis, color)
 			"rider":
-				_board = Gear.hoverboard(self, vis)
-				vis.scale = Vector3.ONE * 0.94
-				vis.position.y = 0.2
-				Gear.tint(vis, Color(U.MAGENTA, 0.08))
-				if vis.has_method("set_pose"):
-					vis.call("set_pose", "ride", 1.0)
+				Gear.helmet(self, vis, color)
+				_mount(true)
 			"brute":
-				vis.scale = Vector3.ONE * 1.28
-				_shield = Gear.brute(self, vis)
-				Gear.tint(vis, Color(0.35, 0.0, 0.3, 0.3))
+				_shield = Gear.brute(self, vis, color)
 			_:
-				Gear.pipe(self, vis)
+				Gear.pipe(self, vis, color)
 		if activity == "spray":
 			_can = Gear.can(self, vis)
+		_flash.position.y = 1.8 * look[2] + 0.35
+		_glyph.position.y = 1.8 * look[2] + 0.55
+	else:
+		color = U.AMBER
+	_ring = U.ring(self, color, 0.85, 0.09, 1.6)
+	_fill = U.disc(self, color, 0.85)
+	_ring.visible = false
+	_fill.visible = false
 	if shield and not _shield:
 		_shield = U.mesh_node(U.box(Vector3(0.75, 1.15, 0.05)), U.glow(Color(U.AMBER, 0.2), 0.9, true), self, Vector3(0, 0.95, -0.55))
+
+
+## Hover-boards come out when the skater is rolling, so the crew can keep up.
+func _mount(on: bool) -> void:
+	if on == mounted or kind != "thug" or not alive:
+		return
+	mounted = on
+	if on and not _board:
+		_board = Gear.hoverboard(self, color)
+	if _board:
+		_board.visible = on
+	vis.position.y = 0.22 if on else 0.0
+	if vis.has_method("set_pose"):
+		vis.call("set_pose", "ride", 1.0 if on else 0.0)
+
+
+## Ground ring under anyone about to hurt you; it fills as the blow winds up.
+func _threat_ring() -> void:
+	var u := urgency()
+	var on := alive and (mode == WINDUP or mode == AIM or mode == SHOOT)
+	_ring.visible = on
+	_fill.visible = on
+	if on:
+		var at := global_position + Vector3.UP * 0.06
+		_ring.global_position = at
+		_fill.global_position = at
+		_fill.scale = Vector3(u, 1.0, u)
+		_ring.reset_physics_interpolation()
+		_fill.reset_physics_interpolation()
+
+
+## 0..1: how close this one is to landing something.
+func urgency() -> float:
+	match mode:
+		WINDUP:
+			return clampf(mode_t / (RIDER_WINDUP if mounted else WINDUP_TIME), 0.0, 1.0)
+		AIM:
+			return clampf(mode_t / AIM_TIME, 0.0, 1.0)
+		SHOOT:
+			return 1.0
+		CHASE, ALERT:
+			return 0.15
+	return 0.0
 
 
 func _set_mode(m: int) -> void:
@@ -119,7 +182,7 @@ func think(dt: float) -> void:
 	var to := p - global_position
 	var d := Vector2(to.x, to.z).length()
 	# a rider keeps rolling through its own swing
-	if not (variant == "rider" and (mode == WINDUP or mode == RECOVER)):
+	if not (mounted and (mode == WINDUP or mode == RECOVER)):
 		_move = Vector3.ZERO
 	match mode:
 		IDLE:
@@ -144,7 +207,11 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 	var pv := U.player_vel()
 	pv.y = 0.0
 	var speed := pv.length()
-	var reach := 3.2 if variant == "rider" else 2.4
+	var reach := 3.2 if mounted else 2.4
+	_mount(variant == "rider" or (speed > 4.5 and variant != "brute") or speed > 6.0)
+	if speed > 3.0 and kind == "thug":
+		_station(p, pv, speed, d, to)
+		return
 	if gunner:
 		if d > 12.0:
 			_move = dir * CHASE_SPEED
@@ -176,6 +243,44 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		U.sfx_at("pickup", global_position, -6.0, 0.6)
 
 
+## Ride alongside at matching speed, in front of him where the camera sees; take turns cutting in.
+func _station(p: Vector3, pv: Vector3, speed: float, d: float, to: Vector3) -> void:
+	var ahead := pv / speed
+	var s: Array = SLOTS[slot % SLOTS.size()]
+	var r: float = s[1]
+	# every three seconds or so this one swings into his line to be smashed (or to hit him)
+	var turn := fmod(Time.get_ticks_msec() * 0.001 + slot * 0.85, 2.6)
+	if turn < 0.9 and not gunner and slot % SLOTS.size() < 3:
+		r = 1.2
+	if gunner:
+		r += 2.0
+	var at := p + ahead.rotated(Vector3.UP, deg_to_rad(s[0])) * r
+	var gap := at - global_position
+	gap.y = 0.0
+	_move = (pv + gap * 2.6).limit_length(clampf(speed + 6.0, 9.0, 19.0))
+	# hopelessly behind and out of sight: swing round a side street and meet him
+	if d > 20.0 and far:
+		_cut_off(p, ahead)
+	if gunner:
+		if cool <= 0.0 and d > 3.0 and d < 20.0 and _token():
+			_set_mode(AIM)
+			aim_at = p + Vector3.UP * 0.9
+	elif cool <= 0.0 and d < (3.0 if mounted else 2.4) and absf(to.y) < 1.8 and _token():
+		_set_mode(WINDUP)
+		U.sfx_at("pickup", global_position, -6.0, 0.6)
+
+
+func _cut_off(p: Vector3, ahead: Vector3) -> void:
+	var q := p + ahead * randf_range(13.0, 18.0) + Vector3(-ahead.z, 0, ahead.x) * randf_range(-5.0, 5.0)
+	q.y = U.ground_y(self, q) + 0.1
+	if absf(q.y - p.y) > 2.5:
+		return
+	var ray := PhysicsRayQueryParameters3D.create(p + Vector3.UP * 1.2, q + Vector3.UP * 1.2, 1)
+	if get_world_3d().direct_space_state.intersect_ray(ray).is_empty():
+		U.place(self, q)
+		Fx.pop(q + Vector3.UP, color)
+
+
 func _token() -> bool:
 	return crowd == null or crowd.call("request_token", self)
 
@@ -205,14 +310,14 @@ func step(delta: float) -> void:
 				if randf() < 0.02:
 					strafe = -strafe
 		WINDUP:
-			if variant != "rider":
+			if not mounted:
 				_move = Vector3.ZERO
 			face(to, delta, 8.0)
 			_flash.scale = Vector3.ONE * (1.0 + absf(sin(mode_t * 25.0)) * 0.9)
-			if mode_t >= (RIDER_WINDUP if variant == "rider" else WINDUP_TIME):
+			if mode_t >= (RIDER_WINDUP if mounted else WINDUP_TIME):
 				_swing(to)
 		RECOVER:
-			if variant != "rider":
+			if not mounted:
 				_move = Vector3.ZERO
 			if mode_t > 0.45:
 				_set_mode(CHASE)
@@ -249,7 +354,7 @@ func step(delta: float) -> void:
 	var want := _move
 	if mode != IDLE:
 		want += camera_steer()
-	var grip := 45.0 if variant == "rider" else 30.0
+	var grip := 60.0 if mounted else 30.0
 	velocity.x = move_toward(velocity.x, want.x + knock.x, grip * delta)
 	velocity.z = move_toward(velocity.z, want.z + knock.z, grip * delta)
 	velocity.y = -1.0 if is_on_floor() else velocity.y - GRAVITY * delta
@@ -262,7 +367,8 @@ func step(delta: float) -> void:
 		vis.rotation.x = lerpf(vis.rotation.x, _lean.x, k)
 		vis.rotation.z = lerpf(vis.rotation.z, _lean.y, k)
 	_lean = _lean.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta))
-	if _board:
+	_threat_ring()
+	if mounted:
 		_board.rotation.z = clampf(velocity.length() * 0.012, 0.0, 0.2) * sin(Time.get_ticks_msec() * 0.006 + home.x)
 	elif not far:
 		pose_move(Vector2(velocity.x, velocity.z).length(), delta)
@@ -306,7 +412,7 @@ func _swing(to: Vector3) -> void:
 	U.sfx_at("bash", global_position, -4.0, 0.8)
 	var fwd := -global_transform.basis.z
 	var combat := get_tree().get_first_node_in_group("combat")
-	var reach := 3.4 if variant == "rider" else 2.8
+	var reach := 3.4 if mounted else 2.8
 	cool = randf_range(1.0, 2.0)
 	_set_mode(RECOVER)
 	if Vector2(to.x, to.z).length() > reach or fwd.dot(Vector3(to.x, 0, to.z).normalized()) < 0.2:
@@ -357,6 +463,9 @@ func _on_death(source: String) -> void:
 	_flash.visible = false
 	_laser.visible = false
 	_glyph.visible = false
+	_ring.visible = false
+	_fill.visible = false
+	mounted = false
 	if _shield:
 		_shield.queue_free()
 		_shield = null
@@ -369,8 +478,7 @@ func _on_death(source: String) -> void:
 	if crowd:
 		crowd.call("release_token", self)
 		crowd.call("alert_crew", self)
-	Fx.pop(aim_point(), U.MAGENTA if kind == "thug" else U.AMBER, 1.1)
-	Fx.pop(aim_point(), U.GOLD, 0.7)
+	Fx.number(aim_point() + Vector3.UP * 0.6, "KO!", Color.WHITE, 1.1)
 	U.sfx_at("money", global_position)
 	G.add_money(randi_range(15, 35))
 	G.add_special(0.08)

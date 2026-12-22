@@ -6,11 +6,14 @@ extends "actor.gd"
 
 signal boss_defeated
 
-enum { INTRO, THRONE, IDLE, SLAM_WARN, SLAM, DASH_WARN, DASH, STUNNED, LASER }
+enum { INTRO, THRONE, IDLE, SLAM_WARN, SLAM, DASH_WARN, DASH, STUNNED, LASER, SWIPE }
+
+const ArenaT := preload("arena.gd")
+const HEX := preload("shaders/hex.gdshader")
 
 const TITLE := "BARON VOSS"
 const ARENA := 15.0
-const SIZE := 1.55
+const SIZE := 1.35
 ## Short unvoiced warnings only: Missions plays the voiced taunts.
 const WARNINGS := {2: "Jump the shockwave. Hit him when he is stunned.", 3: "Lasers and the limo. Keep moving."}
 
@@ -31,7 +34,16 @@ var limo_dir := Vector3.FORWARD
 var limo_from := Vector3.ZERO
 var limo_p := -1.0
 var _throne: Node3D
-var _bubble: MeshInstance3D
+var _shield_fx: MeshInstance3D
+var _shimmer := 0.0
+var arena: Node3D
+var _kick_t := 9.0
+var _idle_total := 0.0
+var _swipe_cd := 1.0
+var _swiped := false
+var _gesture_t := 2.0
+var _swipe_ring: MeshInstance3D
+var _swipe_fill: MeshInstance3D
 var _ring: MeshInstance3D
 var _strip: Node3D
 var _limo_strip: Node3D
@@ -63,6 +75,7 @@ func _ready() -> void:
 		center = global_position
 	vis.scale = Vector3.ONE * SIZE
 	_throne = Node3D.new()
+	_throne.scale = Vector3.ONE * SIZE * 1.2
 	add_child(_throne)
 	var disc := CylinderMesh.new()
 	disc.top_radius = 1.5
@@ -75,7 +88,7 @@ func _ready() -> void:
 	metal.roughness = 0.25
 	U.mesh_node(disc, metal, _throne, Vector3(0, -0.25, 0))
 	U.mesh_node(U.box(Vector3(1.3, 1.9, 0.2)), metal, _throne, Vector3(0, 0.95, 0.65))
-	var under := U.ring(_throne, U.CRIMSON, 1.35, 0.3)
+	var under := U.ring(_throne, U.CRIMSON, 1.35, 0.14, 1.1)
 	under.top_level = false
 	under.position.y = -0.5
 	var trim := U.glow(U.GOLD, 1.3)
@@ -102,7 +115,31 @@ func _ready() -> void:
 		lamp.distance_fade_enabled = true
 		lamp.distance_fade_begin = 70.0
 		add_child(lamp)
-	_bubble = U.mesh_node(U.sphere(2.2, 24), U.glow(Color(U.GOLD, 0.07), 1.0, true), self, Vector3(0, 1.5, 0))
+	# dramatic under-light: a hot column off the throne's belly and a lamp throwing it up at him
+	var jet := CylinderMesh.new()
+	jet.top_radius = 0.8
+	jet.bottom_radius = 0.15
+	jet.height = 1.3
+	jet.cap_top = false
+	jet.cap_bottom = false
+	U.mesh_node(jet, U.glow(Color(U.CRIMSON, 0.09), 1.2, true), _throne, Vector3(0, -1.2, 0))
+	var under_lamp := OmniLight3D.new()
+	under_lamp.light_color = Color(1.0, 0.25, 0.08)
+	under_lamp.light_energy = 4.0
+	under_lamp.omni_range = 7.0
+	under_lamp.position = Vector3(0, -1.0, -0.9)
+	_throne.add_child(under_lamp)
+	var hex := ShaderMaterial.new()
+	hex.shader = HEX
+	_shield_fx = U.mesh_node(U.sphere(2.0, 32), hex, self, Vector3(0, 1.3, 0))
+	_shield_fx.visible = false
+	_swipe_ring = U.ring(self, U.CRIMSON, 3.3, 0.1, 1.5)
+	_swipe_fill = U.disc(self, U.CRIMSON, 3.3)
+	_swipe_ring.visible = false
+	_swipe_fill.visible = false
+	arena = ArenaT.new()
+	add_child(arena)
+	arena.build(center)
 	_ring = U.ring(self, U.CRIMSON, 1.0, 0.04, 1.1)
 	_ring.visible = false
 	_ring2 = U.ring(self, U.GOLD, 1.0, 0.02, 1.3)
@@ -140,6 +177,8 @@ func _set_mode(m: int) -> void:
 	mode = m
 	mode_t = 0.0
 	_stun_star.visible = m == STUNNED
+	_swipe_ring.visible = m == SWIPE
+	_swipe_fill.visible = m == SWIPE
 	_ring.visible = false
 	_ring2.visible = false
 	for post in _posts:
@@ -157,6 +196,7 @@ func _speed_up() -> float:
 
 
 func _next_attack() -> void:
+	_idle_total = 0.0
 	attack_i += 1
 	var order: Array[int] = [SLAM_WARN, DASH_WARN]
 	if phase == 3:
@@ -189,8 +229,14 @@ func step(delta: float) -> void:
 	mode_t += delta
 	var p := U.player_pos()
 	var to := p - global_position
-	_bubble.visible = phase == 1
-	_bubble.scale = Vector3.ONE * (1.0 + sin(Time.get_ticks_msec() * 0.006) * 0.03)
+	_shimmer = maxf(0.0, _shimmer - delta * 2.5)
+	_shield_fx.visible = _shimmer > 0.0
+	_shield_fx.set_instance_shader_parameter("hit", _shimmer)
+	if arena == null:
+		return
+	arena.leash(delta)
+	_kick_t = 0.0 if arena.near_kicker(p) else _kick_t + delta
+	_swipe_cd -= delta
 	face(dash_dir if mode == DASH or mode == DASH_WARN else to, delta, 6.0)
 	if phase == 1:
 		_throne_phase(delta, p)
@@ -204,13 +250,42 @@ func step(delta: float) -> void:
 				_set_mode(IDLE)
 		IDLE:
 			var flat := Vector3(to.x, 0, to.z)
-			if flat.length() > 4.0:
-				_walk(flat.normalized() * (4.5 if phase == 3 else 3.0), delta)
-				pose_move(3.0, delta)
-			else:
-				pose_move(0.0, delta)
-			if mode_t > 1.6 * _speed_up():
+			var d := flat.length()
+			var dir := flat / d if d > 0.05 else Vector3.FORWARD
+			var pace := 6.5 if phase == 3 else 5.0
+			# stay in his face: close in, then circle at blade's reach
+			var v := dir * pace if d > 3.0 else Vector3(-dir.z, 0, dir.x) * 2.6
+			_walk(v, delta)
+			pose_move(v.length(), delta)
+			_idle_total += delta
+			if d < 3.4 and _swipe_cd <= 0.0 and absf(to.y) < 1.5:
+				_set_mode(SWIPE)
+				_swiped = false
+				anim("taunt")
+				U.sfx_at("pickup", global_position, 0.0, 0.5)
+			elif _idle_total > 1.5 * _speed_up():
 				_next_attack()
+		SWIPE:
+			var wind := 0.55 * _speed_up()
+			var k := clampf(mode_t / wind, 0.0, 1.0)
+			U.place(_swipe_ring, global_position + Vector3.UP * 0.08)
+			U.place(_swipe_fill, global_position + Vector3.UP * 0.07)
+			_swipe_fill.scale = Vector3(k, 1.0, k)
+			pose_move(0.0, delta)
+			if not _swiped and k >= 1.0:
+				_swiped = true
+				anim("punch")
+				U.sfx_at("bash", global_position, 2.0, 0.6)
+				Fx.impact(global_position + Vector3.UP * 1.1 - global_basis.z * 1.6, -global_basis.z, U.CRIMSON, 1.6)
+				_swipe_ring.visible = false
+				_swipe_fill.visible = false
+				var combat := get_tree().get_first_node_in_group("combat")
+				if Vector2(to.x, to.z).length() < 3.4 and absf(to.y) < 1.2 and not (combat and combat.call("try_matador", self)):
+					_shove(Vector3(to.x, 0, to.z).normalized() * 7.0 + Vector3.UP * 3.0, "swipe")
+					G.damage_player(12.0, global_position)
+			if mode_t > wind + 0.7:
+				_swipe_cd = 1.4 * _speed_up()
+				_set_mode(IDLE)
 		SLAM_WARN:
 			var k := clampf(mode_t / (0.9 * _speed_up()), 0.0, 1.0)
 			_ring.scale = Vector3(lerpf(3.5, 1.2, k), 0.3, lerpf(3.5, 1.2, k))
@@ -303,13 +378,21 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	var look := -cam.global_basis.z if cam else Vector3.FORWARD
 	look.y = 0.0
 	look = look.normalized()
-	var want := p + look * 11.0 + Vector3(-look.z, 0, look.x) * sin(a * 3.0) * 3.0
-	var off := Vector2(want.x - center.x, want.z - center.z).limit_length(ARENA * 2.0)
-	want = Vector3(center.x + off.x, center.y + 3.0 + sin(a * 4.0) * 0.3, center.z + off.y)
-	global_position = global_position.lerp(want, 1.0 - exp(-4.5 * delta))
+	# nine metres ahead of the lens, leading the skater so he never falls behind the screen
+	var pv := U.player_vel()
+	var want := p + look * 7.2 + Vector3(-look.z, 0, look.x) * sin(a * 3.0) * 1.8 + Vector3(pv.x, 0, pv.z) * 0.25
+	var off := Vector2(want.x - center.x, want.z - center.z).limit_length(ARENA * 1.75)
+	want = Vector3(center.x + off.x, center.y + 3.4 + sin(a * 4.0) * 0.4, center.z + off.y)
+	global_position = global_position.lerp(want, 1.0 - exp(-7.0 * delta))
+	_throne.rotation = Vector3(sin(a * 5.0) * 0.04, 0, sin(a * 3.3) * 0.08)
+	_gesture_t -= delta
+	if _gesture_t <= 0.0 and shot_t > 1.0:
+		_gesture_t = 2.6
+		anim("taunt")
 	shot_t -= delta
 	if shot_t < 0.8 and shot_t + delta >= 0.8:
 		mode = THRONE
+		anim("shoot")
 	var muzzle := aim_point() - global_transform.basis.z * 0.8
 	if shot_t < 0.8:
 		if shot_t > 0.25:
@@ -320,7 +403,6 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	if shot_t <= 0.0:
 		shot_t = 2.4
 		_sight.visible = false
-		anim("shoot")
 		if crowd:
 			crowd.call("enemy_shot", muzzle, dash_dir, 12.0, 34.0, U.GOLD)
 	wave_t -= delta
@@ -428,15 +510,24 @@ func on_combo(total: int) -> void:
 func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
+	# riding one of the ring ramps into him hits three times as hard
+	var boosted := source == "bash" and U.player_state() == 1 and _kick_t < 1.8
+	if boosted:
+		G.toast.emit("RAMP STRIKE x3", "good")
+		U.trick("Ramp Strike", 1200)
 	if phase == 1:
-		if source != "coin":
+		if source != "coin" and not boosted:
 			return
-		U.burst(aim_point() - impulse.normalized() * 1.6, "ricochet")
+		_shimmer = 1.0
+		if boosted:
+			damage = 70.0 * 3.0
 		_apply(minf(damage, hp - max_hp * 2.0 / 3.0))
 		return
 	if source == "bash":
-		damage = minf(damage, 70.0)
-	if mode != STUNNED:
+		damage = minf(damage, 70.0) * (3.0 if boosted else 1.0)
+	# open when stunned, and while he is following through after a swipe
+	if mode != STUNNED and not (mode == SWIPE and _swiped) and not boosted:
+		_shimmer = 1.0
 		damage *= 0.25
 		U.burst(aim_point(), "ricochet")
 	_apply(damage)
@@ -445,6 +536,8 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 
 
 func _apply(damage: float) -> void:
+	Fx.number(aim_point() + Vector3.UP * 1.0, str(roundi(minf(damage, hp))), U.GOLD, 1.1)
+	Fx.impact(aim_point() - global_basis.z * 0.5, global_basis.z, U.GOLD, 0.8)
 	hp = maxf(0.0, hp - damage)
 	U.sfx_at("coin_hit", global_position)
 	U.burst(aim_point(), "ricochet")
@@ -471,7 +564,10 @@ func _apply(damage: float) -> void:
 func _on_death(_source: String) -> void:
 	_set_mode(IDLE)
 	_end_limo()
-	_bubble.visible = false
+	_shield_fx.visible = false
+	if arena:
+		arena.queue_free()
+		arena = null
 	_stun_star.visible = false
 	G.boss_hp.emit(TITLE, -1.0)
 	G.add_money(2000)

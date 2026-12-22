@@ -11,12 +11,34 @@ class StubPlayer extends Node3D:
 	var flip_kind := ""
 	var skitch_target: Node3D
 	var use_virtual_input := true
+	var rail: Rail
+	var tricks := StubTricks.new()
+	var input_on := true
+
+	func set_input_enabled(b: bool) -> void:
+		input_on = b
 	var virtual_input: Dictionary = {}
 
 	func teleport(pos: Vector3, _facing: Vector3) -> void:
 		position = pos
 		state = 0
 		speed = 0.0
+
+class StubTricks extends Node:
+	var running := false
+
+	func active() -> bool:
+		return running
+
+class StubRig extends Node:
+	var shots := 0
+	var chasing := 0
+
+	func cinematic(_pos: Vector3, _look: Vector3, _seconds: float) -> void:
+		shots += 1
+
+	func chase() -> void:
+		chasing += 1
 
 class StubCity extends Node3D:
 	var rails: Array = []
@@ -135,6 +157,11 @@ func _run() -> void:
 	_test_m6()
 	_test_m7()
 	_test_m8()
+	_test_m9()
+	_test_m10()
+	_test_m11()
+	_test_m12()
+	_test_story()
 	_test_goal_types()
 	_test_side()
 	_test_map_pages()
@@ -150,10 +177,11 @@ func _test_lines() -> void:
 	for l: Dictionary in lines:
 		ids[l["id"]] = true
 		short = short and String(l["text"]).split(" ", false).size() <= 16 and l["speaker"] in ["SHOEMONEY", "DELLA", "RAZORBACK", "VOSS", "NOVA"]
-	check(lines.size() >= 50 and lines.size() <= 65 and ids.size() == lines.size() and short, "%d unique lines, valid speakers, <= 16 words" % lines.size())
+	check(lines.size() >= 56 and lines.size() <= 80 and ids.size() == lines.size() and short, "%d unique lines, valid speakers, <= 16 words" % lines.size())
 	var missing: Array = []
 	for d: Dictionary in load("res://story/mission_data.gd").missions():
 		var used: Array = d["outro"].duplicate()
+		used.append(d.get("stakes", ""))
 		for s: Dictionary in d["steps"]:
 			used.append_array([s.get("say", ""), s.get("then", "")])
 		for u: String in used:
@@ -168,7 +196,8 @@ func _test_start_ring() -> void:
 	G.waypoint_changed.connect(func(on: bool, at: Vector3) -> void: way.append([on, at]))
 	tick()
 	check(way.size() > 0 and way.back() == [true, m.mark("spawn")], "next story mission is waypointed")
-	check(m.list().size() == 8 and m.list()[0]["unlocked"] and not m.list()[1]["unlocked"], "list(): 8 missions, only the first unlocked")
+	check(m.list().size() == 12 and m.list()[0]["unlocked"] and not m.list()[1]["unlocked"], "list(): 12 missions, only the first unlocked")
+	check(m.list()[11]["id"] == "m8", "the boss is last")
 	put(m.mark("spawn"))
 	tick(1.2)
 	check(m.active == "m1", "rolling slowly into the ring starts m1")
@@ -431,6 +460,205 @@ func _test_followup() -> void:
 	m.abort()
 	menus.free()
 
+func _convoy() -> Array:
+	return m.step_nodes().filter(func(n: Node) -> bool: return n is AnimatableBody3D and not n.is_queued_for_deletion())
+
+func _test_m9() -> void:
+	print("m9 Rush Hour")
+	put(Vector3(0, 0.2, -60))
+	m.start("m9")
+	var cars := _convoy()
+	check(cars.size() == 3, "a convoy of 3")
+	p.skitch_target = cars[0]
+	put(cars[0].position, 5, 9.0)
+	tick(1.2)
+	tick(1.2)
+	check(m.step_index == 0, "one car counts once")
+	p.skitch_target = cars[1]
+	tick(1.2)
+	put(cars[2].global_transform * Vector3(0, 1.6, 0), 0, 9.0)
+	tick()
+	check(m.step_index == 1 and m.time_left == 80.0, "two skitched and a roof landing start the chase")
+	tick(81.0, 0.5)
+	check(lost("m9"), "courier gets away")
+	m.retry()
+	for i in 60:
+		if m.active != "m9":
+			break
+		put(_convoy()[0].position + Vector3(0, 0, 3), 5, 11.0)
+		tick()
+	check(won("m9"), "staying on the courier wins")
+
+func _test_m10() -> void:
+	print("m10 Blackout")
+	var rails_before: int = city.rails.size()
+	for x: float in [-30.0, 0.0, 30.0]:
+		city.rails.append(Rail.new(PackedVector3Array([Vector3(x, 0.6, -20), Vector3(x, 0.6, 20)]), "rail"))
+	var lamp := OmniLight3D.new()
+	city.add_child(lamp)
+	put(Vector3(0, 0.2, 0))
+	m.start("m10")
+	var rails: Array = m.pieces.power_rails("Diamond Plaza", 3)
+	check(rails.size() == 3, "three power rails")
+	for r: Rail in rails:
+		p.rail = r
+		put(r.sample(0.0), 2, 8.0)
+		tick()
+		ride(2, 5.0)
+	check(m.step_index == 1 and not lamp.visible, "grinding all three kills the district lights")
+	var drone: Vector3 = m._goals[0]["drones"][0].position
+	for i in 30:
+		if m.active == "":
+			break
+		put(Vector3(m._goals[0]["drones"][0].position.x, 0.2, m._goals[0]["drones"][0].position.z), 0, 2.0)
+		tick()
+	check(lost("m10") and lamp.visible, "a drone light spots you; lights come back (%s)" % [drone])
+	m.retry()
+	put(m.mark("hq"))
+	tick()
+	check(won("m10") and lamp.visible, "reaching HQ wins and restores the lights")
+	city.rails.resize(rails_before)
+	lamp.free()
+
+func _test_m11() -> void:
+	print("m11 Bad Company")
+	put(Vector3(0, 0.2, 60))
+	m.start("m11")
+	for a: Node in crowd.actors:
+		a.queue_free()
+	tick()
+	check(m.step_index == 1, "lieutenant down")
+	tick()
+	var door: Vector3 = m._goals[0]["door_pos"]
+	for a: Node3D in m._goals[0]["raiders"]:
+		a.position = door + Vector3(30, 0, 0)
+	tick(90.0, 0.5)
+	check(m.active == "m11", "raiders away from the door do no harm")
+	for a: Node3D in m._goals[0]["raiders"]:
+		a.position = door
+	tick(60.0, 0.5)
+	check(lost("m11"), "shutter buckles if the raiders are left alone")
+	m.retry()
+	var waves := 0
+	for i in 12:
+		if m.active != "m11":
+			break
+		tick()
+		if m.active == "m11":
+			waves += 1 if not m._goals[0]["raiders"].is_empty() else 0
+			for a: Node in m._goals[0]["raiders"]:
+				a.queue_free()
+	check(won("m11") and waves == 3, "3 waves held (%d)" % waves)
+
+func _test_m12() -> void:
+	print("m12 The Long Way Down")
+	put(Vector3(0, 0.2, 60))
+	m.start("m12")
+	put(m.mark("mega_top"))
+	tick()
+	check(m.step_index == 1, "top of the ramp")
+	var points: Array = []
+	for s: Dictionary in m._def["steps"].slice(1):
+		points.append(s["goals"][0]["pos"])
+	put(points[0])
+	tick()
+	check(m.step_index == 1, "a checkpoint without a combo does not count")
+	p.tricks.running = true
+	for i in 2:
+		put(points[i], 3, 8.0)
+		tick()
+	check(m.step_index == 3, "two checkpoints in one combo")
+	put(points[1] + Vector3(-4, 0, 0), 0, 8.0)
+	tick()
+	p.tricks.running = false
+	tick()
+	check(lost("m12"), "banking or dropping the combo fails")
+	m.retry()
+	check(m.step_index == 3, "retry from the last checkpoint")
+	p.tricks.running = true
+	for i in [2, 3]:
+		put(points[i], 3, 8.0)
+		tick()
+	p.tricks.running = false
+	check(won("m12"), "rolled into The Cut")
+
+func _test_story() -> void:
+	print("story: stakes, turf reactions, flyover, economy")
+	var heard: Array = []
+	var ear := func(who: String, t: String, _d: float) -> void: heard.append([who, t])
+	G.subtitle.connect(ear)
+	put(Vector3(0, 0.2, 60))
+	m.start("m2")
+	tick(12.0, 0.5)
+	check(heard.size() >= 2 and heard[0][1].begins_with("Every magenta"), "stakes line first, then the intro")
+	m.abort()
+	var missing: Array = []
+	for d: Dictionary in load("res://story/mission_data.gd").missions():
+		if d["outro"].is_empty() or not (d.has("stakes") or d["steps"].any(func(s: Dictionary) -> bool: return s.has("say"))):
+			missing.append(d["id"])
+	check(missing.is_empty(), "every mission opens and closes with a line")
+	G.collectibles.erase("voss_turf")
+	heard.clear()
+	for d: String in G.DISTRICTS:
+		G.add_turf(d, 1.0)
+	tick(20.0, 0.5)
+	check(heard.any(func(h: Array) -> bool: return h[0] == "VOSS"), "Voss reacts to your turf")
+	G.subtitle.disconnect(ear)
+	var rig := StubRig.new()
+	rig.name = "CameraRig"
+	m.get_parent().add_child(rig)
+	m.start("m3")
+	check(m.intro_running() and not p.input_on, "flyover starts and holds the input")
+	tick(1.0)
+	check(m.time_left == 45.0 and rig.shots > 0, "the mission clock waits")
+	tick(2.0)
+	check(not m.intro_running() and p.input_on and rig.chasing == 1, "ends after 2.5 s")
+	m.start("m3")
+	tick(0.2)
+	p.virtual_input = {"ollie": 1.0}
+	tick()
+	check(not m.intro_running() and p.input_on, "ollie skips it")
+	p.virtual_input = {}
+	m.abort()
+	rig.free()
+	_economy()
+
+## Income of a 100 % run against the price of everything in the shop.
+func _economy() -> void:
+	var rewards: Array = []
+	for d: Dictionary in load("res://story/mission_data.gd").missions():
+		rewards.append(d["reward"])
+	var missions_sum: int = rewards.reduce(func(a: int, b: int) -> int: return a + b)
+	var jobs_sum := 0
+	var script: GDScript = load("res://story/jobs.gd")
+	for level in 20:
+		var each := 0
+		for type: String in script.TYPES:
+			each += script.pay(type, level)
+		jobs_sum += each / script.TYPES.size()
+	var gap_sum := 0
+	for gap: Dictionary in m._gaps:
+		gap_sum += gap["reward"]
+	var income := {
+		"missions": missions_sum, "street jobs to rep 20": jobs_sum, "30 logos + bonus": 30 * 100 + 5000,
+		"%d wall tags" % 47: 47 * 50, "gaps": gap_sum, "12 legend lines": 12 * load("res://story/legends.gd").CLEAR_CASH,
+		"score attack golds": 5 * 1700, "fights, crates, combos (estimate)": 8000,
+	}
+	var total := 0
+	for k: String in income:
+		total += income[k]
+		print("    %-36s $%d" % [k, income[k]])
+	var shop: Array = m.get_script().shop_items()
+	var cost := 0
+	var cheapest := 1 << 30
+	for item: Dictionary in shop:
+		cheapest = mini(cheapest, item["cost"].call(0))
+		for level in 5:
+			cost += item["cost"].call(level)
+	print("    income $%d, all 30 upgrades $%d, cheapest first upgrade $%d" % [total, cost, cheapest])
+	check(cheapest > rewards[0] and cheapest <= rewards[0] + rewards[1], "first upgrade lands after mission 1-2")
+	check(cost > total * 0.85 and cost < total * 1.1, "everything maxed around 100 %% completion (%.0f %%)" % (100.0 * cost / total))
+
 func _test_goal_types() -> void:
 	print("tricks list / deliver with combo alive")
 	put(Vector3(0, 0.2, 0))
@@ -472,8 +700,8 @@ func _test_side() -> void:
 	check(G.collectibles.has("owned_Razorback Yard") and G.money >= cash + 50, "owned district pays income")
 	var shop: Script = m.get_script()
 	var items: Array = shop.shop_items()
-	G.money = 800
-	check(items.size() == 6 and items[0]["cost"].call(1) == 1600, "shop items with cost(level)")
+	G.money = 1000
+	check(items.size() == 6 and items[0]["cost"].call(1) == 2000, "shop items with cost(level)")
 	check(shop.buy("pop") and G.upgrades["pop"] == 1 and G.money == 0 and not shop.buy("pop"), "buy() spends and refuses when broke")
 	m.start("m3")
 	m.abort()

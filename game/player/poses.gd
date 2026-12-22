@@ -40,8 +40,8 @@ const LIBRARY: Dictionary = {
 	"grind": {
 		"hips": Vector3(-8, 0, 0), "spine": Vector3(-18, 0, 0), "chest": Vector3(-6, 0, 0),
 		"head": Vector3(10, 0, 0),
-		"upper_arm.L": Vector3(36, 0, 56), "forearm.L": Vector3(38, 0, 0),
-		"upper_arm.R": Vector3(-10, 0, 60), "forearm.R": Vector3(42, 0, 0),
+		"upper_arm.L": Vector3(30, 0, 34), "forearm.L": Vector3(44, 0, 0),
+		"upper_arm.R": Vector3(-14, 0, 36), "forearm.R": Vector3(48, 0, 0),
 	},
 	"manual": {
 		"spine": Vector3(-8, 0, 0), "chest": Vector3(2, 0, 0),

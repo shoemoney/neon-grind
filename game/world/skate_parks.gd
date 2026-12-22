@@ -8,7 +8,7 @@ const PARTS: Array = [
 	preload("res://world/parks/heights.gd"), preload("res://world/parks/hq.gd"), preload("res://world/parks/loop.gd"),
 	preload("res://world/parks/rooftops.gd"),
 	preload("res://world/parks/plaza_art.gd"), preload("res://world/parks/arena.gd"), preload("res://world/parks/hideout.gd"),
-	preload("res://world/parks/walls.gd"),
+	preload("res://world/parks/walls.gd"), preload("res://world/parks/layers.gd"), preload("res://world/parks/edges.gd"), preload("res://world/parks/den.gd"),
 ]
 
 var kit: Kit

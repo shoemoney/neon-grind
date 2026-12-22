@@ -37,7 +37,18 @@ func add(district: String, amount: float) -> void:
 func owned(district: String) -> bool:
 	return G.collectibles.has("owned_" + district)
 
+## Voss comments as more of the city turns blue: once per fifth of the map.
+func _voss_reacts() -> void:
+	var total := 0.0
+	for d: String in G.turf:
+		total += float(G.turf[d])
+	var step := mini(int(total / G.turf.size() / 0.2 + 0.001), 4)
+	if step > int(G.collectibles.get("voss_turf", 0)):
+		G.collectibles["voss_turf"] = step
+		missions.queue_line("voss_turf_%d" % step)
+
 func _on_turf(district: String, control: float) -> void:
+	_voss_reacts()
 	if control < 1.0 or owned(district):
 		return
 	G.collectibles["owned_" + district] = true

@@ -1,0 +1,304 @@
+extends Control
+## The city map: a top-down render of the live world under neon overlays, with pan and zoom.
+
+const Kit := preload("res://ui/ui_kit.gd")
+const HALF := 170.0 ## metres from the centre to the map edge
+const MAX_ZOOM := 4.0
+const ART_SIZE := 2048
+const LEGEND_H := 40.0
+const SHADER := """
+shader_type canvas_item;
+void fragment() {
+	float alpha = COLOR.a;
+	vec3 c = texture(TEXTURE, UV).rgb;
+	vec3 bloom = textureLod(TEXTURE, UV, 3.6).rgb;
+	float lum = dot(c, vec3(0.299, 0.587, 0.114));
+	float mx = max(c.r, max(c.g, c.b));
+	float neon = smoothstep(0.16, 0.5, mx - min(c.r, min(c.g, c.b))) * smoothstep(0.3, 0.75, mx);
+	vec3 base = mix(vec3(0.014, 0.026, 0.058), vec3(0.19, 0.29, 0.46), smoothstep(0.02, 0.7, lum));
+	vec3 col = base + c * neon * 0.9 + max(bloom - vec3(0.16), vec3(0.0)) * vec3(0.55, 0.85, 1.2);
+	COLOR = vec4(col, alpha);
+}
+"""
+## World positions of the skyline landmarks (x, z); those past the edge pin to it.
+const LANDMARKS := [["boot", "THE BOOT", Vector2(20, -212)], ["sphere", "SPHERE TOWER", Vector2(-196, -196)], ["tower", "VOSS TOWER", Vector2(196, -196)], ["diamond", "DIAMOND WALL", Vector2(0, 206)], ["statue", "THE STATUE", Vector2(0, 0)]]
+const LABELS := {"Diamond Plaza": Vector2(0, -32), "The Cut": Vector2(-119, 20), "Razorback Yard": Vector2(116, 108), "Chrome Heights": Vector2(116, -96), "Neon Row": Vector2(0, -100)}
+
+static var art: ImageTexture
+static var _art_city := 0
+
+var zoom := 1.0
+var focus := Vector2.ZERO
+var rows: Array = []
+var kind := "!" ## pin symbol of the current tab
+var chosen := "" ## id of the highlighted row
+
+var _art := Control.new()
+var _over := Control.new()
+var _follow := ""
+var _t := 0.0
+var _capturing := false
+
+
+func _ready() -> void:
+	clip_contents = true
+	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var sh := Shader.new()
+	sh.code = SHADER
+	var mat := ShaderMaterial.new()
+	mat.shader = sh
+	_art.material = mat
+	_art.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	for c: Control in [_art, _over]:
+		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		add_child(c)
+		c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_art.draw.connect(_draw_art)
+	_over.draw.connect(_draw_over)
+
+
+## Renders the world once from straight above. Safe to call every frame.
+func capture() -> void:
+	if _capturing or DisplayServer.get_name() == "headless" or G.city == null or _art_city == G.city.get_instance_id():
+		return
+	var rails: Variant = G.city.get("rails")
+	if rails == null or (rails as Array).is_empty():
+		return
+	_capturing = true
+	var vp := SubViewport.new()
+	vp.size = Vector2i(ART_SIZE, ART_SIZE)
+	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+	vp.world_3d = get_viewport().find_world_3d()
+	vp.msaa_3d = Viewport.MSAA_4X
+	var cam := Camera3D.new()
+	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
+	cam.size = HALF * 2.0
+	cam.far = 900.0
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color.BLACK
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.75, 0.82, 1.0)
+	env.ambient_light_energy = 1.3
+	cam.environment = env
+	cam.position = Vector3(0, 420, 0)
+	cam.rotation_degrees = Vector3(-90, 0, 0)
+	vp.add_child(cam)
+	add_child(vp)
+	cam.current = true
+	for i in 3:
+		await RenderingServer.frame_post_draw
+	var img := vp.get_texture().get_image()
+	vp.queue_free()
+	_capturing = false
+	if img == null or img.is_empty():
+		return
+	img.convert(Image.FORMAT_RGB8)
+	img.generate_mipmaps()
+	art = ImageTexture.create_from_image(img)
+	_art_city = G.city.get_instance_id()
+
+
+func reset_view() -> void:
+	zoom = 1.0
+	focus = Vector2.ZERO
+	_follow = ""
+
+
+func _k() -> float:
+	return (size.x - LEGEND_H) / (HALF * 2.0) * zoom
+
+
+## Screen centre of the map, lifted so the legend strip covers no streets.
+func _mid() -> Vector2:
+	return size * 0.5 - Vector2(0, LEGEND_H * 0.5)
+
+
+func to_map(w: Vector2) -> Vector2:
+	return _mid() + (w - focus) * _k()
+
+
+func _clamp_focus() -> void:
+	var room := HALF * (1.0 - 1.0 / zoom)
+	focus = focus.clamp(Vector2(-room, -room), Vector2(room, room))
+
+
+## `at` in local pixels stays put while the scale changes.
+func zoom_by(factor: float, at: Vector2 = Vector2(-1, -1)) -> void:
+	var pivot := _mid() if at.x < 0 else at
+	var world := focus + (pivot - _mid()) / _k()
+	zoom = clampf(zoom * factor, 1.0, MAX_ZOOM)
+	focus = world - (pivot - _mid()) / _k()
+	_clamp_focus()
+
+
+func pan(pixels: Vector2) -> void:
+	focus += pixels / _k()
+	_clamp_focus()
+
+
+## Id of the row whose marker is under `at`, or "".
+func poi_at(at: Vector2) -> String:
+	for row: Dictionary in rows:
+		if row.has("pos") and to_map(Vector2(row.pos.x, row.pos.z)).distance_to(at) < 18.0:
+			return row.id
+	return ""
+
+
+func tick(delta: float) -> void:
+	_t += delta
+	# A new selection glides into view when zoomed in.
+	if chosen != _follow and zoom > 1.01:
+		var room := HALF * (1.0 - 1.0 / zoom)
+		for row: Dictionary in rows:
+			if row.id == chosen and row.has("pos"):
+				var want := Vector2(row.pos.x, row.pos.z).clamp(Vector2(-room, -room), Vector2(room, room))
+				focus = focus.lerp(want, 1.0 - exp(-10.0 * delta))
+				if focus.distance_to(want) < 2.0:
+					_follow = chosen
+	_art.queue_redraw()
+	_over.queue_redraw()
+
+
+func _draw_art() -> void:
+	if art:
+		_art.draw_texture_rect(art, Rect2(to_map(Vector2(-HALF, -HALF)), Vector2.ONE * HALF * 2.0 * _k()), false)
+
+
+func _draw_over() -> void:
+	var ci := _over
+	var k := _k()
+	Kit.city_geo(G.city)
+	if art == null:
+		ci.draw_set_transform(to_map(Vector2.ZERO), 0.0, Vector2.ONE * k)
+		Kit.district_map(ci, G.turf)
+		ci.draw_set_transform(Vector2.ZERO)
+	_turf(ci)
+	for line in Kit.rail_lines:
+		var pts := PackedVector2Array()
+		for p: Vector2 in line.points:
+			pts.append(to_map(p))
+		ci.draw_polyline(pts, Color(Kit.BLUE, 0.2), 5.0 + zoom, true)
+		ci.draw_polyline(pts, Color(0.75, 0.93, 1.0, 0.9), 1.0 + zoom * 0.3, true)
+	for l: Array in LANDMARKS:
+		var p := to_map(l[2])
+		var inside := Rect2(Vector2(64, 30), size - Vector2(128, 114))
+		# Zoomed in, a landmark out of view stays out rather than stacking on the frame.
+		if zoom > 1.01 and not inside.has_point(p):
+			continue
+		p = p.clamp(inside.position, inside.end)
+		_landmark(ci, l[0], p)
+		Kit.text(ci, p + Vector2(0, -26 if l[0] == "statue" else 34), l[1], 13, Color(0.85, 0.93, 1.0), Kit.NUM, 1, 1.0)
+	for d: String in LABELS:
+		var p := to_map(LABELS[d])
+		Kit.text(ci, p, d.to_upper(), int(17 + zoom * 2), Kit.WHITE, Kit.NUM, 1, 1.0)
+		Kit.text(ci, p + Vector2(0, 22), "%d%% YOURS" % roundi(float(G.turf.get(d, 0.0)) * 100.0), 14, _turf_ink(float(G.turf.get(d, 0.0))), Kit.NUM, 1, 1.0)
+	var selected: Dictionary = {}
+	for row: Dictionary in rows:
+		if not row.has("pos"):
+			continue
+		if row.id == chosen:
+			selected = row
+			continue
+		_poi(ci, row, 11.0)
+	if not selected.is_empty():
+		var p := to_map(Vector2(selected.pos.x, selected.pos.z))
+		var pulse := fposmod(_t * 0.9, 1.0)
+		ci.draw_arc(p, 18.0 + pulse * 26.0, 0, TAU, 40, Color(Kit.WHITE, 1.0 - pulse), 3.0, true)
+		ci.draw_arc(p, 20.0, 0, TAU, 32, Kit.WHITE, 3.0, true)
+		_poi(ci, selected, 15.0)
+	var marks: Variant = G.city.get("marks") if G.city else null
+	if marks is Dictionary and (marks as Dictionary).has("shop"):
+		var s: Vector3 = marks["shop"]
+		Kit.pin(ci, to_map(Vector2(s.x, s.z)) + Vector2(-24, 0), "$", Kit.WHITE, Kit.BLUE_DEEP, 13.0)
+	if is_instance_valid(G.player):
+		var p := to_map(Vector2(G.player.global_position.x, G.player.global_position.z))
+		var h: Variant = G.player.get("heading")
+		var a: float = Vector2(h.x, h.z).angle() if h is Vector3 else -PI / 2
+		var arrow := PackedVector2Array([p + Vector2(15, 0).rotated(a), p + Vector2(-10, 11).rotated(a), p + Vector2(-4, 0).rotated(a), p + Vector2(-10, -11).rotated(a)])
+		ci.draw_circle(p, 18.0, Color(Kit.BLUE, 0.3))
+		ci.draw_colored_polygon(arrow, Kit.BLUE)
+		Kit.outline(ci, arrow, Kit.WHITE, 2.0)
+	_legend(ci)
+
+
+func _turf_ink(control: float) -> Color:
+	return Color("ff8fc0").lerp(Color("8fd6ff"), control)
+
+
+## Colour wash per district with a marching dashed border.
+func _turf(ci: CanvasItem) -> void:
+	for d: String in Kit.ZONES:
+		var control: float = G.turf.get(d, 0.0)
+		var col := Kit.MAGENTA.lerp(Kit.BLUE, control)
+		var z: Rect2 = Kit.ZONES[d]
+		var r := Rect2(to_map(z.position), z.size * _k())
+		ci.draw_rect(r, Color(col, 0.13))
+		var corners := [r.position, Vector2(r.end.x, r.position.y), r.end, Vector2(r.position.x, r.end.y)]
+		for i in 4:
+			var a: Vector2 = corners[i]
+			var b: Vector2 = corners[(i + 1) % 4]
+			var len := a.distance_to(b)
+			var dir := (b - a) / maxf(len, 1.0)
+			var at := fposmod(_t * 18.0, 22.0) - 22.0
+			while at < len:
+				if at + 13.0 > 0.0:
+					ci.draw_line(a + dir * maxf(at, 0.0), a + dir * minf(at + 13.0, len), Color(col, 0.95), 2.5)
+				at += 22.0
+
+
+func _poi(ci: CanvasItem, row: Dictionary, r: float) -> void:
+	var p := to_map(Vector2(row.pos.x, row.pos.z))
+	var fill := Kit.BLUE
+	var symbol := kind
+	if row.get("done", false):
+		fill = Kit.WHITE
+		symbol = "✓"
+	elif not row.get("unlocked", true):
+		fill = Color(0.35, 0.42, 0.55)
+		symbol = "×"
+	Kit.pin(ci, p, symbol, fill, Color(0.01, 0.03, 0.08), r)
+
+
+func _landmark(ci: CanvasItem, id: String, c: Vector2) -> void:
+	var w := Kit.WHITE
+	var ink := Color(0.01, 0.03, 0.08, 0.85)
+	ci.draw_circle(c, 21.0, ink)
+	ci.draw_arc(c, 21.0, 0, TAU, 32, Color(Kit.BLUE, 0.9), 1.5, true)
+	match id:
+		"boot":
+			var pts := PackedVector2Array()
+			for p: Vector2 in [Vector2(-7, -13), Vector2(3, -13), Vector2(3, -1), Vector2(12, 4), Vector2(12, 9), Vector2(2, 9), Vector2(-1, 6), Vector2(-5, 9), Vector2(-9, 9), Vector2(-7, -1)]:
+				pts.append(c + p)
+			ci.draw_colored_polygon(pts, w)
+		"sphere":
+			ci.draw_line(c + Vector2(0, -1), c + Vector2(-6, 14), w, 2.0, true)
+			ci.draw_line(c + Vector2(0, -1), c + Vector2(6, 14), w, 2.0, true)
+			ci.draw_arc(c + Vector2(0, -6), 8.0, 0, TAU, 24, w, 2.0, true)
+			ci.draw_line(c + Vector2(-8, -6), c + Vector2(8, -6), w, 1.5)
+			ci.draw_line(c + Vector2(0, -14), c + Vector2(0, 2), w, 1.5)
+		"tower":
+			for t: Array in [[11.0, 4.0, 9.0], [8.0, -3.0, 7.0], [5.0, -9.0, 6.0], [1.5, -16.0, 7.0]]:
+				ci.draw_rect(Rect2(c + Vector2(-t[0], t[1]), Vector2(t[0] * 2.0, t[2])), w)
+		"diamond":
+			ci.draw_colored_polygon(Kit.diamond_points(Rect2(c - Vector2(14, 11), Vector2(28, 23))), w)
+			Kit.text(ci, c + Vector2(1, 6), "$", 17, Kit.BLUE_DEEP, Kit.NUM, 1, 0.0)
+		"statue":
+			ci.draw_rect(Rect2(c + Vector2(-9, 8), Vector2(18, 5)), w)
+			ci.draw_rect(Rect2(c + Vector2(-5, 3), Vector2(10, 5)), w)
+			ci.draw_colored_polygon(Kit.diamond_points(Rect2(c - Vector2(9, 13), Vector2(18, 15))), Kit.BLUE)
+
+
+func _legend(ci: CanvasItem) -> void:
+	var r := Rect2(0, size.y - LEGEND_H, size.x, LEGEND_H)
+	ci.draw_rect(r, Color(0.006, 0.012, 0.03, 0.9))
+	var y := r.get_center().y
+	var x := 18.0
+	for e: Array in [["!", Kit.BLUE, "MISSION"], ["J", Kit.WHITE, "JOB"], ["L", Kit.WHITE, "LINE"], ["$", Kit.WHITE, "SHOP"], ["×", Color(0.35, 0.42, 0.55), "LOCKED"]]:
+		Kit.pin(ci, Vector2(x, y), e[0], e[1], Color(0.01, 0.03, 0.08), 9.0)
+		x += 14.0 + Kit.text(ci, Vector2(x + 14, y + 6), e[2], 14, Kit.WHITE, Kit.NUM, 0, 0.0) + 22.0
+	ci.draw_line(Vector2(x, y), Vector2(x + 26, y), Color(0.75, 0.93, 1.0), 2.5)
+	Kit.text(ci, Vector2(x + 34, y + 6), "RAILS", 14, Kit.WHITE, Kit.NUM, 0, 0.0)
+	Kit.text(ci, Vector2(size.x - 16, y + 6), "R STICK  LT RT" if Kit.using_pad else "DRAG  WHEEL  Z X", 14, Kit.BLUE, Kit.NUM, 2, 0.0)
+	Kit.outline(ci, PackedVector2Array([Vector2(1, 1), Vector2(size.x - 1, 1), size - Vector2(1, 1), Vector2(1, size.y - 1)]), Color(Kit.BLUE, 0.8), 2.0)

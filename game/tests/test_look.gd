@@ -36,6 +36,7 @@ func _run() -> void:
 	print("materials checked: ", look_script.MATERIAL_IDS.size())
 	_check(look_script.neon(Color.RED, 2.0) != null, "neon")
 	_check(look_script.poster(null, 1.0) != null, "poster")
+	_check(look_script.rim_material(Color.RED) != null, "rim material")
 
 	var look: Node3D = look_script.new()
 	root.add_child(look)
@@ -58,7 +59,7 @@ func _run() -> void:
 	var sp: GPUParticles3D = vfx.sparks(holder, Color.ORANGE)
 	sp.emitting = true
 	_check(vfx.trail(holder, Color.CYAN, 0.1, 0.3) != null, "trail")
-	for kind: String in ["land", "coin", "explosion", "hit", "bail_dust", "ricochet", "cash", "spray"]:
+	for kind: String in ["land", "coin", "explosion", "hit", "bail_dust", "ricochet", "cash", "spray", "shockwave"]:
 		vfx.burst(Vector3.ZERO, kind)
 	for i in 10:
 		holder.position.x += 0.3

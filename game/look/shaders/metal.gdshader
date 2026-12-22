@@ -27,6 +27,9 @@ void fragment() {
 		float streak = texture(noise_tex, vec2(uv.x * 0.08 + uv.y * 0.01, uv.y * 2.3)).g;
 		rough += (streak - 0.5) * brushed;
 		col *= 0.9 + streak * 0.2;
+		// grooves along the grain stretch highlights across it
+		float groove = texture(noise_tex, vec2(uv.x * 0.11, uv.y * 7.0)).b;
+		nx.y += (groove - 0.5) * brushed * 1.4 * (1.0 - smoothstep(0.004, 0.02, fw.y));
 	}
 	if (hazard > 0.0) {
 		float d = (uv.x + uv.y) / 0.6;

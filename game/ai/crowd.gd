@@ -18,7 +18,9 @@ var actors: Array = []
 var music_lock := false
 var auto_populate := true
 var ambient_gangs := true
-var ped_count := 26
+var ped_count := 30
+var cluster_size := 4
+var _clusters: PackedVector3Array = []
 var auto_variants := true ## give unnamed thugs a mix of roles
 var _cursor := 0
 var _spawned: Dictionary = {}
@@ -80,6 +82,7 @@ func _assign(a: Actor, kind: String, opts: Dictionary) -> void:
 	var n: int = _spawned.get(tag, 0) if count(tag) > 0 else 0
 	_spawned[tag] = n + 1
 	a.set("role", [0, -1, 1][n % 3])
+	a.set("slot", n % 6)
 	a.set("activity", opts.get("activity", IDLES[n % IDLES.size()]))
 	if kind != "thug":
 		return
@@ -256,7 +259,10 @@ func _on_combo(total: int, _line: String) -> void:
 		if a.kind == "boss":
 			a.call("on_combo", total)
 		elif total >= 3000 and a is PedT and a.global_position.distance_to(U.player_pos()) < 20.0:
-			(a as PedT).cheer()
+			if randf() < 0.5:
+				(a as PedT).film()
+			else:
+				(a as PedT).cheer()
 
 
 func _physics_process(delta: float) -> void:
@@ -300,25 +306,62 @@ func _walk_point(walks: Array, min_d: float, max_d: float) -> Dictionary:
 	return {}
 
 
+## Knots of people by the night market, the hideout, the plaza and the bus stops on the corners.
+func _keep_clusters(walks: Array) -> void:
+	if _clusters.is_empty():
+		var marks: Variant = G.city.get("marks")
+		if marks is Dictionary:
+			for id: String in ["neon_row", "hq", "plaza", "shop"]:
+				if (marks as Dictionary).has(id):
+					_clusters.append((marks as Dictionary)[id] + Vector3(5.5, 0, -3.0))
+		var w: Rail = walks[0]
+		for i in 6:
+			_clusters.append(w.sample(w.length * (i + 0.5) / 6.0))
+	var p := U.player_pos()
+	var taken: Dictionary = {}
+	for a: Actor in actors.duplicate():
+		if a is PedT and (a as PedT).loiter:
+			if a.global_position.distance_to(p) > 75.0:
+				notify_gone(a)
+			else:
+				taken[(a as PedT).get_meta("cluster")] = true
+	for i in _clusters.size():
+		var at := _clusters[i]
+		var d := at.distance_to(p)
+		if taken.has(i) or d < 14.0 or d > 60.0 or taken.size() >= 3:
+			continue
+		for n in cluster_size:
+			var ang := TAU * n / cluster_size + i
+			var q := at + Vector3(cos(ang), 0, sin(ang)) * 1.1
+			q.y = U.ground_y(self, q)
+			var ped := spawn("ped" if n % 2 == 0 else "ped2", q, {"tag": "civ"}) as PedT
+			ped.loiter = true
+			ped.post = q
+			ped.set_meta("cluster", i)
+			ped.rotation.y = atan2(-(at.x - q.x), -(at.z - q.z))
+		return
+
+
 func _keep_peds() -> void:
 	var walks_v: Variant = G.city.get("walks")
 	if not walks_v is Array or (walks_v as Array).is_empty():
 		return
 	var walks: Array = walks_v
+	_keep_clusters(walks)
 	var have := 0
 	var p := U.player_pos()
 	for a: Actor in actors:
-		if a is PedT:
+		if a is PedT and not (a as PedT).loiter:
 			have += 1
-			if is_instance_valid(G.player) and a.global_position.distance_to(p) > 90.0:
-				var s := _walk_point(walks, 45.0, 80.0)
+			if is_instance_valid(G.player) and a.global_position.distance_to(p) > 70.0 and not (a as PedT).loiter:
+				var s := _walk_point(walks, 28.0, 55.0)
 				if not s.is_empty():
 					var ped := a as PedT
 					ped.walk = s.walk
 					ped.dist = s.dist
 					U.place(ped, s.pos)
 	for i in mini(ped_count - have, 4):
-		var s := _walk_point(walks, 6.0, 90.0)
+		var s := _walk_point(walks, 6.0, 55.0 if have > 10 else 90.0)
 		if s.is_empty():
 			return
 		var ped := spawn("ped" if randf() < 0.5 else "ped2", s.pos, {"tag": "civ"}) as PedT

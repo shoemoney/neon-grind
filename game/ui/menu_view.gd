@@ -3,6 +3,8 @@ extends Control
 
 const Kit := preload("res://ui/ui_kit.gd")
 const Loader := preload("res://ui/loader.gd")
+const MapView := preload("res://ui/map_view.gd")
+const HeroStage := preload("res://ui/hero_stage.gd")
 const ART: Texture2D = preload("res://assets/tex/ui/keyart.jpg")
 const LOGO: Texture2D = preload("res://assets/tex/ui/logo.png")
 const OPEN_TIME := 0.16
@@ -18,6 +20,8 @@ void fragment() {
 
 var menus: Node ## Menus
 var rects: Array[Rect2] = []
+var map: Control = MapView.new()
+var hero: Control = HeroStage.new()
 
 var _blur := ColorRect.new()
 var _art := Control.new()
@@ -42,6 +46,10 @@ func _ready() -> void:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		add_child(c)
 		c.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_ui.add_child(map)
+	_ui.add_child(hero)
+	map.visible = false
+	hero.visible = false
 	_art.draw.connect(_draw_backdrop)
 	_ui.draw.connect(_draw_page)
 
@@ -88,6 +96,7 @@ func drag_slider(i: int, at: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	if not visible:
+		hero.idle()
 		return
 	var dt := minf(delta / maxf(0.02, Engine.time_scale), 0.05)
 	_t += dt
@@ -95,9 +104,47 @@ func _process(delta: float) -> void:
 	_flash = maxf(0.0, _flash - dt * 2.0)
 	_deny = maxf(0.0, _deny - dt * 2.5)
 	_redraw()
+	if map.visible:
+		map.tick(dt)
+	if hero.visible:
+		hero.tick(dt)
+	else:
+		hero.idle()
+
+
+## Where the map and the posing hero sit on the current page.
+func _place_extras() -> void:
+	map.visible = menus.page == "map"
+	if map.visible:
+		var mr := _map_rect()
+		map.position = mr.position
+		map.size = mr.size
+	var at := Rect2()
+	match menus.page:
+		"confirm_new": at = Rect2(size.x - 720, 130, 560, 900)
+		"results": at = Rect2(size.x - 700, 130, 560, 900)
+		"shop": at = Rect2(size.x - 510, 190, 440, 840)
+	hero.visible = at.size.x > 0.0
+	if hero.visible:
+		hero.position = at.position
+		hero.size = at.size
+		hero.tint = _tint()
+
+
+## The highlighted swatch previews live; otherwise the glow being worn.
+func _tint() -> Color:
+	if menus.page == "shop" and menus.sel < menus.items.size() and menus.items[menus.sel].kind == "tint":
+		return menus.items[menus.sel].row.color
+	var m := get_tree().get_first_node_in_group("missions")
+	if m and m.has_method("list_tints"):
+		for row: Dictionary in m.call("list_tints"):
+			if row.get("current", false):
+				return Color(row.color)
+	return Kit.BLUE
 
 
 func _redraw() -> void:
+	_place_extras()
 	var from_title := _from_title()
 	_blur.visible = not from_title and not menus.page in ["results", "photo"]
 	var k := clampf(_t / OPEN_TIME, 0.0, 1.0)
@@ -118,8 +165,8 @@ func _draw_backdrop() -> void:
 	var h := size.y
 	if menus.page == "results":
 		Loader.cover(_art, ART, size)
-		_gradient(0.0, w * 0.45, 0.82, 0.78)
-		_gradient(w * 0.45, w * 0.72, 0.78, 0.1)
+		_gradient(0.0, w * 0.5, 0.94, 0.9)
+		_gradient(w * 0.5, w, 0.9, 0.82)
 	elif _from_title():
 		# The 3D city stays visible; only the left side is shaded for type.
 		var wide: bool = menus.page in ["settings", "howto"]
@@ -321,7 +368,7 @@ func _page_settings() -> void:
 			_ui.draw_colored_polygon(Kit.bar_points(Rect2(r.position.x - 14, r.position.y, 8, r.size.y)), Kit.BLUE)
 		var cy := r.get_center().y
 		Kit.text(_ui, Vector2(r.position.x + 30, cy + 9), it.label, fs, Kit.WHITE, Kit.NUM)
-		var v: Variant = G.settings.get(it.id)
+		var v: Variant = G.settings.get(it.id, 1.0)
 		if it.kind == "slider":
 			var f := inverse_lerp(it.min, it.max, float(v))
 			var tr := _track(r)
@@ -365,8 +412,8 @@ func _page_howto() -> void:
 
 
 func _map_rect() -> Rect2:
-	var side := minf(size.y - 310.0, size.x * 0.5)
-	return Rect2(120, 196, side, side)
+	var side := minf(size.y - 290.0, size.x * 0.52)
+	return Rect2(120, 192, side, side)
 
 
 func _page_map() -> void:
@@ -379,25 +426,10 @@ func _page_map() -> void:
 		if rep.progress >= 0.0:
 			Kit.bar(_ui, Rect2(rx - 224, 162, 220, 9), rep.progress, Kit.BLUE, Color(1, 1, 1, 0.14))
 	var mr := _map_rect()
-	Kit.panel(_ui, mr.grow(14), Kit.GLASS, Kit.BLUE, 30)
-	var k := mr.size.x / 340.0
-	Kit.city_geo(G.city)
-	_ui.draw_set_transform(mr.get_center(), 0.0, Vector2.ONE * k)
-	Kit.district_map(_ui, G.turf)
-	_ui.draw_set_transform(Vector2.ZERO)
-	var to_map := func(p: Vector3) -> Vector2: return mr.get_center() + Vector2(p.x, p.z) * k
-	# Label anchors sit off the district centres so mission markers stay readable.
-	var centres := {"Diamond Plaza": Vector3(0, 0, -32), "The Cut": Vector3(-119, 0, 20), "Razorback Yard": Vector3(116, 0, 146), "Chrome Heights": Vector3(116, 0, -88), "Neon Row": Vector3(0, 0, -138)}
-	for d: String in centres:
-		var p: Vector2 = to_map.call(centres[d])
-		var label := d.to_upper()
-		Kit.text(_ui, p + Vector2(0, -2), label, 17, Kit.WHITE, Kit.NUM, 1, 1.0)
-		Kit.text(_ui, p + Vector2(0, 20), "%d%%" % roundi(float(G.turf.get(d, 0.0)) * 100.0), 19, Kit.BLUE, Kit.NUM, 1, 1.0)
-	if is_instance_valid(G.player):
-		var p: Vector2 = to_map.call(G.player.global_position)
-		_ui.draw_circle(p, 9, Kit.WHITE)
-		_ui.draw_circle(p, 5, Kit.BLUE)
-		Kit.text(_ui, p + Vector2(0, -14), "YOU", 15, Kit.WHITE, Kit.NUM, 1, 1.0)
+	Kit.panel(_ui, mr.grow(12), Kit.GLASS, Kit.BLUE, 30)
+	map.rows = menus.mission_rows
+	map.kind = ["!", "J", "L"][maxi(0, ["MISSIONS", "JOBS", "LINES"].find(menus.map_tabs[menus.map_tab]))]
+	map.chosen = str(menus.items[menus.sel].get("row", {}).get("id", ""))
 	var lx := mr.end.x + 70.0
 	var lw := minf(720.0, size.x - lx - 100.0)
 	var n: int = menus.items.size()
@@ -437,21 +469,15 @@ func _page_map() -> void:
 			state = "ACTIVE"
 		var on: bool = menus.sel == i
 		Kit.text(_ui, Vector2(r.end.x - 24, r.get_center().y + 8), state, 22, Color(0.01, 0.03, 0.08) if on else (Kit.BLUE if row.get("unlocked", true) else Color(1, 1, 1, 0.3)), Kit.NUM, 2, 0.0)
-		var p: Vector2 = to_map.call(row.get("pos", Vector3.ZERO))
-		var mc := Kit.WHITE if row.get("unlocked", true) else Color(1, 1, 1, 0.35)
-		var d := PackedVector2Array([p + Vector2(0, -12), p + Vector2(10, -1), p + Vector2(0, 11), p + Vector2(-10, -1)])
-		if not row.has("pos"):
-			continue
-		_ui.draw_colored_polygon(d, Color(0.01, 0.03, 0.08) if not row.get("done", false) else Kit.BLUE)
-		Kit.outline(_ui, d, mc, 2.0)
 		if on:
 			chosen = row
-			_ui.draw_arc(p, 20.0 + 3.0 * sin(_time * 5.0), 0, TAU, 32, Kit.WHITE, 3.0, true)
-	var shop_marks: Variant = G.city.get("marks") if G.city else null
-	if shop_marks is Dictionary and (shop_marks as Dictionary).has("shop"):
-		Kit.pin(_ui, to_map.call(shop_marks["shop"]), "$", Kit.WHITE, Kit.BLUE_DEEP, 11.0)
 	if not chosen.is_empty():
 		var y := top + line * step + 36
+		if not chosen.get("unlocked", true):
+			var gate: String = menus.unlocked_by(chosen)
+			if not gate.is_empty():
+				Kit.text(_ui, Vector2(lx + 20, y), "LOCKED  ·  Finish \"%s\" to unlock" % gate, 24, Kit.BLUE, Kit.NUM)
+				y += 36.0
 		var lines := Kit.wrap(str(chosen.get("blurb", "")), lw - 40, 25)
 		for l in lines:
 			Kit.text(_ui, Vector2(lx + 20, y), l, 25, Kit.WHITE, Kit.BODY)
@@ -484,7 +510,7 @@ func _page_mission() -> void:
 		y += 42.0
 	var note := "Reward " + Kit.money_str(int(row.get("reward", 0)))
 	if not row.get("unlocked", true):
-		note = "LOCKED: finish the mission before it."
+		note = "LOCKED: finish \"%s\" first." % menus.unlocked_by(row)
 	Kit.text(_ui, Vector2(120, y + 16), note, 30, Kit.BLUE, Kit.NUM)
 	_list(0, Vector2(120, y + 60), 640, 66, 14, 30)
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]])
@@ -496,7 +522,7 @@ func _page_shop() -> void:
 	Kit.text(_ui, Vector2(size.x - 120, 132), cash, 60, Kit.WHITE, Kit.NUM, 2)
 	Kit.text(_ui, Vector2(size.x - 120, 164), "YOUR CASH", 18, Kit.BLUE, Kit.NUM, 2)
 	var gap := 28.0
-	var cw := (size.x - 240.0 - gap * 2.0) / 3.0
+	var cw := (size.x - 240.0 - 440.0 - gap * 2.0) / 3.0
 	var tints: int = menus.tint_rows.size()
 	var ch := minf(320.0, (size.y - (470.0 if tints > 0 else 390.0)) * 0.5)
 	var n: int = menus.shop_rows.size()
@@ -538,7 +564,7 @@ func _page_shop() -> void:
 	var below := 206 + 2 * (ch + gap)
 	if tints > 0:
 		Kit.text(_ui, Vector2(120, below + 34), "BOARD GLOW", 24, Kit.BLUE, Kit.NUM)
-		var space := minf(58.0, (size.x - 540.0) / tints)
+		var space := minf(58.0, (size.x - 860.0) / tints)
 		for i in tints:
 			var at: int = n + i
 			var row: Dictionary = menus.items[at].row
@@ -551,10 +577,10 @@ func _page_shop() -> void:
 			if row.current:
 				_ui.draw_polyline(PackedVector2Array([r.get_center() + Vector2(-9, 0), r.get_center() + Vector2(-2, 8), r.get_center() + Vector2(12, -9)]), Color(0.01, 0.03, 0.08), 5.0, true)
 		if menus.sel >= n and menus.sel < n + tints and not menus.items[menus.sel].row.unlocked:
-			Kit.text(_ui, Vector2(300 + tints * space + 24, below + 34), "Finish street jobs to unlock", 22, Kit.DIM, Kit.BODY)
+			Kit.text(_ui, Vector2(400, below + 108), "Finish street jobs to unlock", 22, Kit.DIM, Kit.BODY)
 		below += 74.0
 	_button(menus.items.size() - 1, Rect2(120, below, 240, 54), 28)
-	_footer([["nav", "MOVE"], ["accept", "BUY"]], "BACK", size.x - 120.0, 2)
+	_footer([["nav", "MOVE"], ["accept", "BUY"]])
 
 
 func _page_results() -> void:

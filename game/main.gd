@@ -16,6 +16,7 @@ var hud: Hud
 var menus: Menus
 var ready_to_play := false
 var _last_hp := 100.0
+var _last_push := 0.0
 var _shop_hint := false
 
 func _ready() -> void:
@@ -171,6 +172,15 @@ func _physics_process(delta: float) -> void:
 func _process(_delta: float) -> void:
 	if not ready_to_play:
 		return
+	var outside := 1.0 if G.state == "play" else (0.8 if G.state == "title" else 0.35)
+	Sfx.set_loop("rain", 0.32 * outside)
+	Sfx.set_loop("city", 0.28 * outside)
+	Sfx.set_loop("boost_loop", 0.5 if G.state == "play" and skater.boosting else 0.0)
+	if G.state == "play" and skater.push_phase > 0.0 and _last_push <= 0.0:
+		Sfx.play("push", -8.0)
+	elif skater.push_phase < _last_push - 0.5:
+		Sfx.play("push", -8.0)
+	_last_push = skater.push_phase
 	look.set_speed(clampf((skater.speed - 9.0) / 9.0, 0.0, 1.0) if G.state == "play" else 0.0)
 
 func _notification(what: int) -> void:

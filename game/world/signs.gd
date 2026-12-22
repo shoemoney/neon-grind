@@ -100,9 +100,11 @@ void fragment() {
 			* smoothstep(win.z - fw.y, win.z + fw.y, f.y) * (1.0 - smoothstep(win.w - fw.y, win.w + fw.y, f.y));
 	float avg = (win.y - win.x) * (win.w - win.z);
 	float far = smoothstep(0.3, 0.8, max(fw.x, fw.y));
-	float run = style == 0 ? h(vec2(floor((id.x + h(vec2(id.y, seed)) * 3.0) / 3.0), id.y + seed)) : h(id + seed);
-	float lit = step(run, lit_share);
-	float power = mix(lit * (0.35 + h(id * 1.7 + seed)), lit_share * 0.8, far);
+	// whole rooms, and mostly on floors somebody is using
+	float room = h(vec2(floor((id.x + h(vec2(id.y, seed)) * 4.0) / 4.0), id.y + seed));
+	float used = step(h(vec2(id.y, seed + 5.0)), lit_share);
+	float lit = used * step(room, 0.7) + (1.0 - used) * step(room, 0.04);
+	float power = mix(lit * (0.5 + 0.6 * h(vec2(floor(id.x / 4.0), id.y) + seed)), lit_share * 0.55, far);
 	float tone = h(vec2(floor(id.y / 6.0), seed + 3.0));
 	vec3 tint = tone < 0.45 ? vec3(1.0, 0.62, 0.28) : (tone < 0.75 ? vec3(0.4, 0.72, 1.0) : vec3(1.0, 0.82, 0.62));
 	if (h(id + seed + 9.0) > 0.93) tint = vec3(1.0, 0.2, 0.6);
@@ -156,7 +158,8 @@ void fragment() {
 const SHADER_BEAM := """
 shader_type spatial;
 render_mode unshaded, fog_disabled;
-void fragment() { ALBEDO = pow(COLOR.rgb, vec3(2.2)) * COLOR.a * 4.0; }
+#include "res://look/shaders/knee.gdshaderinc"
+void fragment() { ALBEDO = calm(pow(COLOR.rgb, vec3(2.2)) * COLOR.a * 4.0, length(VERTEX)); }
 """
 
 ## Lift cars: UV.x = travel in metres, UV.y = phase.
@@ -172,17 +175,25 @@ const SHADER_LCD := """
 shader_type spatial;
 render_mode unshaded;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
+uniform sampler2D tex2 : source_color, filter_linear_mipmap, repeat_enable;
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
+	// two adverts trade places every seven seconds behind a slow wipe
+	float cycle = fract(TIME / 14.0);
+	float second = smoothstep(0.45, 0.5, cycle) - smoothstep(0.95, 1.0, cycle);
+	float swap = step(UV.x + (UV.y - 0.5) * 0.2, second * 1.3 - 0.15 + step(0.999, second));
 	vec2 uv = UV;
 	float t = floor(TIME * 9.0);
 	float burst = step(0.86, h(vec2(floor(TIME * 0.7), 3.0)));
 	float row = floor(uv.y * 18.0);
 	uv.x += (h(vec2(row, t)) - 0.5) * 0.16 * step(0.72, h(vec2(t, row))) * burst;
-	float phase = fract(TIME * 0.11);
+	float phase = fract(TIME * 0.05);
 	uv = (uv - 0.5) * (1.0 - 0.07 * sin(phase * 6.2832)) + 0.5;
 	uv.x += 0.02 * sin(TIME * 0.23);
-	vec3 c = vec3(texture(tex, uv + vec2(0.006 * burst, 0.0)).r, texture(tex, uv).g, texture(tex, uv - vec2(0.006 * burst, 0.0)).b);
+	vec2 off = vec2(0.006 * burst, 0.0);
+	vec3 first = vec3(texture(tex, uv + off).r, texture(tex, uv).g, texture(tex, uv - off).b);
+	vec3 next = vec3(texture(tex2, uv + off).r, texture(tex2, uv).g, texture(tex2, uv - off).b);
+	vec3 c = mix(first, next, swap);
 	vec2 led = fract(UV * vec2(150.0, 84.0)) - 0.5;
 	float dots = mix(1.0 - smoothstep(0.3, 0.55, length(led)), 0.75, smoothstep(0.3, 0.9, fwidth(UV.x) * 150.0));
 	float wipe = smoothstep(0.03, 0.0, abs(UV.y - fract(TIME * 0.21))) * 0.5;
@@ -216,7 +227,8 @@ void fragment() { ALBEDO = tone; }
 const SHADER_GLOW := """
 shader_type spatial;
 render_mode unshaded;
-void fragment() { ALBEDO = pow(COLOR.rgb, vec3(2.2)) * COLOR.a * 4.0; }
+#include "res://look/shaders/knee.gdshaderinc"
+void fragment() { ALBEDO = calm(pow(COLOR.rgb, vec3(2.2)) * COLOR.a * 4.0, length(VERTEX)); }
 """
 
 const SHADER_POOL := """
@@ -289,7 +301,7 @@ void fragment() {
 	haze = mix(haze, vec3(0.16, 0.09, 0.035), smoothstep(0.2, 0.8, dot(dir.xz, vec2(0.7, -0.7))));
 	vec3 base = mix(haze, vec3(0.025, 0.024, 0.04), up);
 	float crown = step(top - 0.006, up) * step(0.6, h(vec2(col, 9.0)));
-	ALBEDO = base + wc * lit * 0.55 + wc * crown * 1.5;
+	ALBEDO = base + wc * lit * 0.38 + wc * crown * 1.0;
 }
 """
 
@@ -406,7 +418,7 @@ func material(id: String) -> Material:
 		"vlift":
 			m = _shaded(SHADER_LIFT, {})
 		"lcd":
-			m = _shaded(SHADER_LCD, {"tex": tex(ADS + a[1] + ".png")})
+			m = _shaded(SHADER_LCD, {"tex": tex(ADS + a[1] + ".png"), "tex2": tex(ADS + a[a.size() - 1] + ".png")})
 		"decal":
 			var d := _std(Color(0.85, 0.85, 0.85))
 			d.albedo_texture = tex(ADS + a[1] + ".png")
@@ -462,6 +474,22 @@ func material(id: String) -> Material:
 				m = _std(Color(0.15, 0.15, 0.18))
 	_mats[id] = m
 	return m
+
+## One-draw-per-shape parts: colour comes from the MultiMesh instance.
+func part_material(kind: String) -> Material:
+	var key := "part:" + kind
+	if not _mats.has(key):
+		if kind == "glow":
+			var g := _std(Color.WHITE)
+			g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			g.vertex_color_use_as_albedo = true
+			_mats[key] = g
+		else:
+			var m := _std(Color.WHITE, 0.18 if kind == "gloss" else 0.72, 0.75 if kind == "gloss" else 0.12)
+			m.vertex_color_use_as_albedo = true
+			m.vertex_color_is_srgb = true
+			_mats[key] = m
+	return _mats[key]
 
 func spot_material(color: Color) -> ShaderMaterial:
 	return _shaded(SHADER_SPOT, {"tint": color})

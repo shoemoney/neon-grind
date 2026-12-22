@@ -7,6 +7,7 @@ extends RefCounted
 
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
+const WOOD_CHUNKS: Array = ["Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den"]
 const Dress := preload("res://world/parks/dress.gd")
 
 var root: Node3D
@@ -48,6 +49,7 @@ func begin(chunk_name: String) -> void:
 
 
 func commit() -> void:
+	var wood: bool = String(_chunk.name) in WOOD_CHUNKS
 	for id: String in _batch:
 		var b: Dictionary = _batch[id]
 		var arr: Array = []
@@ -57,11 +59,16 @@ func commit() -> void:
 		arr[Mesh.ARRAY_TEX_UV] = b.uv
 		var mesh := ArrayMesh.new()
 		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arr)
-		mesh.surface_set_material(0, material(id))
+		var mid: String = id
+		if not wood and id == "ramp_ply":
+			mid = "graphite"
+		elif not wood and id == "ply_dark":
+			mid = "graphite_dark"
+		mesh.surface_set_material(0, material(mid))
 		var mi := MeshInstance3D.new()
 		mi.name = id
 		mi.mesh = mesh
-		if id.begins_with("neon") or id.begins_with("ad:") or id.begins_with("tag:") or id == "logo" or id == "water":
+		if id.begins_with("neon") or id.begins_with("ad:") or id.begins_with("tag:") or id == "logo" or id == "water" or id == "pool":
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_chunk.add_child(mi)
 	if not _col.is_empty():
@@ -84,12 +91,16 @@ func material(id: String) -> Material:
 			lm.albedo_texture = tex
 			lm.emission_enabled = true
 			lm.emission_texture = tex
-			lm.emission_energy_multiplier = 0.2
+			lm.emission_energy_multiplier = 0.05
+		lm.albedo_color = Color(0.42, 0.45, 0.52) # a painted inlay, not a lamp under the rider
+		lm.roughness = 0.6
 		lm.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		lm.alpha_scissor_threshold = 0.6
 		m = lm
 	elif id.begins_with("ad:") or id.begins_with("tag:") or id == "deck":
 		m = _art(id)
+	elif id == "pool":
+		m = _pool()
 	elif _accent(id) != null:
 		m = _accent(id)
 	elif _look != null and id != "plant":
@@ -110,6 +121,10 @@ func _skate_surface(id: String) -> Material:
 		"ramp_steel": return _look.call("shader_mat", "metal", {"base_color": Color(0.42, 0.47, 0.58), "metallic": 0.35, "roughness": 0.38, "brushed": 0.2, "grime": 0.3, "seams": 1.0}) as Material
 		"ramp_ply": return _look.call("shader_mat", "ply", {"wood": Color(0.6, 0.47, 0.36)}) as Material
 		"ply_dark": return _look.call("shader_mat", "ply", {"wood": Color(0.45, 0.35, 0.31)}) as Material
+		"graphite": return _look.call("shader_mat", "metal", {"base_color": Color(0.4, 0.46, 0.6), "metallic": 0.18, "roughness": 0.42, "brushed": 0.15, "grime": 0.35}) as Material
+		"graphite_dark": return _look.call("shader_mat", "metal", {"base_color": Color(0.27, 0.31, 0.43), "metallic": 0.22, "roughness": 0.38, "brushed": 0.25, "grime": 0.3}) as Material
+		"corrugated": return _look.call("shader_mat", "metal", {"base_color": Color(0.2, 0.215, 0.23), "metallic": 0.3, "roughness": 0.5, "corrugation": 0.85, "chips": 0.18, "grime": 0.6}) as Material
+		"wax": return _look.call("shader_mat", "metal", {"base_color": Color(0.05, 0.05, 0.065), "metallic": 0.5, "roughness": 0.16, "grime": 0.6}) as Material
 		"granite": return _look.call("shader_mat", "slab", {"base_color": Color(0.46, 0.47, 0.55), "tile_size": 0.9, "wet": 0.5, "wear": 0.3}) as Material
 	return null
 
@@ -133,6 +148,25 @@ func _art(id: String) -> Material:
 	return m
 
 
+## Additive radial glow for the patch of light under a work lamp.
+func _pool() -> Material:
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
+	var g := Gradient.new()
+	g.set_color(0, Color(1.0, 0.82, 0.55, 0.3))
+	g.set_color(1, Color(1.0, 0.75, 0.45, 0.0))
+	var tex := GradientTexture2D.new()
+	tex.gradient = g
+	tex.fill = GradientTexture2D.FILL_RADIAL
+	tex.fill_from = Vector2(0.5, 0.5)
+	tex.fill_to = Vector2(1.0, 0.5)
+	m.albedo_texture = tex
+	return m
+
+
 func _accent(id: String) -> Material:
 	# [albedo, emission energy, metallic, roughness]
 	var table: Dictionary = {
@@ -140,6 +174,8 @@ func _accent(id: String) -> Material:
 		"leaf": [Color(0.08, 0.55, 0.4), 0.8, 0.0, 0.7], "grass": [Color(0.2, 0.75, 0.55), 0.7, 0.0, 0.8],
 		"paint_white": [Color(0.75, 0.78, 0.85), 0.25, 0.0, 0.7], "paint_blue": [Color(0.05, 0.45, 0.85), 0.35, 0.0, 0.7],
 		"paint_magenta": [Color(0.8, 0.1, 0.42), 0.35, 0.0, 0.7], "paint_amber": [Color(0.85, 0.55, 0.08), 0.3, 0.0, 0.7],
+		"scar": [Color(0.55, 0.57, 0.62), 0.05, 0.3, 0.5],
+		"lamp": [Color(1.0, 0.85, 0.6), 2.2, 0.0, 0.5],
 		"cloth": [Color(0.14, 0.2, 0.36), 0.12, 0.0, 0.95],
 	}
 	if not table.has(id):
@@ -276,7 +312,7 @@ func ramp(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array
 			quad(skirt, base + f * p.x + Vector3.UP * p.y, base + f * q.x + Vector3.UP * q.y, base + f * q.x, base + f * p.x, r * sgn, collide)
 			if trim != "":
 				var o := r * sgn * 0.012
-				var lo := Vector3.DOWN * 0.09
+				var lo := Vector3.DOWN * 0.028
 				quad(trim, base + o + f * p.x + Vector3.UP * p.y, base + o + f * q.x + Vector3.UP * q.y, base + o + f * q.x + Vector3.UP * maxf(0.0, q.y + lo.y), base + o + f * p.x + Vector3.UP * maxf(0.0, p.y + lo.y), r * sgn, false)
 	for e: int in [0, profile.size() - 1]:
 		var pt := profile[e]
@@ -377,9 +413,31 @@ func coping(lip: PackedVector3Array, outs: PackedVector3Array, closed: bool = fa
 	var under: PackedVector3Array = []
 	for i in lip.size():
 		under.append(lip[i] - outs[i] * 0.03 + Vector3.DOWN * 0.09)
-	tube(under, 0.018, neon, closed, 4)
+	tube(under, 0.012, neon, closed, 4)
+	_coping_blocks(lip, outs, closed)
 	tube(vis, TUBE_R, "rail_metal", closed)
 	register(pts, kind, closed)
+
+
+func _coping_blocks(lip: PackedVector3Array, outs: PackedVector3Array, closed: bool) -> void:
+	var n := lip.size()
+	for i in (n if closed else n - 1):
+		var j := (i + 1) % n
+		if outs[i].length_squared() < 0.5:
+			continue
+		var len := lip[i].distance_to(lip[j])
+		var parts := maxi(1, roundi(len / 1.2))
+		for k in parts:
+			var t0 := float(k) / parts + 0.012 / maxf(len, 0.1)
+			var t1 := float(k + 1) / parts - 0.012 / maxf(len, 0.1)
+			if t1 <= t0:
+				continue
+			var a := lip[i].lerp(lip[j], t0) + Vector3.UP * 0.006
+			var b := lip[i].lerp(lip[j], t1) + Vector3.UP * 0.006
+			var oa := outs[i].lerp(outs[j], t0)
+			var ob := outs[i].lerp(outs[j], t1)
+			quad("granite", a + oa * 0.05, b + ob * 0.05, b + ob * 0.34, a + oa * 0.34, Vector3.UP, false)
+			quad("wax", a + oa * 0.05 + Vector3.UP * 0.001, b + ob * 0.05 + Vector3.UP * 0.001, b + ob * 0.09 + Vector3.UP * 0.001, a + oa * 0.09 + Vector3.UP * 0.001, Vector3.UP, false)
 
 
 ## Two facing quarters with a flat bottom; rides along `forward` both ways. origin = centre of the flat.
@@ -440,7 +498,7 @@ static func rounded_rect(half: Vector2, corner: float, segs: int = 10) -> Array:
 
 func _foot_line(origin: Vector3, f: Vector3, half: Vector3, neon: String) -> void:
 	var o := origin - f * 0.04 + Vector3.UP * 0.006
-	ribbon(PackedVector3Array([o - half, o + half]), 0.06, neon)
+	ribbon(PackedVector3Array([o - half, o + half]), 0.022, neon)
 
 
 func bank(origin: Vector3, yaw: float, width: float, length: float, height: float, mat: String = "concrete", trim: String = "") -> void:
@@ -463,7 +521,7 @@ func kicker(origin: Vector3, yaw: float, width: float, height: float, angle: flo
 	var f := fwd(yaw)
 	var lip := origin + f * p[p.size() - 1].x + Vector3.UP * height
 	var r := side(yaw) * (width * 0.5)
-	tube(PackedVector3Array([lip - r, lip + r]), 0.035, neon)
+	tube(PackedVector3Array([lip - r, lip + r]), 0.016, neon)
 	_foot_line(origin, f, r, neon)
 	joins.append({"foot": origin, "dir": f})
 	return p[p.size() - 1].x
@@ -508,7 +566,7 @@ func pyramid(origin: Vector3, top_half: Vector2, length: float, height: float, m
 	var glow: PackedVector3Array = []
 	for t: Vector3 in top:
 		glow.append(t + Vector3.UP * 0.012)
-	ribbon(glow, 0.1, neon, true)
+	ribbon(glow, 0.03, neon, true)
 	for d: Vector3 in [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)]:
 		var ext := top_half.x if absf(d.x) > 0.5 else top_half.y
 		joins.append({"foot": origin + d * (ext + length), "dir": -d})
@@ -556,6 +614,11 @@ func stair_set(origin: Vector3, yaw: float, steps: int, width: float, bottom_y: 
 		quad("concrete_dark", a - r * hw + up + Vector3.UP * rise, a + r * hw + up + Vector3.UP * rise, a + r * hw + up, a - r * hw + up, f, false)
 		var nose := a + Vector3.UP * (h + rise + 0.008)
 		quad("chrome", nose - r * hw, nose + r * hw, nose + r * hw - f * 0.05, nose - r * hw - f * 0.05, Vector3.UP, false)
+		for gr: float in [0.085, 0.115]:
+			var gp := nose - f * gr + Vector3.DOWN * 0.004
+			quad("wax", gp - r * hw * 0.98, gp + r * hw * 0.98, gp + r * hw * 0.98 - f * 0.014, gp - r * hw * 0.98 - f * 0.014, Vector3.UP, false)
+		var wear := nose - f * 0.19 + r * hw * 0.7 * sin(i * 2.4 + origin.x) + Vector3.DOWN * 0.005
+		quad("scar", wear - r * 0.22, wear + r * 0.22, wear + r * 0.22 - f * 0.035, wear - r * 0.22 - f * 0.035, Vector3.UP, false)
 		var g := nose + f * 0.008 + Vector3.DOWN * 0.035
 		quad(neon, g - r * hw, g + r * hw, g + r * hw + Vector3.DOWN * 0.025, g - r * hw + Vector3.DOWN * 0.025, f, false)
 	var prof := PackedVector2Array([Vector2(0, top), Vector2(total - 0.4, top * 0.4 / total), Vector2(total - 0.1, top * 0.13 / total), Vector2(total + 0.2, 0.0)])
@@ -605,23 +668,30 @@ func wall_path(pts: PackedVector3Array, width: float, height: float, base_y: flo
 		var up := (b - a).cross(offs[i]).normalized()
 		if up.y < 0.0:
 			up = -up
-		tri(mat, a - offs[i], a + offs[i], b + offs[j], up, up, up)
-		tri(mat, a - offs[i], b + offs[j], b - offs[j], up, up, up)
+		# collider: the plain block
+		tri("", a - offs[i], a + offs[i], b + offs[j], up, up, up)
+		tri("", a - offs[i], b + offs[j], b - offs[j], up, up, up)
+		var ch := 0.045
+		var ia := offs[i].normalized() * ch
+		var ib := offs[j].normalized() * ch
+		var down := Vector3.DOWN * ch
+		quad(mat, a - offs[i] + ia, a + offs[i] - ia, b + offs[j] - ib, b - offs[j] + ib, up, false)
 		for sgn: float in [-1.0, 1.0]:
 			var p := a + offs[i] * sgn
 			var q := b + offs[j] * sgn
 			var p0 := Vector3(p.x, base_y, p.z)
 			var q0 := Vector3(q.x, base_y, q.z)
 			var sn := offs[i].normalized() * sgn
-			quad(mat, p, q, q0, p0, sn)
-			# angle iron on the edge, neon inlay below it
-			var o := sn * 0.012
-			quad("chrome", p + o + Vector3.UP * 0.004, q + o + Vector3.UP * 0.004, q + o + Vector3.DOWN * 0.07, p + o + Vector3.DOWN * 0.07, sn, false)
-			var lip := -sn * 0.07 + Vector3.UP * 0.006
-			quad("chrome", p + o + lip, q + o + lip, q + o + Vector3.UP * 0.006, p + o + Vector3.UP * 0.006, up, false)
+			quad("", p, q, q0, p0, sn)
+			quad(mat, p + down, q + down, q0, p0, sn, false)
+			# waxed chamfer with a thin steel lip
+			quad("wax", p - ia * sgn, q - ib * sgn, q + down, p + down, (sn + up).normalized(), false)
+			var o := sn * 0.006
+			quad("chrome", p + o + down, q + o + down, q + o + down * 1.45, p + o + down * 1.45, sn, false)
 			if neon != "":
 				var d := Vector3.DOWN * minf(0.2, (height + pts[i].y - base_y) * 0.55)
-				quad(neon, p + o + d, q + o + d, q + o + d + Vector3.DOWN * 0.06, p + o + d + Vector3.DOWN * 0.06, sn, false)
+				quad(neon, p + o + d, q + o + d, q + o + d + Vector3.DOWN * 0.022, p + o + d + Vector3.DOWN * 0.022, sn, false)
+		_wear(a, b, offs[i], up, base_y, i)
 	if not closed:
 		for e: int in [0, n - 1]:
 			var p := pts[e] + Vector3.UP * height
@@ -639,6 +709,54 @@ func wall_path(pts: PackedVector3Array, width: float, height: float, base_y: flo
 
 func ledge(pts: PackedVector3Array, height: float = 0.5, width: float = 0.8, mat: String = "concrete_dark", neon: String = "neon_blue") -> void:
 	wall_path(pts, width, height, pts[0].y, mat, neon)
+
+
+## Coping-block joints, bolted steel end plates, skate-stop scars and stickers on one ledge segment.
+func _wear(a: Vector3, b: Vector3, off: Vector3, up: Vector3, base_y: float, seed_: int) -> void:
+	var len := a.distance_to(b)
+	if len < 0.05:
+		return
+	var t := (b - a) / len
+	var o := off.normalized()
+	var w := off.length()
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(a.x * 31.0 + a.z * 57.0) + seed_
+	var lift := up * 0.0025
+	var x := 0.6
+	while x < len - 0.3:
+		var p := a + t * x + lift
+		quad("wax", p - off * 0.9 - t * 0.008, p + off * 0.9 - t * 0.008, p + off * 0.9 + t * 0.008, p - off * 0.9 + t * 0.008, up, false)
+		x += 1.2
+	for i in int(len * 3.0):
+		var p := a + t * rng.randf_range(0.05, len - 0.05) + o * rng.randf_range(-0.6, 0.6) * w + lift * 1.4
+		var d := (o * rng.randf_range(0.4, 1.0) + t * rng.randf_range(-0.5, 0.5)).normalized() * rng.randf_range(0.04, 0.14)
+		var sw := t * 0.006
+		quad("scar" if i % 3 == 0 else "wax", p - d - sw, p + d - sw, p + d + sw, p - d + sw, up, false)
+	var h := a.y - base_y
+	if h < 0.2:
+		return
+	for sgn: float in [-1.0, 1.0]:
+		var sn := o * sgn
+		x = rng.randf_range(0.3, 1.4)
+		var k := 0
+		while x < len - 0.25:
+			var c := a + t * x + off * sgn + sn * 0.009 + Vector3.DOWN * h * 0.5
+			var hh := Vector3.UP * minf(h * 0.3, 0.14)
+			if k % 2 == 0:
+				var hw := t * 0.11
+				quad("ramp_steel", c - hw - hh, c + hw - hh, c + hw + hh, c - hw + hh, sn, false)
+				for bx: float in [-0.075, 0.075]:
+					for by: float in [-0.65, 0.65]:
+						var q := c + t * bx + hh * by + sn * 0.004
+						quad("chrome", q - t * 0.014 + Vector3.DOWN * 0.014, q + t * 0.014 + Vector3.DOWN * 0.014, q + t * 0.014 + Vector3.UP * 0.014, q - t * 0.014 + Vector3.UP * 0.014, sn, false)
+			else:
+				var tones: Array = ["paint_white", "paint_blue", "paint_magenta", "paint_amber"]
+				var sw := t * rng.randf_range(0.05, 0.11)
+				var sh := Vector3.UP * rng.randf_range(0.03, 0.07)
+				var lean := t * rng.randf_range(-0.02, 0.02)
+				quad(tones[rng.randi() % 4], c - sw - sh, c + sw - sh, c + sw + sh + lean, c - sw + sh + lean, sn, false)
+			x += rng.randf_range(1.1, 2.4)
+			k += 1
 
 
 ## Arc ledge around `center` from angle a0 to a1 (radians, 0 = +X, PI/2 = +Z).
@@ -661,7 +779,7 @@ func round_rail(pts: PackedVector3Array, floor_y: float, neon: String = "neon_bl
 	for p: Vector3 in pts:
 		vis.append(p + Vector3.DOWN * TUBE_R)
 		under.append(p + Vector3.DOWN * (TUBE_R * 2.0 + 0.012))
-	tube(under, 0.016, neon, false, 4)
+	tube(under, 0.011, neon, false, 4)
 	tube(vis, TUBE_R, "rail_metal")
 	register(pts, kind)
 	for e: int in [0, pts.size() - 1]:
@@ -682,6 +800,14 @@ func round_rail(pts: PackedVector3Array, floor_y: float, neon: String = "neon_bl
 				if q.y - fy > 0.08:
 					tube(PackedVector3Array([Vector3(q.x, fy, q.z), q + Vector3.DOWN * 0.02]), 0.035, "metal_dark")
 					box(Vector3(q.x, fy + 0.012, q.z), Vector3(0.18, 0.024, 0.18), 0.0, "chrome", false)
+					for bx: float in [-0.065, 0.065]:
+						for bz: float in [-0.065, 0.065]:
+							box(Vector3(q.x + bx, fy + 0.03, q.z + bz), Vector3(0.022, 0.016, 0.022), 0.0, "wax", false)
+					var along := Vector3(pts[i + 1].x - pts[i].x, 0, pts[i + 1].z - pts[i].z).normalized()
+					var head := q + Vector3.DOWN * 0.06
+					tube(PackedVector3Array([head + Vector3.DOWN * 0.13, head + along * 0.13 + Vector3.UP * 0.02]), 0.014, "ramp_steel", false, 4)
+					tube(PackedVector3Array([head + Vector3.DOWN * 0.13, head - along * 0.13 + Vector3.UP * 0.02]), 0.014, "ramp_steel", false, 4)
+					tube(PackedVector3Array([head + Vector3.DOWN * 0.1, head + Vector3.DOWN * 0.04]), 0.048, "chrome", false, 8)
 				break
 			d -= seg
 

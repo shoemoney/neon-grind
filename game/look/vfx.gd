@@ -66,6 +66,10 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.6, 0.35)
 			_splash_crown(n, 70, 0.5, 3.6)
 			_puffs(n, 12, 0.6, Color(0.34, 0.34, 0.4, 0.45), 3.6, 85.0, 0.38, 0.2)
+		"shockwave":
+			life = 0.7
+			_ring(n, Color(0.55, 0.82, 1.0, 1.0), 7.0, 0.4, 0.55, 0.07)
+			_splash_crown(n, 90, 0.5, 6.0)
 		"bail_dust":
 			_splash_crown(n, 40, 0.55, 3.0)
 			_puffs(n, 20, 1.1, Color(0.3, 0.3, 0.36, 0.6), 3.0, 80.0, 0.7, 0.2)
@@ -211,7 +215,7 @@ static func _quads(n: Node3D, amount: int, life: float, size: float, speed: floa
 	pm.scale_curve = _ramp([Vector2(0, 1.0), Vector2(0.8, 1.0), Vector2(1, 0.0)])
 	_one_shot(n, pm, mesh, amount, life)
 
-static func _ring(n: Node3D, color: Color, size: float, life: float) -> void:
+static func _ring(n: Node3D, color: Color, size: float, life: float, strength := 0.22, thickness := 0.22) -> void:
 	var pm := ParticleProcessMaterial.new()
 	pm.gravity = Vector3.ZERO
 	pm.color = color
@@ -219,7 +223,7 @@ static func _ring(n: Node3D, color: Color, size: float, life: float) -> void:
 	var q := PlaneMesh.new()
 	q.size = Vector2(size, size)
 	q.center_offset = Vector3(0, 0.04, 0)
-	q.material = _shader("splash")
+	q.material = _shader("splash", {"strength": strength, "thickness": thickness})
 	_one_shot(n, pm, q, 1, life)
 
 static func _flash(n: Node3D, color: Color, energy: float, reach: float, seconds: float) -> void:

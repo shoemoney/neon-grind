@@ -37,6 +37,10 @@ class StubCity extends Node3D:
 	var lanes: Array[Rail] = []
 	var walks: Array[Rail] = []
 	var marks: Dictionary = {}
+	var rails: Array[Rail] = []
+
+	func add_rail(r: Rail) -> void:
+		rails.append(r)
 
 	func _init() -> void:
 		# two right-hand loops round the centre block, and a sidewalk loop inside them

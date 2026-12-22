@@ -58,6 +58,11 @@ var prompt_text := ""
 
 var _time := 0.0
 var _hurt := 0.0
+var _fight_t := 0.0 ## seconds since combat was last seen, counted down
+var threats: Array = []
+var _hp_a := 1.0
+var _heat_a := 1.0
+var _cash_a := 1.0
 var _money_punch := 0.0
 var _money_delta_t := 0.0
 var _heat_flash := 0.0
@@ -118,6 +123,7 @@ func _ready() -> void:
 		var f := hp / maxf(1.0, mx)
 		if f < hp_frac:
 			_hurt = 1.0
+			_fight_t = 5.0
 		hp_frac = f
 		vitals.queue_redraw())
 	G.special_changed.connect(func(v: float) -> void:
@@ -177,6 +183,7 @@ func _ready() -> void:
 	G.collected.connect(func(kind: String, count: int, total: int) -> void:
 		push_toast("%s  %d / %d" % [kind.to_upper(), count, total], "good"))
 	G.enemy_downed.connect(func(kind: String, _pos: Vector3) -> void:
+		_fight_t = 5.0
 		if kind == "boss" or kind == "enforcer":
 			push_toast("%s DOWN" % kind.to_upper(), "good"))
 	G.air_ended.connect(func(air: float, height: float) -> void:
@@ -308,6 +315,7 @@ func _process(delta: float) -> void:
 	var dt := minf(delta / maxf(0.02, Engine.time_scale), 0.1)
 	_time += dt
 	combo.tick(dt)
+	_context(dt)
 	minimap.tick(dt)
 	overlay.queue_redraw()
 	var redraw_vitals := _hurt > 0.0 or overclock or special >= 0.999 or absf(hp_shown - hp_frac) > 0.002
@@ -349,7 +357,7 @@ func _process(delta: float) -> void:
 			_next_toast()
 		feed_dirty = true
 	# Subtitles sit low, and rise above the combo stack while it is on screen.
-	var want := feed.size.y - (48.0 if combo.mode == "idle" else 176.0)
+	var want := feed.size.y - (48.0 if combo.mode == "idle" else 160.0)
 	if sub_bottom <= 0.0 or want < sub_bottom:
 		sub_bottom = want
 	else:
@@ -361,6 +369,52 @@ func _process(delta: float) -> void:
 		feed.queue_redraw()
 	if timer >= 0.0 and timer < 10.0:
 		mission.queue_redraw()
+
+
+func in_combat() -> bool:
+	return boss_frac >= 0.0 or not threats.is_empty() or _fight_t > 0.0
+
+
+## Fades what the moment does not need: money in a fight unless it moved, full HP and zero heat when free.
+func _context(dt: float) -> void:
+	_fight_t = maxf(0.0, _fight_t - dt)
+	var c := get_tree().get_first_node_in_group("combat")
+	var list: Variant = c.get("threats") if c else null
+	threats = list if list is Array else []
+	var fight := in_combat()
+	var hp_a := move_toward(_hp_a, 1.0 if fight or hp_frac < 0.999 else 0.0, dt * 4.0)
+	var heat_a := move_toward(_heat_a, 1.0 if heat > 0 or _heat_flash > 0.0 else 0.0, dt * 4.0)
+	var cash_a := move_toward(_cash_a, 0.0 if fight and _money_delta_t <= 0.0 else 1.0, dt * 4.0)
+	if hp_a != _hp_a:
+		_hp_a = hp_a
+		vitals.queue_redraw()
+	if heat_a != _heat_a or cash_a != _cash_a:
+		_heat_a = heat_a
+		_cash_a = cash_a
+		cash.queue_redraw()
+
+
+## Arrows on an ellipse near the screen edge for attackers that are off screen or behind.
+func _draw_threats() -> void:
+	var view := overlay.size
+	var centre := view * 0.5
+	var radius := view * Vector2(0.4, 0.34)
+	for t: Variant in threats:
+		if not t is Dictionary or not (t as Dictionary).has("pos"):
+			continue
+		var world: Vector3 = t.pos
+		var p := _screen(world + Vector3.UP)
+		if not G.camera.is_position_behind(world) and Rect2(Vector2.ZERO, view).grow(-40).has_point(p):
+			continue
+		var dir := (p - centre).normalized()
+		var at := centre + dir / Vector2(dir.x / radius.x, dir.y / radius.y).length()
+		var urgency := clampf(float(t.get("urgency", 0.5)), 0.0, 1.0)
+		var s := (22.0 + 14.0 * urgency) * (1.0 + 0.25 * urgency * sin(_time * (8.0 + 10.0 * urgency)))
+		var side := dir.orthogonal()
+		var arrow := PackedVector2Array([at + dir * s, at - dir * s * 0.55 + side * s * 0.85, at - dir * s * 0.15, at - dir * s * 0.55 - side * s * 0.85])
+		Kit.outline(overlay, arrow, Color(0, 0, 0, 0.85), 7.0)
+		overlay.draw_colored_polygon(arrow, Color("ffd23c").lerp(Color("ff2438"), urgency))
+		Kit.outline(overlay, arrow, Kit.WHITE, 2.0)
 
 
 func _draw_vitals() -> void:
@@ -378,14 +432,14 @@ func _draw_vitals() -> void:
 	Kit.outline(ci, pts, ring, 5.0 if overclock else 3.0)
 	var x := 146.0
 	var low := hp_frac <= 0.3
-	Kit.text(ci, Vector2(x + 8, 24), "HP", 18, Kit.DIM, Kit.NUM)
-	Kit.text(ci, Vector2(x + 248, 24), str(ceili(hp_frac * G.max_hp)), 22, Color(1, 0.4, 0.4) if low else Kit.WHITE, Kit.NUM, 2)
+	Kit.text(ci, Vector2(x + 8, 24), "HP", 18, Color(Kit.DIM, _hp_a), Kit.NUM, 0, 0.7 * _hp_a)
+	Kit.text(ci, Vector2(x + 248, 24), str(ceili(hp_frac * G.max_hp)), 22, Color(Color(1, 0.4, 0.4) if low else Kit.WHITE, _hp_a), Kit.NUM, 2, 0.7 * _hp_a)
 	var hp_rect := Rect2(x, 30, 250, 18)
-	Kit.bar(ci, hp_rect, hp_shown, Color(1, 0.3, 0.3, 0.9))
-	ci.draw_colored_polygon(Kit.bar_points(Rect2(hp_rect.position, Vector2(maxf(1.0, hp_rect.size.x * minf(hp_frac, hp_shown)), 18))), Color(1.0, 0.36, 0.36) if low else Kit.WHITE)
+	Kit.bar(ci, hp_rect, hp_shown, Color(1, 0.3, 0.3, 0.9 * _hp_a), Color(1, 1, 1, 0.1 * _hp_a))
+	ci.draw_colored_polygon(Kit.bar_points(Rect2(hp_rect.position, Vector2(maxf(1.0, hp_rect.size.x * minf(hp_frac, hp_shown)), 18))), Color(Color(1.0, 0.36, 0.36) if low else Kit.WHITE, _hp_a))
 	for i in range(1, 5):
 		var sx := x + 50.0 * i
-		ci.draw_line(Vector2(sx + 18 * Kit.SLANT, 30), Vector2(sx, 48), Color(0.01, 0.02, 0.04, 0.9), 2.0)
+		ci.draw_line(Vector2(sx + 18 * Kit.SLANT, 30), Vector2(sx, 48), Color(0.01, 0.02, 0.04, 0.9 * _hp_a), 2.0)
 	var full := special >= 0.999
 	Kit.bar(ci, Rect2(x - 3, 55, 216, 11), special, Kit.BLUE.lerp(Kit.WHITE, 0.35 + 0.35 * sin(_time * 8.0)) if full or overclock else Kit.BLUE, Color(1, 1, 1, 0.1), 3)
 	# Flow: three diamonds that ignite one by one.
@@ -425,21 +479,24 @@ func _draw_cash() -> void:
 	var fs := 52
 	var tw := Kit.text_size(s, fs, Kit.NUM).x
 	var r := Rect2(w - tw - 56, 0, tw + 56, 68)
-	Kit.panel(ci, r, Kit.GLASS_SOFT, Kit.BLUE, 16)
+	if _cash_a > 0.01:
+		Kit.panel(ci, r, Color(Kit.GLASS_SOFT, Kit.GLASS_SOFT.a * _cash_a), Color(Kit.BLUE, _cash_a), 16)
 	var k := 1.0 + _money_punch * 0.18
 	ci.draw_set_transform(Vector2(w - 28 - tw * 0.5, 34), 0.0, Vector2.ONE * k)
-	Kit.text(ci, Vector2(0, 18), s, fs, Kit.WHITE.lerp(Kit.BLUE, _money_punch), Kit.NUM, 1)
+	Kit.text(ci, Vector2(0, 18), s, fs, Color(Kit.WHITE.lerp(Kit.BLUE, _money_punch), _cash_a), Kit.NUM, 1, 0.7 * _cash_a)
 	ci.draw_set_transform(Vector2.ZERO)
 	if _money_delta_t > 0.0 and money_delta != 0:
 		Kit.text(ci, Vector2(r.position.x - 14, 44), ("+" if money_delta > 0 else "") + Kit.money_str(money_delta), 26, Color(Kit.BLUE if money_delta > 0 else Color(1, 0.4, 0.4), minf(1.0, _money_delta_t * 2.0)), Kit.NUM, 2)
+	if _heat_a <= 0.01:
+		return
 	for i in 5:
 		var on := i < heat
 		var pulse := 0.0
 		if on:
 			pulse = 0.5 + 0.5 * sin(_time * (5.0 + heat) - i * 0.8)
-		Kit.nova_badge(ci, Vector2(w - 26 - (4 - i) * 46.0, 114), 19.0, on, pulse * (2.0 if _heat_flash > 0.0 else 1.0))
+		Kit.nova_badge(ci, Vector2(w - 26 - (4 - i) * 46.0, 114), 19.0, on, pulse * (2.0 if _heat_flash > 0.0 else 1.0), _heat_a)
 	if heat > 0:
-		Kit.text(ci, Vector2(w - 26 - 4 * 46 - 34, 121), "NOVA", 20, Kit.AMBER, Kit.NUM, 2)
+		Kit.text(ci, Vector2(w - 26 - 4 * 46 - 34, 121), "NOVA", 20, Color(Kit.AMBER, _heat_a), Kit.NUM, 2)
 
 
 func _draw_mission() -> void:
@@ -504,7 +561,7 @@ func _draw_feed() -> void:
 		var y := feed.size.y * 0.4
 		Kit.text(feed, Vector2(x, y), callout, 60, Color(Kit.WHITE, a), Kit.NUM)
 		feed.draw_colored_polygon(Kit.bar_points(Rect2(x, y + 14, Kit.text_size(callout, 60, Kit.NUM).x, 7)), Color(Kit.BLUE, a))
-	if minimap.district_t > 0.0:
+	if minimap.district_t > 0.0 and not in_combat():
 		var t: float = minimap.district_t
 		var a := clampf(minf((3.5 - t) / 0.18, t / 0.4), 0.0, 1.0)
 		var at := Vector2(M + 4, feed.size.y - M - 270 - 24)
@@ -537,7 +594,9 @@ func _screen(world: Vector3) -> Vector2:
 func _draw_overlay() -> void:
 	if is_instance_valid(G.camera) and G.camera.is_inside_tree():
 		_draw_balance()
-		_draw_waypoint()
+		if not in_combat():
+			_draw_waypoint()
+		_draw_threats()
 		_draw_reticle()
 	_draw_prompt()
 

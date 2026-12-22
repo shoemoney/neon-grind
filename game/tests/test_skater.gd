@@ -46,7 +46,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_combo, t_overclock, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_moment, t_props, t_combo, t_overclock, t_fuzz]:
 		var before := fails
 		rig.set_process(false)
 		await test.call()
@@ -572,13 +572,38 @@ func t_camera() -> void:
 			rig.call("_process", DT)
 		return cam.global_position - pos()
 	var calm: Vector3 = await settle.call()
-	var foe: Node3D = foe_script.new()
-	crowd.add_child(foe)
-	foe.global_position = pos() + Vector3(3, 0, -3)
-	crowd.set("actors", [foe])
+	var near: Array = []
+	var add_foe := func(offset: Vector3) -> Node3D:
+		var foe: Node3D = foe_script.new()
+		crowd.add_child(foe)
+		foe.global_position = pos() + offset
+		near.append(foe)
+		crowd.set("actors", near)
+		return foe
+	add_foe.call(Vector3(4, 0, -6))
+	var one: Vector3 = await settle.call()
+	check(one.distance_to(calm) < 0.05, "one straggler is not a fight")
+	add_foe.call(Vector3(6, 0, -7))
 	var fight: Vector3 = await settle.call()
-	check(absf((fight.z - calm.z) - 0.8) < 0.1 and absf((fight.y - calm.y) - 0.3) < 0.1, "fight pulls back 0.8 and up 0.3 (%.2f %.2f)" % [fight.z - calm.z, fight.y - calm.y])
-	check(absf(fight.x - calm.x) < 0.05, "without spinning")
+	var yaw := atan2(fight.x, fight.z)
+	check(absf(Vector2(fight.x, fight.z).length() - 4.6) < 0.1 and absf((fight.y - calm.y) - 0.3) < 0.1, "fight pulls to 4.6 m and up 0.3 (%.2f %.2f)" % [Vector2(fight.x, fight.z).length(), fight.y - calm.y])
+	check(yaw < -0.4 and yaw > -0.63, "yaw leans toward the pack, 35 degrees at most (%.0f)" % rad_to_deg(yaw))
+	for foe: Node3D in near:
+		foe.global_position = pos() + Vector3(1, 0, 8)
+	var behind: Vector3 = await settle.call()
+	check(absf(behind.x) < 0.1, "no spin for a pack behind (%.2f)" % behind.x)
+	# boss: rider low in frame, the boss's upper body above
+	for foe: Node3D in near:
+		foe.free()
+	near.clear()
+	crowd.set("actors", near)
+	var boss: Node3D = add_foe.call(Vector3(0, 0, -12))
+	boss.set("kind", "boss")
+	await settle.call()
+	var feet: Vector2 = cam.unproject_position(pos() + Vector3.UP * 0.9)
+	var head: Vector2 = cam.unproject_position(boss.global_position + Vector3.UP * 1.8)
+	var h := cam.get_viewport().get_visible_rect().size.y
+	check(feet.y / h > 0.6 and head.y / h < 0.5 and head.y > 0.0, "boss framing: rider at %.2f, boss at %.2f of screen height" % [feet.y / h, head.y / h])
 	crowd.free()
 	reset(Vector3(0, 0, 90))
 	check(rig.call("action_shot", s) == false, "no side angle when the landing is not ahead in time")
@@ -588,6 +613,100 @@ func t_camera() -> void:
 	land()
 	rig.call("_process", DT)
 	check(float(rig.get("_action_t")) == 0.0, "ends on touchdown")
+
+
+func _camera_run(seconds: float, v: Dictionary = {}) -> void:
+	input(v)
+	s.set_physics_process(true)
+	for i in int(seconds / DT):
+		await physics_frame
+		rig.call("_process", DT)
+	s.set_physics_process(false)
+
+
+func t_grind_camera() -> void:
+	var cam: Camera3D = rig.get("camera")
+	reset(Vector3(2.6, 0, -6))
+	rig.call("follow")
+	await _camera_run(0.1)
+	s.call("launch", Vector3(0, 3, -9))
+	await _camera_run(0.9, {"grind": 1.0})
+	check(st() == GRIND, "grinding")
+	var rel := cam.global_position - pos()
+	check(absf(rel.y - 1.1) < 0.15 and Vector2(rel.x, rel.z).length() < 3.45, "first second: low and close (%.2f up, %.2f out)" % [rel.y, Vector2(rel.x, rel.z).length()])
+	var off := rad_to_deg(atan2(absf(rel.x), absf(rel.z)))
+	check(off > 20.0 and off < 33.0, "%.0f degrees off axis" % off)
+	await _camera_run(1.2)
+	rel = cam.global_position - pos()
+	check(rel.y > 1.3 and Vector2(rel.x, rel.z).length() > 3.2, "then settles back (%.2f %.2f)" % [rel.y, Vector2(rel.x, rel.z).length()])
+	reset(Vector3(0, 0, 90))
+	g.get("settings")["camera_distance"] = 1.3
+	rig.call("follow")
+	await _camera_run(1.0)
+	rel = cam.global_position - pos()
+	check(absf(Vector2(rel.x, rel.z).length() - 3.7 * 1.3) < 0.15, "camera_distance scales the chase (%.2f)" % Vector2(rel.x, rel.z).length())
+	g.get("settings").erase("camera_distance")
+
+
+func t_moment() -> void:
+	reset(Vector3(0, 0, 90))
+	rig.call("follow")
+	g.set("state", "play")
+	var juice: Node = root.get_node("Juice")
+	g.call("bank", 4000, "small")
+	check(float(rig.get("_moment")) == 0.0, "small banks pass quietly")
+	g.call("bank", 12000, "big")
+	check(float(rig.get("_moment")) == 0.8 and absf(float(juice.get("_slow_target")) - 0.6) < 0.01, "10k bank: 0.8 s at 0.6x")
+	rig.call("_process", DT)
+	input({"right": 1.0})
+	for i in 12:
+		s.call("step", DT)
+		rig.call("_process", DT)
+	check(float(rig.get("_moment")) == 0.0 and float(juice.get("_slow_target")) == 1.0, "steering skips it")
+	input({})
+	s.call("step", DT)
+	g.call("bank", 12000, "big")
+	for i in 400:
+		rig.call("_process", DT)
+	check(float(rig.get("_moment")) == 0.0 and float(juice.get("_slow_target")) == 1.0, "ends by itself")
+	g.call("bank", 12000, "big")
+	s.call("teleport", Vector3(0, 0, 80), Vector3.FORWARD)
+	rig.call("snap")
+	check(float(juice.get("_slow_target")) == 1.0, "a teleport restores time")
+	g.set("state", "title")
+	Engine.time_scale = 1.0
+
+
+## A statue-sized prop between lens and rider: step round it, do not zoom through.
+func t_props() -> void:
+	var cam: Camera3D = rig.get("camera")
+	var prop := Node3D.new()
+	Fixture._box(prop, Vector3(0, 2.0, 92), Vector3(1.0, 4.0, 0.3))
+	reset(Vector3(0, 0, 90))
+	rig.call("follow")
+	await _camera_run(0.3)
+	root.add_child(prop)
+	await _camera_run(1.2)
+	var rel := cam.global_position - pos()
+	check(absf(rel.x) > 0.8 and Vector2(rel.x, rel.z).length() > 3.3, "slides sideways round a prop without zooming (%s)" % str(rel.snappedf(0.01)))
+	prop.free()
+	# a visual-only set piece (no collider) in the "occluders" group counts too
+	var sign_post := MeshInstance3D.new()
+	var mesh := BoxMesh.new()
+	mesh.size = Vector3(1.0, 4.0, 0.3)
+	sign_post.mesh = mesh
+	sign_post.add_to_group("occluders")
+	reset(Vector3(0, 0, 90))
+	rig.call("follow")
+	rig.set("_props_city", null)
+	rig.get("_props").clear()
+	root.add_child(sign_post)
+	sign_post.global_position = Vector3(0, 2.0, 92)
+	await _camera_run(1.2)
+	rel = cam.global_position - pos()
+	check(absf(rel.x) > 0.8, "slides round a prop that has no collider (%s)" % str(rel.snappedf(0.01)))
+	sign_post.free()
+	rig.get("_props").clear()
 
 
 func t_combo() -> void:

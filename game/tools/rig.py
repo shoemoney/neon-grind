@@ -21,9 +21,9 @@ SRC = os.environ.get("RIG_SRC", "/data/Projects/GameAssets/source/originals/neon
 
 # kind: source file, height (m), triangle budget, texture size, emissive hue range (deg) or None
 CHARS = {
-    "hero": ("hero.glb", 1.80, 60000, 2048, (185, 228)),
+    "hero": ("hero.glb", 1.80, 90000, 4096, (185, 228)),
     "thug": ("g_thug.glb", 1.85, 18000, 1024, (295, 348)),
-    "boss": ("g_boss.glb", 1.95, 18000, 1024, None),
+    "boss": ("g_boss.glb", 1.95, 36000, 2048, None),
     "enforcer": ("g_enforcer.glb", 1.90, 18000, 1024, (24, 50)),
     "ped": ("g_ped.glb", 1.68, 18000, 1024, None),
     "ped2": ("g_ped2.glb", 1.76, 18000, 1024, None),
@@ -304,7 +304,7 @@ def clean_weights(obj, names: list, W: np.ndarray, j: dict, H: float) -> np.ndar
     me.edges.foreach_get("vertices", edges)
     edges = edges.reshape(-1, 2)
     deg = np.bincount(edges.ravel(), minlength=len(co)).astype(float)
-    for _ in range(6):
+    for _ in range(6 if len(co) < 40000 else 14):
         acc = np.zeros_like(W)
         for k in range(W.shape[1]):
             acc[:, k] = np.bincount(edges[:, 0], W[edges[:, 1], k], len(co)) + np.bincount(edges[:, 1], W[edges[:, 0], k], len(co))
@@ -333,6 +333,25 @@ def clean_weights(obj, names: list, W: np.ndarray, j: dict, H: float) -> np.ndar
         ankle = j["ankle_" + key]
         foot = smoothstep(ankle[2] + 0.02 * H, ankle[2] - 0.012 * H, z) * own
         rigid("foot." + side, foot)
+
+    # arm and leg motion must not drag the torso: it bends the printed back and the piping
+    for side, sx in SIDES:
+        S = j["shoulder_" + side.lower()]
+        sh_x, sh_z = abs(S[0]), S[2]
+        outward = smoothstep(sh_x - 0.028 * H, sh_x + 0.008 * H, np.abs(x))
+        keep = np.where(z < sh_z + 0.02 * H, np.where(z < sh_z - 0.045 * H, smoothstep(sh_x - 0.012 * H, sh_x + 0.012 * H, np.abs(x)), outward), 1.0)
+        for part in ("upper_arm.", "forearm.", "hand."):
+            k = idx[part + side]
+            removed = W[:, k] * (1.0 - keep)
+            W[:, k] -= removed
+            W[:, idx["chest"]] += removed
+    hips_z = j["hips"][2]
+    keep = smoothstep(hips_z + 0.05 * H, hips_z - 0.01 * H, z)
+    for side, _sx in SIDES:
+        k = idx["thigh." + side]
+        removed = W[:, k] * (1.0 - keep)
+        W[:, k] -= removed
+        W[:, idx["hips"]] += removed
 
     head_z = j["head"][2]
     head = smoothstep(j["neck"][2] + 0.012 * H, head_z + 0.004 * H, z) * (np.abs(x) < 0.1 * H)
@@ -528,6 +547,8 @@ def retouch_hero(obj, base, concept_path: str) -> None:
     px = pixels(base)
     size = base.size[0]
     for region in RETOUCH:
+        if region["name"] == "face" and os.path.exists(os.path.join(os.path.dirname(concept_path), HEAD_FILE)):
+            continue
         m, mx0, z0 = region["m"], region["mx0"], region["z0"]
         model_px = np.array([p[0] for p in region["points"]], dtype=float)
         art_px = np.array([p[1] for p in region["points"]], dtype=float) * 0.5 + region["origin"]
@@ -618,7 +639,7 @@ def hero_badge() -> tuple:
     glow = np.zeros_like(rgb)
     # a flat saturated S holds its shape at gameplay size where the logo's gloss washed out
     col[blue] = (0.01, 0.36, 0.92)
-    glow[blue] = (0.0, 0.3, 0.82)
+    glow[blue] = (0.0, 0.12, 0.32)
     glow[white] = 0.05
     col[white] *= 0.5
     glow[ring] = (0.07, 0.6, 1.0)
@@ -771,6 +792,436 @@ def dress_back(obj, kind: str, j: dict, H: float, base) -> tuple:
     return overlay_glow, covered, piping, badge_art
 
 
+# ---------------------------------------------------------------- the hero's dedicated head
+
+HEAD_FILE = "hero_head.glb"
+HEAD_TRIS = 40000
+HEAD_SCALE = 0.000305  # metres per milli-unit of the generated bust (chin to crown = 0.236 m)
+EYE_Z = 1.689
+# landmarks: flat front render of the bust (1 px = 1 mm of model) -> the same point in bust.jpg (2048)
+HEAD_POINTS = (
+    ((545, 42), (1024, 61)), ((453, 405), (843, 727)), ((646, 404), (1212, 727)), ((440, 367), (816, 657)),
+    ((660, 367), (1251, 657)), ((549, 520), (1034, 965)), ((497, 535), (938, 1002)), ((606, 535), (1134, 1002)),
+    ((468, 638), (890, 1187)), ((628, 638), (1171, 1187)), ((550, 820), (1034, 1526)), ((265, 430), (500, 774)),
+    ((838, 430), (1553, 774)), ((340, 565), (625, 1034)), ((765, 565), (1426, 1034)), ((348, 640), (641, 1177)),
+    ((752, 640), (1415, 1177)), ((380, 790), (710, 1378)), ((722, 790), (1357, 1378)), ((314, 240), (594, 413)),
+    ((776, 240), (1447, 413)),
+)
+
+
+def vertex_colors(obj, base) -> np.ndarray:
+    me = obj.data
+    px = pixels(base)
+    size = px.shape[0]
+    uv = np.empty(len(me.loops) * 2, dtype=np.float32)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2)
+    idx = np.empty(len(me.loops), dtype=np.int64)
+    me.loops.foreach_get("vertex_index", idx)
+    ij = np.clip((uv * size).astype(int), 0, size - 1)
+    col = np.zeros((len(me.vertices), 3))
+    col[idx] = px[ij[:, 1], ij[:, 0], :3]
+    return col
+
+
+def cut_head(obj, j: dict) -> tuple:
+    """Remove the body's own head and bare neck; the collar stays. Returns where the nose tip was."""
+    mat = obj.data.materials[0]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    col = vertex_colors(obj, bsdf.inputs["Base Color"].links[0].from_node.image)
+    co = coords(obj.data)
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+    face = (np.abs(x) < 0.08) & (z > 1.6) & (z < 1.69)
+    nose = (float(y[face].max()), float(y[(np.abs(x) < 0.1) & (z > 1.68)].min()))
+    skin = (col[:, 0] > col[:, 2] * 1.12) & (col[:, 0] > 0.2) & (np.abs(x) < 0.1) & (z > 1.45)
+    near = np.hypot(x, y - float(j["neck"][1])) < 0.088
+    # only what stands inside the neck goes; the jacket's own collar is left whole
+    kill = ((z > 1.548) & near) | ((z > 1.6) & (np.abs(x) < 0.15)) | skin
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.mesh.select_mode(type="VERT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    obj.data.vertices.foreach_set("select", kill)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.delete(type="VERT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    print("  cut old head: %d verts" % kill.sum())
+    return nose
+
+
+def build_head(body, j: dict, src: str, nose: tuple):
+    before = set(bpy.data.objects)
+    bpy.ops.import_scene.gltf(filepath=os.path.join(src, HEAD_FILE))
+    head = next(o for o in bpy.data.objects if o not in before and o.type == "MESH")
+    bpy.ops.object.select_all(action="DESELECT")
+    head.select_set(True)
+    bpy.context.view_layer.objects.active = head
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    for o in list(bpy.data.objects):
+        if o not in before and o != head:
+            bpy.data.objects.remove(o)
+    me = head.data
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=0.00005)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    if me.has_custom_normals:
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    ratio = HEAD_TRIS / tri_count(me)
+    mod = head.modifiers.new("d", "DECIMATE")
+    mod.ratio = min(ratio, 1.0)
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    me = head.data
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    me.update()
+    raw = coords(me)  # faces -Y; the front-render pixel of a vertex is (550 + 1000 x, 1058 - 1000 z)
+    no = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("normal", no)
+    head_uv_space = {"raw": raw, "facing": -no.reshape(-1, 3)[:, 1]}
+    retouch_head(head, src, head_uv_space)
+
+    # fit: eye line and width to the body, nose tip where the old nose tip was
+    eye_z_raw = 1.058 - 0.4045
+    me.transform(Matrix.Rotation(math.pi, 4, "Z"))
+    me.transform(Matrix.Scale(HEAD_SCALE * 1000.0, 4))
+    co = coords(me)
+    nose_raw = co[(np.abs(co[:, 0]) < 0.03) & (np.abs(co[:, 2] - (1.058 - 0.52) * HEAD_SCALE * 1000.0) < 0.03), 1].max()
+    me.transform(Matrix.Translation((0.0, nose[0] - nose_raw - 0.004, EYE_Z - eye_z_raw * HEAD_SCALE * 1000.0)))
+    # the bust's shoulders go: keep a neck that sits inside the collar
+    co = coords(me)
+    axis_y = float(j["neck"][1])
+    radius = np.hypot(co[:, 0], co[:, 1] - axis_y)
+    low = smoothstep(1.578, 1.55, co[:, 2])
+    limit = 0.06
+    squeeze = np.where(radius > limit, 1.0 - low * (1.0 - limit / np.maximum(radius, 1e-5)), 1.0)
+    co[:, 0] *= squeeze
+    co[:, 1] = axis_y + (co[:, 1] - axis_y) * squeeze
+    me.vertices.foreach_set("co", co.astype(np.float32).ravel())
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.mesh.select_mode(type="VERT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    me.vertices.foreach_set("select", co[:, 2] < 1.502)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.delete(type="VERT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    me.materials[0].name = "hero_head"
+    me.uv_layers[0].name = body.data.uv_layers[0].name
+    print("  new head: %d tris" % tri_count(me))
+    return head
+
+
+def retouch_head(head, src: str, space: dict) -> None:
+    """Project the sharp bust photo on the front, even out the baked-in darkness of the sides and
+    back, and give the skin pores, a forehead sheen and glossy eyes."""
+    obj = head
+    mat = obj.data.materials[0]
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    base = bsdf.inputs["Base Color"].links[0].from_node.image
+    for node in mat.node_tree.nodes:
+        if node.type == "TEX_IMAGE":
+            node.image.scale(2048, 2048)
+            node.image.file_format = "PNG"
+    size = 2048
+    me = obj.data
+    me.calc_loop_triangles()
+    pos, nrm, hit = texel_surface(me, np.arange(len(me.loop_triangles)), size)
+    yy, xx = np.where(hit)
+    p, n = pos[yy, xx], nrm[yy, xx]
+    facing = -n[:, 1] / np.maximum(np.linalg.norm(n, axis=1), 1e-5)
+    q = np.c_[550.0 + 1000.0 * p[:, 0], 1058.0 - 1000.0 * p[:, 2]]
+    warp = tps(np.array([a for a, _b in HEAD_POINTS], dtype=float), np.array([b for _a, b in HEAD_POINTS], dtype=float))
+    img = bpy.data.images.load(os.path.join(src, "bust.jpg"))
+    art = pixels(img)
+    at = warp(q)
+    proj = sample(art, at)
+    bpy.data.images.remove(img)
+    background = np.abs(proj - proj.max(axis=1, keepdims=True)).max(axis=1) < 0.025
+    background &= np.abs(proj.mean(axis=1) - 0.74) < 0.07
+    weight = smoothstep(0.35, 0.78, facing) * (~background) * smoothstep(1020.0, 900.0, q[:, 1])
+
+    px = pixels(base).copy()
+    old = px[yy, xx, :3].copy()
+    lum = old.mean(axis=1)
+    # local brightness on a 3 cm lattice, interpolated: dark regions are lifted toward the lit cheek
+    g = p / 0.03 + 64.0
+    cell = np.floor(g).astype(np.int64)
+    f = g - cell
+    total = np.zeros((128, 128, 128, 4))
+    corners = [(dx, dy, dz) for dx in (0, 1) for dy in (0, 1) for dz in (0, 1)]
+    share = [np.abs(1 - np.array(c) - f).prod(axis=1) for c in corners]
+    for c, w in zip(corners, share):
+        at_c = tuple((cell + c).T)
+        np.add.at(total, at_c, np.c_[old * w[:, None], w])
+    mean_rgb = np.zeros((len(p), 3))
+    for c, w in zip(corners, share):
+        v = total[tuple((cell + c).T)]
+        mean_rgb += v[:, :3] / np.maximum(v[:, 3:], 1e-6) * w[:, None]
+    lit = (weight > 0.9) & (p[:, 2] > 0.6) & (lum > 0.3)
+    target = np.median(proj[lit], axis=0)
+    gain = np.clip(target * 0.86 / np.maximum(mean_rgb, 0.03), 0.8, 3.6)
+    gain = 1.0 + (gain - 1.0) * np.where(mean_rgb.mean(axis=1) > 0.12, 1.0, 0.5)[:, None]
+    evened = np.clip(old * gain, 0, 1)
+    evened = evened * 0.55 + np.clip(target * (0.76 + 0.2 * noise3(p, 260.0))[:, None], 0, 1) * 0.45
+    col = evened + (proj - evened) * weight[:, None]
+    px[yy, xx, :3] = col
+    base.pixels.foreach_set(px.astype(np.float32).ravel())
+    base.pack()
+
+    eyes = np.zeros(len(p), dtype=bool)
+    for ex in (453, 646):
+        eyes |= (np.hypot(q[:, 0] - ex, (q[:, 1] - 405) * 1.7) < 34) & (facing > 0.3)
+    hair = (col.mean(axis=1) < 0.24) & ~eyes
+    sheen = smoothstep(380.0, 250.0, q[:, 1]) + (np.hypot(q[:, 0] - 549, q[:, 1] - 500) < 45)
+    for node in mat.node_tree.nodes:
+        if node.type != "TEX_IMAGE" or node.image == base:
+            continue
+        data = pixels(node.image)
+        if "rough" in node.image.name:
+            rough = 0.6 - 0.14 * np.clip(sheen, 0, 1) + (noise3(p, 90.0) - 0.5) * 0.14 + 0.2 * hair
+            rough[eyes] = 0.06
+            data[yy, xx, 1] = np.clip(rough, 0.04, 1.0)
+            data[yy, xx, 2] = 0.0
+        elif "normal" in node.image.name:
+            # pores
+            pits = np.zeros((size, size), dtype=np.float32)
+            pits[yy, xx] = np.where(eyes, 0.0, np.maximum(0.0, 0.55 - noise3(p, 800.0)) * 0.9 + noise3(p, 1700.0) * 0.25)
+            flat = data[:, :, :3] * 2.0 - 1.0
+            flat[:, :, 0] -= (np.roll(pits, -1, axis=1) - np.roll(pits, 1, axis=1)) * 0.45
+            flat[:, :, 1] -= (np.roll(pits, -1, axis=0) - np.roll(pits, 1, axis=0)) * 0.45
+            ex, ey = np.where(eyes)[0], None
+            flat[yy[ex], xx[ex]] = (0.0, 0.0, 1.0)
+            flat /= np.maximum(np.linalg.norm(flat, axis=2, keepdims=True), 1e-4)
+            data[:, :, :3] = flat * 0.5 + 0.5
+        node.image.pixels.foreach_set(data.ravel())
+        node.image.pack()
+    sss = np.zeros((size, size), dtype=np.float32)
+    sss[yy, xx] = np.where(eyes, 0.0, np.where(hair, 0.35, 1.0))
+    save_mask("hero_head_skin", sss)
+    print("  head photo projected on %d texels" % int((weight > 0.5).sum()))
+
+
+def flat_material(name: str, color: tuple, roughness: float, glow: tuple = None):
+    mat = bpy.data.materials.new(name)
+    mat.use_nodes = True
+    bsdf = next(n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED")
+    bsdf.inputs["Base Color"].default_value = (*color, 1.0)
+    bsdf.inputs["Roughness"].default_value = roughness
+    if glow:
+        bsdf.inputs["Emission Color"].default_value = (*glow, 1.0)
+        bsdf.inputs["Emission Strength"].default_value = 1.2
+    mat.use_backface_culling = False
+    return mat
+
+
+def popped_collar(j: dict):
+    """A stand-up jacket collar with a lit edge. It hides where the new neck meets the body."""
+    axis_y = float(j["neck"][1]) + 0.004
+    steps = 56
+    verts, faces, mats = [], [], []
+
+    def ring(radius_x: float, radius_y: float, z_back: float, z_front: float):
+        start = len(verts)
+        for i in range(steps + 1):
+            # open at the front: from the left lapel, round the back, to the right one
+            t = math.radians(34.0) + (math.pi * 2 - math.radians(68.0)) * i / steps
+            back = (1.0 - math.cos(t)) * 0.5
+            verts.append((math.sin(t) * radius_x, axis_y + math.cos(t) * radius_y, z_front + (z_back - z_front) * back ** 0.6))
+        return start
+
+    def band(a: int, b: int, mat: int):
+        for i in range(steps):
+            faces.append((a + i, a + i + 1, b + i + 1, b + i))
+            mats.append(mat)
+
+    # yoke from the shoulders in to the foot of the collar, the collar itself, then its lit edge
+    yoke = ring(0.142, 0.118, 1.478, 1.45)
+    foot = ring(0.09, 0.084, 1.53, 1.48)
+    top = ring(0.108, 0.104, 1.606, 1.525)
+    edge = ring(0.111, 0.107, 1.612, 1.531)
+    inner = ring(0.098, 0.094, 1.602, 1.523)
+    root = ring(0.056, 0.058, 1.512, 1.49)
+    band(yoke, foot, 0)
+    band(foot, top, 0)
+    band(top, edge, 1)
+    band(edge, inner, 0)
+    band(inner, root, 0)
+
+    # the tee's ribbed neckline runs all the way round and covers the cut edge at the throat
+    def loop(radius: float, z: float) -> int:
+        start = len(verts)
+        for i in range(steps + 1):
+            t = math.pi * 2 * i / steps
+            verts.append((math.sin(t) * radius, axis_y + math.cos(t) * radius * 1.02, z))
+        return start
+
+    neck_top, neck_rib, neck_out = loop(0.056, 1.514), loop(0.068, 1.512), loop(0.092, 1.462)
+    band(neck_top, neck_rib, 2)
+    band(neck_rib, neck_out, 2)
+    me = bpy.data.meshes.new("collar")
+    me.from_pydata(verts, [], faces)
+    me.materials.append(flat_material("collar_leather", (0.012, 0.013, 0.016), 0.55))
+    me.materials.append(flat_material("collar_glow", (0.01, 0.1, 0.2), 0.4, (0.1, 0.62, 1.0)))
+    me.materials.append(flat_material("collar_tee", (0.035, 0.037, 0.044), 0.85))
+    for poly, m in zip(me.polygons, mats):
+        poly.material_index = m
+        poly.use_smooth = True
+    obj = bpy.data.objects.new("collar", me)
+    bpy.context.scene.collection.objects.link(obj)
+    obj.vertex_groups.new(name="chest").add(list(range(len(verts))), 1.0, "REPLACE")
+    return obj
+
+
+def material_image(obj, word: str, size: int):
+    for node in obj.data.materials[0].node_tree.nodes:
+        if node.type == "TEX_IMAGE" and word in node.image.name and node.image.size[0] == size:
+            return node.image
+    return None
+
+
+def save_mask(name: str, mask: np.ndarray, size: int = 1024) -> None:
+    """A greyscale texture the game loads next to the model (assets/models/chars/)."""
+    full = mask.shape[0]
+    small = mask.reshape(size, full // size, size, full // size).mean(axis=(1, 3))
+    out = np.ones((size, size, 4), dtype=np.float32)
+    out[:, :, :3] = small[:, :, None]
+    img = bpy.data.images.new(name, size, size, alpha=True)
+    img.pixels.foreach_set(out.ravel())
+    img.filepath_raw = os.path.join(GAME, "assets", "models", "chars", name + ".png")
+    img.file_format = "PNG"
+    os.makedirs(os.path.dirname(img.filepath_raw), exist_ok=True)
+    img.save()
+    bpy.data.images.remove(img)
+
+
+def surface_detail(obj, kind: str, j: dict, H: float, base) -> np.ndarray:
+    """Weave, grain and seams that the generated textures lack, baked into the normal, roughness and
+    albedo maps by region. Returns extra emission (chrome-arm LEDs)."""
+    size = base.size[0]
+    normal_img = material_image(obj, "normal", size)
+    rough_img = material_image(obj, "rough", size)
+    me = obj.data
+    me.calc_loop_triangles()
+    pos, _nrm, hit = texel_surface(me, np.arange(len(me.loop_triangles)), size)
+    yy, xx = np.where(hit)
+    p = pos[yy, xx]
+    px = pixels(base).copy()
+    col = px[yy, xx, :3].copy()
+    mx, mn = col.max(axis=1), col.min(axis=1)
+    sat = (mx - mn) / np.maximum(mx, 1e-5)
+    z = p[:, 2] / H
+
+    skin = (col[:, 0] > col[:, 2] * 1.12) & (col[:, 0] >= col[:, 1]) & (sat > 0.18) & (sat < 0.72) & (mx > 0.22) & (z > 0.42)
+    shoes = z < 0.085
+    height = np.zeros(len(p), dtype=np.float32)
+    rough = np.full(len(p), np.nan, dtype=np.float32)
+    metal = np.full(len(p), np.nan, dtype=np.float32)
+    extra_glow = np.zeros((size, size))
+
+    fine = noise3(p, 900.0)
+    pore = noise3(p, 420.0)
+    grain = noise3(p, 210.0)
+    broad = noise3(p, 30.0)
+    # a diagonal twill / grid in model space stays put however the UVs are cut
+    a = p[:, 0] + p[:, 1] * 0.7
+    b = p[:, 2] + p[:, 1] * 0.7
+
+    def put(mask, h, r):
+        height[mask] = h[mask]
+        rough[mask] = r[mask]
+
+    chrome = np.zeros(len(p), dtype=bool)
+    if kind == "hero":
+        E, W = j["elbow_l"], j["wrist_l"]
+        axis = (W - E) / np.linalg.norm(W - E)
+        near = (segment_distance(p, E, W + axis * 0.2) < 0.075 * H) & (p[:, 0] < -0.14 * H)
+        chrome = near & (sat < 0.3) & (mx > 0.16) & ~skin
+    torso = (z > 0.52) & (z < 0.87)
+    shirt = (np.abs(p[:, 0]) < 0.075 * H) & (p[:, 1] > 0.02) & torso
+    jacket = torso & ~skin & ~shirt & ~chrome
+    legs = (z >= 0.085) & (z <= 0.52) & ~skin & ~chrome
+
+    # leather: pebbled grain, glossy on the high spots
+    put(jacket, np.abs(grain - 0.5) * 0.7 + pore * 0.2, 0.42 + (broad - 0.5) * 0.34 + (grain - 0.5) * 0.14)
+    # ripstop: a fine square grid on matte cloth
+    grid = np.maximum(np.abs(np.sin(a * np.pi / 0.0065)), np.abs(np.sin(b * np.pi / 0.0065))) ** 10
+    put(legs, grid * 0.9 + fine * 0.35, 0.86 + (broad - 0.5) * 0.12 - grid * 0.08)
+    # knit: ribbed rows
+    knit = np.abs(np.sin(a * np.pi / 0.0042)) * 0.7 + np.abs(np.sin(b * np.pi / 0.0026)) * 0.5
+    put(shirt & ~skin, knit, 0.82 + (broad - 0.5) * 0.1)
+    # shoes: rubber low down, suede above
+    put(shoes, fine * 0.8 + grain * 0.4, np.where(z < 0.03, 0.55, 0.85) + (fine - 0.5) * 0.15)
+    # skin: pores, with a sheen on forehead and nose
+    sheen = smoothstep(0.93, 0.96, z) * (p[:, 1] > 0.03)
+    put(skin, np.maximum(0.0, 0.55 - pore) * 0.9 + fine * 0.2, 0.55 - 0.17 * sheen + (broad - 0.5) * 0.14)
+
+    if chrome.any():
+        along = (p - E) @ axis
+        radial = p - E - np.outer(along, axis)
+        angle = np.arctan2(radial[:, 1], radial[:, 0])
+        ring = np.abs(np.mod(along + 0.011, 0.047) - 0.0235) < 0.0016
+        seam = np.abs(np.mod(angle + 0.6, np.pi * 2 / 3) - np.pi / 3) * np.linalg.norm(radial, axis=1) < 0.0016
+        groove = chrome & (ring | seam)
+        lum = col.mean(axis=1)
+        col[chrome] = np.clip(0.42 + lum[chrome, None] * 0.75, 0, 0.92) * np.array((0.96, 0.98, 1.0))
+        col[groove] *= 0.22
+        put(chrome, fine * 0.15 - groove * 2.0, 0.2 + (broad - 0.5) * 0.16 + groove * 0.4)
+        metal[chrome] = 1.0
+        # little blue status lights down the outer side of the forearm
+        outer = np.abs(np.arctan2(np.sin(angle - np.pi), np.cos(angle - np.pi))) < 0.2
+        led = chrome & outer & (np.abs(np.mod(along, 0.047) - 0.0235) < 0.0045) & (along > 0.02) & (along < np.linalg.norm(W - E) - 0.02)
+        col[led] = (0.2, 0.7, 1.0)
+        extra_glow[yy[led], xx[led]] = 1.0
+    if kind == "boss":
+        hue_deg = 60.0 * (col[:, 1] - col[:, 2]) / np.maximum(col[:, 0] - col[:, 2], 1e-5)
+        gold = (col[:, 0] >= col[:, 1]) & (col[:, 1] > col[:, 2]) & (hue_deg > 31) & (hue_deg < 56) & (sat > 0.45) & (mx > 0.3)
+        col[gold] = np.clip(col[gold] * np.array((1.45, 1.4, 1.05)) + np.array((0.08, 0.05, 0.0)), 0, 1)
+        put(gold, fine * 0.2, 0.24 + (broad - 0.5) * 0.12)
+        metal[gold] = 1.0
+
+    px[yy, xx, :3] = col
+    base.pixels.foreach_set(px.astype(np.float32).ravel())
+    base.pack()
+
+    hmap = np.zeros((size, size), dtype=np.float32)
+    hmap[yy, xx] = height
+    if normal_img:
+        data = pixels(normal_img)
+        du = (np.roll(hmap, -1, axis=1) - np.roll(hmap, 1, axis=1)) * 0.5
+        dv = (np.roll(hmap, -1, axis=0) - np.roll(hmap, 1, axis=0)) * 0.5
+        # no slopes across UV island borders
+        flat = pos.astype(np.float32)
+        same = hit.copy()
+        for axis_i in (0, 1):
+            for step_i in (-1, 1):
+                gap = np.abs(np.roll(flat, step_i, axis=axis_i) - flat).max(axis=2)
+                same &= np.roll(hit, step_i, axis=axis_i) & (gap < 0.006)
+        n = data[:, :, :3] * 2.0 - 1.0
+        n[:, :, 0] -= np.where(same, du, 0.0) * 1.1
+        n[:, :, 1] -= np.where(same, dv, 0.0) * 1.1
+        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-4)
+        data[:, :, :3] = n * 0.5 + 0.5
+        normal_img.pixels.foreach_set(data.ravel())
+        normal_img.pack()
+    if rough_img:
+        data = pixels(rough_img)
+        for channel, values, mix in ((1, rough, 0.75), (2, metal, 1.0)):
+            m = ~np.isnan(values)
+            old = data[yy[m], xx[m], channel]
+            data[yy[m], xx[m], channel] = np.clip(old * (1 - mix) + values[m] * mix, 0, 1)
+        cloth = (jacket | legs | shirt | shoes) & np.isnan(metal)
+        data[yy[cloth], xx[cloth], 2] *= 0.3
+        rough_img.pixels.foreach_set(data.ravel())
+        rough_img.pack()
+    sss = np.zeros((size, size), dtype=np.float32)
+    sss[yy[skin], xx[skin]] = 1.0
+    save_mask(kind + "_skin", sss)
+    print("  detail: skin %d, chrome %d texels" % (skin.sum(), chrome.sum()))
+    return extra_glow
+
+
 def textures(obj, kind: str, size: int, hue, H: float, src: str, j: dict) -> None:
     mat = obj.data.materials[0]
     nt = mat.node_tree
@@ -787,6 +1238,8 @@ def textures(obj, kind: str, size: int, hue, H: float, src: str, j: dict) -> Non
     if kind == "hero":
         retouch_hero(obj, base, os.path.join(src, "hero.png"))
     if hue is None:
+        if kind == "boss":
+            surface_detail(obj, kind, j, H, base)
         return
     px = pixels(base).copy()
     rgb = px[:, :, :3]
@@ -814,11 +1267,13 @@ def textures(obj, kind: str, size: int, hue, H: float, src: str, j: dict) -> Non
         back_glow, covered, piping, badge_art = dress_back(obj, kind, j, H, base)
         covered_art = (piping, badge_art)
         out[:, :, :3] = np.where(covered[:, :, None], back_glow, out[:, :, :3])
+    if kind == "hero":
+        out[:, :, :3] = np.maximum(out[:, :, :3], surface_detail(obj, kind, j, H, base)[:, :, None])
     emit = bpy.data.images.new(kind + "_emit", base.size[0], base.size[1], alpha=True)
     emit.pixels.foreach_set(out.astype(np.float32).ravel())
     emit.file_format = "PNG"
     emit.pack()
-    if kind == "hero":
+    if kind in ("hero", "thug"):
         # a grey mask: the glow colour is chosen at run time (Humanoid.set_glow), so the lit
         # piping underneath goes neutral; the printed logos keep their own colour
         out[:, :, :3] = out[:, :, :3].max(axis=2)[:, :, None]
@@ -838,14 +1293,15 @@ def textures(obj, kind: str, size: int, hue, H: float, src: str, j: dict) -> Non
     print("  emissive texels: %.2f%%" % (mask.mean() * 100))
 
 
-def write_import(dst: str) -> None:
+def write_import(dst: str, close_up: bool) -> None:
     """Keep textures inside the imported scene instead of spraying PNGs next to the GLB."""
     path = dst + ".import"
     if os.path.exists(path):
         return
     with open(path, "w") as f:
         f.write('[remap]\n\nimporter="scene"\nimporter_version=1\ntype="PackedScene"\n\n[deps]\n\n[params]\n\n'
-                'gltf/embedded_image_handling=2\nanimation/import=false\n')
+                'gltf/embedded_image_handling=2\nanimation/import=false\n'
+                + ("meshes/generate_lods=false\n" if close_up else ""))
 
 
 def overlay(obj, j: dict, H: float, out: str, kind: str) -> None:
@@ -896,6 +1352,8 @@ def rig(kind: str, src: str, overlay_dir: str) -> None:
     obj = import_mesh(path, H)
     j = detect_joints(coords(obj.data), H)
     apply_overrides(kind, j, H)
+    transplant = kind == "hero" and os.path.exists(os.path.join(src, HEAD_FILE))
+    nose = cut_head(obj, j) if transplant else None
     decimate(obj, budget, j["neck"][2])
     if overlay_dir:
         overlay(obj, j, H, overlay_dir, kind)
@@ -903,15 +1361,29 @@ def rig(kind: str, src: str, overlay_dir: str) -> None:
             if o.type == "CAMERA":
                 bpy.data.objects.remove(o)
     textures(obj, kind, tex, hue, H, src, j)
+    if transplant:
+        head = build_head(obj, j, src, nose)
+        bpy.ops.object.select_all(action="DESELECT")
+        head.select_set(True)
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.join()
     ao = build_armature(j)
     names, W = proxy_weights(obj, ao)
     W = clean_weights(obj, names, W, j, H)
     bind(obj, ao, names, W)
+    if transplant:
+        collar = popped_collar(j)
+        bpy.ops.object.select_all(action="DESELECT")
+        collar.select_set(True)
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.join()
     dst = os.path.join(GAME, "assets", "models", kind + ".glb")
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_yup=True, export_animations=False,
                               export_skins=True, export_image_format="AUTO", export_normals=True)
-    write_import(dst)
+    write_import(dst, kind in ("hero", "boss"))  # auto LODs smear the printed art
     print("  wrote %s (%.1f MB, %d tris)" % (dst, os.path.getsize(dst) / 1e6, tri_count(obj.data)))
 
 

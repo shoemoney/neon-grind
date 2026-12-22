@@ -11,6 +11,7 @@ enum { GROUND, AIR, GRIND, MANUAL, WALLRIDE, SKITCH, BAIL } ## mirrors Skater.St
 const BLUE := Color("#19B5FF")
 const GOLD := Color("#FFC93C")
 const MAGENTA := Color("#FF2E88")
+const INTRO_TIME := 2.5
 const LOGO_TOTAL := 30
 const SPAWN_CLEAR := 8.0 ## no pickup floats closer than this to the spawn mark
 const TAG_HOLD := 0.8
@@ -27,12 +28,18 @@ var score_district: String = "" ## non-empty during a score attack
 var score := 0
 var time_left := -1.0
 var turf := TurfWar.new()
+var pieces := SetPieces.new(self)
+var flyovers := true
 var legends := LegendLines.new()
 var phones: Array[Node3D] = []
 var _pending_first := false ## first mission waiting for the FIRST TIME card to close
 var _pin := Vector3.INF ## waypoint set from the map
 var _pinning := false ## true while we emit waypoint_changed ourselves
 
+var _intro_left := 0.0
+var _intro_look := Vector3.ZERO
+var _skip_was := true
+var _froze_input := false
 var _job_mult := 1
 var _phone_hold := 0.0
 var _phone_near := -1
@@ -138,6 +145,8 @@ func start(id: String) -> void:
 	for d in _defs:
 		if d["id"] == id:
 			start_def(d, 0)
+			if flyovers and not d.get("safe", false):
+				_begin_flyover()
 			return
 	push_warning("Missions: unknown id " + id)
 
@@ -156,6 +165,7 @@ func start_def(def: Dictionary, from_step: int = 0) -> void:
 
 func abort() -> void:
 	_pending_first = false
+	_end_flyover()
 	_clear_step()
 	_clear_mission()
 	_failed_id = ""
@@ -180,7 +190,11 @@ func retry() -> void:
 		G.heal(G.max_hp)
 	var p := G.player
 	if p and p.has_method("teleport"):
-		p.call("teleport", origin, Vector3.FORWARD)
+		var facing := Vector3.FORWARD
+		for g: Dictionary in _def.get("steps", [{}])[mini(from, (_def.get("steps", [{}]) as Array).size() - 1)].get("goals", []):
+			if g.has("pos"):
+				facing = ((g["pos"] as Vector3) - origin) * Vector3(1, 0, 1)
+		p.call("teleport", origin, facing.normalized())
 		_prev_pos = origin
 	start_def(def, from)
 
@@ -197,9 +211,9 @@ func score_attack(district: String) -> void:
 
 static func shop_items() -> Array[Dictionary]:
 	var rows := [
-		["pop", "Pop Deck", "Higher ollies.", 800], ["speed", "Hot Bearings", "Faster top speed.", 800],
-		["balance", "Gyro Trucks", "Easier grinds and manuals.", 600], ["armor", "Ballistic Techwear", "Take less damage.", 1000],
-		["blaster", "Coin Blaster", "Harder hitting coins.", 900], ["overclock", "Overclock Core", "Longer Overclock.", 1200],
+		["pop", "Pop Deck", "Higher ollies.", 1000], ["speed", "Hot Bearings", "Faster top speed.", 1000],
+		["balance", "Gyro Trucks", "Easier grinds and manuals.", 800], ["armor", "Ballistic Techwear", "Take less damage.", 1300],
+		["blaster", "Coin Blaster", "Harder hitting coins.", 1100], ["overclock", "Overclock Core", "Longer Overclock.", 1500],
 	]
 	var out: Array[Dictionary] = []
 	for r: Array in rows:
@@ -236,6 +250,10 @@ func say(id: String) -> void:
 	_voice_until = _clock + dur
 	G.subtitle.emit(l["speaker"], l["text"], dur)
 
+## Say it once whoever is talking has finished.
+func queue_line(id: String) -> void:
+	_queued.append(id)
+
 ## Optional chatter: skipped while someone is talking or on cooldown.
 func bark(ids: Array[String], key: String, cooldown: float) -> void:
 	if _clock < _voice_until or _clock < float(_bark_ready.get(key, 0.0)):
@@ -271,6 +289,8 @@ func targets() -> PackedVector3Array:
 						out.append(n.position)
 			"goto", "boss":
 				out.append(goal_pos(g))
+			"hop", "chase", "power", "stealth", "defend", "line":
+				pieces.targets(g, out)
 			"bet", "heat":
 				out.append(g["pos"])
 			"takedown":
@@ -344,9 +364,60 @@ func _on_waypoint(on: bool, at: Vector3) -> void:
 ## The menus hold the FIRST TIME card back for a moment after a new game.
 func _first_card_due() -> bool:
 	var menus := get_tree().get_first_node_in_group("menus")
+	if menus != null and menus.has_method("first_card_due"):
+		return menus.call("first_card_due")
 	if menus == null or not "_first_wait" in menus:
 		return false
 	return float(menus.get("_first_wait")) >= 0.0 or menus.get("page") == "first"
+
+# ---------------------------------------------------------------- mission flyover
+
+func _rig() -> Node:
+	var rig := get_parent().get_node_or_null(^"CameraRig") if get_parent() else null
+	return rig if rig and rig.has_method("cinematic") and rig.has_method("chase") else null
+
+## 2.5 s glide over the first objective; the mission clock waits and ollie / interact skips.
+func _begin_flyover() -> void:
+	if _rig() == null or G.player == null:
+		return
+	var found := targets()
+	_intro_look = found[0] if not found.is_empty() else mark(_def.get("mark", "spawn"))
+	_intro_left = INTRO_TIME
+	_skip_was = true
+	if G.player.has_method("set_input_enabled"):
+		G.player.call("set_input_enabled", false)
+		_froze_input = true
+
+func intro_running() -> bool:
+	return _intro_left > 0.0
+
+func _tick_flyover(p: Node3D, delta: float) -> void:
+	_intro_left -= minf(delta, 0.1) # a loading hitch must not swallow the shot
+	var held := Input.is_action_pressed("ollie") or Input.is_action_pressed("interact")
+	if _pget(p, &"use_virtual_input", false):
+		var vi: Dictionary = p.get("virtual_input")
+		held = float(vi.get("ollie", 0.0)) > 0.5 or float(vi.get("interact", 0.0)) > 0.5
+	# a button still held from starting the mission does not skip
+	if _intro_left <= 0.0 or (held and not _skip_was):
+		_end_flyover()
+		return
+	_skip_was = held
+	var t := 1.0 - _intro_left / INTRO_TIME
+	var away := (p.position - _intro_look) * Vector3(1, 0, 1)
+	away = away.normalized() if away.length() > 1.0 else Vector3.BACK
+	var from := _intro_look + away * lerpf(24.0, 11.0, t) + Vector3.UP * lerpf(16.0, 7.0, t)
+	_rig().call("cinematic", from, _intro_look + Vector3.UP, _intro_left)
+
+func _end_flyover() -> void:
+	if _intro_left <= 0.0 and not _froze_input:
+		return
+	_intro_left = 0.0
+	var rig := _rig()
+	if rig:
+		rig.call("chase")
+	if _froze_input and G.player:
+		G.player.call("set_input_enabled", true)
+	_froze_input = false
 
 # ---------------------------------------------------------------- street jobs
 
@@ -373,7 +444,7 @@ func _tick_phones(p: Node3D, pos: Vector3, delta: float) -> void:
 	var near := -1
 	for i in phones.size():
 		(phones[i].get_node(^"dash") as Node3D).rotate_y(delta * 0.5)
-		if _near(pos, phones[i].position, 2.2):
+		if near(pos, phones[i].position, 2.2):
 			near = i
 	if near != _phone_near:
 		_phone_near = near
@@ -445,7 +516,13 @@ func _begin_step(i: int) -> void:
 	if _step.has("spawn"):
 		var s: Dictionary = _step["spawn"]
 		spawn_group(s["kind"], s.get("pos", mark(s.get("at", ""))), int(s["count"]), "mission")
-	if _step.has("say"):
+	if _step.has("blackout"):
+		pieces.blackout(_step["blackout"])
+	if i == 0 and _def.has("stakes"):
+		say(_def["stakes"])
+		if _step.has("say"):
+			_queued.append(_step["say"])
+	elif _step.has("say"):
 		say(_step["say"])
 	if _step.has("then"):
 		_queued.append(_step["then"])
@@ -500,12 +577,12 @@ func _setup_goal(g: Dictionary) -> void:
 				_step_nodes.append(c)
 			g["nodes"] = nodes
 		"skitch":
-			_limo = MissionTargets.Limo.new(_limo_lane())
+			_limo = MissionTargets.Limo.new(limo_lane())
 			_limo.dist = _limo.lane.closest(G.player.position if G.player else mark("shop"))["dist"] + 15.0
 			add_child(_limo)
 		"takedown":
 			var actors: Array = []
-			for at: Vector3 in g["spots"]:
+			for at: Vector3 in g.get("spots", [mark(g.get("at", "yard"))]):
 				actors.append(_spawn("thug", at, {"tag": "mission", "hp": g["hp"], "guard": true, "radius": 6.0, "gunner": false}))
 			g["actors"] = actors
 			g["need"] = float(actors.size())
@@ -515,8 +592,19 @@ func _setup_goal(g: Dictionary) -> void:
 			var at := mark(g["at"])
 			_boss = _spawn("boss", at, {"tag": "mission", "hp": g["hp"], "center": at}) as Node
 			_taunt_t = 8.0
+		_:
+			pieces.setup(g)
+
+func add_step_node(n: Node) -> void:
+	_step_nodes.append(n)
+	if n.get_parent() == null:
+		add_child(n)
+
+func step_nodes() -> Array[Node]:
+	return _step_nodes
 
 func _clear_step() -> void:
+	pieces.restore()
 	for n in _step_nodes:
 		if is_instance_valid(n):
 			n.queue_free()
@@ -524,7 +612,7 @@ func _clear_step() -> void:
 	_goals.clear()
 	for t in _tags:
 		t["mission"] = false
-	_queued.clear()
+	_queued.assign(_queued.filter(func(id: String) -> bool: return id.begins_with("voss_")))
 
 func _clear_mission() -> void:
 	if active == "":
@@ -630,7 +718,9 @@ func tick(delta: float) -> void:
 	_tick_tags(p, pos, delta)
 	_tick_logos(pos, delta)
 	_tick_ambient(pos, speed, delta)
-	if active != "":
+	if _intro_left > 0.0:
+		_tick_flyover(p, delta)
+	elif active != "":
 		_tick_mission(p, pos, state, speed, delta)
 	elif score_district != "":
 		_tick_score(delta)
@@ -659,30 +749,30 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 		match String(g["type"]):
 			"push":
 				if state == GROUND and speed >= 4.0:
-					_advance(g, 1.0)
+					advance(g, 1.0)
 			"ollie":
 				if state == AIR:
-					_advance(g, 1.0)
+					advance(g, 1.0)
 			"flip":
 				if state == AIR and String(_pget(p, &"flip_kind", "")) != "":
-					_advance(g, 1.0)
+					advance(g, 1.0)
 			"manual":
 				if state == MANUAL:
-					_advance(g, delta)
+					advance(g, delta)
 			"grind":
 				if state == GRIND:
-					_advance(g, moved)
+					advance(g, moved)
 			"skitch":
 				if state == SKITCH and _pget(p, &"skitch_target", null) == _limo:
-					_advance(g, moved)
+					advance(g, moved)
 			"survive":
-				_advance(g, delta)
+				advance(g, delta)
 			"escape":
 				if G.heat < 1.0:
-					_advance(g, 1.0)
+					advance(g, 1.0)
 			"goto":
-				if _near(pos, goal_pos(g), g["radius"]) and state != BAIL:
-					_advance(g, 1.0)
+				if near(pos, goal_pos(g), g["radius"]) and state != BAIL:
+					advance(g, 1.0)
 			"race":
 				var gates: PackedVector3Array = g["points"]
 				var gate := gates[int(g["have"])]
@@ -690,7 +780,7 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 				if Vector2(q.x - gate.x, q.z - gate.z).length() < 4.0 and absf(q.y - gate.y) < 6.0:
 					play_sfx("combo_tick")
 					VFX.burst(gate + Vector3.UP * 2.0, "coin")
-					_advance(g, 1.0)
+					advance(g, 1.0)
 					_place_gates(g)
 			"collect":
 				for n: Node3D in g["nodes"]:
@@ -699,7 +789,7 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 						n.visible = false
 						play_sfx("money")
 						VFX.burst(n.position, "cash")
-						_advance(g, 1.0)
+						advance(g, 1.0)
 			"defeat":
 				_reinforce_t += delta
 				if _reinforce_t > 15.0:
@@ -709,13 +799,17 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 				_tick_boss(delta)
 			"heat":
 				if int(G.heat) >= int(g["level"]):
-					_advance(g, 1.0)
+					advance(g, 1.0)
 			"takedown":
 				var down := 0
 				for a: Variant in g["actors"]:
 					down += 0 if alive(a) else 1
 				g["have"] = float(down)
 				g["done"] = down >= int(g["need"])
+			"hop", "chase", "power", "stealth", "defend", "line":
+				pieces.tick(g, p, pos, state, moved, delta)
+				if active == "":
+					return
 	_hud_t -= delta
 	if _hud_t <= 0.0:
 		_hud_t = 0.1
@@ -726,7 +820,7 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 	if not _goals.is_empty():
 		_complete_step()
 
-func _advance(g: Dictionary, amount: float) -> void:
+func advance(g: Dictionary, amount: float) -> void:
 	if g["done"]:
 		return
 	g["have"] = minf(float(g["need"]), float(g["have"]) + amount)
@@ -782,7 +876,7 @@ func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
 		ring.visible = m["unlocked"]
 		if next == "" and m["unlocked"] and not m["done"]:
 			next = id
-	if _pin != Vector3.INF and _near(pos, _pin, 4.0):
+	if _pin != Vector3.INF and near(pos, _pin, 4.0):
 		_pin = Vector3.INF
 		_set_waypoint(Vector3.INF)
 	_set_waypoint(_pin if _pin != Vector3.INF else ((_rings[next] as Node3D).position if next != "" else Vector3.INF))
@@ -792,8 +886,8 @@ func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
 		(ring.get_node(^"logo") as Node3D).rotate_y(delta * 1.5)
 		(ring.get_node(^"dash") as Node3D).rotate_y(delta * 0.6)
 		# never a floating logo on top of the hero
-		(ring.get_node(^"logo") as Node3D).visible = not _near(pos, ring.position, 4.0)
-		if ring.visible and _near(pos, ring.position, 2.5):
+		(ring.get_node(^"logo") as Node3D).visible = not near(pos, ring.position, 4.0)
+		if ring.visible and near(pos, ring.position, 2.5):
 			# several missions can share a mark: the next story mission wins
 			if inside == "" or key == next:
 				inside = key
@@ -860,7 +954,7 @@ func _tick_tags(p: Node3D, pos: Vector3, delta: float) -> void:
 	if _held(p):
 		for i in _tags.size():
 			var t := _tags[i]
-			if not t["done"] and _near(pos, _tag_front(t), 2.8):
+			if not t["done"] and near(pos, _tag_front(t), 2.8):
 				near = i
 				break
 	if near < 0:
@@ -890,7 +984,7 @@ func _paint(i: int) -> void:
 	bark(["tag_1", "tag_2"], "tag", 6.0)
 	for g in _goals:
 		if g["type"] == "tag" and t["mission"]:
-			_advance(g, 1.0)
+			advance(g, 1.0)
 			if int(g["have"]) == 1:
 				spawn_group("thug", _tag_front(t), 3, "mission")
 				bark(["thug_1", "m2_thug"], "thug", 10.0)
@@ -982,14 +1076,14 @@ func _hook_player(p: Node3D) -> void:
 func _event_goal(type: String) -> void:
 	for g in _goals:
 		if g["type"] == type:
-			_advance(g, 1.0)
+			advance(g, 1.0)
 
 func _on_trick(trick_name: String, _points: int) -> void:
 	if trick_name.to_lower().contains("flip"):
 		_event_goal("flip")
 	for g in _goals:
-		if g["type"] == "bet" and G.player and _near(G.player.position, g["pos"], g["radius"]) and trick_name.to_lower().contains(String(g["trick"]).to_lower()):
-			_advance(g, 1.0)
+		if g["type"] == "bet" and G.player and near(G.player.position, g["pos"], g["radius"]) and trick_name.to_lower().contains(String(g["trick"]).to_lower()):
+			advance(g, 1.0)
 		if g["type"] == "tricks" and not g["done"]:
 			var want: Array = g["list"]
 			var have: Array = g.get("seen", [])
@@ -1004,7 +1098,7 @@ func _on_trick(trick_name: String, _points: int) -> void:
 func _on_banked(total: int, _line: String) -> void:
 	for g in _goals:
 		if g["type"] == "bank" and total >= int(g["score"]):
-			_advance(g, g["need"])
+			advance(g, g["need"])
 	var district := _district()
 	if score_district != "" and district == score_district:
 		score += total
@@ -1033,7 +1127,7 @@ func _on_enemy_downed(kind: String, position_: Vector3) -> void:
 		_reinforce_t = 0.0
 		for g in _goals:
 			if g["type"] == "defeat":
-				_advance(g, 1.0)
+				advance(g, 1.0)
 		var district := _district(position_)
 		if district != "":
 			turf.add(district, 0.03)
@@ -1060,7 +1154,7 @@ func _on_heat(level: int) -> void:
 func _on_crate(_crate: MissionTargets.Crate) -> void:
 	for g in _goals:
 		if g["type"] == "destroy":
-			_advance(g, 1.0)
+			advance(g, 1.0)
 	play_sfx("glass")
 	G.add_money(75)
 
@@ -1216,7 +1310,7 @@ func _long_rail_point() -> Vector3:
 		return best.sample(best.length * 0.5) if best else mark("plaza")
 	return mark("loop_a")
 
-func _limo_lane() -> Rail:
+func limo_lane() -> Rail:
 	if G.city:
 		var lanes: Variant = G.city.get("lanes")
 		if lanes != null and not (lanes as Array).is_empty():
@@ -1264,13 +1358,15 @@ func _spawn(kind: String, pos: Vector3, opts: Dictionary) -> Variant:
 	var c := find_crowd()
 	return c.call("spawn", kind, pos, opts) if c else null
 
-func spawn_group(kind: String, centre: Vector3, count: int, tag: String) -> Array:
+func spawn_group(kind: String, centre: Vector3, count: int, tag: String, opts: Dictionary = {}) -> Array:
 	var out: Array = []
 	for i in count:
 		var a := TAU * i / count + 0.4
 		var p := centre + Vector3(cos(a), 0, sin(a)) * 8.0
 		p.y = ground_at(p)
-		out.append(_spawn(kind, p, {"tag": tag}))
+		var o := opts.duplicate()
+		o["tag"] = tag
+		out.append(_spawn(kind, p, o))
 	return out
 
 static func alive(a: Variant) -> bool:
@@ -1300,7 +1396,7 @@ func _district(at: Vector3 = Vector3.INF) -> String:
 		return G.city.call("district_at", at)
 	return ""
 
-func _near(a: Vector3, b: Vector3, radius: float) -> bool:
+func near(a: Vector3, b: Vector3, radius: float) -> bool:
 	return Vector2(a.x - b.x, a.z - b.z).length_squared() < radius * radius and absf(a.y - b.y) < 4.0
 
 func _pget(p: Node, prop: StringName, fallback: Variant) -> Variant:

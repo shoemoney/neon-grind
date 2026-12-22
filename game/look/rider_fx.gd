@@ -15,6 +15,11 @@ var _slide: GPUParticles3D
 var _tail: Node3D
 var _ribbon: Node3D
 var _shadow: Decal
+var _rush: GPUParticles3D
+var _npc_wait := 0.0
+
+## Outline colour per NPC archetype.
+const RIMS: Dictionary = {"thug": Color("ff2e88"), "enforcer": Color("ffb020"), "drone": Color("ff5a20"), "boss": Color("ff1f3d")}
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -32,6 +37,58 @@ func _ready() -> void:
 	_shadow.lower_fade = 0.05
 	_shadow.visible = false
 	add_child(_shadow)
+	_rush = _streaks()
+
+## Thin lines rushing past the edges of the frame, in camera space.
+func _streaks() -> GPUParticles3D:
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	pm.emission_ring_axis = Vector3(0, 0, 1)
+	pm.emission_ring_radius = 6.5
+	pm.emission_ring_inner_radius = 3.0
+	pm.emission_ring_height = 6.0
+	pm.direction = Vector3(0, 0, 1)
+	pm.spread = 0.0
+	pm.initial_velocity_min = 30.0
+	pm.initial_velocity_max = 45.0
+	pm.gravity = Vector3.ZERO
+	pm.color = Color(0.65, 0.85, 1.0, 0.3)
+	var q := QuadMesh.new()
+	q.size = Vector2(0.014, 1.3)
+	var m := ShaderMaterial.new()
+	m.shader = load("res://look/shaders/streak.gdshader")
+	m.set_shader_parameter("near_fade", 3.0)
+	q.material = m
+	var p := GPUParticles3D.new()
+	p.process_material = pm
+	p.draw_pass_1 = q
+	p.amount = 46
+	p.lifetime = 0.3
+	p.local_coords = true
+	p.fixed_fps = 0
+	p.emitting = false
+	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-10, -10, -20), Vector3(20, 20, 30))
+	add_child(p)
+	return p
+
+func _outline_npcs(delta: float) -> void:
+	_npc_wait -= delta
+	if _npc_wait > 0.0:
+		return
+	_npc_wait = 0.8
+	var scene := get_tree().current_scene
+	var crowd: Variant = scene.get("crowd") if scene else null
+	if not (crowd is Node and is_instance_valid(crowd)):
+		return
+	for actor: Variant in crowd.get("actors"):
+		if is_instance_valid(actor) and actor is Node and RIMS.has(actor.get("kind")) and not actor.has_meta("look_rim"):
+			actor.set_meta("look_rim", true)
+			var mat := Look.rim_material(RIMS[actor.get("kind")])
+			for mesh: Node in (actor as Node).find_children("*", "MeshInstance3D", true, false):
+				if (mesh as MeshInstance3D).material_overlay == null:
+					(mesh as MeshInstance3D).material_overlay = mat
 
 static func _blob() -> GradientTexture2D:
 	var g := Gradient.new()
@@ -78,6 +135,12 @@ func _process(_delta: float) -> void:
 	_tail.global_position = at + back * 0.4 + Vector3(0.0, 0.08, 0.0)
 	_ribbon.set("active", _player.get("boosting") == true or _player.get("overclock") == true)
 	_drop_shadow(at, state)
+	_outline_npcs(_delta)
+	var flow: Variant = _player.get("flow")
+	var cam := get_viewport().get_camera_3d()
+	_rush.emitting = cam != null and speed > 6.0 and ((flow != null and int(flow) >= 3) or _player.get("boosting") == true)
+	if cam:
+		_rush.global_transform = cam.global_transform.translated_local(Vector3(0.0, 0.0, -11.0))
 
 func _drop_shadow(at: Vector3, state: int) -> void:
 	var query := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 0.4, 0.0), at + Vector3(0.0, -18.0, 0.0), 1)
@@ -94,4 +157,4 @@ func _drop_shadow(at: Vector3, state: int) -> void:
 
 func _on_landed(impact: Variant = 0.0) -> void:
 	if float(impact) > 2.0:
-		VFX.burst(_player.global_position + Vector3(0.0, 0.05, 0.0), "land")
+		VFX.burst(_player.global_position + Vector3(0.0, 0.05, 0.0), "shockwave" if float(impact) > 9.0 else "land")

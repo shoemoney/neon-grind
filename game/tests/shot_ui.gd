@@ -47,6 +47,7 @@ class FakeMissions extends Node:
 
 
 class FakeCombat extends Node:
+	var threats: Array[Dictionary] = []
 	var ammo := 8
 	var max_ammo := 12
 	var aim_target: Node3D
@@ -225,8 +226,12 @@ func _run() -> void:
 	await wait(0.35)
 	await shot("hud_special")
 	G.combo_lost.emit()
-	await wait(0.22)
+	await wait(0.18)
 	await shot("hud_shatter")
+	combat.threats = [{"pos": Vector3(30, 0, 0), "urgency": 1.0}, {"pos": Vector3(-25, 0, 12), "urgency": 0.2}, {"pos": Vector3(3, 0, 40), "urgency": 0.6}]
+	await wait(0.3)
+	await shot("hud_threats")
+	combat.threats = []
 	# subtitle with pad glyphs
 	hud.reset()
 	G.heat_changed.emit(0)

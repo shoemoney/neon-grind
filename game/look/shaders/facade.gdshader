@@ -203,7 +203,8 @@ void fragment() {
 	float far = smoothstep(85.0, 210.0, dist);
 	vec3 haze = city_spill(wpos * vec3(1.0, 0.0, 1.0));
 	haze = mix(haze, vec3(dot(haze, vec3(0.33))), 0.45);
-	emit *= 1.0 - mid * 0.25 - far * 0.35;
+	emit /= 1.0 + max(max(emit.r, max(emit.g, emit.b)) - 0.9, 0.0); // soft knee
+	emit *= 1.0 - mid * 0.35 - far * 0.45;
 	emit += haze * (mid * 0.012 + far * (0.055 + 0.05 * exp(-max(wpos.y, 0.0) * 0.04)));
 	col *= 1.0 - far * 0.6;
 	ALBEDO = col;

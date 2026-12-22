@@ -50,12 +50,12 @@ func _run() -> void:
 		await physics_frame
 	var only := OS.get_environment("LINE")
 	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
-			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials]:
+			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_contact]:
 		var name := line.get_method().trim_prefix("l_")
 		if only != "" and only != name:
 			continue
 		var before := fails
-		line.call()
+		await line.call()
 		print("%s %s" % ["ok  " if fails == before else "FAIL", name])
 		await process_frame
 	var seconds := float(OS.get_environment("HUNT")) if OS.has_environment("HUNT") else 300.0
@@ -564,6 +564,58 @@ func l_specials() -> void:
 	check(st() == GROUND, "invulnerable just after getting up")
 
 
+## The part of the board that rides must sit on the rail top, on every kind of rail in the city.
+func l_contact() -> void:
+	# hand-stepped ticks leave the interpolated transform stale; the rig must read the true one
+	s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	var visual: Node3D = load("res://player/rider_visual.gd").new()
+	root.add_child(visual)
+	visual.call("setup", s)
+	visual.set_process(false)
+	var board: Node3D = visual.get("board")
+	var best := {}
+	for r: RefCounted in city.get("rails"):
+		var kind: String = r.get("kind")
+		var pts: PackedVector3Array = r.get("points")
+		for i in pts.size() - 1:
+			var seg := pts[i + 1] - pts[i]
+			if seg.length() > 2.5 and absf(seg.y) < 0.2 * seg.length() and not best.has(kind):
+				best[kind] = [r, float((r.get("cum") as PackedFloat32Array)[i]) + seg.length() * 0.3, seg.normalized()]
+	for kind: String in best:
+		var rail: RefCounted = best[kind][0]
+		var along: Vector3 = best[kind][2]
+		for slide: bool in [false, true]:
+			var p: Vector3 = rail.call("sample", best[kind][1])
+			var dir := along.rotated(Vector3.UP, 1.2) if slide else along
+			place(p + Vector3.UP * 0.35 - dir * 0.2, dir, 0.0)
+			s.call("launch", dir * 8.0)
+			if not play(0.6, func() -> Dictionary: return {"grind": 1.0}, func() -> bool: return st() == GRIND):
+				check(false, "%s: no grind" % kind)
+				continue
+			s.set("_rail_speed", 5.0)
+			for i in 24:
+				tick({})
+				s.set("balance", 0.0)
+			if st() != GRIND:
+				check(false, "%s: left the rail early" % kind)
+				continue
+			# hold the skater still and let the rider's pose settle on the rail
+			for i in 90:
+				visual.call("step", DT * 3.0)
+			# board-space height of what rides: the truck hangers, or the deck underside in a slide
+			var seat: float = 0.094 if slide else 0.027
+			var points: Array = [Vector3(0, seat, 0)] if slide else [Vector3(0, seat, -0.2), Vector3(0, seat, 0.2)]
+			var grinding: RefCounted = s.get("rail")
+			var worst := 0.0
+			for local: Vector3 in points:
+				var w: Vector3 = board.global_transform * local
+				worst = maxf(worst, absf(w.y - (grinding.call("closest", w).point as Vector3).y))
+			check(worst < 0.006, "%s %s: contact %.1f mm off the rail top (%s)" % [kind, s.get("grind_kind"), worst * 1000.0, str(pos().snappedf(0.01))])
+	check(best.size() >= 4, "kinds measured: %s" % str(best.keys()))
+	visual.free()
+	s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+
+
 # --- snag hunt ------------------------------------------------------------------
 
 ## Semi-random skating from every mark: steer to random marks, ollie, flip, grind.
@@ -620,7 +672,8 @@ func hunt(seconds: float) -> void:
 			tick(v)
 			total += DT
 			var now_spd := spd()
-			history.append(now_spd)
+			# falling speed is not forward motion: a drop onto flat ground is not a snag
+			history.append(Vector3(vel().x, maxf(vel().y, 0.0), vel().z).length())
 			if history.size() > 18:
 				history.remove_at(0)
 				if history[0] > 6.0 and now_spd < 1.5 and st() != BAIL and bails.size() == last_bails and s.get("_stall") == "":

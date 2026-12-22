@@ -80,6 +80,16 @@ static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profi
 			for d: float in [-0.11, 0.11]:
 				patch(k, "chrome", origin, yaw, profile, r * rh + d - 0.025, r * rh + d + 0.025, x - 0.025, x + 0.025, 0.011)
 			x += 0.61
+	# wheel marks and the odd sticker on the riding face
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(origin.x * 13.0 + origin.z * 7.0)
+	for i in int(width * 0.9):
+		var s0 := rng.randf_range(0.5, maxf(0.6, total - 0.9))
+		var lat := rng.randf_range(-hw + 0.2, hw - 0.3)
+		patch(k, "wax", origin, yaw, profile, s0, s0 + rng.randf_range(0.25, 0.9), lat, lat + 0.022, 0.0125)
+		if i % 4 == 0:
+			var tones: Array = ["paint_white", "paint_blue", "paint_magenta", "paint_amber"]
+			patch(k, tones[rng.randi() % 4], origin, yaw, profile, s0, s0 + 0.11, -lat, -lat + 0.16, 0.0135)
 	for c in range(1, cols):
 		patch(k, "metal_dark", origin, yaw, profile, 0.0, total, -hw + c * cw - 0.03, -hw + c * cw + 0.03, 0.009)
 

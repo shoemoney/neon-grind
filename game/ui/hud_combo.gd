@@ -4,8 +4,10 @@ extends Control
 const Kit := preload("res://ui/ui_kit.gd")
 const SEP := " + "
 const MAX_W := 1060.0
-const TRICK_SIZE := 30
+const TRICK_SIZE := 26
 const BANK_TIME := 1.15
+const SHATTER_TIME := 0.9
+const LOSS := Color("ff2438")
 const SPECIAL := Color("ffe9a8") ## gold-white, special tricks only
 const SPECIAL_NAMES: PackedStringArray = ["Diamond Drop", "Payday"]
 const REPEAT_DECAY := 0.75 ## mirrors Tricks.REPEAT_DECAY
@@ -17,6 +19,7 @@ var points := 0
 var mult := 1
 var mode := "idle" ## idle | live | bank | shatter
 var banked_total := 0
+var lost_text := ""
 var bank_target := Vector2.ZERO ## set by the HUD: the money counter, in this control's space
 signal bank_arrived
 
@@ -58,8 +61,7 @@ func lose() -> void:
 	_shards.clear()
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 7
-	var big := "%s × %d" % [Kit.num_str(points), mult]
-	_shatter_string(big, _big_size(), _base().y - 52.0, rng)
+	lost_text = "%s × %d" % [Kit.num_str(points), mult]
 	_shatter_string(SEP.join(tricks.slice(maxi(0, tricks.size() - 5))), TRICK_SIZE, _base().y, rng)
 	queue_redraw()
 
@@ -82,10 +84,12 @@ func tick(delta: float) -> void:
 	_mult_punch = maxf(0.0, _mult_punch - delta * 2.8)
 	if mode == "shatter":
 		for s in _shards:
+			if _t < 0.3:
+				break
 			s.v += Vector2(0, 600) * delta
 			s.p += s.v * delta
 			s.r += s.w * delta
-		if _t > 0.8:
+		if _t > SHATTER_TIME:
 			_reset()
 	elif mode == "bank" and _t > BANK_TIME:
 		bank_arrived.emit()
@@ -103,7 +107,7 @@ func _reset() -> void:
 
 
 func _base() -> Vector2:
-	return Vector2(size.x * 0.5, size.y - 40.0)
+	return Vector2(size.x * 0.5, size.y - 26.0)
 
 
 ## Each trick with its repeat factor, as Tricks pays it: {name, factor, special}.
@@ -130,7 +134,7 @@ func segments() -> Array[Dictionary]:
 
 
 func _big_size() -> int:
-	return int(clampf(48.0 + sqrt(float(points * mult)) * 0.16, 48.0, 72.0))
+	return int(clampf(42.0 + sqrt(float(points * mult)) * 0.13, 42.0, 60.0))
 
 
 func _tag(seg: Dictionary) -> String:
@@ -150,13 +154,35 @@ func _draw() -> void:
 	match mode:
 		"live": _draw_live(base)
 		"bank": _draw_bank(base)
-		"shatter":
-			var a := clampf(1.0 - (_t - 0.3) / 0.5, 0.0, 1.0)
-			for s in _shards:
-				draw_set_transform(s.p, s.r)
-				Kit.text(self, Vector2.ZERO, s.c, s.s, Color(Kit.WHITE.lerp(Kit.BLUE, minf(1.0, _t * 2.0)), a), Kit.NUM)
-			draw_set_transform(Vector2.ZERO)
-			Kit.text(self, base + Vector2(0, -92.0), "COMBO LOST", 34, Color(Kit.WHITE, a * clampf((_t - 0.12) / 0.08, 0.0, 1.0)), Kit.NUM, 1)
+		"shatter": _draw_lost(base)
+
+
+## The points that just went, split by a red-white crack on a dark slab so it reads on any backdrop.
+func _draw_lost(base: Vector2) -> void:
+	var fade := clampf((SHATTER_TIME - _t) / 0.2, 0.0, 1.0)
+	for s in _shards:
+		draw_set_transform(s.p, s.r)
+		Kit.text(self, Vector2.ZERO, s.c, s.s, Color(Kit.WHITE, fade * clampf((_t - 0.3) / 0.1, 0.0, 1.0)), Kit.NUM)
+	draw_set_transform(Vector2.ZERO)
+	var c := base + Vector2(0, -62)
+	var shake := Vector2(sin(_t * 95.0), cos(_t * 71.0)) * 9.0 * maxf(0.0, 1.0 - _t / 0.3)
+	var w := maxf(330.0, Kit.text_size(lost_text, 62, Kit.NUM).x + 90.0)
+	var plate := Rect2(c.x - w * 0.5 + shake.x, c.y - 52 + shake.y, w, 100)
+	draw_colored_polygon(Kit.panel_points(plate.grow(6), 24), Color(LOSS, fade))
+	draw_colored_polygon(Kit.panel_points(plate, 20), Color(0.07, 0.0, 0.02, 0.95 * fade))
+	var reach := clampf(_t / 0.1, 0.0, 1.0)
+	var crack := PackedVector2Array()
+	var steps := 9
+	for i in int(steps * reach) + 1:
+		var x := plate.position.x - 16 + (plate.size.x + 32) * i / steps
+		crack.append(Vector2(x, c.y - 12 + shake.y + (-14.0 if i % 2 == 0 else 12.0) + (i - steps * 0.5) * 2.0))
+	if crack.size() > 1:
+		draw_polyline(crack, Color(LOSS, fade), 10.0, true)
+		draw_polyline(crack, Color(1, 1, 1, fade), 3.5, true)
+	Kit.text(self, c + shake + Vector2(0, 8), lost_text, 62, Color(Kit.WHITE, fade), Kit.NUM, 1, 1.0)
+	Kit.text(self, c + shake + Vector2(0, 40), "COMBO LOST", 27, Color(LOSS.lightened(0.25), fade), Kit.NUM, 1, 1.0)
+	if _t < 0.12:
+		draw_colored_polygon(Kit.panel_points(plate.grow(14), 28), Color(1.0, 0.25, 0.3, 0.6 * (1.0 - _t / 0.12)))
 
 
 func _draw_live(base: Vector2) -> void:
@@ -172,7 +198,7 @@ func _draw_live(base: Vector2) -> void:
 		w += sep_w + _seg_width(segs[first])
 	var lead := "… + " if first > 0 else ""
 	w += Kit.text_size(lead, TRICK_SIZE, Kit.NUM).x
-	var strip := Rect2(base.x - w * 0.5 - 34, base.y - 34, w + 68, 46)
+	var strip := Rect2(base.x - w * 0.5 - 30, base.y - 29, w + 60, 40)
 	draw_colored_polygon(Kit.bar_points(strip), Kit.GLASS_SOFT)
 	draw_line(Vector2(strip.position.x, strip.end.y), Vector2(strip.end.x, strip.end.y), Color(Kit.BLUE, 0.9), 2.0)
 	var x := base.x - w * 0.5
@@ -204,7 +230,7 @@ func _draw_live(base: Vector2) -> void:
 	var tw := Kit.text_size(times, fs, Kit.NUM).x
 	var gap := fs * 0.28
 	var left := base.x - (pw + gap + tw) * 0.5
-	var cy := base.y - 56 - fs * 0.3
+	var cy := base.y - 46 - fs * 0.3
 	draw_set_transform(Vector2(left + pw * 0.5, cy), 0.0, Vector2.ONE * (1.0 + _punch * 0.14))
 	Kit.text(self, Vector2(-pw * 0.5, fs * 0.3), pts, fs, Kit.WHITE, Kit.NUM)
 	draw_set_transform(Vector2(left + pw + gap + tw * 0.5, cy), 0.0, Vector2.ONE * (1.0 + _mult_punch * 0.5))
@@ -216,18 +242,19 @@ func _draw_bank(base: Vector2) -> void:
 	var slam := clampf(_t / 0.18, 0.0, 1.0)
 	var fly := clampf((_t - 0.7) / (BANK_TIME - 0.7), 0.0, 1.0)
 	fly = fly * fly
-	var start := base + Vector2(0, -60)
-	var bend := Vector2(bank_target.x - 420.0, bank_target.y)
+	var start := base + Vector2(0, -48)
+	# Out along the bottom first, then up: the flight stays under the subtitle.
+	var bend := Vector2(bank_target.x, start.y)
 	var p := start.lerp(bend, fly).lerp(bend.lerp(bank_target, fly), fly)
-	var k := lerpf(2.1, 1.0, slam * slam) * lerpf(1.0, 0.3, fly)
+	var k := lerpf(1.6, 1.0, slam * slam) * lerpf(1.0, 0.3, fly)
 	var s := Kit.num_str(banked_total)
 	draw_set_transform(p, 0.0, Vector2.ONE * k)
-	Kit.text(self, Vector2(0, 30), s, 96, Color(Kit.WHITE, slam), Kit.NUM, 1)
+	Kit.text(self, Vector2(0, 24), s, 68, Color(Kit.WHITE, slam), Kit.NUM, 1)
 	draw_set_transform(Vector2.ZERO)
 	if fly <= 0.0 and slam >= 1.0:
-		var w := Kit.text_size(s, 96, Kit.NUM).x * 0.5 + 40
+		var w := Kit.text_size(s, 68, Kit.NUM).x * 0.5 + 40
 		var spread := clampf((_t - 0.18) / 0.3, 0.0, 1.0)
 		for side: float in [-1.0, 1.0]:
 			var x := base.x + side * (w + spread * 50.0)
 			draw_colored_polygon(Kit.bar_points(Rect2(x - 40, start.y - 4, 80, 10)), Color(Kit.BLUE, 1.0 - spread * 0.5))
-		Kit.text(self, base + Vector2(0, 18), "BANKED", 28, Kit.BLUE, Kit.NUM, 1)
+		Kit.text(self, base + Vector2(0, 10), "BANKED", 24, Kit.BLUE, Kit.NUM, 1)

@@ -357,6 +357,11 @@ func force_bail(reason: String) -> void:
 	G.bailed.emit()
 
 
+## How hard the rider is steering or braking right now, 0..1.
+func steering() -> float:
+	return maxf(absf(_strength("right") - _strength("left")), _strength("back"))
+
+
 ## Disabled: no edges fire (nothing pops on release) and the skater coasts to a stop and idles.
 func set_input_enabled(b: bool) -> void:
 	_input_enabled = b
@@ -1691,8 +1696,8 @@ func _stall_step(dt: float) -> void:
 func _drop_in(popped: bool) -> void:
 	var rock := grind_kind == "rock"
 	var n := vert_normal
-	var lip := global_position
 	_leave_special_states()
+	var lip := global_position
 	_start_air()
 	vert = true
 	_vert_point = lip

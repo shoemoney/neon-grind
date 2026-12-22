@@ -85,6 +85,105 @@ func targets() -> PackedVector3Array:
 func actors(tag: String) -> Array:
 	return (crowd.get("actors") as Array).filter(func(a: Node) -> bool: return a.get("tag") == tag and a.get("alive"))
 
+## Start a mission and skip its flyover with the real skip button.
+func begin(id: String) -> void:
+	m.call("start", id)
+	if m.call("intro_running"):
+		await wait(0.15)
+		await wait(0.15, {"ollie": 1.0})
+	await wait(0.6)
+
+## Keep the skater on a car's rear bumper with interact held until done() is true.
+func hang_on(car: Node3D, limit: float, done: Callable) -> void:
+	await play(limit, func() -> Dictionary:
+		if st() != 5 or s.get("skitch_target") != car:
+			var fwd: Vector3 = car.get("forward")
+			var at: Vector3 = (car.get("bumper") as Node3D).global_position - fwd * 0.9
+			put(Vector3(at.x, car.global_position.y + 0.05, at.z), fwd)
+		return {"interact": 1.0}, done)
+
+func goals() -> Array:
+	return m.get("_goals")
+
+func c_m9() -> void:
+	await begin("m9")
+	var cars: Array = (m.call("step_nodes") as Array).filter(func(n: Node) -> bool: return n is AnimatableBody3D)
+	check(cars.size() == 3, "m9 convoy on the road")
+	for car: Node3D in cars:
+		var before: float = goals()[0]["have"]
+		await hang_on(car, 8.0, func() -> bool: return goal_step() == 1 or float(goals()[0]["have"]) > before)
+	check(goal_step() == 1, "m9 skitched three convoy cars")
+	var courier: Node3D = goals()[0]["car"]
+	await hang_on(courier, 30.0, func() -> bool: return is_won("m9"))
+	check(is_won("m9"), "m9 complete: courier run down")
+
+func c_m10() -> void:
+	await begin("m10")
+	var rails: Array = goals()[0]["rails"]
+	check(rails.size() == 3, "m10 three power rails in the real city")
+	for i in rails.size():
+		var r: Object = rails[i]
+		var marker: Node3D = goals()[0]["marks"][i]
+		var mid := marker.get_instance_id()
+		for attempt in 4:
+			if goal_step() == 1 or not marker.visible:
+				break
+			var length: float = r.get("length")
+			var from := 0.5 + attempt * length * 0.2
+			var along: Vector3 = r.call("tangent", from)
+			put(r.call("sample", from) + Vector3.UP * 0.5, along)
+			s.call("launch", along * 9.0)
+			await play(3.0, func() -> Dictionary: return balance({"grind": 1.0}), # by id: the marker is freed with its step
+				func() -> bool: return goal_step() == 1 or not is_instance_id_valid(mid) or not (instance_from_id(mid) as Node3D).visible)
+	check(goal_step() == 1, "m10 power rails ground for real")
+	check(int(m.get("pieces").call("dark_count")) > 0, "m10 darkness volume up, %d nodes switched" % m.get("pieces").call("dark_count"))
+	var drone: Node3D = goals()[0]["drones"][0]
+	await play(6.0, func() -> Dictionary:
+		if is_instance_valid(drone):
+			put(Vector3(drone.position.x, 0.3, drone.position.z))
+		return {}, func() -> bool: return results.get("m10") == false)
+	check(results.get("m10") == false and m.get("pieces").call("dark_count") == 0, "m10 drones spot you, lights return")
+	m.call("retry")
+	await wait(0.3)
+	put(city.get("marks")["hq"])
+	await wait(0.4)
+	check(is_won("m10") and m.get("pieces").call("dark_count") == 0, "m10 complete: reached HQ")
+
+func c_m11() -> void:
+	await begin("m11")
+	put(city.get("marks")["yard"] + Vector3(0, 0, 3))
+	await wait(0.3)
+	for i in 20:
+		if goal_step() == 1:
+			break
+		for a: Node in actors("mission"):
+			smack(a)
+		await wait(0.4)
+	check(goal_step() == 1, "m11 lieutenant down")
+	put(city.get("marks")["hq"] + Vector3(0, 0, -4))
+	for i in 40:
+		if is_won("m11"):
+			break
+		await wait(0.8)
+		for a: Node in actors("mission"):
+			smack(a)
+	check(is_won("m11"), "m11 complete: three waves held")
+
+func c_m12() -> void:
+	await begin("m12")
+	put(city.get("marks")["mega_top"])
+	await wait(0.3)
+	check(goal_step() == 1, "m12 top of the Mega Ramp")
+	for k in 4:
+		var want: Vector3 = goals()[0]["pos"]
+		# the last one is inside The Cut: come at it off the rim road
+		put(Vector3(-106, 0.3, want.z) if k == 3 else want + Vector3(7, 0.3, 0), Vector3.LEFT)
+		s.set("velocity", Vector3(-7, 0, 0))
+		var at_step := goal_step()
+		await wait(0.05)
+		await play(3.0, func() -> Dictionary: return {"manual": 1.0}, func() -> bool: return is_won("m12") or goal_step() > at_step)
+	check(is_won("m12"), "m12 complete: four checkpoints in a live combo")
+
 func smack(a: Node, source: String = "bash") -> void:
 	a.call("take_hit", 60.0, Vector3(2, 2, 2), source)
 
@@ -150,7 +249,7 @@ func _run() -> void:
 	main.call("_on_start", true)
 	await play(3.0, func() -> Dictionary: return {}, func() -> bool: return m.get("active") == "m1")
 	var only := OS.get_environment("ONLY")
-	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m5, c_m6, c_m7, c_m8, c_legends, c_jobs, c_turf]:
+	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_legends, c_jobs, c_turf]:
 		var name := String(part.get_method()).trim_prefix("c_")
 		if only != "" and name != only:
 			continue
@@ -194,7 +293,7 @@ func c_m1() -> void:
 	check(is_won("m1"), "m1 complete (best combo %d)" % g.get("best_combo"))
 
 func c_m2() -> void:
-	m.call("start", "m2")
+	await begin("m2")
 	for i in 8:
 		if is_won("m2") or targets().is_empty():
 			break
@@ -203,7 +302,7 @@ func c_m2() -> void:
 	check(is_won("m2"), "m2 complete: 4 walls tagged (step targets %s)" % [targets()])
 
 func c_m3() -> void:
-	m.call("start", "m3")
+	await begin("m3")
 	for i in 14:
 		if targets().is_empty():
 			break
@@ -212,7 +311,7 @@ func c_m3() -> void:
 	check(is_won("m3"), "m3 complete: 12 gates")
 
 func c_m4() -> void:
-	m.call("start", "m4")
+	await begin("m4")
 	for i in 7:
 		var bags := targets()
 		if bags.is_empty() or bags[0].y < 6.0:
@@ -227,7 +326,7 @@ func c_m4() -> void:
 	check(is_won("m4"), "m4 complete: bags and 150 m of grind")
 
 func c_m5() -> void:
-	m.call("start", "m5")
+	await begin("m5")
 	put(city.get("marks")["yard"])
 	await wait(0.3)
 	for c: Node in m.get_children():
@@ -242,7 +341,7 @@ func c_m5() -> void:
 	check(is_won("m5"), "m5 complete: crates and gang down")
 
 func c_m6() -> void:
-	m.call("start", "m6")
+	await begin("m6")
 	await wait(0.3)
 	var limo: Node3D
 	for v: Node in get_nodes_in_group("vehicles"):
@@ -271,7 +370,7 @@ func _lose_heat(done: Callable) -> void:
 		return {}, done)
 
 func c_m7() -> void:
-	m.call("start", "m7")
+	await begin("m7")
 	put(city.get("marks")["yard"])
 	await wait(0.3)
 	check(goal_step() == 1, "m7 picked up at the Yard")
@@ -280,7 +379,7 @@ func c_m7() -> void:
 	check(is_won("m7"), "m7 complete: delivered")
 
 func c_m8() -> void:
-	m.call("start", "m8")
+	await begin("m8")
 	var arena: Vector3 = city.get("marks")["boss_arena"]
 	put(arena + Vector3(0, 0.2, 8))
 	await wait(0.5)

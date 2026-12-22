@@ -12,6 +12,8 @@ const RANGE := 30.0
 const RESPONSE := [[0, 0, 0, 0], [2, 0, 0, 0], [2, 1, 0, 0], [2, 1, 2, 0], [4, 2, 2, 0], [4, 2, 2, 1]]
 
 var aim_target: Node3D
+## For the HUD's off-screen arrows: {pos: Vector3, urgency: 0..1, kind: String}, attackers first.
+var threats: Array[Dictionary] = []
 var ammo := 12
 var max_ammo := 12
 var crowd: Node3D
@@ -156,7 +158,7 @@ func do_bash() -> void:
 		rel.y = 0.0
 		var d := rel.length() - a.radius
 		# drones hang high: an air bash reaches further up
-		if d > BASH_RADIUS or dy > (3.2 if airborne else 1.8) or dy < -2.0:
+		if d > BASH_RADIUS + (1.0 if a.kind == "boss" and airborne else 0.0) or dy > ((4.2 if a.kind == "boss" else 3.2) if airborne else 1.8) or dy < -2.0:
 			continue
 		var dir := rel.normalized() if rel.length() > 0.05 else fwd
 		# front arc, widened by 25 degrees of magnetism
@@ -191,7 +193,7 @@ func do_bash() -> void:
 		# board slap layered over the thud
 		U.sfx_at("land_hard", p, 2.0, 1.6)
 		U.sfx_at("hit", p, 0.0, 0.7)
-		Juice.hitstop(0.1)
+		Juice.hitstop(0.075)
 		Juice.shake(0.45)
 		Juice.kick_fov(3.0)
 		Juice.rumble(0.4, 0.8, 0.12)
@@ -420,7 +422,8 @@ func _process(delta: float) -> void:
 	_bind()
 	_manual_t = _manual_t + delta if U.player_state() == 3 else 0.0
 	max_ammo = 12 + 3 * G.upgrade("blaster")
-	_recharge += delta
+	# grinding throws sparks into the blaster
+	_recharge += delta * (4.0 if U.player_state() == 2 else 1.0)
 	if _recharge >= 0.9:
 		_recharge = 0.0
 		ammo = mini(max_ammo, ammo + 1)
@@ -432,7 +435,20 @@ func _process(delta: float) -> void:
 		_scan_t = 0.1
 		_pick_target()
 		_watch_nova()
+		_list_threats()
 	police_update(delta)
+
+
+func _list_threats() -> void:
+	threats.clear()
+	var p := U.player_pos()
+	for a: Actor in _actors():
+		if not a.alive or not a.hostile or a.global_position.distance_to(p) > 30.0:
+			continue
+		var u: float = a.call("urgency") if a.has_method("urgency") else 0.3
+		if u > 0.0:
+			threats.append({"pos": a.aim_point(), "urgency": u, "kind": a.kind})
+	threats.sort_custom(func(x: Dictionary, y: Dictionary) -> bool: return x.urgency > y.urgency)
 
 
 func _police() -> Array:

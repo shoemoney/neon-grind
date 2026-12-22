@@ -222,9 +222,9 @@ func _test_menus(missions: FakeMissions) -> void:
 	await press("ui_accept")
 	await pick("settings")
 	check(menus.page == "settings", "settings open")
-	for key: String in ["music", "sfx", "voice", "shake", "sensitivity"]:
+	for key: String in ["music", "sfx", "voice", "shake", "sensitivity", "camera_distance"]:
 		await goto(key)
-		var before: float = G.settings.get(key)
+		var before: float = G.settings.get(key, 1.0)
 		await press("ui_left")
 		var down: float = G.settings.get(key)
 		await press("ui_right")
@@ -286,7 +286,11 @@ func _test_menus(missions: FakeMissions) -> void:
 	check(menus.page == "", "pad B resumes")
 
 	# Shop buying, recommendation, grid movement.
-	G.money = 700
+	# Only the cheapest upgrade is affordable, whatever the current prices are.
+	var cheapest := 1 << 30
+	for item: Dictionary in missions.shop_items():
+		cheapest = mini(cheapest, int((item.cost as Callable).call(0)))
+	G.money = cheapest + 100
 	G.upgrades.balance = 0
 	menus.open_shop()
 	await frames()
@@ -360,6 +364,17 @@ func _test_menus(missions: FakeMissions) -> void:
 	await press("ui_cancel")
 	cam.queue_free()
 
+	# Map pan and zoom; locked rows name their gate.
+	await press("map")
+	menus.view.map.zoom_by(2.0)
+	check(menus.view.map.zoom == 2.0, "map zooms")
+	menus.view.map.pan(Vector2(100, 0))
+	check(menus.view.map.focus.x > 0.0, "map pans")
+	menus.view.map.zoom_by(0.01)
+	check(menus.view.map.zoom == 1.0 and menus.view.map.focus == Vector2.ZERO, "map zoom clamps and recentres")
+	check(menus.unlocked_by(menus.mission_rows[1]) == "Homecoming", "locked mission names what unlocks it")
+	await press("ui_cancel")
+
 	# Map tabs for jobs, legend lines and reputation.
 	await press("map")
 	check(menus.map_tabs.size() == 3 and menus.map_tab == 0, "jobs and lines tabs appear")
@@ -412,6 +427,10 @@ func _test_menus(missions: FakeMissions) -> void:
 	await press("ui_accept")
 	check("restart" in emitted and menus.page == "results", "get up emits restart, then shows results")
 	await press("ui_cancel")
+
+
+class FakeThreats extends Node:
+	var threats: Array[Dictionary] = []
 
 
 class FakeTricks extends RefCounted:
@@ -508,6 +527,28 @@ func _test_hud() -> void:
 	G.mission_timer.emit(-1.0)
 	check(hud.mission_title == "" and hud.objective == "" and hud.timer < 0.0, "abort clears the panel")
 	G.mission_started.emit("m1", "Homecoming")
+	G.hp_changed.emit(100.0, 100.0)
+	G.heat_changed.emit(0)
+	hud._fight_t = 0.0
+	await create_timer(3.0).timeout
+	check(not hud.in_combat() and hud._hp_a == 0.0 and hud._heat_a == 0.0, "free skating hides full HP and zero heat")
+	G.boss_hp.emit("Baron Voss", 0.5)
+	await create_timer(0.6).timeout
+	check(hud.in_combat() and hud._hp_a == 1.0 and hud._cash_a == 0.0, "boss fight shows HP and drops idle money")
+	G.add_money(5)
+	await create_timer(0.6).timeout
+	check(hud._cash_a == 1.0, "money returns when it changes")
+	G.boss_hp.emit("", -1.0)
+	var fighting := get_first_node_in_group("combat")
+	var other := FakeThreats.new()
+	fighting.remove_from_group("combat")
+	other.add_to_group("combat")
+	root.add_child(other)
+	other.threats = [{"pos": Vector3(0, 0, 30), "urgency": 0.9}]
+	await frames(4)
+	check(hud.threats.size() == 1 and hud.in_combat(), "threats read from combat")
+	other.free()
+	fighting.add_to_group("combat")
 	G.mission_finished.emit("m1", "Homecoming", true, 1)
 	check(hud.mission_title == "" and hud.objective == "" and hud.timer < 0.0, "mission_finished clears the panel")
 	menus.close_all()

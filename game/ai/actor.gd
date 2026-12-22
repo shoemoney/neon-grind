@@ -106,7 +106,9 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		return
 	hp -= damage
 	U.sfx_at("coin_hit" if source == "coin" else "hit", global_position)
-	Fx.pop(aim_point(), U.MAGENTA if kind == "thug" else U.AMBER, 1.2 if source == "bash" else 0.7)
+	var at := aim_point() - impulse.normalized() * radius
+	Fx.impact(at, impulse, hit_color(), 1.0 if source == "bash" or source == "pin" else 0.55)
+	Fx.number(aim_point() + Vector3.UP * 0.7, str(roundi(minf(damage, hp + damage))), Color.WHITE if source != "coin" else U.GOLD, 0.8)
 	if hp <= 0.0:
 		die(impulse, source)
 	else:
@@ -118,6 +120,11 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 
 
 ## Knocked out: three frames of squash, then a tumbling arc that bounces off walls and bowls mates over.
+func hit_color() -> Color:
+	var c: Variant = get("color")
+	return c if c is Color else U.AMBER
+
+
 func die(impulse: Vector3, source: String) -> void:
 	alive = false
 	hp = 0.0
@@ -126,13 +133,16 @@ func die(impulse: Vector3, source: String) -> void:
 	var fling := impulse
 	fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
 	knock = fling
-	_freeze = 0.025
+	# reel on the spot for a few frames, then launch along the blow
+	_freeze = 0.07
 	_spin = randf_range(9.0, 13.0)
 	if vis.has_method("play_action"):
 		vis.set("update_rate", 1)
 		vis.process_mode = Node.PROCESS_MODE_INHERIT
 		vis.visible = true
-		anim("fall")
+		anim("hit")
+	var local := global_basis.inverse() * impulse.normalized()
+	vis.rotation = Vector3(local.z * 0.7, 0, -local.x * 0.7)
 	_on_death(source)
 	if crowd:
 		crowd.call("notify_down", self, source)
@@ -152,8 +162,8 @@ func _physics_process(delta: float) -> void:
 func _fly(delta: float) -> void:
 	if _freeze > 0.0:
 		_freeze -= delta
-		var s := vis.scale.y
-		vis.scale = Vector3(s * 1.18, s * 0.85, s * 1.18) if _freeze > 0.0 else Vector3.ONE * s / 0.85
+		if _freeze <= 0.0:
+			anim("fall")
 		return
 	dead_t += delta
 	if not _landed:

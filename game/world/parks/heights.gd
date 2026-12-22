@@ -63,7 +63,7 @@ static func _terraces(k: Kit) -> void:
 	_edge(k, Vector3(132, 3.0, -136), Vector3(132, 3.0, -109))
 	_edge(k, Vector3(78, 6.0, -158), Vector3(118, 6.0, -158))
 	for x: float in [79.0, 117.0]:
-		k.ledge(PackedVector3Array([Vector3(x, 6.0, -152), Vector3(x, 6.0, -128)]), 0.45, 0.8, "concrete", "neon_red")
+		k.ledge(PackedVector3Array([Vector3(x, 6.0, -146), Vector3(x, 6.0, -133)]), 0.45, 0.8, "concrete", "neon_red")
 	k.flat_rail(Vector3(123, 3.0, -114), Vector3(123, 3.0, -132), 0.6, "neon_amber")
 	k.quarter_pipe(Vector3(126, 3.0, -153.5), 0.0, 11.0, 2.0, 1.6, 0.8, "ramp_ply", "neon_amber")
 	for x: float in [89.5, 106.5]:

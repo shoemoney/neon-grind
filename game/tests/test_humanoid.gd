@@ -52,7 +52,8 @@ func _test_kind(kind: String) -> void:
 		return
 	for bone in Humanoid.BONES:
 		check(h.skeleton.find_bone(bone) >= 0, "%s: missing bone %s" % [kind, bone])
-	var meshes := h.find_children("*", "MeshInstance3D", true, false)
+	# the skinned body; loose straps and props are extra, unskinned meshes
+	var meshes := h.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return (n as MeshInstance3D).skin != null)
 	check(meshes.size() == 1 and (meshes[0] as MeshInstance3D).skin != null, kind + ": mesh is not skinned")
 	var box := (meshes[0] as MeshInstance3D).get_aabb()
 	check(absf(box.size.y - float(HEIGHTS[kind])) < 0.03, "%s: height %.3f" % [kind, box.size.y])
@@ -91,6 +92,11 @@ func _test_kind(kind: String) -> void:
 			_step(h, 2.0)
 			check(h.current_action() == "", "%s: %s never ended" % [kind, action])
 
+	if kind == "thug":
+		for archetype: String in ["brawler", "pistol", "rider", "brute"]:
+			h.set_archetype(archetype)
+		check(h.scale.x > 1.1, "brute is not bigger")
+		h.set_archetype("brawler", Color("ff2e88"))
 	h.revive()
 	h.play_action("not_a_real_action")
 	check(h.current_action() == "", kind + ": unknown action was not ignored")

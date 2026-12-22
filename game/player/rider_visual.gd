@@ -47,6 +47,14 @@ const STYLES: Array = [
 	{"front": Vector3(20, 55, 120), "back": Vector3(-30, -30, -5), "bend": Vector2(10, 35), "twist": -10.0, "lean": 12.0, "tuck": -0.05, "board": Vector3(6, 0, -20)},
 	{"front": Vector3(-60, 25, 60), "back": Vector3(-60, -25, 60), "bend": Vector2(0, 0), "twist": 0.0, "lean": -26.0, "tuck": 0.02, "board": Vector3(12, 8, 0)},
 ]
+## Three beats per air style, keyed to the arc itself so they fit any length of jump:
+## going up, at the top, coming down. Each: chest twist (+ = toward the back foot when regular),
+## spine pitch, side bend, then front and back arm as (flex, camera-plane yaw, lift) and elbow bend.
+const BEATS: Array = [
+	{"twist": 38.0, "pitch": -6.0, "side": 10.0, "front": Vector3(70, 30, 62), "fb": 10.0, "back": Vector3(-65, -20, 30), "bb": 40.0},
+	{"twist": -34.0, "pitch": -30.0, "side": -8.0, "front": Vector3(15, -35, 25), "fb": 75.0, "back": Vector3(40, -30, 95), "bb": 15.0},
+	{"twist": 16.0, "pitch": 10.0, "side": 4.0, "front": Vector3(-10, 55, 88), "fb": 8.0, "back": Vector3(5, -55, 80), "bb": 8.0},
+]
 const GESTURES: PackedStringArray = ["fist", "brush", "point"]
 
 var skater: Node3D
@@ -307,7 +315,11 @@ func step(delta: float) -> void:
 	var bone := _grab * (0.55 + 0.45 * smoothstep(0.08, 0.34, _grab_time) + 0.06 * sin(_grab_time * 7.0) + (0.4 if _str("grab_kind").contains("tweak") else 0.0))
 	var move: Vector3 = _grab_data.move
 	var turn: Vector3 = _grab_data.turn
-	var lift := _air * (0.03 + sin(_air_clock * 7.5) * 0.045) + _tuck * 0.17 - _reach * 0.04 + bone * move.y - free * 0.17
+	# the rail line is the top of the tube: trucks sit on it, and a slide rests on the deck itself
+	var on := _str("grind_kind")
+	var on_deck := on.contains("slide") or on == "payday" or on == "rock" or on == "disaster" or on.contains("natas")
+	var sit := _grind * (0.092 if on_deck else 0.027)
+	var lift := -sit + _air * (0.03 + sin(_air_clock * 7.5) * 0.045) + _tuck * 0.17 - _reach * 0.04 + bone * move.y - free * 0.17
 	var pitch := pop * deg_to_rad(36.0) + _manual * _manual_dir * deg_to_rad(15.0) + _grind * _grind_pitch + bone * deg_to_rad(turn.x)
 	var style: Dictionary = STYLES[_style]
 	var tweak: Vector3 = (style.board as Vector3) * (_air * (1.0 - _grab) * (0.0 if flipping else 1.0))
@@ -623,7 +635,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var squash := clampf(-_bob / 0.22, 0.0, 1.0) * (1.0 - _air)
 	var rebound := clampf(_bob / 0.1, 0.0, 1.0) * (1.0 - _air)
 	var throw := _window(_pop_t, 0.0, 0.1, 0.22, 0.55) if _pop_t < 0.6 else 0.0
-	var wind := smoothstep(0.25, 0.9, _crouch) * (1.0 - _air)
+	var wind := smoothstep(0.02, 0.3, _crouch) * (1.0 - _air)
 	var grind_kind := _str("grind_kind") if state == GRIND else ""
 
 	# --- where the body stands
@@ -634,8 +646,8 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var yaw := -deg_to_rad(open) * _side
 	var hero_tf := Transform3D(Basis(Vector3.UP, yaw), Vector3(0, Board.DECK_Y + _air * 0.03 + pop * 0.06, 0))
 
-	var depth := 0.13 + 0.37 * _crouch + 0.09 * _fast * (1.0 - _idle) + 0.05 * _air + 0.12 * _tuck - 0.07 * _reach \
-		+ (0.08 - float(_grab_data.get("rise", 0.0))) * _grab + 0.09 * _grind + 0.22 * _skitch + 0.1 * _wall + 0.09 * _push + 0.03 * _manual \
+	var depth := 0.13 + 0.42 * sqrt(_crouch) + 0.09 * _fast * (1.0 - _idle) + 0.05 * _air + 0.12 * _tuck - 0.07 * _reach \
+		+ (0.08 - float(_grab_data.get("rise", 0.0))) * _grab + 0.24 * _grind * (1.0 - _lip * 0.5) + 0.22 * _skitch + 0.1 * _wall + 0.09 * _push + 0.03 * _manual \
 		+ 0.06 * absf(_lean) - 0.09 * _idle - 0.1 * throw - _bob * (1.0 if _bob < 0.0 else 1.7) \
 		+ 0.24 * sin(clampf(_push_p / 0.85, 0.0, 1.0) * PI) * _push + 0.22 * _speed_tuck + 0.16 * _lip
 	# landing: down fast, back up inside 0.35 s, a small overshoot after
@@ -701,10 +713,18 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	_arm(false, 0, 0, -sway - wobble - _bob * 90.0 * (1.0 - _air))
 	hero.add_rotation(1, Vector3(0, 0, -wobble * 0.3))
 	if _grind > 0.01:
-		var work := sin(_time * 5.3) * 12.0 + sin(_time * 8.9) * 6.0
-		_arm(true, 0, 30.0 * _grind, (26.0 + work) * _grind, -14.0 * _grind)
-		_arm(false, 0, -30.0 * _grind, (22.0 - work) * _grind, -14.0 * _grind)
-		hero.add_rotation(2, Vector3(0, 0, work * 0.35 * _grind))
+		var g := _grind * (1.0 - _lip)
+		var wave := sin(_time * 4.1) + 0.5 * sin(_time * 7.3 + 1.0)
+		var wave2 := sin(_time * 3.2 + 2.0) + 0.5 * sin(_time * 6.1)
+		# chest turned against the hips, shoulders tipping against the balance needle
+		var coil := (34.0 + wave2 * 6.0) * _side * g
+		hero.add_rotation(1, Vector3(-10.0 * g, coil * 0.45, (-_balance * 20.0 + wave * 5.0) * g))
+		hero.add_rotation(2, Vector3(-4.0 * g, coil * 0.55, (-_balance * 16.0 + wave2 * 5.0) * g))
+		# one arm reaches low and forward, the other high and behind: they trade as he balances
+		var trade := clampf(_balance * 1.6 + wave * 0.45, -1.0, 1.0)
+		_arm(front_left, (34.0 + trade * 26.0) * g, (-10.0 + wave2 * 16.0) * s * g, (4.0 + trade * 52.0) * g, (38.0 - trade * 22.0) * g)
+		_arm(not front_left, (-30.0 + wave2 * 20.0) * g, (-24.0 - wave * 14.0) * s * g, (22.0 - trade * 46.0) * g, (44.0 + trade * 20.0) * g)
+		hero.add_rotation(4, Vector3(0, -coil * 0.6, (_balance * 14.0) * g))
 
 	# anticipation: arms draw back and down while loading, then fly up with the pop
 	# (yaw +left/-right swings the arms into the plane the chase camera sees)
@@ -761,7 +781,8 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	hero.add_rotation(1, Vector3(-4.0 * _flow * (1.0 - _idle) * (1.0 - _air), 0, 0))
 	_arm(true, 0, 10.0 * s * _flow * held, 6.0 * _flow * held)
 	_arm(false, 0, -10.0 * s * _flow * held, 6.0 * _flow * held)
-	_life(life * (1.0 + 0.12 * _flow), speed_now)
+	_life(life * (1.7 + 0.2 * _flow), speed_now)
+	_beats(styled * (1.0 - tall * 0.5) * (1.0 - vert) * (1.0 - acid), s, front_left)
 	_air_styles(style, styled, tall, falling, gap, vert, acid, s, front_left)
 	_tricks_extra(front_left, s, balancing)
 
@@ -862,7 +883,8 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var attack := _num("attacking_t", 0.0)
 	if attack > 0.001 and attack < 0.999:
 		hero.apply_track(Poses.ATTACK, attack)
-	hero.quickness = 3.0 if attack > 0.001 else 1.5
+	hero.quickness = 3.0 if attack > 0.001 else (1.9 if _pop_t < 0.3 or wind > 0.5 else 1.35)
+	hero.damping = 0.55
 
 	# on a wall the board lies flat against it but the body still fights gravity: tip up about the board
 	if _wall > 0.01:
@@ -1005,6 +1027,11 @@ func _life(life: float, speed: float) -> void:
 			(_n(c + 2.0, rate * 1.2) * 24.0 + pump * 9.0 * opposite) * life, _n(c + 3.0, rate * 1.5) * 30.0 * life)
 		var hand := 7 if i == 0 else 13
 		hero.add_rotation(hand, Vector3(_n(c + 4.0, 3.4) * 34.0, _n(c + 5.0, 2.6) * 22.0, _n(c + 6.0, 4.1) * 30.0) * life)
+	var breath := sin(_time * 2.8)
+	var roll := (1.0 - _air) * (1.0 - _grind) * life
+	hero.add_rotation(2, Vector3(breath * 5.0 * roll, cos(_time * 1.4) * 6.0 * roll, sin(_time * 1.4) * 6.0 * roll))
+	_arm(true, breath * 9.0 * roll, 0, breath * 7.0 * roll)
+	_arm(false, -breath * 9.0 * roll, 0, breath * 7.0 * roll)
 	# the tucked speed stance: chest to knees, one hand forward, the other behind the back
 	if _speed_tuck > 0.01:
 		var w := _speed_tuck
@@ -1016,8 +1043,31 @@ func _life(life: float, speed: float) -> void:
 		_arm(not lead, -62.0 * w, 20.0 * _side * w, -26.0 * w, 50.0 * w)
 
 
+func _beats(weight: float, s: float, front_left: bool) -> void:
+	if weight < 0.01:
+		return
+	var up := smoothstep(0.6, 4.5, _vy)
+	var down := smoothstep(0.8, 5.5, -_vy)
+	var mix := [up, maxf(0.0, 1.0 - up - down), down]
+	# every other style mirrors the twist, and no two jumps hit the same numbers
+	var hand := s * (1.0 if _style % 2 == 0 else -1.0)
+	for k in 3:
+		var w: float = weight * float(mix[k])
+		if w < 0.01:
+			continue
+		var beat: Dictionary = BEATS[(k + (_style / 3)) % 3 if k < 2 else 2]
+		var twist := (float(beat.twist) + _jitter.x * 0.5) * hand
+		hero.add_rotation(1, Vector3(float(beat.pitch) * w, twist * 0.45 * w, float(beat.side) * hand * w))
+		hero.add_rotation(2, Vector3(float(beat.pitch) * 0.4 * w, twist * 0.55 * w, float(beat.side) * 0.6 * hand * w))
+		var front: Vector3 = beat.front
+		var back: Vector3 = beat.back
+		_arm(front_left, (front.x + _jitter.y) * w, front.y * s * w, (front.z - 35.0) * w, float(beat.fb) * w)
+		_arm(not front_left, (back.x - _jitter.y) * w, back.y * s * w, (back.z - 35.0) * w, float(beat.bb) * w)
+
+
 func _air_styles(style: Dictionary, styled: float, tall: float, falling: float, gap: float, vert: float, acid: float, s: float, front_left: bool) -> void:
-	var w := styled * (1.0 - maxf(tall, maxf(falling, maxf(gap, vert))))
+	# the per-jump flavour sits on top of the three beats
+	var w := 0.45 * styled * (1.0 - maxf(tall, maxf(falling, maxf(gap, vert))))
 	if w > 0.01:
 		var front: Vector3 = style.front
 		var back: Vector3 = style.back

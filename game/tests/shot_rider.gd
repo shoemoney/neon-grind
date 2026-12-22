@@ -98,6 +98,8 @@ func _run() -> void:
 			sheet = await _face()
 		"back":
 			sheet = await _back()
+		"cast":
+			sheet = await _cast()
 		"npc":
 			sheet = await _npc()
 		"strip":
@@ -256,7 +258,8 @@ func _face() -> Image:
 	for n in 60:
 		h.advance(1.0 / 60.0)
 	var images: Array[Image] = []
-	for view: Array in [[0.0, 1.69, 0.85, "face"], [32.0, 1.69, 0.85, "three-quarter"], [0.0, 0.95, 4.0, "body"], [0.0, 1.32, 1.3, "chest"]]:
+	for view: Array in [[0.0, 1.69, 0.85, "face"], [35.0, 1.69, 0.85, "three-quarter"], [90.0, 1.69, 0.85, "side"], [180.0, 1.69, 0.85, "behind"],
+			[0.0, 0.95, 4.0, "body"], [20.0, 1.3, 1.3, "chest"], [-55.0, 1.0, 1.1, "chrome arm"], [25.0, 0.5, 1.6, "legs and shoes"]]:
 		_label.text = view[3]
 		_look(Vector3(0, view[1], 0), view[0], 3.0, view[2])
 		images.append(await _capture(800))
@@ -344,8 +347,11 @@ func _strips() -> Image:
 		var time := 0.0
 		var shot := 0
 		var sim := 0
-		var count := mini(int(ceil((float(data.to) - float(data.from)) * 24.0)) + 1, 48)
-		var rate := maxf(1.0 / 24.0, (float(data.to) - float(data.from)) / 47.0)
+		var fps := float(OS.get_environment("FPS")) if OS.has_environment("FPS") else 24.0
+		var count := mini(int(ceil((float(data.to) - float(data.from)) * fps)) + 1, 48)
+		var rate := maxf(1.0 / fps, (float(data.to) - float(data.from)) / 47.0)
+		if OS.has_environment("FRAMES"):
+			count = int(OS.get_environment("FRAMES"))
 		while shot < count:
 			for entry: Array in data.input:
 				if time >= float(entry[0]) and time - 1.0 / 120.0 < float(entry[0]):
@@ -376,7 +382,7 @@ func _strips() -> Image:
 				_label.text = "%s %.2fs" % [move, time]
 				images.append(await _capture_on(chase.get("camera"), sk.global_position + Vector3.UP * 0.95))
 		print(move, " frames ", images.size())
-		last = _grid(images, 8)
+		last = _grid(images, 6 if OS.has_environment("FRAMES") else 8)
 		last.save_png("%s/%s.png" % [out_dir, move])
 		rider.free()
 	_camera.make_current()
@@ -410,7 +416,7 @@ func _back() -> Image:
 		var h := Humanoid.create(kind)
 		root.add_child(h)
 		h.set_process(false)
-		for n in 60:
+		for n in (0 if OS.has_environment("REST") else 60):
 			h.advance(1.0 / 60.0)
 		for view: Array in [["back", 180.0, 1.2, 2.2], ["back 3/4", 145.0, 1.2, 2.6], ["far", 180.0, 0.95, 9.0]]:
 			_label.text = "%s %s" % [kind, view[0]]
@@ -458,6 +464,27 @@ func _npc() -> Image:
 			images.append(await _capture(250))
 	h.free()
 	return _grid(images, 8)
+
+
+## Voss and the four thug roles, near and at 15 m.
+func _cast() -> Image:
+	var images: Array[Image] = []
+	for view: Array in [["boss", "", 25.0, 1.05, 4.6], ["boss", "", 0.0, 1.72, 1.1], ["boss", "", 165.0, 1.05, 4.0], ["boss", "", 70.0, 1.0, 2.0],
+			["thug", "brawler", 20.0, 1.0, 15.0], ["thug", "pistol", 20.0, 1.0, 15.0], ["thug", "rider", 20.0, 1.0, 15.0], ["thug", "brute", 20.0, 1.0, 15.0]]:
+		var h := Humanoid.create(view[0])
+		root.add_child(h)
+		h.set_process(false)
+		if view[1] != "":
+			h.set_archetype(view[1])
+		for n in 90:
+			h.locomotion(2.0 if view[2] == 70.0 else 0.0, 1.0 / 60.0)
+			h.advance(1.0 / 60.0)
+		_label.text = "%s %s" % [view[0], view[1]]
+		_camera.fov = 30.0 if view[4] < 10.0 else 14.0
+		_look(Vector3(0, view[3], 0), view[2], 6.0, view[4])
+		images.append(await _capture(600))
+		h.free()
+	return _grid(images, 4)
 
 
 ## Sequences: a hard landing, then a bail and the get-up.

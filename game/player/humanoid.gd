@@ -28,9 +28,16 @@ var manual := false
 var update_rate := 1
 ## Spring speed multiplier: raise it for snappy strikes.
 var quickness := 1.0
+## Damping ratio of the torso and arm springs: below 1 they overshoot and settle.
+var damping := 1.0
 ## 0 upright jog, 1 hunched brawler charge. Picked per instance; override freely.
 var run_style := 0
-var _glow: StandardMaterial3D
+var _glows: Array[StandardMaterial3D] = []
+var _outline: ShaderMaterial
+## Loose things that keep moving when the pose holds: verlet strands pinned to a bone.
+var _strands: Array[Dictionary] = []
+var _strand_dt := 1.0 / 60.0
+static var _rim_shader: Shader
 var ragdolling := false
 var downed := false
 
@@ -117,6 +124,7 @@ func _build() -> void:
 		_delta.append(Quaternion())
 		_canon.append(Quaternion())
 	height = _rest_p[4].y / 0.897
+	_add_accessories()
 	for sx: float in [-1.0, 1.0]:
 		var base := 5 if sx < 0.0 else 11
 		var upper := (_rest_p[base + 1] - _rest_p[base]).normalized()
@@ -127,25 +135,77 @@ func _build() -> void:
 
 
 func _setup_material() -> void:
+	_glows.clear()
 	for surface in _mesh.mesh.get_surface_count():
-		var m := _mesh.mesh.surface_get_material(surface) as StandardMaterial3D
-		if m == null or not m.emission_enabled:
+		var source := _mesh.mesh.surface_get_material(surface) as StandardMaterial3D
+		if source == null:
 			continue
-		if kind == "hero":
-			# the hero's emission texture is a grey mask, tinted here
-			_glow = m.duplicate() as StandardMaterial3D
-			_glow.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
-			_glow.emission = Color("19b5ff")
-			_mesh.set_surface_override_material(surface, _glow)
-			m = _glow
+		var m := source
+		var title := source.resource_name
+		var is_head := title.begins_with("hero_head")
+		var mask_path := "res://assets/models/chars/%s_skin.png" % ("hero_head" if is_head else kind)
+		if (kind == "hero" or kind == "boss") and not title.begins_with("collar"):
+			m = source.duplicate() as StandardMaterial3D
+			_mesh.set_surface_override_material(surface, m)
+			# a film of rain on the skin; the cloth's wet look lives in its roughness map (a clear coat
+			# ignores the normal map and turns fabric into vinyl)
+			if is_head:
+				m.clearcoat_enabled = true
+				m.clearcoat = 0.05
+				m.clearcoat_roughness = 0.35
+			if ResourceLoader.exists(mask_path):
+				m.subsurf_scatter_enabled = true
+				m.subsurf_scatter_skin_mode = true
+				m.subsurf_scatter_strength = 0.35
+				m.subsurf_scatter_texture = load(mask_path)
+		if title == "collar_glow" or (m.emission_enabled and (kind == "hero" or kind == "thug")):
+			# these emission maps are grey masks, tinted here
+			if m == source:
+				m = source.duplicate() as StandardMaterial3D
+				_mesh.set_surface_override_material(surface, m)
+			m.emission_enabled = true
+			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY if m.emission_texture else BaseMaterial3D.EMISSION_OP_ADD
+			m.emission = Color("ff2e88") if kind == "thug" else Color("19b5ff")
+			_glows.append(m)
 		# the crowd shares materials; only the energy differs per kind, so set it on the resource
-		m.emission_energy_multiplier = EMISSION.get(kind, 1.5)
+		if m.emission_enabled:
+			m.emission_energy_multiplier = EMISSION.get(kind, 1.5)
 
 
-## Colour of the glowing piping (hero only; other kinds keep their gang colours).
+## Colour of the glowing piping (hero and thugs).
 func set_glow(color: Color) -> void:
-	if _glow:
-		_glow.emission = color
+	for m in _glows:
+		m.emission = color
+
+
+## Gang roles read at a distance: trim colour, a rim outline in the same colour, and bulk for brutes.
+func set_archetype(archetype: String, color: Color = Color.BLACK) -> void:
+	var colors := {"brawler": Color("ff2e88"), "pistol": Color("ff5a1f"), "rider": Color("8f4dff"), "brute": Color("ffc2e2")}
+	if color == Color.BLACK:
+		color = colors.get(archetype, Color("ff2e88"))
+	set_glow(color)
+	if _mesh:
+		if _outline == null:
+			_outline = ShaderMaterial.new()
+			_outline.shader = _outline_shader()
+		var outline := _outline.duplicate() as ShaderMaterial
+		outline.set_shader_parameter("tint", color)
+		_mesh.material_overlay = outline
+	scale = Vector3.ONE * (1.16 if archetype == "brute" else 1.0)
+
+
+static func _outline_shader() -> Shader:
+	if _rim_shader == null:
+		_rim_shader = Shader.new()
+		_rim_shader.code = """shader_type spatial;
+render_mode blend_add, unshaded, depth_draw_never, cull_back, shadows_disabled;
+uniform vec4 tint : source_color;
+void fragment() {
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
+	ALBEDO = tint.rgb * rim * 1.1;
+}
+"""
+	return _rim_shader
 
 
 # ---------------------------------------------------------------- public API
@@ -308,6 +368,7 @@ func solve(delta: float) -> void:
 	if skeleton == null:
 		return
 	var dt := minf(delta, 0.1)
+	_strand_dt = dt
 	for i in _cur.size():
 		_spring(i, dt)
 	var w := 18.0
@@ -338,12 +399,15 @@ func _spring(i: int, dt: float) -> void:
 	if err.w < 0.0:
 		err = -err
 	var v := Vector3(err.x, err.y, err.z)
-	var s := v.length()
-	var x := v * (2.0 * atan2(s, err.w) / s) if s > 0.00001 else Vector3.ZERO
-	var decay := exp(-w * dt)
-	var t := (_vel[i] + x * w) * dt
-	_vel[i] = (_vel[i] - t * w) * decay
-	x = (x + t) * decay
+	var sine := v.length()
+	var x := v * (2.0 * atan2(sine, err.w) / sine) if sine > 0.00001 else Vector3.ZERO
+	# legs (and the hips) stay critically damped so the feet never chatter
+	var z := 1.0 if i == 0 or i == 8 or i == 9 or i == 10 or i >= 14 else damping
+	var steps := 1 + int(w * dt * 3.0)
+	var h := dt / steps
+	for n in steps:
+		_vel[i] = (_vel[i] - x * (w * w * h)) / (1.0 + 2.0 * z * w * h + w * w * h * h)
+		x += _vel[i] * h
 	var angle := x.length()
 	_cur[i] = (Quaternion(x / angle, angle) * _tgt[i]).normalized() if angle > 0.00001 else _tgt[i]
 
@@ -403,6 +467,136 @@ func _write() -> void:
 		else:
 			local = _rest_q[p].inverse() * _delta[p].inverse() * _delta[i] * _rest_q[i]
 		skeleton.set_bone_pose_rotation(_idx[i], local.normalized())
+	if not _strands.is_empty():
+		_swing_strands(_strand_dt)
+
+
+# ---------------------------------------------------------------- loose parts
+
+func _add_accessories() -> void:
+	var k := height / 1.8
+	if kind == "hero":
+		var strap := _flat(Color(0.015, 0.016, 0.02), 0.5, 0.0)
+		var tip := _flat(Color("19b5ff"), 0.4, 0.0, Color("19b5ff"))
+		var steel := _flat(Color(0.7, 0.74, 0.8), 0.25, 1.0)
+		tip.emission_energy_multiplier = 0.8
+		# two webbing tails off the back hem and a wallet chain on the hip
+		_strand(0, Vector3(-0.085, 1.0, 0.13) * k, 4, 0.085 * k, 0.034, 0.007, strap, tip)
+		_strand(0, Vector3(0.095, 1.0, 0.13) * k, 3, 0.085 * k, 0.034, 0.007, strap, tip)
+		_strand(0, Vector3(0.17, 0.99, 0.02) * k, 6, 0.05 * k, 0.016, 0.016, steel, steel)
+	elif kind == "boss":
+		var coat := _flat(Color(0.17, 0.006, 0.028), 0.55, 0.0)
+		coat.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var trim := _flat(Color(0.95, 0.66, 0.2), 0.26, 1.0, Color(0.3, 0.17, 0.02))
+		# split tails below the hem of the coat
+		for side: float in [-1.0, 1.0]:
+			_strand(0, Vector3(0.075 * side, 0.92, 0.17) * k, 4, 0.11 * k, 0.11, 0.008, coat, trim)
+		_gauntlet(trim)
+
+
+static func _flat(color: Color, roughness: float, metallic: float, glow: Color = Color.BLACK) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = roughness
+	m.metallic = metallic
+	if glow != Color.BLACK:
+		m.emission_enabled = true
+		m.emission = glow
+		m.emission_energy_multiplier = 1.4
+	return m
+
+
+## `at` is a model-space point in the rest pose; the last segment gets the trim material.
+func _strand(bone: int, at: Vector3, segments: int, length: float, width: float, thick: float, mat: Material, trim: Material) -> void:
+	var rest := skeleton.get_bone_global_rest(_idx[bone])
+	var parts: Array[MeshInstance3D] = []
+	for i in segments:
+		var box := BoxMesh.new()
+		# strands taper a little and end in a narrow band of trim
+		box.size = Vector3(width * (1.0 - 0.09 * i), length * 1.1, thick)
+		box.material = mat
+		var mi := MeshInstance3D.new()
+		mi.mesh = box
+		mi.top_level = true
+		mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		add_child(mi)
+		parts.append(mi)
+		if i == segments - 1:
+			var band := BoxMesh.new()
+			band.size = Vector3(width * (1.02 - 0.09 * i), 0.022, thick * 1.5)
+			band.material = trim
+			var edge := MeshInstance3D.new()
+			edge.mesh = band
+			edge.position.y = length * 0.55
+			mi.add_child(edge)
+	_strands.append({"bone": _idx[bone], "offset": rest.affine_inverse() * at, "back": rest.basis.inverse() * Vector3.BACK,
+		"side": rest.basis.inverse() * Vector3.RIGHT, "length": length, "parts": parts,
+		"now": PackedVector3Array(), "was": PackedVector3Array()})
+
+
+func _gauntlet(gold: Material) -> void:
+	var hold := BoneAttachment3D.new()
+	hold.bone_name = "forearm.R"
+	skeleton.add_child(hold)
+	var length := _rest_p[13].distance_to(_rest_p[12])
+	# bone space runs along +Y from elbow to wrist
+	for part: Array in [[0.052, 0.066, length * 0.62, length * 0.66], [0.072, 0.072, 0.035, length * 0.34], [0.064, 0.05, 0.13, length * 1.12]]:
+		var tube := CylinderMesh.new()
+		tube.bottom_radius = part[0]
+		tube.top_radius = part[1]
+		tube.height = part[2]
+		tube.radial_segments = 16
+		tube.material = gold
+		var mi := MeshInstance3D.new()
+		mi.mesh = tube
+		mi.position.y = part[3]
+		hold.add_child(mi)
+
+
+func _swing_strands(dt: float) -> void:
+	if not is_inside_tree() or not skeleton.is_inside_tree():
+		return
+	var world := skeleton.global_transform
+	var step := clampf(dt, 0.001, 0.033)
+	for strand in _strands:
+		var pose := world * skeleton.get_bone_global_pose(strand.bone)
+		var pin: Vector3 = pose * (strand.offset as Vector3)
+		var back := (pose.basis * (strand.back as Vector3)).normalized()
+		var side := (pose.basis * (strand.side as Vector3)).normalized()
+		var parts: Array = strand.parts
+		var now: PackedVector3Array = strand.now
+		var was: PackedVector3Array = strand.was
+		var length: float = strand.length * scale.x
+		if now.size() != parts.size() + 1 or now[0].distance_squared_to(pin) > 4.0:
+			now.clear()
+			for i in parts.size() + 1:
+				now.append(pin + Vector3.DOWN * length * i)
+			was = now.duplicate()
+		now[0] = pin
+		var flutter := sin(Time.get_ticks_msec() * 0.011 + parts.size())
+		for i in range(1, now.size()):
+			var drift := (now[i] - was[i]) * 0.93
+			was[i] = now[i]
+			now[i] += drift + (Vector3.DOWN * 9.8 + back * (1.6 + flutter)) * step * step
+		for n in 2:
+			for i in range(1, now.size()):
+				var link := now[i] - now[i - 1]
+				now[i] = now[i - 1] + link.normalized() * length
+				# never swing forward through the body
+				var depth := (now[i] - pin).dot(back)
+				if depth < -0.01:
+					now[i] -= back * (depth + 0.01)
+		for i in parts.size():
+			var down := now[i] - now[i + 1]
+			if down.length_squared() < 0.000001:
+				continue
+			down = down.normalized()
+			var across := side - down * side.dot(down)
+			across = across.normalized() if across.length_squared() > 0.000001 else down.cross(back).normalized()
+			var mi: MeshInstance3D = parts[i]
+			mi.global_transform = Transform3D(Basis(across, down, across.cross(down)), (now[i] + now[i + 1]) * 0.5)
+		strand.now = now
+		strand.was = was
 
 
 # ---------------------------------------------------------------- autonomous animation

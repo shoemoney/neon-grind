@@ -278,5 +278,125 @@
   "id": "gap",
   "speaker": "SHOEMONEY",
   "text": "Mind the gap. I never do."
+ },
+ {
+  "id": "s_m1",
+  "speaker": "DELLA",
+  "text": "Voss owns the streets now. Get your legs back and we take them."
+ },
+ {
+  "id": "s_m2",
+  "speaker": "DELLA",
+  "text": "Every magenta tag says Voss owns us. Paint them over."
+ },
+ {
+  "id": "s_m3",
+  "speaker": "DELLA",
+  "text": "His courier route pays the Razorbacks. Own the drain, starve them."
+ },
+ {
+  "id": "s_m4",
+  "speaker": "DELLA",
+  "text": "That cash on The Loop buys Nova's badges. Go take it."
+ },
+ {
+  "id": "s_m5",
+  "speaker": "DELLA",
+  "text": "The Yard is where Voss arms his boys. Time to redecorate."
+ },
+ {
+  "id": "s_m6",
+  "speaker": "DELLA",
+  "text": "Voss keeps his books on a data drive. In a limo, naturally."
+ },
+ {
+  "id": "s_m7",
+  "speaker": "DELLA",
+  "text": "That drive sinks him if it reaches Heights. No pressure, sugar."
+ },
+ {
+  "id": "s_m8",
+  "speaker": "DELLA",
+  "text": "Last stop, his tower. Take him down and Dallas breathes."
+ },
+ {
+  "id": "m9_intro",
+  "speaker": "DELLA",
+  "text": "Courier's bolting with Voss's payroll. Hop the convoy and run him down."
+ },
+ {
+  "id": "m9_mid",
+  "speaker": "SHOEMONEY",
+  "text": "There's my payroll. Hey! You dropped my attention!"
+ },
+ {
+  "id": "m9_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Payroll's ours. His boys can get paid in exposure."
+ },
+ {
+  "id": "m10_intro",
+  "speaker": "DELLA",
+  "text": "Voss powers his cameras off three plaza rails. Grind them dark."
+ },
+ {
+  "id": "m10_dark",
+  "speaker": "NOVA",
+  "text": "Power failure detected. Drones switching to night hunting. Stay in the light. Please."
+ },
+ {
+  "id": "m10_outro",
+  "speaker": "SHOEMONEY",
+  "text": "He can't watch what he can't see."
+ },
+ {
+  "id": "m11_intro",
+  "speaker": "DELLA",
+  "text": "A lieutenant's waiting in the Yard with friends. Bad company, hotshot."
+ },
+ {
+  "id": "m11_mid",
+  "speaker": "DELLA",
+  "text": "They're hitting the HQ shutter! Three crews. Don't let it buckle."
+ },
+ {
+  "id": "m11_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Door's still standing. Their dignity isn't."
+ },
+ {
+  "id": "m12_intro",
+  "speaker": "DELLA",
+  "text": "From his highest roof down to The Cut. One combo. No breaks."
+ },
+ {
+  "id": "m12_mid",
+  "speaker": "SHOEMONEY",
+  "text": "Don't look down. Actually, look down. That's the route."
+ },
+ {
+  "id": "m12_outro",
+  "speaker": "DELLA",
+  "text": "One line, top to gutter. Now the whole city's talking."
+ },
+ {
+  "id": "voss_turf_1",
+  "speaker": "VOSS",
+  "text": "A few painted walls. Adorable, Mister Money."
+ },
+ {
+  "id": "voss_turf_2",
+  "speaker": "VOSS",
+  "text": "My accountants say you're becoming a line item."
+ },
+ {
+  "id": "voss_turf_3",
+  "speaker": "VOSS",
+  "text": "Half my city thinks it's yours. Correct them, boys."
+ },
+ {
+  "id": "voss_turf_4",
+  "speaker": "VOSS",
+  "text": "Keep your streets. I'll see you at my tower."
  }
 ]
