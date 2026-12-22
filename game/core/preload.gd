@@ -8,10 +8,11 @@ const SONGS: PackedStringArray = ["boss_bed", "boss_bass", "boss_drums", "chase_
 static var _work: Thread
 
 
-## Clips and outfits are arithmetic: done on a thread while the main one builds the city, where nobody asks for
-## them. Call settle() before the first body is made.
+## Clips and outfits on a thread while the main one builds the city. OFF unless NG_THREADS=1, and to stay off: outfits
+## make materials and meshes, the city does so at the same time, and that corrupts memory (see City.build). Without it
+## Main._warm_up() makes them, on the main thread. Call settle() before the first body is made.
 static func start_work() -> void:
-	if _work != null or OS.get_environment("NG_THREADS") == "0" or DisplayServer.get_name() == "headless":
+	if _work != null or OS.get_environment("NG_THREADS") != "1" or DisplayServer.get_name() == "headless":
 		return
 	_work = Thread.new()
 	if _work.start(_do_work) != OK:

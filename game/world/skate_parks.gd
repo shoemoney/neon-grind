@@ -22,7 +22,7 @@ func build(city: Node3D) -> void:
 	finish()
 
 
-## Geometry, collision, lamps, rails and marks. Touches nothing shared, so City runs it beside the streets on a thread.
+## Geometry, collision, lamps, rails and marks. Not for a thread: many parts make materials and particles here.
 func lay(city: Node3D) -> void:
 	kit = Kit.new(self, city)
 	for part: GDScript in PARTS:

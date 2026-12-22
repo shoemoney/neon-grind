@@ -45,8 +45,10 @@ func build() -> void:
 			parks.name = "SkateParks"
 			for t: Array in script.get_script_constant_map()["TAGS"]:
 				lent.tag_spots.append({"pos": t[0], "normal": t[1], "district": t[2]})
-			# the stand-in renderer of --headless is not safe to call from a thread
-			if OS.get_environment("NG_THREADS") != "0" and DisplayServer.get_name() != "headless":
+			# On the main thread, on purpose. The parks make materials, meshes and particles as they go, and doing that on
+			# a thread while the streets do the same corrupted memory: a run died with "double free" in den.gd's _smoke.
+			# It saves about a second. NG_THREADS=1 brings it back for experiments only; never ship it switched on.
+			if OS.get_environment("NG_THREADS") == "1" and DisplayServer.get_name() != "headless":
 				beside = Thread.new()
 				if beside.start(parks.call.bind("lay", lent)) != OK:
 					beside = null
