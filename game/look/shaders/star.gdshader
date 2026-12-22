@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled, fog_disabled;
 // Impact star: a hot core with long points, billboarded, random roll per burst.
 uniform vec3 color : source_color = vec3(0.85, 0.93, 1.0);
 uniform float roll = 0.0;

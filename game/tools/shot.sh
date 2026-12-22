@@ -9,5 +9,5 @@ export SHOT="$out" DISPLAY="${DISPLAY:-:1}" NG_NOSAVE=1
 rm -f "$out"; mkdir -p "$(dirname "$out")"
 args=(--path . --rendering-driver vulkan --resolution "${RES:-1600x900}" --position 0,0 --audio-driver Dummy)
 case "$target" in *.gd) args+=(--script "$target") ;; *) args+=("$target") ;; esac
-flock /tmp/ng_gpu.lock timeout -k 3 "${LIMIT:-100}" godot "${args[@]}" 2>&1 | grep -v -E '^(Godot Engine|Vulkan|$)' | tail -"${LINES_OUT:-30}"
+flock -w 1200 -E 75 "${NG_GPU_LOCK:-/tmp/ng_gpu.lock}" timeout -k 3 "${LIMIT:-100}" godot "${args[@]}" 2>&1 | grep -v -E '^(Godot Engine|Vulkan|$)' | tail -"${LINES_OUT:-30}"
 ls -la "$out"* 2>/dev/null || { echo "NO SHOT PRODUCED"; exit 1; }

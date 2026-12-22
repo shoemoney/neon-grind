@@ -6,6 +6,7 @@ const MAX_SHAFTS := 18
 const EMISSION_CAP := 1.3
 const SPILL_LIGHTS := 56 ## coloured fill lights placed where the neon is densest
 const CELL := 7.0
+const HUE := 0.68 ## share of its saturation a city lamp keeps
 
 static func run(city: Node) -> void:
 	var seen: Dictionary = {}
@@ -46,6 +47,7 @@ static func run(city: Node) -> void:
 	# lamps light the floor; their mirror image must not outshine the rider
 	for node: Node in city.find_children("*", "Light3D", true, false):
 		(node as Light3D).light_specular = minf((node as Light3D).light_specular, 0.15)
+	_temper(city)
 	boards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.area) > float(b.area))
 	var shader: Shader = load("res://look/shaders/shaft.gdshader")
 	var tints: Array[Color] = [Color("19b5ff"), Color("ff2e88"), Color("ffb020")]
@@ -71,6 +73,19 @@ static func run(city: Node) -> void:
 		var top: Vector3 = b.centre
 		top.y = b.bottom
 		shaft.global_transform = Transform3D(basis, top + out * 0.15 + down * drop * 0.5)
+
+## Neon colours the street, it does not dye it: at full saturation the ground under a pink sign was one
+## flat magenta sheet, and the pink gang on it had nothing to stand out from.
+static func _temper(city: Node) -> void:
+	for node: Node in city.find_children("*", "OmniLight3D", true, false):
+		var l := node as OmniLight3D
+		if l.has_meta("look_tempered"):
+			continue
+		l.set_meta("look_tempered", true)
+		var c := l.light_color
+		c.s *= HUE
+		l.light_color = c
+		l.light_energy = minf(l.light_energy, 5.0 - 1.6 * c.s)
 
 static func _panels(mi: MeshInstance3D, surface: int, _mat: ShaderMaterial, boards: Array[Dictionary]) -> void:
 	var arrays := mi.mesh.surface_get_arrays(surface)

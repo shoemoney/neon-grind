@@ -21,6 +21,8 @@ const EMISSION: Dictionary = {"hero": 1.2, "thug": 1.3, "enforcer": 2.0}
 ## Until a kind has its own sculpt it borrows one: [stand-in model, height scale].
 const STAND_INS: Dictionary = {"brawler": ["thug", 1.0], "gunner": ["thug", 0.97], "brute": ["thug", 1.14],
 	"rider": ["thug", 0.98], "ped3": ["ped", 1.04], "ped4": ["ped2", 0.93]}
+## Everybody who may be out on the pavement, ordered so that neighbours in the list differ most.
+const STREET: PackedStringArray = ["ped5", "ped12", "ped7", "ped", "ped13", "ped11", "ped2", "ped8", "ped9", "ped10", "ped4", "ped6", "ped3"]
 # ------------- mocap layer (crowds, gangs, cops and the boss; never the hero)
 const MOCAP_SCRIPT := "res://player/mocap.gd"
 ## Mocap clips list bones arm.L arm.R leg.L leg.R: where each lands in BONES.
@@ -34,6 +36,7 @@ signal anim_event(name: String)
 
 ## Anything with has(id) and clip(id); tests put a fake here. Null means player/mocap.gd.
 static var mocap_source: Object
+const JAW_OPEN := deg_to_rad(13.0)
 ## clip id -> baked local-space frames, shared by every character.
 static var _bank: Dictionary = {}
 static var _spawned := 0
@@ -57,6 +60,7 @@ var damping := 1.0
 ## 0 upright jog, 1 hunched brawler charge. Picked per instance; override freely.
 var run_style := 0
 var _glows: Array[StandardMaterial3D] = []
+var _own: Array[Material] = [] ## this person's own surface materials: held here so they outlive the mesh that shows them
 var _outline: ShaderMaterial
 ## Loose things that keep moving when the pose holds: verlet strands pinned to a bone.
 var _strands: Array[Dictionary] = []
@@ -118,6 +122,8 @@ var detail := 0
 var outfit: Dictionary = {} ## this person's Outfit.pick()
 var _build_scale := Vector3.ONE ## height and girth of this person; the skeleton lives inside it
 var _worn: Array[MeshInstance3D] = []
+var _brolly: Brolly
+var _brolly_up := 1.0
 var _curls := PackedInt32Array([-1, -1, -1, -1])
 var _curl_rest: Array[Quaternion] = []
 var _grip := PackedFloat32Array([-1.0, -1.0])
@@ -182,9 +188,9 @@ static func create(kind_name: String, person: int = -1) -> Humanoid:
 	h._pace = 0.92 + 0.16 * fposmod(person * 0.618, 1.0)
 	h._phase = fposmod(person * 0.381, 1.0)
 	h._build()
-	h.run_style = h.get_instance_id() % 2
+	h.run_style = person % 2
 	# crowds never breathe in step
-	h._clock = fposmod(h.get_instance_id() * 0.618, 20.0)
+	h._clock = fposmod(person * 7.618, 20.0)
 	return h
 
 
@@ -220,6 +226,9 @@ func _build() -> void:
 	var meshes := model.find_children("*", "MeshInstance3D", true, false)
 	if not meshes.is_empty():
 		_mesh = meshes[0]
+		for other: MeshInstance3D in meshes: # Voss's gauntlet comes with the sculpt, beside the body
+			if not other.name.begins_with("Worn_"):
+				_mesh = other
 		_setup_material()
 	var count := BONES.size()
 	_idx.resize(count)
@@ -257,6 +266,7 @@ func _build() -> void:
 
 func _setup_material() -> void:
 	_glows.clear()
+	_own.clear()
 	if Outfit.has(model_kind) and _mesh.mesh.get_surface_count() == 1:
 		Outfit.apply_material(_mesh, model_kind)
 		if _mesh.mesh.surface_get_material(0) is ShaderMaterial:
@@ -274,11 +284,16 @@ func _setup_material() -> void:
 		if (kind == "hero" or kind == "boss") and not title.begins_with("collar"):
 			m = source.duplicate() as StandardMaterial3D
 			_mesh.set_surface_override_material(surface, m)
+			_own.append(m)
 			# the wet look lives in the roughness maps: a clear coat ignores the normal map and turns
 			# cloth into vinyl and skin into plastic
 			if is_head:
 				m.metallic_specular = 0.35
-			if ResourceLoader.exists(mask_path):
+			if title == "hero_hand_skin": # all of it is skin: no mask
+				m.subsurf_scatter_enabled = true
+				m.subsurf_scatter_skin_mode = true
+				m.subsurf_scatter_strength = 0.35
+			elif ResourceLoader.exists(mask_path):
 				m.subsurf_scatter_enabled = true
 				m.subsurf_scatter_skin_mode = true
 				m.subsurf_scatter_strength = 0.35
@@ -288,6 +303,7 @@ func _setup_material() -> void:
 			if m == source:
 				m = source.duplicate() as StandardMaterial3D
 				_mesh.set_surface_override_material(surface, m)
+				_own.append(m)
 			m.emission_enabled = true
 			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY if m.emission_texture else BaseMaterial3D.EMISSION_OP_ADD
 			m.emission = Color("ff2e88") if model_kind == "thug" else Color("19b5ff")
@@ -325,7 +341,7 @@ static func _outline_shader() -> Shader:
 	if _rim_shader == null:
 		_rim_shader = Shader.new()
 		_rim_shader.code = """shader_type spatial;
-render_mode blend_add, unshaded, depth_draw_never, cull_back, shadows_disabled;
+render_mode blend_add, unshaded, depth_draw_never, cull_back, shadows_disabled, fog_disabled; // added light: fog on it would show as a pale shape
 uniform vec4 tint : source_color;
 void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 4.0);
@@ -384,7 +400,12 @@ func locomotion(speed: float, delta: float) -> void:
 
 
 ## Unknown names are ignored, so callers may ask for actions this build does not have.
+## An empty name ends whatever he is passing the time with.
 func play_action(action: String) -> void:
+	if action == "":
+		if _action != "" and (_spec.get("loop", false) or _data.get("loop", false)):
+			_end_action("")
+		return
 	if not (Poses.ACTIONS.has(action) or Poses.CLIPS.has(action)):
 		return
 	if action == "getup":
@@ -395,6 +416,8 @@ func play_action(action: String) -> void:
 		return
 	var spec: Dictionary = Poses.CLIPS.get(action, {})
 	var data: Dictionary = Poses.ACTIONS.get(spec.get("proc", action), {})
+	if kind == "boss":
+		data = Poses.ACTIONS.get("voss_" + action, data) ## his own point and laugh, back to his own idle
 	if _action == action and (spec.get("loop", data.get("loop", false)) or action == "block"):
 		return
 	_begin(action, spec, data)
@@ -436,6 +459,19 @@ func _duration() -> float:
 	if _clip.is_empty() and _data.has("dur"):
 		return float(_data.dur)
 	return float(_spec.get("dur", _data.get("dur", 1.0)))
+
+
+## Opens his mouth: 0 shut, 1 as far as it goes. Voss's gold jaw has a hinge; on anybody without a jaw
+## bone nothing happens. Meant to be fed the loudness of a line, every frame.
+func set_jaw(open: float) -> void:
+	if skeleton == null:
+		return
+	var i := skeleton.find_bone("jaw")
+	if i < 0:
+		return
+	var rest := skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
+	var whole := skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
+	skeleton.set_bone_pose_rotation(i, rest * whole.inverse() * Quaternion(Vector3.RIGHT, -JAW_OPEN * clampf(open, 0.0, 1.0)) * whole)
 
 
 func current_action() -> String:
@@ -840,10 +876,20 @@ func _add_accessories() -> void:
 		var hem := _flat(Color("c79bff"), 0.5, 0.0, Color("a04dff"))
 		for side: float in [-1.0, 1.0]:
 			_strand(0, Vector3(0.07 * side, 0.99, 0.13) * k, 5, 0.12 * k, 0.045, 0.004, silk, hem)
-	elif kind == "boss":
-		var trim := _flat(Color(0.95, 0.66, 0.2), 0.26, 1.0, Color(0.3, 0.17, 0.02))
-		_gauntlet(trim)
-		_revolver(trim)
+
+
+## The umbrella arm stays up whatever else he does, until he is off his feet: then it is gone.
+func _hold_brolly(delta: float) -> void:
+	var up := not (downed or ragdolling or _action in ["dive", "fall", "fall_f", "startle_shield"])
+	_brolly_up = move_toward(_brolly_up, 1.0 if up else 0.0, delta * 5.0)
+	_brolly.visible = _brolly_up > 0.35
+	set_ik(ARM_L, Brolly.hold(self), Vector3(-0.55, -0.7, 0.45), smoothstep(0.0, 1.0, _brolly_up))
+	_holds[0] = _brolly.visible
+
+
+## Where a joint is right now, model space.
+func solved(i: int) -> Vector3:
+	return _pos[i]
 
 
 ## Hats, bags and the class shape: stiff things ride one bone, the rest bends with the trunk.
@@ -870,6 +916,11 @@ func _wear() -> void:
 		if mi.skin != null:
 			mi.skeleton = mi.get_path_to(skeleton)
 		_worn.append(mi)
+	if outfit.get("worn", "") == "umbrella":
+		_brolly = Brolly.give(self, _seed)
+		_brolly.body().visibility_range_end = 70.0
+		_brolly.body().set_meta("class_shape", true) # a silhouette: stays at any distance
+		_worn.append(_brolly.body())
 
 
 static func _flat(color: Color, roughness: float, metallic: float, glow: Color = Color.BLACK) -> StandardMaterial3D:
@@ -910,58 +961,6 @@ func _strand(bone: int, at: Vector3, segments: int, length: float, width: float,
 	_strands.append({"bone": _idx[bone], "offset": rest.affine_inverse() * at, "back": rest.basis.inverse() * Vector3.BACK,
 		"side": rest.basis.inverse() * Vector3.RIGHT, "length": length, "parts": parts,
 		"now": PackedVector3Array(), "was": PackedVector3Array()})
-
-
-func _gauntlet(gold: Material) -> void:
-	var hold := BoneAttachment3D.new()
-	hold.bone_name = "forearm.R"
-	skeleton.add_child(hold)
-	var length := _rest_p[13].distance_to(_rest_p[12])
-	# bone space runs along +Y from elbow to wrist
-	for part: Array in [[0.05, 0.052, 0.03, length * 1.02]]: # a bracelet below the coat cuff; the sculpt has the rings
-		var tube := CylinderMesh.new()
-		tube.bottom_radius = part[0]
-		tube.top_radius = part[1]
-		tube.height = part[2]
-		tube.radial_segments = 16
-		tube.material = gold
-		var mi := MeshInstance3D.new()
-		mi.mesh = tube
-		mi.position.y = part[3]
-		hold.add_child(mi)
-
-
-## The gold revolver, laid along the forearm so it points wherever the arm does.
-func _revolver(gold: Material) -> void:
-	var hold := BoneAttachment3D.new()
-	hold.bone_name = "hand.R"
-	skeleton.add_child(hold)
-	var rest := skeleton.get_bone_global_rest(_idx[13])
-	var along := (_rest_p[13] - _rest_p[12]).normalized()
-	var up := (Vector3.FORWARD - along * along.dot(Vector3.FORWARD)).normalized()
-	var gun := Node3D.new()
-	# +Y runs down the barrel, +Z is the top of the gun
-	gun.transform = Transform3D(rest.basis.inverse() * Basis(along.cross(up), along, up), Vector3.ZERO)
-	hold.add_child(gun)
-	var dark := _flat(Color(0.05, 0.045, 0.06), 0.4, 0.3)
-	for part: Array in [[0.022, 0.24, Vector3(0, 0.22, 0.045), gold], [0.042, 0.075, Vector3(0, 0.085, 0.035), gold]]:
-		var tube := CylinderMesh.new()
-		tube.top_radius = part[0]
-		tube.bottom_radius = part[0]
-		tube.height = part[1]
-		tube.radial_segments = 10
-		tube.material = part[3]
-		var mi := MeshInstance3D.new()
-		mi.mesh = tube
-		mi.position = part[2]
-		gun.add_child(mi)
-	var grip := BoxMesh.new()
-	grip.size = Vector3(0.035, 0.055, 0.12)
-	grip.material = dark
-	var handle := MeshInstance3D.new()
-	handle.mesh = grip
-	handle.position = Vector3(0, 0.05, -0.035)
-	gun.add_child(handle)
 
 
 func _swing_strands(dt: float) -> void:
@@ -1111,6 +1110,8 @@ func advance(delta: float, posed: bool = true) -> void:
 			_ik_weight[LEG_R] = 0.0
 		plant = plant and not downed
 		_apply_look(delta)
+		if _brolly:
+			_hold_brolly(delta)
 		if _action != "" and _clip.is_empty() and _data.has("steps"):
 			_step_feet(delta, _data.has("hop"))
 		else:
@@ -2023,7 +2024,10 @@ func _note_hold(child: Node, held: bool) -> void:
 	if child is BoneAttachment3D:
 		var bone := (child as BoneAttachment3D).bone_name
 		if bone == "hand.L" or bone == "hand.R":
-			_holds[0 if bone == "hand.L" else 1] = held
+			var side := 0 if bone == "hand.L" else 1
+			_holds[side] = held
+			if held and child is Phone: # in his pocket half the time
+				(child as Phone).visibility_changed.connect(func() -> void: _holds[side] = (child as Phone).visible)
 
 
 ## Fists to hit with, a grip on what is held, half-open fingers otherwise.

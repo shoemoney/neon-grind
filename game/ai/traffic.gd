@@ -8,6 +8,8 @@ const ACCEL := 4.0
 const BRAKE := 13.0
 const FAR := 60.0 ## beyond this a driver thinks at FAR_STEP and coasts in between
 const FAR_STEP := 1.0 / 30.0
+const NEAR_STEP := 1.0 / 60.0 ## close by he thinks every other tick, half of the cars on each
+const SCAN := 0.1 ## how often each driver looks round for who might get in his way
 
 var cars: Array = [] ## all Car nodes, cruisers included
 var car_count := 27
@@ -19,7 +21,8 @@ var _near: Array = []
 var _obstacle_t := 0.0
 var _spare: CarT ## a cruiser built and waiting out of sight
 var _spare_t := 1.0
-var _peds: PackedVector3Array = []
+var _ticking := false
+var _dismiss := false
 var _on_lane: Array[Vector2] = [] ## per lane: where the skater is along it and how far off its centre
 
 
@@ -57,6 +60,8 @@ func populate() -> void:
 			var c := _new_car(types[made % types.size()])
 			made += 1
 			c.lane = li
+			c.number = made
+			c.owed = NEAR_STEP * 0.5 * (made % 2) # half of them think on the odd ticks
 			c.dist = fposmod(off + r.length * i / n, r.length)
 			c.cruise = randf_range(9.0, 13.0)
 			c.speed = c.cruise * 0.5
@@ -113,6 +118,9 @@ func cops() -> Array:
 
 
 func dismiss_cops() -> void:
+	if _ticking: # a cruiser has just run him down: the list is being walked right now
+		_dismiss = true
+		return
 	for i in range(cars.size() - 1, -1, -1):
 		var c: CarT = cars[i]
 		if c.chasing:
@@ -134,8 +142,8 @@ func _physics_process(delta: float) -> void:
 			_stock_cruiser()
 	_obstacle_t -= delta
 	if _obstacle_t <= 0.0:
-		_obstacle_t = 0.1
-		_scan_peds()
+		_obstacle_t = SCAN
+		_look_round()
 		_find_on_lanes()
 	var p := U.player_pos()
 	for li in _by_lane.size():
@@ -148,19 +156,20 @@ func _physics_process(delta: float) -> void:
 				var lead: CarT = list[(i + 1) % list.size()]
 				gap = fposmod(lead.dist - c.dist, rail.length) - c.half_length() - lead.half_length()
 			c.owed += delta
-			if c.owed < FAR_STEP - 0.0005 and _is_far(c, p):
+			var off_ := _is_far(c, p)
+			if c.owed < (FAR_STEP if off_ else NEAR_STEP) - 0.0005:
 				# roll on along the nose; the next thought puts him exactly on the lane again
 				if c.speed > 0.0 and not c.wreck:
 					c.global_position += c.forward * c.speed * delta
 				continue
 			_drive(c, rail, gap, p, c.owed)
-			if _is_far(c, p):
-				c.animate(c.owed)
+			c.animate(c.owed)
 			c.owed = 0.0
+	_ticking = true
 	for i in range(cars.size() - 1, -1, -1):
 		var c: CarT = cars[i]
 		if c.chasing:
-			_chase(c, p, delta)
+			_chase(c, U.quarry(), delta)
 			if c.wreck and c.wreck_t > 6.0:
 				cars.remove_at(i)
 				c.queue_free()
@@ -170,22 +179,48 @@ func _physics_process(delta: float) -> void:
 			# wrecks are cleared once nobody is looking
 			if not c.chasing and c.wreck_t > 8.0 and c.global_position.distance_to(p) > 45.0:
 				c.repair()
-		if c.chasing or not _is_far(c, p):
+		if c.chasing:
 			c.animate(delta)
 			_check_player(c, p, delta)
+		elif not _is_far(c, p):
+			_check_player(c, p, delta)
+	_ticking = false
+	if _dismiss:
+		_dismiss = false
+		dismiss_cops()
 
 
 func _is_far(c: CarT, p: Vector3) -> bool:
 	return absf(c.global_position.x - p.x) > FAR or absf(c.global_position.z - p.z) > FAR
 
 
-func _scan_peds() -> void:
-	_peds.clear()
+## Each driver's short list for the next tenth of a second: the people and the crossing cars he could meet by
+## then. Comparing every car with everybody on every tick was most of what traffic cost.
+func _look_round() -> void:
+	var people: PackedVector3Array = []
 	var crowd := get_tree().get_first_node_in_group("crowd")
 	if crowd:
 		for a: Node3D in crowd.get("actors"):
 			if a.get("kind") != "drone":
-				_peds.append(a.global_position)
+				people.append(a.global_position)
+	for c: CarT in cars:
+		c.people.clear()
+		c.others.clear()
+		if c.wreck or c.chasing:
+			continue
+		var at := c.global_position
+		var reach := _look(c) + 3.0
+		for q in people:
+			if absf(q.x - at.x) < reach and absf(q.z - at.z) < reach:
+				c.people.append(q)
+		for o: CarT in cars:
+			if o != c and (o.lane != c.lane or o.chasing) and absf(o.global_position.x - at.x) < 17.0 and absf(o.global_position.z - at.z) < 17.0:
+				c.others.append(o)
+
+
+## How far ahead a driver at this speed has to look to stop in time.
+func _look(c: CarT) -> float:
+	return c.speed * c.speed / (2.0 * BRAKE) + c.half_length() + 7.0
 
 
 ## Where the skater stands on each lane, so drivers see him round a bend as well as dead ahead.
@@ -218,7 +253,7 @@ func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 	var desired := c.cruise * (1.6 if c.panic_t > 0.0 else 1.0)
 	if gap < INF:
 		desired = minf(desired, sqrt(2.0 * ACCEL * maxf(0.0, gap - 2.5)))
-	var look := c.speed * c.speed / (2.0 * BRAKE) + c.half_length() + 7.0
+	var look := _look(c)
 	var a := _ahead(c, p, look + 4.0, 2.0)
 	var spot: Vector2 = _on_lane[c.lane] if c.lane >= 0 and c.lane < _on_lane.size() else Vector2(0, INF)
 	if spot.y < 1.9:
@@ -238,25 +273,26 @@ func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 	c.swerve = move_toward(c.swerve, dodge, minf(c.speed, 4.0) * 0.35 * delta)
 	var cx := c.global_position.x
 	var cz := c.global_position.z
-	for at in _peds:
+	for at in c.people:
 		# cheap box reject before the function call: this pair count is the hot loop
 		if absf(at.x - cx) > look or absf(at.z - cz) > look:
 			continue
 		var d := _ahead(c, at, look, 1.5)
 		if d < INF:
 			desired = minf(desired, maxf(0.0, d - c.half_length() - 1.5) * 1.6)
-	# cars crossing from other loops; the lower instance id wins a stand-off
+	# cars crossing from other loops; the lower number wins a stand-off
 	c.ignore_t -= delta
 	if c.ignore_t <= 0.0:
-		for o: CarT in cars:
-			if o == c or (o.lane == c.lane and not o.chasing):
+		for other: Variant in c.others:
+			if not is_instance_valid(other):
 				continue
+			var o: CarT = other
 			var op := o.global_position
 			if absf(op.x - cx) > 13.0 or absf(op.z - cz) > 13.0:
 				continue
 			var d := _ahead(c, o.global_position, c.half_length() + o.half_length() + 4.0, 2.3)
 			if d < INF:
-				if _ahead(o, c.global_position, 12.0, 2.3) < INF and c.get_instance_id() < o.get_instance_id():
+				if _ahead(o, c.global_position, 12.0, 2.3) < INF and c.number < o.number:
 					continue
 				desired = minf(desired, maxf(0.0, d - c.half_length() - o.half_length() - 0.8) * 1.6)
 	c.speed = move_toward(c.speed, desired, (BRAKE if desired < c.speed else ACCEL) * delta)
@@ -306,7 +342,7 @@ func _chase(c: CarT, p: Vector3, delta: float) -> void:
 	var ahead := _ray(from, c.forward, reach)
 	if left < reach or right < reach or ahead < reach:
 		want = c.forward.rotated(Vector3.UP, 1.2 if left > right else -1.2)
-	var target := clampf(d * 1.2, 8.0, 17.0)
+	var target := clampf(d * 1.2, 8.0, 17.0) if not U.nova_lost else clampf(d - 6.0, 0.0, 9.0)
 	for o: CarT in cars:
 		if o != c and _ahead(c, o.global_position, c.half_length() + o.half_length() + 2.0, 2.0) < INF:
 			target = minf(target, o.speed * 0.6)
@@ -325,6 +361,10 @@ func _chase(c: CarT, p: Vector3, delta: float) -> void:
 		move = 0.0
 		c.speed = 0.0
 	var np := c.global_position + f * move
+	# not over the rim of The Cut, not off a terrace: a cruiser waits up on the street
+	if move > 0.0 and U.ground_y(self, c.global_position + f * (c.half_length() + 0.6) + Vector3.UP * 0.5) < c.global_position.y - 1.0:
+		np = c.global_position
+		c.speed = 0.0
 	np.y = lerpf(np.y, U.ground_y(self, np), 1.0 - exp(-10.0 * delta))
 	c.set_pose(np, f)
 

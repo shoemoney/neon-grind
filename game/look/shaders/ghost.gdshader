@@ -13,5 +13,5 @@ void fragment() {
 		vec2 off = VERTEX.xy * (hero.z / VERTEX.z) - hero.xy;
 		clear = smoothstep(0.3, 0.6, length(off * vec2(1.0, 0.72)) / hero.w);
 	}
-	ALBEDO = color * (line * 0.42 + 0.02) * life * clear;
+	ALBEDO = color * (line * 0.26 + 0.012) * life * clear;
 }

@@ -19,7 +19,7 @@ void fragment() {
 	float flatness = smoothstep(0.85, 0.99, n.y);
 	// gutters and random low spots hold water
 	float level = big.r * 0.72 + mid.g * 0.28;
-	float puddle = smoothstep(0.0, 0.07, level - (0.74 - puddle_amount * 0.3)) * flatness;
+	float puddle = smoothstep(-0.02, 0.13, level - (0.74 - puddle_amount * 0.3)) * flatness;
 	float damp = smoothstep(-0.16, 0.02, level - (0.74 - puddle_amount * 0.3)) * flatness;
 	// patched tarmac
 	float patch_m = step(0.66, texture(noise_tex, floor(uv / 3.7) * 0.131 + 0.5).g) * step(0.5, mid.r);
@@ -49,20 +49,22 @@ void fragment() {
 	if (rain > 0.0 && dist < 34.0 && damp > 0.0) {
 		float k = (1.0 - smoothstep(16.0, 34.0, dist)) * rain;
 		vec2 r = ripple(uv * 5.3, TIME, 0.0) + ripple(uv * 4.4 + 0.5, TIME * 1.13, 19.0) + ripple(uv * 3.7 + 0.25, TIME * 0.87, 41.0);
-		nx += r * k * (puddle * 0.2 + damp * 0.04);
+		nx += r * k * (puddle * 0.28 + damp * 0.11);
 	}
 	// slow standing-water wobble
 	nx += (texture(soft_tex, uv * 0.13).rg - 0.5) * 0.035 * puddle;
 	// long thin swells smear reflections into streaks
-	nx += (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.09 * damp;
+	nx += (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.15 * damp;
 
 	// standing water mirrors the neon far more than real water would: that is the look
-	ALBEDO = mix(mix(col, vec3(0.24, 0.24, 0.27), damp * 0.5), vec3(0.4, 0.42, 0.48), puddle);
+	ALBEDO = mix(mix(col, vec3(0.24, 0.24, 0.27), damp * 0.5), vec3(0.32, 0.33, 0.38), puddle);
 	EMISSION = (col * 0.7 + 0.004) * city_spill(wpos) * flatness * (1.0 - puddle * 0.7);
+	ALBEDO *= 1.0 - 2.4 * puddle * (1.0 - puddle); // no pale rim, see slab.gdshader
 	float rough = mix(0.45 - agg.b * 0.2, 0.15 + agg.b * 0.13, damp);
 	rough = mix(rough, 0.17, seam * 0.7);
 	rough = mix(rough, 0.16, max(dirt.gum, dirt.marks * 0.6));
-	ROUGHNESS = mix(rough, 0.055, puddle);
+	// broken up by the rain: a clean mirror cut the coloured walls behind into flat tiles on the street
+	ROUGHNESS = mix(rough, 0.068, puddle); // from about 0.15 up the engine drops the reflection and the street goes grey
 	SPECULAR = mix(0.4, 0.6, damp);
 	METALLIC = max(puddle * 0.92, damp * 0.45);
 	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);

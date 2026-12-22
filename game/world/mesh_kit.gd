@@ -187,6 +187,48 @@ func add_cyl(mat: String, xf: Transform3D, r0: float, r1: float, height: float, 
 			_tri(bt, top, p3, p2, up)
 			_tri(bt, xf.origin, p0, p1, -up)
 
+## Skin over a stack of closed rings with the same number of points: tapers, twists, slants, setbacks, curves.
+## UV counts window bays and storeys (bay = their size in metres), whole bays per side, so windows never break at a corner.
+func add_shell(mat: String, rings: Array[PackedVector3Array], bay := Vector2(3.0, 3.6), cap := true, from := 0.0) -> void:
+	var count := rings[0].size()
+	var area := 0.0
+	for i in count:
+		var p := rings[0][i]
+		var q := rings[0][(i + 1) % count]
+		area += p.x * q.z - q.x * p.z
+	var turn := -1.0 if area > 0.0 else 1.0
+	var bt := _batch(mat, rings[0][0])
+	var u := from
+	for i in count:
+		var j := (i + 1) % count
+		var wide := 0.0
+		for ring in rings:
+			wide = maxf(wide, ring[i].distance_to(ring[j]))
+		if wide < 0.02:
+			continue
+		var n := maxf(1.0, roundf(wide / bay.x))
+		for l in rings.size() - 1:
+			var a := rings[l][i]
+			var b := rings[l][j]
+			var c := rings[l + 1][j]
+			var d := rings[l + 1][i]
+			var nrm := ((b - a).cross(d - a) + (c - b).cross(d - b)).normalized() * turn
+			# u grows to the right as seen from outside, the way the facade shader walks a wall
+			var ul := u + (n if turn < 0.0 else 0.0)
+			var ur := u + (0.0 if turn < 0.0 else n)
+			_tri(bt, a, b, c, nrm, Vector2(ul, a.y / bay.y), Vector2(ur, b.y / bay.y), Vector2(ur, c.y / bay.y))
+			_tri(bt, a, c, d, nrm, Vector2(ul, a.y / bay.y), Vector2(ur, c.y / bay.y), Vector2(ul, d.y / bay.y))
+		u += n
+	if not cap:
+		return
+	var top := rings[rings.size() - 1]
+	var plan := PackedVector2Array()
+	for p in top:
+		plan.append(Vector2(p.x, p.z))
+	var idx := Geometry2D.triangulate_polygon(plan)
+	for i in range(0, idx.size(), 3):
+		_tri(bt, top[idx[i]], top[idx[i + 1]], top[idx[i + 2]], Vector3.UP)
+
 ## Sweeps a 2D profile (x = sideways right of travel, y = up) along a path.
 func add_extrude(mat: String, profile: PackedVector2Array, path: PackedVector3Array, closed := false, solid := false) -> void:
 	var rings: Array[PackedVector3Array] = []

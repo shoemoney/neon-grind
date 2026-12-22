@@ -1,16 +1,21 @@
 Sound provenance, ShoeMoney: Neon Grind
 
-Rebuild every effect: python3 tools/make_sfx.py    (edits audio/src and synthesises the rest)
+Rebuild every effect: NG_SAMPLES=<folder with the Kenney packs below> python3 tools/make_sfx.py    (edits audio/src and synthesises the rest)
 Rebuild the music layers: python3 tools/make_sfx.py --music STEMS_DIR
 
 FIELD RECORDINGS (CC0 1.0, public domain: http://creativecommons.org/publicdomain/zero/1.0/)
 Trimmed excerpts are in audio/src/<id>.flac (not exported with the game). They come from Freesound by way of
 FSD50K, the dataset its own team publishes (https://zenodo.org/records/4060432; Fonseca, Favory, Pons, Font,
 Serra, 2020). The licence of each clip was read from the dataset's per-clip metadata, not from the live page.
-Used in: all wheel, landing, pop, catch, flip, push, slide, grind, fall, punch, body, whoosh, glass, gunshot, thunder,
-car, engine, siren, crowd, rain, city and coin sounds, as layers of explosion, laser and roll_wet.
+Used in: all wheel, landing, pop, catch, flip, push, slide, grind, fall, punch, body, whoosh, glass, break_*, shield_clang, gunshot, thunder,
+car, engine, siren, crowd, rain, puddle, city and coin sounds, as layers of explosion, laser and roll_wet.
 
 id | title | author | page | licence
+33919 | lid02.wav | Necrosensual | https://freesound.org/people/Necrosensual/sounds/33919/ | CC0 1.0
+33921 | lid04.wav | Necrosensual | https://freesound.org/people/Necrosensual/sounds/33921/ | CC0 1.0
+33923 | lid06.wav | Necrosensual | https://freesound.org/people/Necrosensual/sounds/33923/ | CC0 1.0
+33925 | lid08.wav | Necrosensual | https://freesound.org/people/Necrosensual/sounds/33925/ | CC0 1.0
+33926 | lid09.wav | Necrosensual | https://freesound.org/people/Necrosensual/sounds/33926/ | CC0 1.0
 48980 | Metal Door Slam_SoundSmith.wav | Lunardrive | https://freesound.org/people/Lunardrive/sounds/48980/ | CC0 1.0
 56715 | lineloop1.wav | subcidal | https://freesound.org/people/subcidal/sounds/56715/ | CC0 1.0
 56720 | loopplasterschraeg.wav | subcidal | https://freesound.org/people/subcidal/sounds/56720/ | CC0 1.0
@@ -24,7 +29,6 @@ id | title | author | page | licence
 105059 | Skateboard_Geraeusch_IX.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105059/ | CC0 1.0
 105063 | Skateboard_Geraeusch_VIII.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105063/ | CC0 1.0
 105064 | Skateboard_Geraeusch_X.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105064/ | CC0 1.0
-105066 | Skateboard_Geraeusch_XIII.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105066/ | CC0 1.0
 105067 | Skateboard_Geraeusch_XIV.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105067/ | CC0 1.0
 105068 | Skateboard_Geraeusch_XIX.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105068/ | CC0 1.0
 105069 | Skateboard_Geraeusch_XV.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105069/ | CC0 1.0
@@ -39,12 +43,22 @@ id | title | author | page | licence
 105079 | Skateboard_Pop_Shove-It_Revert_II.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105079/ | CC0 1.0
 105081 | Skateboard_Skate_schlittert.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105081/ | CC0 1.0
 105082 | Skateboard_Slide_I.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105082/ | CC0 1.0
+109359 | wood breaking.aiff | SoundCollectah | https://freesound.org/people/SoundCollectah/sounds/109359/ | CC0 1.0
 154855 | skate board screech.wav | pawsound | https://freesound.org/people/pawsound/sounds/154855/ | CC0 1.0
 159743 | AMB_Siren_Police_Misc_Stationary_001.wav | conleec | https://freesound.org/people/conleec/sounds/159743/ | CC0 1.0
 159753 | MISC_Police_Siren_Wailer_Static_001.wav | conleec | https://freesound.org/people/conleec/sounds/159753/ | CC0 1.0
+164573 | Pan impact 4.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/164573/ | CC0 1.0
+164574 | Pan impact 12.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/164574/ | CC0 1.0
+164578 | Pan impact 7.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/164578/ | CC0 1.0
+164579 | Pan impact 6.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/164579/ | CC0 1.0
+164581 | Pan impact 9.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/164581/ | CC0 1.0
 166509 | concrete footstep 1 | Yoyodaman234 | https://freesound.org/people/Yoyodaman234/sounds/166509/ | CC0 1.0
 171942 | surprise_gasps.wav | esperar | https://freesound.org/people/esperar/sounds/171942/ | CC0 1.0
 176226 | Clanks.wav | markgia | https://freesound.org/people/markgia/sounds/176226/ | CC0 1.0
+177959 | CrashingMetalAndGlass.wav | Sclolex | https://freesound.org/people/Sclolex/sounds/177959/ | CC0 1.0
+183450 | Wood Crack 5 | corkscr3w | https://freesound.org/people/corkscr3w/sounds/183450/ | CC0 1.0
+183451 | Wood Crack 4 | corkscr3w | https://freesound.org/people/corkscr3w/sounds/183451/ | CC0 1.0
+183453 | Wood Crack 1 | corkscr3w | https://freesound.org/people/corkscr3w/sounds/183453/ | CC0 1.0
 186929 | cannon_boom2.wav | ReadeOnly | https://freesound.org/people/ReadeOnly/sounds/186929/ | CC0 1.0
 187136 | BodyFall.wav | 000600 | https://freesound.org/people/000600/sounds/187136/ | CC0 1.0
 196702 | Skateboard Drive And Wooden Ramp.wav | tjandrasounds | https://freesound.org/people/tjandrasounds/sounds/196702/ | CC0 1.0
@@ -59,14 +73,16 @@ id | title | author | page | licence
 233471 | Car by med Toyota SUV 2 DonFX.wav | Donmann | https://freesound.org/people/Donmann/sounds/233471/ | CC0 1.0
 233472 | Car by med Mazda and SUV DonFX.wav | Donmann | https://freesound.org/people/Donmann/sounds/233472/ | CC0 1.0
 238522 | skate.wav | ggc9 | https://freesound.org/people/ggc9/sounds/238522/ | CC0 1.0
-241195 | Heavy Rain Short | presidentevil4zombie | https://freesound.org/people/presidentevil4zombie/sounds/241195/ | CC0 1.0
 243765 | Skateboard rolling down concrete ramp.wav | Bruno_Garcez | https://freesound.org/people/Bruno_Garcez/sounds/243765/ | CC0 1.0
 245410 | breaking glass.wav | Spankous | https://freesound.org/people/Spankous/sounds/245410/ | CC0 1.0
 249930 | running through a puddle | hintringer | https://freesound.org/people/hintringer/sounds/249930/ | CC0 1.0
 265579 | Aerosols Various 01 | aglinder | https://freesound.org/people/aglinder/sounds/265579/ | CC0 1.0
 267247 | BerlinGameScene.com Crowd Cheer 3 | BerlinGameScene | https://freesound.org/people/BerlinGameScene/sounds/267247/ | CC0 1.0
+267486 | Pan Dropping 1.wav | LightDJ | https://freesound.org/people/LightDJ/sounds/267486/ | CC0 1.0
+274117 | crushing a plastic bottle.mp3 | rsn267 | https://freesound.org/people/rsn267/sounds/274117/ | CC0 1.0
 280205 | flapping cloth.wav | memuse | https://freesound.org/people/memuse/sounds/280205/ | CC0 1.0
 319184 | traffic.wav | jjjeahh | https://freesound.org/people/jjjeahh/sounds/319184/ | CC0 1.0
+321143 | Concrete and Glass breaking in dumpster | rodincoil | https://freesound.org/people/rodincoil/sounds/321143/ | CC0 1.0
 324890 | Crowd Oooh.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/324890/ | CC0 1.0
 324895 | Crowd gasp.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/324895/ | CC0 1.0
 333391 | Boo 1 very angry.wav | jayfrosting | https://freesound.org/people/jayfrosting/sounds/333391/ | CC0 1.0
@@ -79,7 +95,15 @@ id | title | author | page | licence
 348243 | PUNCH-BOXING-02.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/348243/ | CC0 1.0
 348317 | Drive over Border.wav | BlackNeon1234 | https://freesound.org/people/BlackNeon1234/sounds/348317/ | CC0 1.0
 348326 | Skateboard_Grinds.wav | BlackNeon1234 | https://freesound.org/people/BlackNeon1234/sounds/348326/ | CC0 1.0
+349264 | Clatter wood_03.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/349264/ | CC0 1.0
+349265 | Clatter wood_02.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/349265/ | CC0 1.0
+349267 | Clatter wood_08.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/349267/ | CC0 1.0
+349271 | Clatter wood_10.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/349271/ | CC0 1.0
+349272 | Clatter wood_09.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/349272/ | CC0 1.0
+349273 | Clatter wood_11.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/349273/ | CC0 1.0
 349277 | Coin on coins_01.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/349277/ | CC0 1.0
+351422 | Wood crack | Diramus | https://freesound.org/people/Diramus/sounds/351422/ | CC0 1.0
+368621 | Breaking Wood INT.WAV | Cribbler | https://freesound.org/people/Cribbler/sounds/368621/ | CC0 1.0
 368805 | Gunshot open area .wav | BlacklightKabuki | https://freesound.org/people/BlacklightKabuki/sounds/368805/ | CC0 1.0
 369075 | VSH-02-fist-slam-concrete wall-long.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/369075/ | CC0 1.0
 369078 | VSH-07-fist-slam-concrete wall-long-reverb.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/369078/ | CC0 1.0
@@ -90,24 +114,28 @@ id | title | author | page | licence
 369109 | VSH-14-fist-slam-concrete wall-short.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/369109/ | CC0 1.0
 369114 | VSH-18-hand-slam-concrete wall-med.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/369114/ | CC0 1.0
 369119 | VSH-20-fist-thump-metal pipe-short.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/369119/ | CC0 1.0
-369494 | Rain Hitting Puddle | blewis20 | https://freesound.org/people/blewis20/sounds/369494/ | CC0 1.0
+378295 | pressing plastic bottle.wav | 13GPanska_Langerova_Lucie | https://freesound.org/people/13GPanska_Langerova_Lucie/sounds/378295/ | CC0 1.0
 378321 | broken_glass.wav | 13F_Panska_Tlolkova_Matilda | https://freesound.org/people/13F_Panska_Tlolkova_Matilda/sounds/378321/ | CC0 1.0
 378352 | Old bearing spinning shortly | 13GPanska_Lakota_Jan | https://freesound.org/people/13GPanska_Lakota_Jan/sounds/378352/ | CC0 1.0
 378356 | Old skateboard bearing spinning | 13GPanska_Lakota_Jan | https://freesound.org/people/13GPanska_Lakota_Jan/sounds/378356/ | CC0 1.0
 378357 | Old bearing spinning | 13GPanska_Lakota_Jan | https://freesound.org/people/13GPanska_Lakota_Jan/sounds/378357/ | CC0 1.0
 389793 | Breaking Glass Window.wav | krnash | https://freesound.org/people/krnash/sounds/389793/ | CC0 1.0
 389804 | Shattering Glass.wav | krnash | https://freesound.org/people/krnash/sounds/389804/ | CC0 1.0
+390175 | Plastic Bottle Scrunch 170427_1461.wav | megashroom | https://freesound.org/people/megashroom/sounds/390175/ | CC0 1.0
 390334 | Spray Can Rattle 170428_1483.wav | megashroom | https://freesound.org/people/megashroom/sounds/390334/ | CC0 1.0
+391500 | Plastic Bottle Scrunch 170504_1502.wav | megashroom | https://freesound.org/people/megashroom/sounds/391500/ | CC0 1.0
 391752 | METAL SFX & FOLEY, Metal scrapes on sand paper .wav | Alexbuk | https://freesound.org/people/Alexbuk/sounds/391752/ | CC0 1.0
 391758 | METAL SFX & FOLEY, Metal saw Sawing metal.wav | Alexbuk | https://freesound.org/people/Alexbuk/sounds/391758/ | CC0 1.0
+392980 | Short Rain Loop | dmk67 | https://freesound.org/people/dmk67/sounds/392980/ | CC0 1.0
 393911 | Money Collect 2 | Pogmog | https://freesound.org/people/Pogmog/sounds/393911/ | CC0 1.0
 394070 | thunder2.aif | sophoclesarvanitis | https://freesound.org/people/sophoclesarvanitis/sounds/394070/ | CC0 1.0
+394792 | Rain Trickle.wav | LanooskiProductions | https://freesound.org/people/LanooskiProductions/sounds/394792/ | CC0 1.0
+394934 | Raindrops on window sill 3 (close) | giddster | https://freesound.org/people/giddster/sounds/394934/ | CC0 1.0
 395336 | Woosh 10 | ihitokage | https://freesound.org/people/ihitokage/sounds/395336/ | CC0 1.0
 395341 | Woosh 6 | ihitokage | https://freesound.org/people/ihitokage/sounds/395341/ | CC0 1.0
 395342 | Woosh 7 | ihitokage | https://freesound.org/people/ihitokage/sounds/395342/ | CC0 1.0
 395352 | Woosh 8 | ihitokage | https://freesound.org/people/ihitokage/sounds/395352/ | CC0 1.0
 395353 | Woosh 9 | ihitokage | https://freesound.org/people/ihitokage/sounds/395353/ | CC0 1.0
-395415 | heavy raindrops.wav | mosvane | https://freesound.org/people/mosvane/sounds/395415/ | CC0 1.0
 396489 | Cars driving on a wet road (2).MP3 | macdaddyno1 | https://freesound.org/people/macdaddyno1/sounds/396489/ | CC0 1.0
 397317 | kids_WOAH.wav | DesignDean | https://freesound.org/people/DesignDean/sounds/397317/ | CC0 1.0
 397434 | Crowd Cheer | FoolBoyMedia | https://freesound.org/people/FoolBoyMedia/sounds/397434/ | CC0 1.0
@@ -123,8 +151,10 @@ id | title | author | page | licence
 414064 | Distant Thunder isolated.wav | dr19 | https://freesound.org/people/dr19/sounds/414064/ | CC0 1.0
 414213 | gasp.wav | iokera | https://freesound.org/people/iokera/sounds/414213/ | CC0 1.0
 414848 | metal bang.mp3 | Link-Boy | https://freesound.org/people/Link-Boy/sounds/414848/ | CC0 1.0
+415236 | rain_tin_roof.flac | Cheeseness | https://freesound.org/people/Cheeseness/sounds/415236/ | CC0 1.0
 418542 | Skateboard.WAV | 14FPanskaBubik_Lukas | https://freesound.org/people/14FPanskaBubik_Lukas/sounds/418542/ | CC0 1.0
 423337 | Clad Quarter 6 | greenvwbeetle | https://freesound.org/people/greenvwbeetle/sounds/423337/ | CC0 1.0
+427390 | Plastic Trash Can | zembacraftworks | https://freesound.org/people/zembacraftworks/sounds/427390/ | CC0 1.0
 427417 | Thunder big (wav) | s-light | https://freesound.org/people/s-light/sounds/427417/ | CC0 1.0
 427592 | 9mm pistol shot | michorvath | https://freesound.org/people/michorvath/sounds/427592/ | CC0 1.0
 427598 | AR15 pistol shot | michorvath | https://freesound.org/people/michorvath/sounds/427598/ | CC0 1.0
@@ -140,9 +170,17 @@ SYNTHESISED here (numpy): Overclock, boost, drones, throne, lasers, UI, mission 
 radio clicks and carrier, turn_hit, turn_rise, wind, spray_loop, horn, and the servo in punch_arm.
 
 MUSIC: assets/music/<track>_{bed,bass,drums}.ogg are the project's own six tracks split with Demucs (htdemucs_ft, MIT) and cut to
-loop on a bar line. The tracks themselves are not covered here.
+loop on a bar line. The six tracks are machine made: generated on 2026-12-21 with Google Lyria 3.5
+(instrumental, from a written prompt each) through the project's own media studio. No samples or songs by others were put in.
+The generator's terms are not in the project's records.
+assets/music/intro.ogg (score of the opening film) is the project's own. Built by tools/make_intro_score.py from six takes, five of
+them used, made on 2026-12-22 with Google Lyria 3.5 (instrumental, from a written prompt each) through the project's own media studio,
+and from the project's menu track. Split with Demucs (htdemucs_ft, MIT), moved to E minor and cut to the picture. Drones, impacts,
+brass, strings, the metal ting and part of the guitars are synthesised there (numpy). No samples or songs by others were put in, no
+artist or piece was named. The generator's terms are not in the project's records.
 
 SPEECH, machine made, no actor and no real person imitated unless stated
 - audio/src/own/grunt_*.flac (grunt) and the lines of Della, Baron Voss, Nova and the Razorbacks in assets/vo/ (story lines, bark_1..4,
-  boss_1..4, voss_1..4): google/gemini-3.8-flash-tts on Replicate, voices Gacrux, Orus, Zephyr, Puck, Algieba and Zubenelgenubi.
+  boss_1..4): google/gemini-3.8-flash-tts on Replicate, voices Gacrux, Orus, Zephyr, Puck, Algieba and Zubenelgenubi.
 - ShoeMoney's lines: a clone of his own voice.
+- His effort sounds and their CC0 sources: assets/vo/CREDITS.txt.

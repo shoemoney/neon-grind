@@ -80,6 +80,16 @@
   "text": "Repo time. Smash their crates and flatten anybody who complains."
  },
  {
+  "id": "m5_fuse",
+  "speaker": "DELLA",
+  "text": "Sugar, those crates are full of fuel. Less talking, more leaving."
+ },
+ {
+  "id": "voss_yard",
+  "speaker": "VOSS",
+  "text": "My crates! My beautiful, extremely flammable crates!"
+ },
+ {
   "id": "m5_outro",
   "speaker": "SHOEMONEY",
   "text": "Eight complaints, zero survivors of the argument."
@@ -102,7 +112,12 @@
  {
   "id": "m7_intro",
   "speaker": "DELLA",
-  "text": "Get the drive up to Heights. Ninety seconds. Don't eat pavement."
+  "text": "Get the drive up to Heights. Sixty seconds. Don't eat pavement."
+ },
+ {
+  "id": "m7_emp",
+  "speaker": "DELLA",
+  "text": "That was never a data drive, hotshot. Look up."
  },
  {
   "id": "m7_outro",

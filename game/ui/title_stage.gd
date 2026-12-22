@@ -37,12 +37,31 @@ func start() -> void:
 		return
 	_active = true
 	_t = 0.0
-	G.player.call("teleport", HERO_AT, Vector3.BACK)
+	G.player.call("teleport", _level_spot(), Vector3.BACK)
 	_key.visible = true
 	_rim.visible = true
 	_show_markers(false)
 	_pose(true)
 	_process(0.0)
+
+
+## The nearest level ground to HERO_AT with room for him and the board. The plaza gets rebuilt now and
+## then, and on a slope he would stand crooked and roll off.
+func _level_spot() -> Vector3:
+	var space := get_world_3d().direct_space_state
+	for ring in 12:
+		for turn in (1 if ring == 0 else 8):
+			var at := HERO_AT + Vector3(0, 0, float(ring)).rotated(Vector3.UP, TAU * turn / 8.0)
+			var heights: Array[float] = []
+			for off: Vector3 in [Vector3.ZERO, Vector3(0.8, 0, 0), Vector3(-0.8, 0, 0), Vector3(0, 0, 0.8), Vector3(0, 0, -0.8), Vector3(0, 0, 2.6)]:
+				var from := at + off + Vector3.UP * 4.0
+				var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + Vector3.DOWN * 6.0, 1))
+				if hit.is_empty() or (hit.normal as Vector3).y < 0.995:
+					break
+				heights.append((hit.position as Vector3).y)
+			if heights.size() == 6 and heights.max() - heights.min() < 0.03:
+				return Vector3(at.x, heights[0] + 0.05, at.z)
+	return HERO_AT
 
 
 ## The hero stands for the camera instead of idling side on to it.

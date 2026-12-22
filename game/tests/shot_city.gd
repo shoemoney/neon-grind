@@ -33,6 +33,31 @@ const VIEWS := {
 	"perimE": [Vector3(110.0, 4.0, 100.0), Vector3(200.0, 34.0, 80.0), 85.0],
 	"arenaN": [Vector3(98.0, 8.0, -128.0), Vector3(90.0, 26.0, -200.0), 80.0],
 	"arenaE": [Vector3(94.0, 8.0, -138.0), Vector3(200.0, 30.0, -130.0), 85.0],
+	"r_north": [Vector3(-2.0, 3.2, 40.0), Vector3(1.0, 17.0, -60.0), 78.0],
+	"r_east": [Vector3(-22.0, 3.4, -18.0), Vector3(60.0, 17.0, 14.0), 78.0],
+	"r_west": [Vector3(6.0, 3.4, 14.0), Vector3(-60.0, 17.0, -40.0), 78.0],
+	"r_mega": [Vector3(17.0, 16.0, 128.0), Vector3(12.0, 12.0, 40.0), 78.0],
+	"r_yard": [Vector3(98.0, 3.4, 104.0), Vector3(150.0, 20.0, 180.0), 78.0],
+	"r_boss": [Vector3(110.0, 9.0, -112.0), Vector3(20.0, 22.0, -60.0), 78.0],
+	"r_cut": [Vector3(-113.0, 1.4, 26.0), Vector3(-101.0, 2.4, 14.0), 78.0],
+	"r_cutwide": [Vector3(-116.0, 2.6, 0.0), Vector3(-100.0, 3.0, 1.0), 82.0],
+	"r_rim2": [Vector3(-109.0, 1.8, -86.0), Vector3(-104.0, 1.8, -120.0), 80.0],
+	"r_bank": [Vector3(-122.0, 1.6, -8.0), Vector3(-144.0, 4.0, -22.0), 80.0],
+	"row_in": [Vector3(1.5, 1.8, -66.0), Vector3(-1.0, 9.0, -120.0), 82.0],
+	"row_out": [Vector3(-2.0, 1.8, -150.0), Vector3(1.0, 9.0, -90.0), 82.0],
+	"row_roof": [Vector3(26.0, 7.8, -84.0), Vector3(30.0, 11.0, -130.0), 82.0],
+	"row_street": [Vector3(62.0, 2.0, -84.0), Vector3(48.0, 12.0, -130.0), 82.0],
+	"r_rim": [Vector3(-107.5, 1.9, 44.0), Vector3(-105.5, 2.2, 0.0), 78.0],
+	"r_southwest": [Vector3(10.0, 4.0, -20.0), Vector3(-90.0, 24.0, 90.0), 78.0],
+	"freight": [Vector3(-138.0, 2.2, 1.0), Vector3(-144.0, 4.8, -9.0), 80.0],
+	"gate_far": [Vector3(3.0, 1.8, -50.0), Vector3(0.0, 5.0, -74.0), 70.0],
+	"walk_e2": [Vector3(69.4, 1.7, 44.0), Vector3(70.5, 1.6, 10.0), 80.0],
+	# one look at each district from a board, for the signs-off test (NOSIGNS=1)
+	"d_plaza": [Vector3(4.0, 2.2, 6.0), Vector3(8.0, 24.0, 120.0), 80.0],
+	"d_row": [Vector3(1.0, 1.8, -86.0), Vector3(-1.0, 11.0, -140.0), 80.0],
+	"d_cut": [Vector3(-108.4, 1.9, 24.0), Vector3(-118.0, 9.0, -30.0), 80.0],
+	"d_yard": [Vector3(98.0, 2.2, 104.0), Vector3(150.0, 20.0, 180.0), 80.0],
+	"d_heights": [Vector3(94.0, 8.0, -138.0), Vector3(200.0, 30.0, -130.0), 80.0],
 	"aerial": [Vector3(150.0, 120.0, 175.0), Vector3(-10.0, 0.0, -20.0), 65.0],
 }
 
@@ -100,6 +125,8 @@ func _run() -> void:
 	if OS.has_environment("PLAY"):
 		await _play_census()
 		return
+	if OS.has_environment("NOSIGNS"):
+		(load("res://world/signs.gd") as GDScript).set("mute", true)
 	var city: Node3D = (load("res://world/city.gd") as GDScript).new()
 	root.add_child(city)
 	if OS.has_environment("NOPARKS"):
@@ -109,7 +136,7 @@ func _run() -> void:
 	else:
 		city.call("build")
 	if not city.has_node("SkateParks"):
-		(load("res://world/ground_debug.gd") as GDScript).call("add", city)
+		(load("res://tests/ground_debug.gd") as GDScript).call("add", city)
 	var look: GDScript = load("res://look/look.gd") if ResourceLoader.exists("res://look/look.gd") else null
 	var has_env := false
 	if look != null and look.can_instantiate():
@@ -124,6 +151,8 @@ func _run() -> void:
 	cam.far = 900.0
 	root.add_child(cam)
 	cam.current = true
+	if OS.has_environment("NOSIGNS"):
+		_hide_words(city)
 	var out := OS.get_environment("SHOT")
 	var names: PackedStringArray = OS.get_environment("VIEWS").split(",") if OS.has_environment("VIEWS") else PackedStringArray(VIEWS.keys())
 	for i in 50:
@@ -151,9 +180,37 @@ func _run() -> void:
 				await process_frame
 				ms.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
 			ms.sort()
+			var wall := PackedFloat32Array()
+			for i in 90:
+				var from := Time.get_ticks_usec()
+				await process_frame
+				wall.append((Time.get_ticks_usec() - from) / 1000.0)
+			wall.sort()
+			print(n, " frame ms median=", snappedf(wall[45], 0.01))
 			print(n, " gpu ms median=", snappedf(ms[30], 0.01), " best=", snappedf(ms[3], 0.01))
 		print(n, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " fps=", Engine.get_frames_per_second())
 	quit()
+
+## Signs-off: what the parks and the spray cans write as well.
+func _hide_words(city: Node3D) -> void:
+	for l: Node in city.find_children("*", "Label3D", true, false):
+		(l as Label3D).visible = false
+	for quad: MeshInstance3D in city.get_node("CityBlocks").get("_tag_nodes"):
+		quad.visible = false
+	var clear := StandardMaterial3D.new()
+	clear.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	clear.albedo_color = Color(0, 0, 0, 0)
+	for node: Node in city.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		for i in (mi.mesh.get_surface_count() if mi.mesh != null else 0):
+			var m := mi.get_active_material(i)
+			var tex: Texture2D = null
+			if m is BaseMaterial3D:
+				tex = (m as BaseMaterial3D).albedo_texture
+			elif m is ShaderMaterial and (m as ShaderMaterial).get_shader_parameter("tex") is Texture2D:
+				tex = (m as ShaderMaterial).get_shader_parameter("tex")
+			if tex != null and (tex.resource_path.contains("/ads/") or tex.resource_path.contains("logo")):
+				mi.set_surface_override_material(i, clear)
 
 ## Draw-call sweep: worst of 8 headings from street spots. SWEEP=1, with NOPARKS=1 for the city alone.
 func _sweep(cam: Camera3D) -> void:

@@ -1,0 +1,68 @@
+class_name HeroBody
+extends RefCounted
+## The hero's surface and his fingers. The motion code decides how tight each hand holds; this turns that
+## into ten fingers. His shape and colours are the model's own: nothing here changes them.
+## Order: RiderVisual.dress(), then dress(); prepare_hands() once; pose_hands() every frame.
+
+const FINGERS: PackedStringArray = ["index", "middle", "ring", "pinky", "thumb"]
+## Degrees each finger bends at its root and in the middle, open and closed. Open is a hand at rest, not a
+## board: the fingers hang a little more curled toward the little one.
+const OPEN: Array[Vector2] = [Vector2(4, 8), Vector2(8, 12), Vector2(12, 15), Vector2(15, 18), Vector2(3, 6)]
+const CLOSED: Array[Vector2] = [Vector2(66, 88), Vector2(70, 92), Vector2(72, 94), Vector2(74, 92), Vector2(30, 46)]
+const SKIN := "res://assets/models/chars/%s_skin.png"
+
+static var _bones: Dictionary = {} ## skeleton instance id -> 20 bone indices, left hand then right
+
+
+## Skin, eyes and cloth, on the hero's own copies of his materials.
+static func dress(hero: Node3D) -> void:
+	for found: Node in hero.find_children("*", "MeshInstance3D", true, false):
+		var body := found as MeshInstance3D
+		for i in body.get_surface_override_material_count():
+			var m := body.get_active_material(i) as StandardMaterial3D
+			if m == null or not (m.resource_name == "hero" or m.resource_name.begins_with("hero_head")):
+				continue
+			var head := m.resource_name.begins_with("hero_head")
+			m.subsurf_scatter_enabled = true
+			m.subsurf_scatter_skin_mode = true
+			m.subsurf_scatter_strength = 0.35 # more washes his colour out
+			m.subsurf_scatter_texture = load(SKIN % ("hero_head" if head else "hero"))
+			m.normal_scale = 1.0
+			m.metallic_specular = 0.45 if head else 0.5
+			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+
+
+## Look the finger bones up. They are part of hero.glb, so no mesh is edited here. False when the model
+## has none.
+static func prepare_hands(skeleton: Skeleton3D) -> bool:
+	if skeleton == null:
+		return false
+	var id := skeleton.get_instance_id()
+	if not _bones.has(id):
+		var out := PackedInt32Array()
+		for side: String in ["L", "R"]:
+			for finger in FINGERS:
+				for part: String in ["a", "b"]:
+					out.append(skeleton.find_bone("hand_%s_%s.%s" % [finger, part, side]))
+		if out.has(-1):
+			return false
+		_bones[id] = out
+		skeleton.tree_exited.connect(func() -> void: _bones.erase(id), CONNECT_ONE_SHOT)
+	return true
+
+
+## How tightly each hand holds: 0 open and at rest, 1 a fist. Call it every frame, after the body is posed.
+static func pose_hands(skeleton: Skeleton3D, left: float, right: float) -> void:
+	if not prepare_hands(skeleton):
+		return
+	var bones: PackedInt32Array = _bones[skeleton.get_instance_id()]
+	for hand in 2:
+		var grip := clampf(left if hand == 0 else right, 0.0, 1.0)
+		for f in 5:
+			# the little finger leads and the index follows, as a real hand closes; the thumb goes last, on top
+			var lead: float = [0.1, 0.06, 0.03, 0.0, 0.22][f]
+			var k := pow(smoothstep(lead, lead + 0.78, grip), 1.5) if grip < 1.0 else 1.0 # a hand at rest stays long
+			var bend: Vector2 = (OPEN[f] as Vector2).lerp(CLOSED[f], k)
+			for part in 2:
+				var bone := bones[hand * 10 + f * 2 + part]
+				skeleton.set_bone_pose_rotation(bone, skeleton.get_bone_rest(bone).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, deg_to_rad(bend[part])))

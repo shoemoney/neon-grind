@@ -1,0 +1,43 @@
+VOICES
+
+Every clip in this folder is listed below by kind. Tool: tools/make_vo.py.
+
+SHOEMONEY: his lines are a clone of Jeremy Schoemaker's own voice (Qwen3-TTS), made by and for him.
+His effort sounds (hero_*.wav) are the recordings below, all CC0 1.0, carried into his voice with Seed-VC (GPL-3.0 tool, run locally).
+DELLA, VOSS, NOVA, RAZORBACK: machine made with google/gemini-3.8-flash-tts, voices Gacrux, Orus, Zephyr, Puck, Algieba and Zubenelgenubi. No actor, no real person imitated.
+
+Recordings behind hero_*.wav: id | title | author | link | licence
+163383 | Heavy Breathing | Under7dude | https://freesound.org/people/Under7dude/sounds/163383/ | CC0 1.0
+171659 | grunts.aiff | enmiller2 | https://freesound.org/people/enmiller2/sounds/171659/ | CC0 1.0
+264196 | punches.ogg | insanity54 | https://freesound.org/people/insanity54/sounds/264196/ | CC0 1.0
+317478 | Breathless Panting_2 | Drkvixn91 | https://freesound.org/people/Drkvixn91/sounds/317478/ | CC0 1.0
+320258 | Rough Breathing.wav | nicktermer | https://freesound.org/people/nicktermer/sounds/320258/ | CC0 1.0
+342229 | Hurt  1 - (Male) | Christopherderp | https://freesound.org/people/Christopherderp/sounds/342229/ | CC0 1.0
+345087 | YEAAAUH RASP NORMAL TONE.WAV | metrostock99 | https://freesound.org/people/metrostock99/sounds/345087/ | CC0 1.0
+380471 | jump.wav | acebrian | https://freesound.org/people/acebrian/sounds/380471/ | CC0 1.0
+416839 | Grunt1 - Death Pain.wav | tonsil5 | https://freesound.org/people/tonsil5/sounds/416839/ | CC0 1.0
+445687 | Man grunt, struggling 2 | Yu_De | https://freesound.org/people/Yu_De/sounds/445687/ | CC0 1.0
+450528 | Male Laughter 01 24bit 48Khz.WAV | arbernaut | https://freesound.org/people/arbernaut/sounds/450528/ | CC0 1.0
+467132 | Good Guy Grunts.wav | CalGre | https://freesound.org/people/CalGre/sounds/467132/ | CC0 1.0
+468898 | woohoo | unfa | https://freesound.org/people/unfa/sounds/468898/ | CC0 1.0
+481737 | R15-34-Man Straining.wav | craigsmith | https://freesound.org/people/craigsmith/sounds/481737/ | CC0 1.0
+500802 | Man in some light pain | khenshom | https://freesound.org/people/khenshom/sounds/500802/ | CC0 1.0
+502053 | (Male) Grunts and Yells.mp3 | jozef_sound | https://freesound.org/people/jozef_sound/sounds/502053/ | CC0 1.0
+511023 | Male Fight Grunts | ale-batec | https://freesound.org/people/ale-batec/sounds/511023/ | CC0 1.0
+524558 | Various male grunts.wav | InfrawaveSound | https://freesound.org/people/InfrawaveSound/sounds/524558/ | CC0 1.0
+529818 | Laughing (male) | dastudiospr | https://freesound.org/people/dastudiospr/sounds/529818/ | CC0 1.0
+547126 | Male Fighting Sounds (Screaming, Dodging, Breathing, Panting, etc...) (High Quality).wav | Alexamin | https://freesound.org/people/Alexamin/sounds/547126/ | CC0 1.0
+567989 | WoundedMaleShort.wav | AncientWarrior | https://freesound.org/people/AncientWarrior/sounds/567989/ | CC0 1.0
+588557 | Short Male Pain Sounds (kinda silly) | unfa | https://freesound.org/people/unfa/sounds/588557/ | CC0 1.0
+609797 | Strong Man Hurt Noises.mp3 | Volvion | https://freesound.org/people/Volvion/sounds/609797/ | CC0 1.0
+610998 | Medium Male Pain Grunts | unfa | https://freesound.org/people/unfa/sounds/610998/ | CC0 1.0
+611480 | Male Laugh | cchenail | https://freesound.org/people/cchenail/sounds/611480/ | CC0 1.0
+643670 | Grunts_Various Male.mp3 | SnowFightStudios | https://freesound.org/people/SnowFightStudios/sounds/643670/ | CC0 1.0
+711858 | Cartoon-style male pain and hit vocal sfx | A_kn | https://freesound.org/people/A_kn/sounds/711858/ | CC0 1.0
+712116 | Cartoon-like male attack effort vocal sfx | A_kn | https://freesound.org/people/A_kn/sounds/712116/ | CC0 1.0
+716947 | Guy_RunAndBreath1 | vadersfear | https://freesound.org/people/vadersfear/sounds/716947/ | CC0 1.0
+718967 | ShoutingPunches_Male | BaggoNotes | https://freesound.org/people/BaggoNotes/sounds/718967/ | CC0 1.0
+719476 | yay_yahoo_yeah__jonathanholeton | JonathanHoleton | https://freesound.org/people/JonathanHoleton/sounds/719476/ | CC0 1.0
+719511 | MaleAttacks_Medium | BaggoNotes | https://freesound.org/people/BaggoNotes/sounds/719511/ | CC0 1.0
+801291 | Joyful - Wouhouh | Sadiquecat | https://freesound.org/people/Sadiquecat/sounds/801291/ | CC0 1.0
+876075 | Man in excruciating pain | Sebasteks | https://freesound.org/people/Sebasteks/sounds/876075/ | CC0 1.0

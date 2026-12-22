@@ -27,18 +27,126 @@ func _run() -> void:
 	if not await boot():
 		quit(1)
 		return
+	# voices by the frame and not by the wall: whether somebody is still talking decides what is said, and with
+	# it how often the dice are thrown
+	if "fixed_step" in root.get_node("Sfx"):
+		root.get_node("Sfx").set("fixed_step", 1.0 / 120.0)
 	Engine.time_scale = SPEED
 	Engine.physics_ticks_per_second = int(120 * SPEED)
 	Engine.max_physics_steps_per_frame = 4
 	await _rules()
 	await _scout()
 	await _cruiser_is_hit()
+	await _picture_and_voices()
 	await _idle_loses()
 	await _bot_wins()
 	print("test_boss: %d failure(s), %.0f s wall" % [fails, Time.get_ticks_msec() / 1000.0])
 	main.queue_free()
 	await process_frame
 	quit(1 if fails > 0 else 0)
+
+
+## Nobody stands between the lens and Voss, and nobody talks over anybody.
+func _picture_and_voices() -> void:
+	print("the picture is his, and so is the word")
+	var game: Node = root.get_node("G")
+	await _clear()
+	_checkpoint(1)
+	var said: Array = []
+	var hear := func(who: String, text: String, _s: float) -> void: said.append([who, text, load("res://ai/ai_util.gd").get("clock")])
+	(game.get("subtitle") as Signal).connect(hear)
+	put(center + Vector3(0, 0.2, 9))
+	spawn_boss()
+	await wait(4.0)
+	check(said.any(func(e: Array) -> bool: return e[0] == "DELLA" and e[1].begins_with("Three couplings")), "Della explains the shield %s" % [said])
+	check(not said.any(func(e: Array) -> bool: return e[1] in load("res://ai/gangster.gd").BARKS), "his crew does not shout over her")
+	var lens := 0
+	var line := 0
+	var n := 0
+	var hidden := 0
+	var end := t + 9.0
+	while t < end:
+		game.set("hp", game.get("max_hp"))
+		await step({"move": Vector2(0.5 if fmod(t, 3.0) < 1.5 else -0.5, 1.0)})
+		var cam: Camera3D = game.get("camera")
+		n += 1
+		var sight := pos() - cam.global_position
+		var throne := boss.global_position - cam.global_position
+		var far := throne.dot(sight.normalized())
+		if far < sight.length() and far > 0.0 and (throne - sight.normalized() * far).length() < 2.0:
+			hidden += 1
+		for a: Node3D in crowd.get("actors"):
+			if a.get("tag") != "boss_wave" or not a.get("alive") or float(a.get("_fade")) > 0.45:
+				continue
+			var eye := cam.global_position
+			var to_boss: Vector3 = boss.global_position - eye
+			to_boss.y = 0.0
+			var rel := a.global_position - eye
+			rel.y = 0.0
+			if rel.length() < 2.0 and rel.dot(-cam.global_basis.z) > 0.0:
+				lens += 1
+			var along := rel.dot(to_boss.normalized())
+			if along > 0.5 and along < to_boss.length() - 1.5 and (rel - to_boss.normalized() * along).length() < 0.8:
+				line += 1
+	check(crowd.call("count", "boss_wave") > 0, "with a crew on the terrace")
+	check(lens <= n * 0.03, "nobody solid looms at the lens (%d of %d frames)" % [lens, n])
+	check(hidden <= n * 0.03, "the throne does not hide the skater (%d of %d frames)" % [hidden, n])
+	check(line <= n * 0.08, "or stands between it and Voss (%d of %d frames)" % [line, n])
+	said.clear()
+	boss.set("_threat_next", INF)
+	boss.set("shield_down", true)
+	boss.call("_knock_down")
+	await wait(9.0)
+	var threat := said.filter(func(e: Array) -> bool: return e[0] == "VOSS")
+	var advice := said.filter(func(e: Array) -> bool: return e[0] == "DELLA" and e[1].begins_with("Leave the circle"))
+	check(threat.size() == 1 and advice.size() == 1 and advice[0][2] - threat[0][2] > 4.0, "off his throne he threatens, then she advises %s" % [said])
+	said.clear()
+	boss.set("_threat_next", 0.0)
+	for left: String in ["_voice_left", "_shout_left"]:
+		root.get_node("Sfx").set(left, 0.0)
+	boss.call("_gloat")
+	boss.call("_gloat")
+	check(said.size() == 1 and said[0][0] == "VOSS", "he gloats when he lands one, not twice in a row %s" % [said])
+	(game.get("subtitle") as Signal).disconnect(hear)
+	# the after-images of the last phase are ready before it: new bodies there cost a visible stall
+	var stock: Array = load(Boss).get("_ghost_set").duplicate()
+	boss.call("_make_ghosts")
+	check(stock.size() == 3 and boss.get("_ghosts") == stock, "the after-images were made while loading (%d)" % stock.size())
+	# one opening is worth a third of a phase, however hard and often he is hit; a guarded blow is a scratch
+	boss.set("phase", 2)
+	boss.set("hp", 400.0)
+	boss.set("dash_dir", Vector3.FORWARD)
+	boss.set("_dash_hit", false)
+	boss.call("_crash")
+	for i in 6:
+		boss.call("take_hit", 75.0, Vector3.FORWARD, "bash")
+	var cost: float = 400.0 - boss.get("hp")
+	check(cost > 60.0 and cost < 85.0, "an opening costs him a third of the phase (%.0f of 200)" % cost)
+	boss.call("_set_mode", M_IDLE)
+	boss.set("hp", 400.0)
+	boss.call("take_hit", 75.0, Vector3.FORWARD, "bash")
+	check(400.0 - float(boss.get("hp")) < 7.0, "on his guard he only gets scratched (%.0f)" % (400.0 - float(boss.get("hp"))))
+	# the beam hums while it turns and never after, whatever ends it
+	var sweep := func() -> void:
+		boss.call("_set_mode", M_LASER)
+		boss.set("mode_t", 1.0)
+		for i in 60: # the stop on the last blow may still hold the world: wait for his next step, not for a time
+			if boss.get("_humming"):
+				break
+			await wait(0.02)
+	boss.set("phase", 3)
+	await sweep.call()
+	var hummed: bool = boss.get("_humming")
+	boss.call("_set_mode", M_IDLE)
+	var ended: bool = not boss.get("_humming")
+	await sweep.call()
+	hummed = hummed and boss.get("_humming")
+	var gone := [false]
+	boss.tree_exited.connect(func() -> void: gone[0] = not boss.get("_humming"))
+	await _clear()
+	check(hummed and ended and gone[0], "the beam hums while it turns, and stops with the move or with him %s" % [[hummed, ended, gone[0]]])
+	await _clear()
+	_checkpoint(1)
 
 
 func _clear() -> void:
@@ -121,12 +229,26 @@ func _scout() -> void:
 	await _clear()
 	check(bar[0] == -1.0, "the bar goes when he goes")
 	check(sfx.get("_track") == "cruise" and crowd.get("music_lock") == false, "leaving the fight brings the old track back (%s)" % sfx.get("_track"))
-	spawn_boss()
-	await wait(0.1)
-	boss.set("phase", 3)
-	boss.set("hp", 1.0)
-	boss.call("_apply", 5.0)
+	var done: Dictionary = g.get("missions_done")
+	var had: bool = done.has("m8")
+	done["m8"] = true
+	var paid: Array[int] = []
+	for first: bool in [false, true]:
+		if first:
+			done.erase("m8")
+		spawn_boss()
+		await wait(0.1)
+		boss.set("phase", 3)
+		boss.set("hp", 1.0)
+		var purse: int = g.get("money")
+		boss.call("_apply", 5.0)
+		paid.append(int(g.get("money")) - purse)
+		if not first:
+			await _clear()
 	check(not boss.get("alive") and sfx.get("_track") == "cruise", "and so does beating him")
+	check(paid[0] == 0 and paid[1] == 2000, "his $2,000 is paid the first time only (replay, first: %s)" % [paid])
+	if had:
+		done["m8"] = true
 	await _clear()
 	spawn_boss()
 	await wait(0.1)
@@ -137,12 +259,21 @@ func _scout() -> void:
 	sfx.call("music", "skate")
 	# a finisher inside Overclock hands the world back at Overclock's speed
 	var combat: Node = main.get("combat")
+	(combat.get("_slows") as Dictionary).clear()
 	s.set("overclock", true)
+	juice.call("set_slow", 0.45, "overclock")
 	await combat.call("slowmo", 0.22, 0.1)
 	check(is_equal_approx(juice.get("_slow_target"), 0.45), "slow motion in Overclock ends at 0.45 (%.2f)" % juice.get("_slow_target"))
 	s.set("overclock", false)
+	juice.call("set_slow", 1.0, "overclock")
 	await combat.call("slowmo", 0.22, 0.1)
 	check(is_equal_approx(juice.get("_slow_target"), 1.0), "and at full speed outside it")
+	# a short one inside a long one does not cut it off, and the slower of the two is the one you see
+	combat.call("slowmo", 0.22, 0.5)
+	await combat.call("slowmo", 0.35, 0.1)
+	check(is_equal_approx(juice.get("_slow_target"), 0.22), "a Matador inside a finisher leaves it slow (%.2f)" % juice.get("_slow_target"))
+	await create_timer(0.7, true, false, true).timeout
+	check(is_equal_approx(juice.get("_slow_target"), 1.0), "and full speed comes back when the longer one ends")
 	_checkpoint(3)
 	(load(Boss) as GDScript).call("reset_checkpoint")
 	check(_checkpoint() == 1, "the checkpoint can be reset for a new game")

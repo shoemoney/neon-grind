@@ -144,7 +144,7 @@ func bank() -> int:
 	var text := line()
 	_clear()
 	G.bank(sum, text)
-	G.add_money(sum / 100)
+	G.add_money(G.combo_cash(sum))
 	_sfx("combo_big" if sum >= 10000 else "combo_bank", 1.0)
 	return sum
 

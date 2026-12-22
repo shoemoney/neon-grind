@@ -33,18 +33,39 @@ func _ready() -> void:
 func build() -> void:
 	G.city = self
 	var script: GDScript = load(BLOCKS)
+	# the parks are a third of the work and only need our tag spots: they are laid on a thread, for a city of their own,
+	# and handed over below in the order they always had
+	var parks: Node = null
+	var beside: Thread = null
+	var lent := City.new()
+	if ResourceLoader.exists(PARKS):
+		var made: GDScript = load(PARKS)
+		if made != null and made.can_instantiate():
+			parks = made.new()
+			parks.name = "SkateParks"
+			for t: Array in script.get_script_constant_map()["TAGS"]:
+				lent.tag_spots.append({"pos": t[0], "normal": t[1], "district": t[2]})
+			# the stand-in renderer of --headless is not safe to call from a thread
+			if OS.get_environment("NG_THREADS") != "0" and DisplayServer.get_name() != "headless":
+				beside = Thread.new()
+				if beside.start(parks.call.bind("lay", lent)) != OK:
+					beside = null
+			if beside == null:
+				parks.call("lay", lent)
 	_blocks = script.new()
 	_blocks.name = "CityBlocks"
 	add_child(_blocks)
 	_blocks.call("build", self)
-	if ResourceLoader.exists(PARKS):
-		var parks: GDScript = load(PARKS)
-		if parks != null and parks.can_instantiate():
-			var p: Object = parks.new()
-			if p is Node and (p as Node).get_parent() == null:
-				(p as Node).name = "SkateParks"
-				add_child(p as Node)
-			p.call("build", self)
+	if parks:
+		if beside:
+			beside.wait_to_finish()
+		for rail in lent.rails:
+			add_rail(rail)
+		marks.merge(lent.marks, true)
+		tag_spots.append_array(lent.tag_spots.slice(tag_spots.size()))
+		add_child(parks)
+		parks.call("finish")
+	lent.free()
 	_blocks.call("finish_tags")
 	built.emit()
 

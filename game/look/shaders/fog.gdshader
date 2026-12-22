@@ -6,10 +6,15 @@ uniform float falloff = 0.22;
 uniform vec3 color : source_color = vec3(0.45, 0.5, 0.75);
 uniform vec3 glow : source_color = vec3(0.0, 0.0, 0.0);
 
+uniform vec3 eye = vec3(0.0);
+uniform float clear = 0.0; // metres of clean air in front of the lens, so people at fighting distance keep their contrast
+
 void fog() {
 	float patchy = texture(noise_tex, WORLD_POSITION.xz * 0.012 + TIME * vec2(0.006, 0.002)).r;
 	float h = exp(-max(WORLD_POSITION.y, 0.0) * falloff);
 	DENSITY = density * h * (0.35 + patchy * 1.3);
+	float open = clear > 0.0 ? smoothstep(clear * 0.75, clear * 2.0, distance(WORLD_POSITION, eye)) : 1.0;
+	DENSITY *= open;
 	ALBEDO = color;
-	EMISSION = glow * density * h;
+	EMISSION = glow * density * h * open;
 }

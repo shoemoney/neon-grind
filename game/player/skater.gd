@@ -49,10 +49,24 @@ const SPIN_COUNTS := 45.0 ## degrees of player spin before a crooked landing can
 const MAGNET_APEX := 0.9
 # Weight and feel
 const LEAN_TAU := 0.03 ## steering shapes in over this, but is non-zero on the very first tick
+const LEAN_TAU_FAST := 0.085 ## at speed the board waits for the weight: he leans, then it bites
+const SWING_FROM := 0.2 ## radians in one tick: more than any stick can do
+const SWING_TAU := 0.07
+const WALL_CLOSE := 8.0 ## m/s sideways onto the wall when a wallride catches
+const WEIGHT_TAU := 0.05 ## his weight goes over first
+const CARVE_SCRUB := 3.0 ## m/s2 a full-lock turn costs flat out; nothing near cruising speed, he needs that for the next bank
+const CARVE_GIVE := 0.85 ## share of it that comes back when he stands the board up again
+const CARVE_BANK_MAX := 2.5 ## m/s
 const CARVE_TAU := 0.055 ## velocity swings round after the board by about this much
 const APEX_BAND := 1.4 ## m/s either side of the top of an air
 const APEX_GRAVITY := 0.7
 const GRAVITY_DROP := 25.0 ## past the apex: heavier than the way up
+## Airs are flown faster than the clock: the path through space, and so every gap, stays exactly the same,
+## but he snaps up, does not hover at the top, and comes down with his weight.
+const PACE_RISE := 1.1
+const PACE_FALL := 1.3
+const PACE_TAP := 1.1 ## and a tapped ollie quicker again: about 0.46 s, where a real one takes 0.37 to 0.5
+const PACE_VERT := 1.12 ## coming down a vert wall: the hang up there is the point of it
 const PUMP_GAIN := 2.4 ## m/s per radian of transition ridden while compressed
 const SPIN_IN := 0.065
 const SPIN_OUT := 0.11 ## spin keeps going a moment after the stick lets go
@@ -79,6 +93,7 @@ const POP_MAX := 8.2
 const CROUCH_TIME := 0.45
 const COYOTE := 0.11
 const JUMP_BUFFER := 0.13
+const FLIP_HURRY := 1.4 ## the last of a flip may run this much faster to be caught before the wheels touch
 const FLIP_CAUGHT := 0.9 ## share of a flip at which the shoes are back on the deck: the catch sounds, and landing is clean
 const GRAVITY_RISE := 17.0
 const GRAVITY_FALL := 21.0
@@ -119,7 +134,8 @@ const BAIL_MIN := 0.36
 const BAIL_CLEAR := 0.7 ## the sprawled body's radius: keep that far off walls
 const INVULN := 0.8
 const OVERCLOCK_COST_MIN := 0.35
-const OVERCLOCK_DRAIN := 0.2
+const OVERCLOCK_DRAIN := 0.2 ## a full meter lasts 5 s
+const OVERCLOCK_CORE := 0.2 ## and a fifth of that longer per level of the Overclock Core: 10 s at level 5
 const OVERCLOCK_FILL := 0.25 ## share of anything earned while it runs that goes back in the meter
 const OVERCLOCK_REFILL := 0.5 ## most it can win back in one go: a full meter lasts 5 s, 7.5 at best
 const OVERCLOCK_GIFT := 0.33 ## a single award this big is a scripted refill (the boss fight): kept whole
@@ -129,12 +145,15 @@ const BLAST_REPEAT := 0.25
 const BOUNDS := 175.0
 const BODY_HEIGHT := 0.65
 
+## Axes are for a regular rider, chest to +X, nose to -Z. A kickflip drops the heel edge (-X), so it turns
+## about +Z; the shove-its scoop the tail to his heels, about -Y. A hardflip is a kickflip that stands on
+## its tail between his legs: nose up is +X. _start_flip mirrors them for a switch stance.
 const FLIPS := {
-	"": ["Kickflip", "kickflip", 0.50, 300, Vector3(0, 0, -1)],
-	"left": ["Heelflip", "heelflip", 0.50, 320, Vector3(0, 0, 1)],
-	"back": ["360 Shove-It", "shove", 0.45, 380, Vector3(0, 1, 0)],
-	"fwd": ["Tre Flip", "treflip", 0.55, 700, Vector3(0.0, 0.707, -0.707)],
-	"right": ["Hardflip", "hardflip", 0.50, 500, Vector3(0.707, 0.0, -0.707)],
+	"": ["Kickflip", "kickflip", 0.50, 300, Vector3(0, 0, 1)],
+	"left": ["Heelflip", "heelflip", 0.50, 320, Vector3(0, 0, -1)],
+	"back": ["360 Shove-It", "shove", 0.45, 380, Vector3(0, -1, 0)],
+	"fwd": ["Tre Flip", "treflip", 0.55, 700, Vector3(0.0, -0.707, 0.707)],
+	"right": ["Hardflip", "hardflip", 0.50, 500, Vector3(0.707, 0.0, 0.707)],
 }
 const GRABS := {"": "Melon", "right": "Indy", "fwd": "Nosegrab", "back": "Tailgrab", "left": "Method"}
 
@@ -143,6 +162,9 @@ var speed := 0.0
 var up_normal := Vector3.UP
 var heading := Vector3.FORWARD
 var air_time := 0.0
+var _pop_pace := 1.0
+var _flip_hurry := 1.0
+var air_pace := 1.0 ## how much faster than the clock this air is being flown (1 on the ground)
 var air_height := 0.0
 var switch_stance := false
 var crouch := 0.0
@@ -150,7 +172,7 @@ var lean := 0.0
 var balance := 0.0
 var flip_t := 0.0
 var flip_kind := ""
-var flip_axis := Vector3(0, 0, -1)
+var flip_axis := Vector3(0, 0, 1)
 var spin_deg := 0.0
 var grab_kind := ""
 var grind_kind := ""
@@ -171,6 +193,9 @@ var body_varial_t := 0.0 ## 0..1 while the body spins over a still board (0 idle
 var wide_shot := false ## on a big gap: the camera steps back
 # for animation and camera
 var turn_input := 0.0 ## -1..1, the steering as the body feels it (+ right)
+var carve_load := 0.0 ## 0..1, a hard turn at speed: wheels scrubbing
+var _bank_t := 0.0 ## seconds since a bank or transition still count as one
+var _carve_bank := 0.0 ## speed the turn owes him
 var carve_g := 0.0 ## lateral load of the carve in g (+ right)
 var surface_kind := "concrete" ## asphalt | concrete | ramp | wood | metal | grit
 var land_impact := 0.0 ## 0..1, jumps on touchdown and drains in 0.4 s
@@ -236,6 +261,10 @@ var _stale: Dictionary = {} ## directions already down when a balance began: the
 var _revert_t := 0.0
 var _wall_n := Vector3.ZERO
 var _wall_t := 0.0
+var _wall_gap := 0.0 ## still to close when a wallride catches the wall from a little way off
+var _seen_fwd := Vector3.ZERO
+var _swing := 0.0 ## radians the board is shown behind his path, dying away
+var _tick := 1.0 / 120.0
 var _wall_used := false
 var _last_wall_n := Vector3.ZERO
 var _stuck_t := 0.0
@@ -368,10 +397,16 @@ func teleport(pos: Vector3, facing: Vector3) -> void:
 	_flow_run = 0
 	_recent_speed = 0.0
 	_carve_pending = 0.0
+	_bank_t = 0.0
+	_seen_fwd = Vector3.ZERO
+	_swing = 0.0
+	_wall_gap = 0.0
 	_rebound = 0.0
 	slide_angle = 0.0
 	turn_input = 0.0
 	carve_g = 0.0
+	carve_load = 0.0
+	_carve_bank = 0.0
 	land_impact = 0.0
 	_squash_t = 0.0
 	_safe_pos = pos
@@ -461,10 +496,6 @@ func set_input_enabled(b: bool) -> void:
 		_flip_buffer = 0.0
 
 
-func get_board_transform() -> Transform3D:
-	return global_transform
-
-
 # --- main step ----------------------------------------------------------------
 
 ## One simulation tick. Public so tests and capture tools can drive it deterministically.
@@ -474,15 +505,19 @@ func step(delta: float) -> void:
 	if overclock:
 		# The world runs at OVERCLOCK_SLOW; the player claws most of that back.
 		dt = delta * clampf(lerpf(1.0, 1.0 / maxf(Engine.time_scale, 0.05), 0.6), 1.0, 1.8)
+	_tick = dt
 	_timers(dt, delta)
 	if _pressed("respawn"):
 		_respawn()
 	_actions(dt, delta)
+	if state != State.AIR:
+		air_pace = 1.0
 	match state:
 		State.GROUND, State.MANUAL:
 			_ground(dt)
 		State.AIR:
-			_air(dt)
+			air_pace = _pace()
+			_air(dt * air_pace)
 		State.GRIND:
 			_grind(dt)
 		State.WALLRIDE:
@@ -547,7 +582,7 @@ func _timers(dt: float, real: float) -> void:
 	_blast_t = maxf(0.0, _blast_t - real)
 	_fwd_tap = 0.0 if _pressed("fwd") else _fwd_tap + dt
 	_corner_t = maxf(0.0, _corner_t - dt)
-	turn_input = lerpf(turn_input, _strength("right") - _strength("left") if _corner_t <= 0.0 else 0.0, 1.0 - exp(-dt / LEAN_TAU))
+	turn_input = lerpf(turn_input, _strength("right") - _strength("left") if _corner_t <= 0.0 else 0.0, 1.0 - exp(-dt / (lerpf(LEAN_TAU, LEAN_TAU_FAST, smoothstep(8.0, 13.0, speed)) if state == State.GROUND else LEAN_TAU)))
 	stumble_t = move_toward(stumble_t, 0.0, dt * 2.0)
 	land_impact = move_toward(land_impact, 0.0, dt * 2.5)
 	pop_squash = 1.0 if _squash_t > 0.0 else move_toward(pop_squash, 0.0, dt * 20.0)
@@ -576,7 +611,7 @@ func _actions(dt: float, real: float) -> void:
 			var kept := minf(gained * OVERCLOCK_FILL, OVERCLOCK_REFILL - _clock_refill)
 			_clock_refill += kept
 			G.add_special(kept - gained)
-		G.add_special(-OVERCLOCK_DRAIN * real / maxf(Engine.time_scale, OVERCLOCK_SLOW))
+		G.add_special(-OVERCLOCK_DRAIN / (1.0 + OVERCLOCK_CORE * G.upgrade("overclock")) * real / maxf(Engine.time_scale, OVERCLOCK_SLOW))
 		_clock_meter = G.special
 		if G.special <= 0.0:
 			_end_overclock()
@@ -585,7 +620,7 @@ func _actions(dt: float, real: float) -> void:
 		_clock_meter = G.special
 		_clock_refill = 0.0
 		tricks.fed = 0.0
-		Juice.set_slow(OVERCLOCK_SLOW)
+		Juice.set_slow(OVERCLOCK_SLOW, "overclock")
 		G.overclock_changed.emit(true)
 		_sfx("overclock_on")
 	if attacking_t > 0.0:
@@ -643,7 +678,7 @@ func _ground(dt: float) -> void:
 	velocity = _rot(velocity, up, swing)
 	_carve_pending -= swing
 	carve_g = lerpf(carve_g, -(swing / dt) * spd / 9.81, 1.0 - exp(-14.0 * dt))
-	lean = lerpf(lean, steer * clampf(spd / 9.0, 0.3, 1.0), 1.0 - exp(-10.0 * dt))
+	lean = lerpf(lean, steer * clampf(spd / 9.0, 0.3, 1.0), 1.0 - exp(-dt / WEIGHT_TAU))
 
 	# Powerslide: the board comes round across the line of travel, then snaps back.
 	if absf(turn_input) > 0.25:
@@ -658,6 +693,19 @@ func _ground(dt: float) -> void:
 	var along := travel * velocity.dot(travel)
 	var side := velocity - along
 	velocity = along + side * exp(-(6.0 if braking else SIDE_GRIP) * dt)
+
+	# A hard turn at speed loads the board: the wheels scrub, and standing it up again springs him out of the turn.
+	# (Not between two banks: there he lives on the speed he carries across.)
+	_bank_t = 1.5 if up.y < 0.9 else _bank_t - dt
+	carve_load = smoothstep(1.2, 2.2, absf(carve_g)) * smoothstep(10.5, 13.0, spd) if not braking and not manual and _bank_t <= 0.0 else 0.0
+	if carve_load > 0.05:
+		var lost := CARVE_SCRUB * carve_load * dt
+		velocity -= velocity.normalized() * lost
+		_carve_bank = minf(_carve_bank + lost * CARVE_GIVE, CARVE_BANK_MAX)
+	elif _carve_bank > 0.0:
+		var give := minf(_carve_bank, 5.0 * dt)
+		_carve_bank = 0.0 if braking else _carve_bank - give
+		velocity += velocity.normalized() * give
 
 	var mult := (1.0 + 0.06 * G.upgrade("speed")) * (1.0 + FLOW_SPEED * flow)
 	boosting = not manual and _held("boost") and G.special > 0.0
@@ -1012,10 +1060,13 @@ func _pop() -> void:
 	var up := up_normal
 	var power := lerpf(POP_MIN, POP_MAX, crouch) + 0.35 * G.upgrade("pop")
 	var steep := up.y < VERT_NORMAL_Y
+	var tapped := lerpf(PACE_TAP, 1.0, clampf(crouch / 0.5, 0.0, 1.0))
 	_start_air()
+	_pop_pace = tapped
 	_popped_flat = up.y > 0.95
-	velocity += heading * _rebound
+	velocity += heading * (_rebound + _carve_bank) # popping out of a carve springs him as well
 	_rebound = 0.0
+	_carve_bank = 0.0
 	_jump_buffer = 0.0
 	_coyote = 0.0
 	_no_land = 0.08
@@ -1409,6 +1460,7 @@ func _skirt_post(at: Vector3, n: Vector3, spd: float) -> void:
 # --- air ----------------------------------------------------------------------
 
 func _start_air() -> void:
+	_pop_pace = 1.0
 	_carve_pending = 0.0
 	air_time = 0.0
 	air_height = 0.0
@@ -1438,11 +1490,19 @@ func _start_air() -> void:
 	_set_state(State.AIR)
 
 
+func _pace() -> float:
+	if vert:
+		return lerpf(1.0, PACE_VERT, smoothstep(0.0, -3.0, velocity.y))
+	return lerpf(PACE_RISE, PACE_FALL, smoothstep(2.5, -2.5, velocity.y)) * _pop_pace
+
+
 func _air(dt: float) -> void:
 	air_time += dt
 	var steer := 0.0 if _switching else _strength("right") - _strength("left")
 	lean = lerpf(lean, steer * 0.6, 1.0 - exp(-8.0 * dt))
 	carve_g = 0.0
+	carve_load = 0.0
+	_carve_bank = 0.0
 	slide_angle = lerpf(slide_angle, 0.0, 1.0 - exp(-dt / 0.06))
 	if _squash_t > 0.0:
 		_squash_t -= dt
@@ -1496,6 +1556,8 @@ func _air(dt: float) -> void:
 
 	var impact_in := _time_to_impact()
 	_landing_soon = impact_in.x < ASSIST_TIME
+	# He whips it round when the ground is coming: airs are quicker than they were, the time to press is not.
+	_flip_hurry = clampf((FLIP_CAUGHT + 0.02 - _flip_p) * _flip_dur / maxf(impact_in.x, 0.01), 1.0, FLIP_HURRY) if _landing_soon and flip_kind != "" else 1.0
 	if vert:
 		_check_vert(dt)
 	if vert:
@@ -1795,7 +1857,7 @@ func _flips(dt: float) -> void:
 				_has_queued = true
 	if flip_kind != "":
 		var was := _flip_p
-		_flip_p += dt / _flip_dur
+		_flip_p += dt / _flip_dur * _flip_hurry
 		if was < FLIP_CAUGHT and _flip_p >= FLIP_CAUGHT:
 			_sfx("catch")
 		flip_t = fposmod(_flip_p * _flip_turns, 1.0) if _flip_p < 1.0 else 1.0
@@ -1854,7 +1916,7 @@ func _start_flip(title: String, kind: String, duration: float, points: int, axis
 	flip_kind = kind
 	_flip_dur = duration
 	_flip_points = points
-	flip_axis = axis
+	flip_axis = Vector3(axis.x, -axis.y, -axis.z) if switch_stance else axis # seen in a mirror
 	flip_t = 0.0
 	_flip_p = 0.0
 	_flip_turns = 1
@@ -2279,7 +2341,9 @@ func _try_wallride() -> bool:
 		var along := flat.slide(_wall_n).normalized() * flat.length()
 		velocity = along + Vector3.UP * clampf(velocity.y, 1.5, 4.0)
 		var p: Vector3 = hit.position
-		global_position += _wall_n * (0.05 - (global_position - p).dot(_wall_n))
+		_wall_gap = maxf(0.0, (global_position - p).dot(_wall_n) - 0.05)
+		if _wall_gap == 0.0:
+			global_position += _wall_n * (0.05 - (global_position - p).dot(_wall_n))
 		_clear_air_tricks()
 		_set_state(State.WALLRIDE)
 		tricks.add("Wallride", 400)
@@ -2291,6 +2355,9 @@ func _try_wallride() -> bool:
 
 func _wallride(dt: float) -> void:
 	_wall_t += dt
+	var closing := minf(_wall_gap, WALL_CLOSE * dt)
+	_wall_gap -= closing
+	global_position -= _wall_n * closing
 	velocity.y -= WALLRIDE_GRAVITY * dt
 	var next := _blend_up(up_normal, _wall_n, 1.0 - exp(-14.0 * dt))
 	up_normal = next
@@ -2306,7 +2373,7 @@ func _wallride(dt: float) -> void:
 		_sfx("ollie")
 		return
 	var at := global_position + _wall_n * 0.3 + Vector3.UP * 0.3
-	if _wall_t > WALLRIDE_TIME or not _held("grind") or _cast(at, at - _wall_n * 0.7).is_empty():
+	if _wall_t > WALLRIDE_TIME or not _held("grind") or _cast(at, at - _wall_n * (0.7 + _wall_gap)).is_empty():
 		_end_wallride(velocity + _wall_n * 2.0)
 		return
 	var motion := velocity * dt
@@ -2454,7 +2521,7 @@ func _set_state(s: State) -> void:
 
 func _end_overclock() -> void:
 	overclock = false
-	Juice.set_slow(1.0)
+	Juice.set_slow(1.0, "overclock") # a finisher keeps its own
 	G.overclock_changed.emit(false)
 	_sfx("overclock_off")
 
@@ -2508,6 +2575,13 @@ func _apply_basis() -> void:
 	if (state == State.GROUND or state == State.MANUAL) and speed > WOBBLE_FROM:
 		# trucks getting nervous near the top end: seen, never steering
 		shown += sin(_clock * 34.0) * 0.024 * smoothstep(WOBBLE_FROM, 17.0, speed)
+	# Glancing off a wall turns his path in one tick. The board is seen to swing round after it, not to jump.
+	var jump := fwd.signed_angle_to(_seen_fwd.slide(up), up) if _seen_fwd.slide(up).length_squared() > 0.1 else 0.0
+	_seen_fwd = fwd
+	if absf(jump) > SWING_FROM and absf(jump) < 2.6 and (state == State.GROUND or state == State.AIR):
+		_swing = clampf(_swing + jump, -2.0, 2.0)
+	_swing *= exp(-_tick / SWING_TAU)
+	shown += _swing
 	if shown != 0.0:
 		fwd = _rot(fwd, up, shown).normalized()
 	global_basis = Basis(fwd.cross(up).normalized(), up, -fwd).orthonormalized()
@@ -2566,6 +2640,7 @@ func _audio() -> void:
 		return
 	var k := clampf(speed / 16.0, 0.0, 1.0)
 	var rolling := state == State.GROUND or state == State.MANUAL or state == State.SKITCH
-	s.call("set_loop", "roll_asphalt", minf(1.0, speed / 5.0) * 0.8 if rolling else 0.0, 0.75 + k * 0.6)
+	# touching down the wheels bite: louder and lower for a moment, by how hard he hit
+	s.call("set_loop", "roll_asphalt", minf(1.0, speed / 5.0) * (0.8 + 0.7 * land_impact) if rolling else 0.0, (0.75 + k * 0.6) * (1.0 - 0.22 * land_impact))
 	s.call("set_loop", "grind", 0.9 if (state == State.GRIND and _stall == "") or state == State.WALLRIDE else 0.0, 0.85 + k * 0.4)
 	s.call("set_loop", "wind", clampf((speed - 4.5) / 10.0, 0.0, 1.0) * 0.7 + 0.07 * flow, 0.9 + k * 0.3 + 0.05 * flow)

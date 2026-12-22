@@ -15,15 +15,15 @@ const NAMES: Dictionary = {
 	"barber": ["BALD & PROUD", "HIGH NOON CUTS", "FADE TO CHROME"],
 	"clinic": ["YEEHAW CYBERWARE", "BLUEBONNET BIONICS", "DOC HOLOGRAM DDS"],
 	"pawn": ["REUNION PAWN", "LONGHORN LOANS 400%", "LUCKY ARMADILLO"],
-	"garage": ["MAVERICK MODS", "PANTHER CITY PARTS", "SPURS & FIRMWARE"],
+	"garage": ["MAVERICK MODS", "PANTHER CITY PARTS", "SPURS & FIRMWARE", "TORQUE & GRITS"],
 	"tea": ["SWEET TEA.AI", "JADE MUSTANG", "LANTERN & SPUR"],
 	"gallery": ["ALL HAT NO CATTLE", "OLD MONEY", "MARBLE & CO"],
 	"lobby": ["FORT WORTHLESS CREDIT", "VOSS TRUST", "BLACKLAND CAPITAL"],
 	"bar": ["THE LAST SPUR", "BARREL PROOF", "NEON ARMADILLO"],
-	"servers": ["DEEP ELLUM DATA", "BIG TEX BYTES", "TUMBLEWEED TECH"],
-	"plants": ["PHOTOSYNTHETIC", "TUMBLEWEED FLORIST"],
+	"servers": ["DEEP ELLUM DATA", "BIG TEX BYTES", "TUMBLEWEED TECH", "COLD AISLE"],
+	"plants": ["PHOTOSYNTHETIC", "TUMBLEWEED FLORIST", "FERN BANK", "LEAF ME ALONE"],
 	"boots": ["BOOTS 2.0", "FRESH SOLES"],
-	"laundry": ["SPIN CYCLE", "WASH THE TOWN"],
+	"laundry": ["SPIN CYCLE", "WASH THE TOWN", "SUDS & SPURS", "COLD RINSE CLUB"],
 	"synth": ["TWANG THEORY", "LOUD PEDAL"],
 }
 
@@ -37,7 +37,7 @@ const ZONES: Dictionary = {
 		"pier": ["marble", "8fa3bd"], "base": ["stone", "5a6474"], "band": ["plate", "2a3850"], "trim": "9fb6d8",
 		"neon": ["neon_blue", "neon_white", "neon_blue", "neon_teal"], "lamp": "9fd4ff", "accent": ["19b5ff", "dff0ff"],
 		"window": ["9fd8ff", "dff0ff", "bfe4ff"], "stone": ["5e6c84", "74829a", "4a586e"], "wall": "marble",
-		"shut": 0.05, "awning": 0.3, "rooms": ["boots", "plants", "barber", "market"], "flag": "SHOE\nMONEY", "flag2": "OWN THE STREETS",
+		"shut": 0.05, "awning": 0.3, "rooms": ["boots", "plants", "barber", "market"], "flag": "DIAMOND\nPLAZA", "flag2": "PLEASE FALL RESPONSIBLY",
 	},
 	"Neon Row": {
 		"pier": ["tile", "9a2a1c"], "base": ["tile", "14463c"], "band": ["darkbrick", "6a2a20"], "trim": "c8963c",
@@ -64,6 +64,8 @@ const ZONES: Dictionary = {
 		"shut": 0.0, "awning": 0.0, "rooms": ["gallery", "lobby", "bar", "gallery", "clinic", "boots"], "flag": "VOSS\nCARES", "flag2": "ABOUT YOUR DATA",
 	},
 }
+
+const PIER_LIGHT := 0.26 ## what the lamps between the shops throw on the pavement: a shuttered row still shows its ground
 
 var b: CityBlocks
 var rng: RandomNumberGenerator
@@ -118,9 +120,11 @@ func front(f: Transform3D, width: float, zone_name: String, blanks: Array[float]
 				for s: float in [-0.2, 0.2]:
 					b._p(f, u + s, 2.1, 0.08, 0.035, 3.0, 0.03, trim, "gloss")
 				b._g(f, u, 2.9, 0.1, 0.14, 0.7, 0.06, Color("ffdfa0"), 5.0)
+				b._glow(f, u, 1.9, w * 0.95, 6.2, Color("ffdfa0"), PIER_LIGHT * 0.7)
 			"Razorback Yard", "The Cut":
 				b.street.put("walllamp", b._at(f, u, 2.55, 0.12))
 				b._g(f, u, 2.76, 0.2, 0.1, 0.16, 0.08, Color(z.lamp as String), 5.0)
+				b._glow(f, u, 1.9, w * 0.95, 6.2, Color(z.lamp as String), PIER_LIGHT * (0.45 if zone_name == "The Cut" else 1.0)) # its slabs are pale
 			"Neon Row":
 				b._lantern(f * Vector3(u, 2.45, 0.32), "g:%s:1.5" % ["ff3a2a", "ff7a2a"][i % 2])
 				b._p(f, u, 2.86, 0.2, 0.04, 0.04, 0.36, Color("14161c"))
@@ -257,13 +261,12 @@ func _awning(f: Transform3D, u: float, w: float, zone_name: String, nid: String)
 	var sw := w / strips
 	var reach := 1.35 if tin else 1.7
 	var tilt := Basis(Vector3.RIGHT, 0.3)
-	for i in strips:
-		var tone := SignKit.wall("oldiron", Color("9a7a68")) if tin else Color(pair[i % 2] as String)
-		b._part("matte", Transform3D(f.basis * tilt * Basis.from_scale(Vector3(sw * 1.01, 0.035, reach)), f * Vector3(u - w * 0.5 + (i + 0.5) * sw, 2.98, 0.1 + reach * 0.48)), tone)
-		if not tin:
-			b._p(f, u - w * 0.5 + (i + 0.5) * sw, 2.58, 0.08 + reach * 0.96, sw * 1.01, 0.26 - (i % 2) * 0.05, 0.025, tone)
-		if tin:
-			break
+	if not tin:
+		for i in strips:
+			var tone := Color(pair[i % 2] as String)
+			var at := u - w * 0.5 + (i + 0.5) * sw
+			b._cloth(f, at, sw * 1.01, 3.22, 0.1, 2.72, 0.1 + reach * 0.96, tone)
+			b._cloth(f, at, sw * 1.01, 2.72, 0.1 + reach * 0.96, 2.46 + (i % 2) * 0.05, 0.12 + reach * 0.96, tone)
 	if tin:
 		b._part("matte", Transform3D(f.basis * tilt * Basis.from_scale(Vector3(w, 0.04, reach)), f * Vector3(u, 2.98, 0.1 + reach * 0.48)), SignKit.wall("oldiron", Color("9a7a68")))
 	for s: float in [-1.0, 1.0]:

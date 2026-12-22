@@ -1,4 +1,39 @@
 {
+ "33919": {
+  "offset": 0.0,
+  "title": "lid02.wav",
+  "author": "Necrosensual",
+  "url": "https://freesound.org/people/Necrosensual/sounds/33919/",
+  "license": "CC0 1.0"
+ },
+ "33921": {
+  "offset": 0.0,
+  "title": "lid04.wav",
+  "author": "Necrosensual",
+  "url": "https://freesound.org/people/Necrosensual/sounds/33921/",
+  "license": "CC0 1.0"
+ },
+ "33923": {
+  "offset": 0.0,
+  "title": "lid06.wav",
+  "author": "Necrosensual",
+  "url": "https://freesound.org/people/Necrosensual/sounds/33923/",
+  "license": "CC0 1.0"
+ },
+ "33925": {
+  "offset": 0.0,
+  "title": "lid08.wav",
+  "author": "Necrosensual",
+  "url": "https://freesound.org/people/Necrosensual/sounds/33925/",
+  "license": "CC0 1.0"
+ },
+ "33926": {
+  "offset": 0.0,
+  "title": "lid09.wav",
+  "author": "Necrosensual",
+  "url": "https://freesound.org/people/Necrosensual/sounds/33926/",
+  "license": "CC0 1.0"
+ },
  "48980": {
   "offset": 0.0,
   "title": "Metal Door Slam_SoundSmith.wav",
@@ -90,13 +125,6 @@
   "url": "https://freesound.org/people/mbezzola/sounds/105064/",
   "license": "CC0 1.0"
  },
- "105066": {
-  "offset": 0.02,
-  "title": "Skateboard_Geraeusch_XIII.wav",
-  "author": "mbezzola",
-  "url": "https://freesound.org/people/mbezzola/sounds/105066/",
-  "license": "CC0 1.0"
- },
  "105067": {
   "offset": 0.152,
   "title": "Skateboard_Geraeusch_XIV.wav",
@@ -105,7 +133,7 @@
   "license": "CC0 1.0"
  },
  "105068": {
-  "offset": 0.68,
+  "offset": 0.69,
   "title": "Skateboard_Geraeusch_XIX.wav",
   "author": "mbezzola",
   "url": "https://freesound.org/people/mbezzola/sounds/105068/",
@@ -195,6 +223,13 @@
   "url": "https://freesound.org/people/mbezzola/sounds/105082/",
   "license": "CC0 1.0"
  },
+ "109359": {
+  "offset": 0.16,
+  "title": "wood breaking.aiff",
+  "author": "SoundCollectah",
+  "url": "https://freesound.org/people/SoundCollectah/sounds/109359/",
+  "license": "CC0 1.0"
+ },
  "154855": {
   "offset": 5.7,
   "title": "skate board screech.wav",
@@ -216,6 +251,41 @@
   "url": "https://freesound.org/people/conleec/sounds/159753/",
   "license": "CC0 1.0"
  },
+ "164573": {
+  "offset": 0.02,
+  "title": "Pan impact 4.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/164573/",
+  "license": "CC0 1.0"
+ },
+ "164574": {
+  "offset": 0.0,
+  "title": "Pan impact 12.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/164574/",
+  "license": "CC0 1.0"
+ },
+ "164578": {
+  "offset": 0.0,
+  "title": "Pan impact 7.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/164578/",
+  "license": "CC0 1.0"
+ },
+ "164579": {
+  "offset": 0.02,
+  "title": "Pan impact 6.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/164579/",
+  "license": "CC0 1.0"
+ },
+ "164581": {
+  "offset": 0.0,
+  "title": "Pan impact 9.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/164581/",
+  "license": "CC0 1.0"
+ },
  "166509": {
   "offset": 0.0,
   "title": "concrete footstep 1",
@@ -235,6 +305,34 @@
   "title": "Clanks.wav",
   "author": "markgia",
   "url": "https://freesound.org/people/markgia/sounds/176226/",
+  "license": "CC0 1.0"
+ },
+ "177959": {
+  "offset": 0.07,
+  "title": "CrashingMetalAndGlass.wav",
+  "author": "Sclolex",
+  "url": "https://freesound.org/people/Sclolex/sounds/177959/",
+  "license": "CC0 1.0"
+ },
+ "183450": {
+  "offset": 0.0,
+  "title": "Wood Crack 5",
+  "author": "corkscr3w",
+  "url": "https://freesound.org/people/corkscr3w/sounds/183450/",
+  "license": "CC0 1.0"
+ },
+ "183451": {
+  "offset": 0.82,
+  "title": "Wood Crack 4",
+  "author": "corkscr3w",
+  "url": "https://freesound.org/people/corkscr3w/sounds/183451/",
+  "license": "CC0 1.0"
+ },
+ "183453": {
+  "offset": 0.0,
+  "title": "Wood Crack 1",
+  "author": "corkscr3w",
+  "url": "https://freesound.org/people/corkscr3w/sounds/183453/",
   "license": "CC0 1.0"
  },
  "186929": {
@@ -335,13 +433,6 @@
   "url": "https://freesound.org/people/ggc9/sounds/238522/",
   "license": "CC0 1.0"
  },
- "241195": {
-  "offset": 0.0,
-  "title": "Heavy Rain Short",
-  "author": "presidentevil4zombie",
-  "url": "https://freesound.org/people/presidentevil4zombie/sounds/241195/",
-  "license": "CC0 1.0"
- },
  "243765": {
   "offset": 6.9,
   "title": "Skateboard rolling down concrete ramp.wav",
@@ -357,7 +448,7 @@
   "license": "CC0 1.0"
  },
  "249930": {
-  "offset": 0.4,
+  "offset": 0.14,
   "title": "running through a puddle",
   "author": "hintringer",
   "url": "https://freesound.org/people/hintringer/sounds/249930/",
@@ -377,6 +468,20 @@
   "url": "https://freesound.org/people/BerlinGameScene/sounds/267247/",
   "license": "CC0 1.0"
  },
+ "267486": {
+  "offset": 0.0,
+  "title": "Pan Dropping 1.wav",
+  "author": "LightDJ",
+  "url": "https://freesound.org/people/LightDJ/sounds/267486/",
+  "license": "CC0 1.0"
+ },
+ "274117": {
+  "offset": 0.52,
+  "title": "crushing a plastic bottle.mp3",
+  "author": "rsn267",
+  "url": "https://freesound.org/people/rsn267/sounds/274117/",
+  "license": "CC0 1.0"
+ },
  "280205": {
   "offset": 1.0,
   "title": "flapping cloth.wav",
@@ -389,6 +494,13 @@
   "title": "traffic.wav",
   "author": "jjjeahh",
   "url": "https://freesound.org/people/jjjeahh/sounds/319184/",
+  "license": "CC0 1.0"
+ },
+ "321143": {
+  "offset": 0.0,
+  "title": "Concrete and Glass breaking in dumpster",
+  "author": "rodincoil",
+  "url": "https://freesound.org/people/rodincoil/sounds/321143/",
   "license": "CC0 1.0"
  },
  "324890": {
@@ -475,11 +587,67 @@
   "url": "https://freesound.org/people/BlackNeon1234/sounds/348326/",
   "license": "CC0 1.0"
  },
+ "349264": {
+  "offset": 0.25,
+  "title": "Clatter wood_03.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/349264/",
+  "license": "CC0 1.0"
+ },
+ "349265": {
+  "offset": 0.19,
+  "title": "Clatter wood_02.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/349265/",
+  "license": "CC0 1.0"
+ },
+ "349267": {
+  "offset": 0.32,
+  "title": "Clatter wood_08.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/349267/",
+  "license": "CC0 1.0"
+ },
+ "349271": {
+  "offset": 0.44,
+  "title": "Clatter wood_10.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/349271/",
+  "license": "CC0 1.0"
+ },
+ "349272": {
+  "offset": 0.19,
+  "title": "Clatter wood_09.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/349272/",
+  "license": "CC0 1.0"
+ },
+ "349273": {
+  "offset": 0.27,
+  "title": "Clatter wood_11.wav",
+  "author": "Adam_N",
+  "url": "https://freesound.org/people/Adam_N/sounds/349273/",
+  "license": "CC0 1.0"
+ },
  "349277": {
   "offset": 0.0,
   "title": "Coin on coins_01.wav",
   "author": "Adam_N",
   "url": "https://freesound.org/people/Adam_N/sounds/349277/",
+  "license": "CC0 1.0"
+ },
+ "351422": {
+  "offset": 1.53,
+  "title": "Wood crack",
+  "author": "Diramus",
+  "url": "https://freesound.org/people/Diramus/sounds/351422/",
+  "license": "CC0 1.0"
+ },
+ "368621": {
+  "offset": 2.29,
+  "title": "Breaking Wood INT.WAV",
+  "author": "Cribbler",
+  "url": "https://freesound.org/people/Cribbler/sounds/368621/",
   "license": "CC0 1.0"
  },
  "368805": {
@@ -552,11 +720,11 @@
   "url": "https://freesound.org/people/newagesoup/sounds/369119/",
   "license": "CC0 1.0"
  },
- "369494": {
-  "offset": 0.1,
-  "title": "Rain Hitting Puddle",
-  "author": "blewis20",
-  "url": "https://freesound.org/people/blewis20/sounds/369494/",
+ "378295": {
+  "offset": 0.05,
+  "title": "pressing plastic bottle.wav",
+  "author": "13GPanska_Langerova_Lucie",
+  "url": "https://freesound.org/people/13GPanska_Langerova_Lucie/sounds/378295/",
   "license": "CC0 1.0"
  },
  "378321": {
@@ -601,11 +769,25 @@
   "url": "https://freesound.org/people/krnash/sounds/389804/",
   "license": "CC0 1.0"
  },
+ "390175": {
+  "offset": 0.45,
+  "title": "Plastic Bottle Scrunch 170427_1461.wav",
+  "author": "megashroom",
+  "url": "https://freesound.org/people/megashroom/sounds/390175/",
+  "license": "CC0 1.0"
+ },
  "390334": {
   "offset": 10.74,
   "title": "Spray Can Rattle 170428_1483.wav",
   "author": "megashroom",
   "url": "https://freesound.org/people/megashroom/sounds/390334/",
+  "license": "CC0 1.0"
+ },
+ "391500": {
+  "offset": 4.46,
+  "title": "Plastic Bottle Scrunch 170504_1502.wav",
+  "author": "megashroom",
+  "url": "https://freesound.org/people/megashroom/sounds/391500/",
   "license": "CC0 1.0"
  },
  "391752": {
@@ -622,6 +804,13 @@
   "url": "https://freesound.org/people/Alexbuk/sounds/391758/",
   "license": "CC0 1.0"
  },
+ "392980": {
+  "offset": 0.0,
+  "title": "Short Rain Loop",
+  "author": "dmk67",
+  "url": "https://freesound.org/people/dmk67/sounds/392980/",
+  "license": "CC0 1.0"
+ },
  "393911": {
   "offset": 0.0,
   "title": "Money Collect 2",
@@ -634,6 +823,20 @@
   "title": "thunder2.aif",
   "author": "sophoclesarvanitis",
   "url": "https://freesound.org/people/sophoclesarvanitis/sounds/394070/",
+  "license": "CC0 1.0"
+ },
+ "394792": {
+  "offset": 0.1,
+  "title": "Rain Trickle.wav",
+  "author": "LanooskiProductions",
+  "url": "https://freesound.org/people/LanooskiProductions/sounds/394792/",
+  "license": "CC0 1.0"
+ },
+ "394934": {
+  "offset": 0.1,
+  "title": "Raindrops on window sill 3 (close)",
+  "author": "giddster",
+  "url": "https://freesound.org/people/giddster/sounds/394934/",
   "license": "CC0 1.0"
  },
  "395336": {
@@ -669,13 +872,6 @@
   "title": "Woosh 9",
   "author": "ihitokage",
   "url": "https://freesound.org/people/ihitokage/sounds/395353/",
-  "license": "CC0 1.0"
- },
- "395415": {
-  "offset": 0.1,
-  "title": "heavy raindrops.wav",
-  "author": "mosvane",
-  "url": "https://freesound.org/people/mosvane/sounds/395415/",
   "license": "CC0 1.0"
  },
  "396489": {
@@ -783,6 +979,13 @@
   "url": "https://freesound.org/people/Link-Boy/sounds/414848/",
   "license": "CC0 1.0"
  },
+ "415236": {
+  "offset": 0.0,
+  "title": "rain_tin_roof.flac",
+  "author": "Cheeseness",
+  "url": "https://freesound.org/people/Cheeseness/sounds/415236/",
+  "license": "CC0 1.0"
+ },
  "418542": {
   "offset": 1.6,
   "title": "Skateboard.WAV",
@@ -795,6 +998,13 @@
   "title": "Clad Quarter 6",
   "author": "greenvwbeetle",
   "url": "https://freesound.org/people/greenvwbeetle/sounds/423337/",
+  "license": "CC0 1.0"
+ },
+ "427390": {
+  "offset": 0.02,
+  "title": "Plastic Trash Can",
+  "author": "zembacraftworks",
+  "url": "https://freesound.org/people/zembacraftworks/sounds/427390/",
   "license": "CC0 1.0"
  },
  "427417": {

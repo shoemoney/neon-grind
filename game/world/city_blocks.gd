@@ -7,7 +7,6 @@ const SignKit := preload("res://world/signs.gd")
 const PROPS := "res://assets/models/props/"
 const WALK := 0.15
 const BEVEL := 0.15
-const SHAPES: PackedStringArray = ["chamfer", "box", "round", "ell", "taper", "box", "chamfer"]
 const MAX_LIGHTS := 58
 const SHOP_DEPTH := CityShops.DEPTH
 ## Building archetypes.
@@ -21,7 +20,7 @@ const SHOPHOUSE := 6
 const REFINERY := 7
 const ROUND := 8
 const BLADES: PackedStringArray = ["RAMEN", "CHROME", "TACOS", "HOTEL", "BBQ", "KARAOKE", "PAWN", "BOOTS", "VOLT", "BYTES", "SYNTH", "CASINO", "DOJO", "TATTOO", "$$$"]
-const ADS: PackedStringArray = ["ad_chrome", "ad_energy", "ad_noodle", "ad_skate"]
+const ADS: PackedStringArray = ["ad_chrome", "ad_energy", "ad_noodle", "ad_rodeo", "ad_catfish", "ad_armadillo", "ad_dental"]
 ## [position, wall normal, district, free-standing wall needed]
 const TAGS: Array = [
 	[Vector3(-48.7, 1.75, -18), Vector3(-1, 0, 0), "Diamond Plaza", true],
@@ -52,6 +51,8 @@ var rng := RandomNumberGenerator.new()
 var street := StreetProps.new()
 var shops: CityShops
 var facades: CityFacades
+var massing: CityMassing
+var life: CityLife
 var zone := "Diamond Plaza" ## district the builder is working in: picks colours, materials and lamps
 var _props: Dictionary = {"prop_dumpster": []}
 var _lights := 0
@@ -61,7 +62,6 @@ var _spin: Array[Node3D] = []
 var _sweep: Array[Node3D] = []
 var _time := 0.0
 var _blade_i := 0
-var _shape_i := 0
 var _vents := 0
 var _vend_i := 0
 var _small := false ## street clutter: no shadows, culled at distance
@@ -76,6 +76,9 @@ func build(c: City) -> void:
 	signs = SignKit.new()
 	shops = CityShops.new(self)
 	facades = CityFacades.new(self)
+	massing = CityMassing.new(self)
+	life = CityLife.new(signs)
+	add_child(life)
 	kit = Kit.new(signs.material)
 	kit.remap = signs.remap
 	kit.flat_ids = signs.is_flat
@@ -97,9 +100,12 @@ func build(c: City) -> void:
 	_sidewalk_kit()
 	_gutters()
 	_line_lights()
+	_rim_life()
 	_mid_air()
 	_street_life()
+	_wild_life()
 	_in_far(_landmarks)
+	_in_far(_yard_works)
 	_in_far(_freeway)
 	_sky()
 	_hover_traffic()
@@ -109,11 +115,25 @@ func build(c: City) -> void:
 	print_verbose("city: %d street props, per block edge %s" % [_prop_count, str(_edge_props.values())])
 	far.commit(self, false)
 	_commit_parts()
+	life.commit()
 	_place_props()
 	street.commit(self, signs.street_material())
+	var game := get_node_or_null("/root/G") if is_inside_tree() else null
+	if game != null:
+		game.connect("boss_hp", _on_boss_hp)
+
+const HUSH := 0.72
+var _hush := 0.0
+var _hush_to := 0.0
+
+func _on_boss_hp(title: String, fraction: float) -> void:
+	_hush_to = HUSH if fraction >= 0.0 and title.begins_with("BARON VOSS") else 0.0
 
 func _process(delta: float) -> void:
 	_time += delta
+	if _hush != _hush_to:
+		_hush = move_toward(_hush, _hush_to, delta * 0.5)
+		signs.hush(_hush)
 	for n in _spin:
 		if n.has_meta("roll"):
 			n.rotate_z(delta * float(n.get_meta("roll")))
@@ -284,7 +304,7 @@ func _cell(x0: float, z0: float, x1: float, z1: float) -> void:
 	var t := BEVEL if is_road(cx, z0 - 0.3) else 0.0
 	var b := BEVEL if is_road(cx, z1 + 0.3) else 0.0
 	# block interiors: paving in the district's own stone, cast slabs along the Cut
-	var paving := "t:stone:5c5f69" if cx > -60.0 else "t:concrete:4a514e"
+	var paving := "t:stone:5c5f69" if cx > -60.0 else "t:concrete:484c56"
 	_flat("concrete" if is_sidewalk(cx, cz) else paving, x0 + l, z0 + t, x1 - r, z1 - b, WALK, true)
 	var o := [Vector3(x0, 0, z0), Vector3(x1, 0, z0), Vector3(x1, 0, z1), Vector3(x0, 0, z1)]
 	var inr := [Vector3(x0 + l, WALK, z0 + t), Vector3(x1 - r, WALK, z0 + t), Vector3(x1 - r, WALK, z1 - b), Vector3(x0 + l, WALK, z1 - b)]
@@ -320,7 +340,7 @@ func _road_paint() -> void:
 					for off: float in [-6.45, 6.3]:
 						_paint(white, ns, c, p, q, off, off + 0.14)
 					p = q
-				# drains and logo manholes
+				# drains and manholes
 				var d := a + 9.0
 				while d < b - 6.0:
 					for side: float in [-6.75, 6.75]:
@@ -358,7 +378,10 @@ func _road_paint() -> void:
 
 func _manhole(p: Vector3) -> void:
 	kit.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, p), 0.62, 0.6, 0.014, 14)
-	_flat("logo:0.35", p.x - 0.42, p.z - 0.42, p.x + 0.42, p.z + 0.42, 0.018)
+	for i in 5:
+		var u := (i - 2) * 0.2
+		var half := sqrt(0.24 - u * u)
+		_flat("c:3a404c", p.x - half, p.z + u - 0.045, p.x + half, p.z + u + 0.045, 0.018)
 
 # ------------------------------------------------------------------ street furniture
 
@@ -462,7 +485,7 @@ func _clutter() -> void:
 							_fb(turned, "metal_dark", 0, 1.3, 0, 1.15, 2.6, 0.22, 0.06)
 							for s: float in [0.0, PI]:
 								var face := turned * Transform3D(Basis(Vector3.UP, s), Vector3.ZERO)
-								signs.panel(_at(face, 0, 1.45, 0.115), Vector2(0.95, 1.7), "p:ad_wanted" if p.x > 48.0 else "p:ad_tower")
+								signs.panel(_at(face, 0, 1.45, 0.115), Vector2(0.95, 1.7), "p:ad_wanted" if p.x > 48.0 else "p:ad_lost")
 								signs.neon_frame(_at(face, 0, 1.45, 0.12), Vector2(1.02, 1.77), "neon_blue", 0.035)
 							kit.add_collider_box(_at(turned, 0, 1.3, 0), Vector3(1.15, 2.6, 0.24))
 							_pool(p.x, p.y, p.z, 3.4, SignKit.BLUE, 0.2)
@@ -486,6 +509,8 @@ func _lamp(p: Vector3, toward: Vector3, i: int) -> void:
 	_enter(p.x, p.z)
 	var style: Dictionary = CityShops.ZONES[zone]
 	var color := Color(style.lamp as String)
+	if zone == "The Cut" and i % 2 != 0:
+		color = Color("ffb46a") # every other lamp down there is still sodium
 	var glow := "g:%s:2.6" % color.to_html(false)
 	kit.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, p), 0.22, 0.2, 0.45, 8)
 	kit.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, p), 0.11, 0.07, 6.2, 8)
@@ -518,11 +543,8 @@ func _lamp(p: Vector3, toward: Vector3, i: int) -> void:
 			var bf := Transform3D(Basis(Vector3.UP.cross(across * s), Vector3.UP, across * s), p + Vector3(0, 4.1, 0) - toward * 0.55 + across * s * 0.03)
 			kit.add_box("c:0b1430", _at(bf, 0, 0, -0.02), Vector3(0.85, 1.9, 0.02))
 			_g(bf, 0, 0.88, 0.0, 0.85, 0.05, 0.03, color, 3.0)
-			if zone == "Diamond Plaza":
-				signs.panel(_at(bf, 0, 0.4, 0.0), Vector2(0.7, 0.7), "logo:1.0")
-			else:
-				_g(bf, 0, 0.42, 0.0, 0.5, 0.5, 0.02, Color(style.accent[0] as String), 2.2)
-				_p(bf, 0, 0.42, 0.012, 0.36, 0.36, 0.02, Color("0b1430"))
+			_g(bf, 0, 0.42, 0.0, 0.5, 0.5, 0.02, Color(style.accent[0] as String), 0.0 if SignKit.mute else 2.2)
+			_p(bf, 0, 0.42, 0.012, 0.36, 0.36, 0.02, Color("0b1430"))
 			signs.text(_at(bf, 0, -0.25, 0.0), style.flag, 0.55, "neon_white", 0.72, SignKit.FONT_BIG)
 			signs.text(_at(bf, 0, -0.75, 0.0), style.flag2, 0.1, "g:%s:2.0" % color.to_html(false), 0.76)
 
@@ -581,7 +603,7 @@ func _bus_stop(p: Vector3, dir: Vector3, toward: Vector3) -> void:
 	_fb(f, "metal_dark", 0, 2.7, 0, 5.0, 0.14, 1.9, 0.04)
 	_fb(f, "neon_blue", 0, 2.62, 0.9, 4.8, 0.04, 0.04)
 	_fb(f, "glass", -0.95, 1.3, -0.74, 2.3, 1.9, 0.04)
-	signs.poster(_at(f, 1.2, 1.4, -0.66), "ad_wanted" if p.x > 48.0 else "ad_tower", 1.05, "")
+	signs.poster(_at(f, 1.2, 1.4, -0.66), "ad_wanted" if p.x > 48.0 else "ad_lost", 1.05, "")
 	signs.board(_at(f, -0.95, 2.4, -0.62), "DART // LINE 89", Vector2(2.2, 0.34), "neon_teal")
 	_fb(f, "chrome", -0.95, 0.48, -0.55, 2.2, 0.09, 0.42, 0.02)
 	_rail(f * Vector3(-2.5, 2.77, 0.93), f * Vector3(2.5, 2.77, 0.93), "rail")
@@ -601,37 +623,6 @@ func _barrier(p: Vector3, dir: Vector3, length: float) -> void:
 	kit.add_collider_box(Transform3D(Basis(dir.cross(Vector3.UP), Vector3.UP, dir), p + Vector3(0, 0.29, 0)), Vector3(0.3, 0.58, length))
 
 # ------------------------------------------------------------------ towers
-## A random skin from the tower shader: style, window scale, seed, share of lit windows.
-func _skin(style := -1) -> String:
-	if style < 0:
-		style = [0, 1, 2, 3, 3, 4][rng.randi() % 6]
-	var lit: float = 0.5 if style == 3 else rng.randf_range(0.14, 0.42)
-	return "f:%d:%.2f:%.2f:%.2f" % [style, rng.randf_range(0.8, 1.5), rng.randf(), lit]
-
-## One storey block in a given shape, filling rect from y0 to y1.
-func _mass(k: Kit, mat: String, r: Rect2, y0: float, y1: float, shape: String, yaw := 0.0) -> void:
-	var c := Vector3(r.get_center().x, y0, r.get_center().y)
-	var hx := r.size.x * 0.5
-	var hz := r.size.y * 0.5
-	var turn := Basis(Vector3.UP, yaw)
-	match shape:
-		"chamfer":
-			var q := minf(hx, hz) * 0.38
-			var poly := PackedVector2Array()
-			for p: Vector2 in [Vector2(-hx + q, -hz), Vector2(hx - q, -hz), Vector2(hx, -hz + q), Vector2(hx, hz - q), Vector2(hx - q, hz), Vector2(-hx + q, hz), Vector2(-hx, hz - q), Vector2(-hx, -hz + q)]:
-				poly.append(p + r.get_center())
-			k.add_prism(mat, poly, y0, y1)
-		"round":
-			k.add_cyl(mat, Transform3D(Basis.from_scale(Vector3(hx, 1, hz)), c), 1.0, 1.0, y1 - y0, 20)
-		"taper":
-			var xf := Transform3D(turn * Basis.from_scale(Vector3(hx, 1, hz)) * Basis(Vector3.UP, PI * 0.25), c)
-			k.add_cyl(mat, xf, sqrt(2.0), sqrt(2.0) * 0.66, y1 - y0, 4)
-		"ell":
-			k.add_box(mat, Transform3D(turn, c + Vector3(-hx * 0.35, (y1 - y0) * 0.5, 0)), Vector3(hx * 1.3, y1 - y0, hz * 2.0), 0.12)
-			k.add_box(mat, Transform3D(turn, c + Vector3(hx * 0.65, (y1 - y0) * 0.32, hz * 0.4)), Vector3(hx * 0.7, (y1 - y0) * 0.64, hz * 1.2), 0.12)
-		_:
-			k.add_box(mat, Transform3D(turn, c + Vector3(0, (y1 - y0) * 0.5, 0)), Vector3(hx * 2.0, y1 - y0, hz * 2.0), 0.12)
-
 func _cap(r: Rect2, y: float) -> void:
 	var a := r.position
 	var b := r.end
@@ -640,27 +631,41 @@ func _cap(r: Rect2, y: float) -> void:
 	_box("concrete_dark", Vector3(a.x - 0.2, y - 0.15, a.y + 0.15), Vector3(a.x + 0.15, y + 0.5, b.y - 0.15), 0.06)
 	_box("concrete_dark", Vector3(b.x - 0.15, y - 0.15, a.y + 0.15), Vector3(b.x + 0.2, y + 0.5, b.y - 0.15), 0.06)
 
-func _neon_ring(r: Rect2, y: float, nid: String) -> void:
-	var a := r.position - Vector2(0.22, 0.22)
-	var b := r.end + Vector2(0.22, 0.22)
-	_box(nid, Vector3(a.x, y, a.y), Vector3(b.x, y + 0.1, a.y + 0.1))
-	_box(nid, Vector3(a.x, y, b.y - 0.1), Vector3(b.x, y + 0.1, b.y))
-	_box(nid, Vector3(a.x, y, a.y), Vector3(a.x + 0.1, y + 0.1, b.y))
-	_box(nid, Vector3(b.x - 0.1, y, a.y), Vector3(b.x, y + 0.1, b.y))
+## A drawing in glass tube on a roof frame: the city's own businesses have their own marks. paths are in metres round (u, v).
+func _tube_art(f: Transform3D, u: float, v: float, w: float, scale_: float, paths: Array, thick: float, mat: String) -> void:
+	for path: Array in paths:
+		for i in path.size() - 1:
+			var a: Vector2 = path[i]
+			var b: Vector2 = path[i + 1]
+			_beam(f * Vector3(u + a.x * scale_, v + a.y * scale_, w), f * Vector3(u + b.x * scale_, v + b.y * scale_, w), thick, mat)
 
-## Rooftop neon logo on a steel frame.
-func _roof_logo(x: float, y: float, z: float, n: Vector3, size: float, word := "SHOEMONEY") -> void:
+const FISH: Array = [[Vector2(-1.0, 0.0), Vector2(-0.8, 0.2), Vector2(-0.5, 0.32), Vector2(-0.1, 0.34), Vector2(0.3, 0.24), Vector2(0.62, 0.06), Vector2(0.8, 0.02),
+	Vector2(1.02, 0.26), Vector2(0.96, 0.0), Vector2(1.02, -0.26), Vector2(0.8, -0.02), Vector2(0.6, -0.08), Vector2(0.3, -0.2), Vector2(-0.1, -0.28), Vector2(-0.5, -0.26), Vector2(-0.8, -0.16), Vector2(-1.0, 0.0)],
+	[Vector2(-0.24, 0.35), Vector2(-0.04, 0.58), Vector2(0.12, 0.54), Vector2(0.08, 0.32)], [Vector2(-0.56, 0.28), Vector2(-0.48, 0.03), Vector2(-0.56, -0.22)]]
+const WHISKERS: Array = [[Vector2(-0.98, 0.03), Vector2(-1.16, 0.12), Vector2(-1.3, 0.26), Vector2(-1.42, 0.22)], [Vector2(-0.98, -0.04), Vector2(-1.14, -0.1), Vector2(-1.26, -0.26), Vector2(-1.4, -0.24)],
+	[Vector2(-0.94, -0.07), Vector2(-1.02, -0.22), Vector2(-1.1, -0.38), Vector2(-1.24, -0.42)], [Vector2(-0.82, 0.06), Vector2(-0.76, 0.12), Vector2(-0.7, 0.06), Vector2(-0.76, 0.0), Vector2(-0.82, 0.06)]]
+const BOWL: Array = [[Vector2(-0.5, 0.0), Vector2(0.5, 0.0), Vector2(0.42, -0.22), Vector2(0.24, -0.38), Vector2(-0.24, -0.38), Vector2(-0.42, -0.22), Vector2(-0.5, 0.0)], [Vector2(0.1, 0.02), Vector2(0.44, 0.52)], [Vector2(0.22, 0.02), Vector2(0.54, 0.48)]]
+const BOWL_STEAM: Array = [[Vector2(-0.3, 0.1), Vector2(-0.38, 0.22), Vector2(-0.26, 0.34), Vector2(-0.34, 0.48)], [Vector2(-0.08, 0.1), Vector2(-0.16, 0.22), Vector2(-0.04, 0.34), Vector2(-0.12, 0.48)]]
+
+## The cold store's catfish over its name, on a steel frame.
+func _roof_fish(x: float, y: float, z: float, n: Vector3) -> void:
+	if SignKit.mute:
+		return
 	var f := _face(x, z, n)
-	for u: float in [-size * 0.45, size * 0.45]:
-		_fb(f, "metal_dark", u, y + size * 0.6, -0.4, 0.3, size * 1.2, 0.3)
-	_fb(f, "c:07090f", 0, y + size * 0.82, -0.2, size * 1.05, size * 0.95, 0.12)
-	signs.panel(_at(f, 0, y + size * 0.88, 0.0), Vector2(size * 0.8, size * 0.8), "logo:1.15")
-	signs.neon_frame(_at(f, 0, y + size * 0.82, -0.05), Vector2(size * 1.05, size * 0.95), "neon_blue", size * 0.022)
-	_fb(f, "metal_dark", 0, y + size * 0.16, -0.1, size * 1.5, size * 0.28, 0.2)
-	signs.text(_at(f, 0, y + size * 0.16, 0.03), word, size * 0.2, "neon_white", size * 1.4, SignKit.FONT_BIG)
+	for u: float in [-5.0, 5.0]:
+		_fb(f, "metal_dark", u, y + 4.5, -0.4, 0.3, 9.0, 0.3)
+	for v: float in [3.4, 5.6, 8.0]:
+		_fb(f, "metal_dark", 0, y + v, -0.3, 12.5, 0.14, 0.14)
+	_tube_art(f, 0.6, y + 6.0, 0.0, 5.0, FISH, 0.2, "b:5aebff:2.0")
+	_tube_art(f, 0.6, y + 6.0, 0.05, 5.0, WHISKERS, 0.15, "b:ffb040:1.9")
+	_fb(f, "c:07090f", 0, y + 1.7, -0.1, 14.0, 2.6, 0.2)
+	signs.text(_at(f, 0, y + 2.1, 0.03), "CATFISH COLD STORAGE", 1.2, "b:ffb040:1.8", 13.0, SignKit.FONT_BIG)
+	signs.text(_at(f, 0, y + 0.9, 0.03), "WE KEEP THINGS", 0.5, "b:5aebff:1.6", 12.0)
 
 ## District name in open letters on a roof frame: the first thing that tells you where you are heading.
 func _roof_name(x: float, y: float, z: float, n: Vector3, word: String, width: float, mat: String) -> void:
+	if SignKit.mute:
+		return
 	var f := _face(x, z, n)
 	var tall := signs.text(_at(f, 0, y + 3.4, 0.2), word, 3.4, mat, width, SignKit.FONT_BIG)
 	for i in 7:
@@ -681,7 +686,13 @@ func _neon_row() -> void:
 		_box("concrete_dark", Vector3(x0 + SHOP_DEPTH, WALK, -158.0 + SHOP_DEPTH), Vector3(x1 - SHOP_DEPTH, 4.2, -74.0 - SHOP_DEPTH))
 		for k in 6:
 			_box(["t:plaster:a8442e", "t:brick:9a4a34", "t:tile:1f6a58", "t:damaged:c8884a", "t:plaster:7a4a3a", "t:whitebrick:a85a4a"][(k + (2 if side > 0 else 0)) % 6], Vector3(x0, 4.2, -158.0 + k * 14.0), Vector3(x1, 6.0, -144.0 + k * 14.0))
-		_flat("concrete_dark", x0, -158, x1, -74, 6.001)
+		_flat("t:concrete:6c6468", x0, -158, x1, -74, 6.001)
+		# what falls on the roofs from the windows over them, and old tar in lanes
+		for k in 9:
+			var rz := -80.0 - k * 9.0
+			_pool(side * (38.0 - (k % 3) * 9.0), 5.99, rz, 13.0, Color(["ff8a4a", "ff4a6a", "ffc070"][k % 3]), 0.17)
+			_flat("t:damaged:3a3438", x0 + 1.0, rz - 0.5, x1 - 5.0, rz - 0.14, 6.004)
+
 		_solid(Vector3(x0, WALK, -158), Vector3(x1, 6.0, -74))
 		var alley_x := x1 if side < 0 else x0
 		var outer_x := x0 if side < 0 else x1
@@ -727,6 +738,7 @@ func _neon_row() -> void:
 		_light(Vector3(-6.5, 3.4, z), Color("ff9a5a"), 11.0, 1.5)
 		_light(Vector3(6.5, 3.4, z - 12.0), Color("ff7a9a"), 11.0, 1.4)
 		_light(Vector3(0, 5.0, z - 6.0), SignKit.AMBER, 10.0, 0.9)
+	_canyon()
 	# entrance arch
 	for x: float in [-9.6, 9.6]:
 		_box("metal_dark", Vector3(x - 0.3, WALK, -73.6), Vector3(x + 0.3, 7.0, -73.0), 0.08, true)
@@ -735,13 +747,82 @@ func _neon_row() -> void:
 	var gate := _face(0, -73.1, Vector3(0, 0, 1))
 	signs.board(_at(gate, 0, 6.35, 0.0), "NEON ROW NIGHT MARKET", Vector2(19.0, 1.3), "neon_magenta", SignKit.FONT_BIG)
 	signs.text(_at(gate, 0, 5.45, 0.0), "OPEN 25 HOURS  //  NO COPS  //  CASH $ ONLY", 0.3, "neon_teal", 17.0)
-	signs.panel(_at(gate, 0, 7.75, 0.0), Vector2(1.7, 1.7), "logo:1.1")
+	if not SignKit.mute:
+		_tube_art(gate, 0, 7.75, 0.0, 1.9, BOWL, 0.1, "neon_amber")
+		_tube_art(gate, 0, 7.75, 0.0, 1.9, BOWL_STEAM, 0.08, "neon_white")
+
+## Tall tenements right behind the ridden roofs: they stand on the outer four metres and hang out over the pavement on
+## brackets. The roof lines (x 13 to 41) and the Crosstown cable's way off the east roof (z -80 to -100) stay open.
+func _canyon() -> void:
+	for wall: Array in [[1.0, -158.0, -102.0, 66.0], [-1.0, -158.0, -96.0, 74.0]]:
+		var s: float = wall[0]
+		var z0: float = wall[1]
+		var z1: float = wall[2]
+		var mid := Vector3(s * 46.9, 0, (z0 + z1) * 0.5)
+		massing.raise("cliff", mid, Vector3(-s, 0, 0), z1 - z0, 8.6, 6.4, wall[3])
+		_box("c:171a20", Vector3(mid.x - 4.3, 6.0, z0), Vector3(mid.x + 4.3, 6.4, z1))
+		_solid(Vector3(mid.x - 4.3, 6.0, z0), Vector3(mid.x + 4.3, 40.0, z1))
+		var z := z0 + 3.0
+		while z < z1:
+			_strut(Vector3(s * 46.1, 4.5, z), Vector3(s * 50.9, 6.0, z), 0.26, Color("2a2e36"))
+			_strut(Vector3(s * 46.1, 5.9, z), Vector3(s * 51.0, 5.9, z), 0.2, Color("2a2e36"))
+			_g(Transform3D(Basis.IDENTITY, Vector3(s * 49.0, 0, z + 3.0)), 0, 5.95, 0, 0.5, 0.05, 1.6, Color("ffb070"), 4.0)
+			_pool(s * 49.4, WALK, z + 3.0, 5.0, Color("ff9a5a"), 0.16)
+			z += 7.0
+	massing.backed = true
+	# the head of the alley: walls on both sides, a house across the top and a last row of shops under it
+	for s: float in [-1.0, 1.0]:
+		massing.raise("cliff", Vector3(s * 28.0, 0, -163.2), Vector3(0, 0, 1), 36.0, 9.4, 0.15, 54.0 if s < 0.0 else 62.0)
+		_solid(Vector3(minf(s * 10.0, s * 46.0), WALK, -168.0), Vector3(maxf(s * 10.0, s * 46.0), 40.0, -158.4))
+	massing.raise("cliff", Vector3(0, 0, -164.0), Vector3(0, 0, 1), 20.0, 7.6, 7.0, 40.0)
+	massing.backed = false
+	_box("c:171a20", Vector3(-10, 6.6, -168), Vector3(10, 7.0, -160.2))
+	_box("concrete_dark", Vector3(-10, WALK, -168), Vector3(10, 6.6, -164.4 - SHOP_DEPTH))
+	shops.front(_face(0, -164.4, Vector3(0, 0, 1)), 20.0, zone, [] as Array[float])
+	_solid(Vector3(-10, WALK, -168), Vector3(10, 7.0, -164.4))
+
+## The bare flank of the ramp up to the west roof (world/parks/rooftops.gd): it fills the alley view, so it gets a wall's
+## worth of posters, lamps and pipes. Flat on the steel, nothing solid.
+func _ramp_side() -> void:
+	var own := RandomNumberGenerator.new()
+	own.seed = 88
+	var n := Vector3(1, 0, 0)
+	var z := -141.0
+	var i := 0
+	while z < -112.0:
+		# the ramp climbs from z -152 to -120
+		var high := 5.85 * clampf((z + 152.0) / 32.0 * 1.2 - 0.2, 0.0, 1.0) - 0.5
+		var f := _face(-4.97, z, n)
+		var wide := 3.6
+		_p(f, 0, 0.55, 0.02, wide + 0.1, 0.8, 0.05, SignKit.wall("sheet", Color(["5a2a20", "24403c", "4a3a22"][i % 3])))
+		_g(f, 0, 0.98, 0.06, wide, 0.05, 0.05, Color(["ff4a30", "ff8a30", "ff2e88"][i % 3]), 1.6)
+		if high > 1.6:
+			_glow(f, 0, 1.3, 4.6, 3.0, Color(["ff6a40", "ffb060", "ff4a80"][i % 3]), 0.2)
+		if high > 2.4:
+			match i % 3:
+				0:
+					signs.poster(_at(f, 0, minf(high - 0.6, 2.1), 0.14), ADS[i % ADS.size()], minf(3.2, (high - 1.4) * 1.7), _neon())
+				1:
+					signs.board(_at(f, 0, minf(high - 0.5, 3.0), 0.12), _shop_name(), Vector2(3.3, 0.85), _neon(), SignKit.FONT_BIG)
+					for q in 3:
+						_p(f, (q - 1) * 1.1, 1.55, 0.03, 0.9, 1.0, 0.02, Color(["c8b48a", "7a2a2a", "4a7a7a"][(q + i) % 3]))
+				2:
+					signs.panel(_at(f, 0, 1.9, 0.03), Vector2(3.2, 1.38), "decal:tag_rival")
+		if high > 3.9:
+			signs.board(_at(f, 0, high - 0.35, 0.12), ["COLD BEER", "EARS PIERCED", "NOODLE BAR >>", "24 H PHO", "SAUNA UPSTAIRS"][i % 5], Vector2(3.0, 0.62), _neon())
+		for q in 3:
+			_strut(f * Vector3(-wide * 0.5, 1.12 + q * 0.09, 0.05), f * Vector3(wide * 0.5, 1.12 + q * 0.09, 0.05), 0.05, Color("14100f"))
+		if high > 2.0:
+			_lantern(f * Vector3(1.9, minf(high - 0.5, 2.7), 0.24), "g:ff3a4a:1.3")
+		z += 4.1
+		i += 1
 
 func _market() -> void:
+	_ramp_side()
 	var kiosks: Array = [[-7.3, -89.0, 1.0], [7.3, -108.0, -1.0], [7.3, -131.0, -1.0]]
 	for k: Array in kiosks:
 		_noodle_cart(Vector3(k[0], WALK, k[1]), Vector3(k[2], 0, 0))
-	var stalls: Array = [[-7.8, -80.0, 1.0], [7.8, -81.0, -1.0], [7.8, -94.0, -1.0], [7.8, -118.0, -1.0], [7.8, -142.0, -1.0]]
+	var stalls: Array = [[-7.8, -80.0, 1.0], [7.8, -81.0, -1.0], [7.8, -94.0, -1.0], [-7.8, -118.0, 1.0], [7.8, -142.0, -1.0]]
 	for s: Array in stalls:
 		_stall(Vector3(s[0], WALK, s[1]), Vector3(s[2], 0, 0))
 	var z := -79.0
@@ -881,53 +962,53 @@ func _lantern(q: Vector3, glow: String) -> void:
 		kit.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, q + Vector3(0, y, 0)), 0.075, 0.075, 0.035, 10)
 
 func _steam_puff(p: Vector3) -> void:
-	_plume(p, 0.55, Color(0.6, 0.7, 0.95))
+	life.steam(p, 1.0, 2.2, Color(0.95, 0.8, 0.66, 0.3))
 
-func _steam(p: Vector3) -> void:
+## A grate and the steam standing on it.
+func _steam(p: Vector3, tall := 3.6) -> void:
 	_fb(Transform3D(Basis.IDENTITY, p), "metal_dark", 0, 0.015, 0, 1.0, 0.03, 0.6)
 	for i in 4:
 		_fb(Transform3D(Basis.IDENTITY, p), "c:020304", -0.36 + i * 0.24, 0.034, 0, 0.1, 0.008, 0.46)
-	var g := Gradient.new()
-	g.set_color(0, Color(0.6, 0.7, 0.95, 0.09))
-	g.set_color(1, Color(0.75, 0.85, 1.0, 0.0))
-	var gt := GradientTexture2D.new()
-	gt.gradient = g
-	gt.fill = GradientTexture2D.FILL_RADIAL
-	gt.fill_from = Vector2(0.5, 0.5)
-	gt.fill_to = Vector2(0.5, 0.0)
-	var mat := StandardMaterial3D.new()
-	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	mat.vertex_color_use_as_albedo = true
-	mat.albedo_texture = gt
-	var quad := QuadMesh.new()
-	quad.size = Vector2(1.3, 1.3)
-	quad.material = mat
-	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3.UP
-	pm.spread = 14.0
-	pm.initial_velocity_min = 0.5
-	pm.initial_velocity_max = 1.0
-	pm.gravity = Vector3(0.12, 0.25, 0)
-	pm.scale_min = 0.5
-	pm.scale_max = 1.4
-	var fade := Gradient.new()
-	fade.set_color(0, Color(1, 1, 1, 0.0))
-	fade.add_point(0.2, Color(1, 1, 1, 0.8))
-	fade.set_color(fade.get_point_count() - 1, Color(1, 1, 1, 0.0))
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = fade
-	pm.color_ramp = ramp
-	var gp := GPUParticles3D.new()
-	gp.position = p + Vector3(0, 0.2, 0)
-	gp.amount = 18
-	gp.lifetime = 2.8
-	gp.preprocess = 3.0
-	gp.process_material = pm
-	gp.draw_pass_1 = quad
-	gp.visibility_range_end = 70.0
-	add_child(gp)
+	life.steam(p + Vector3(0, 0.03, 0), 2.6, tall)
+
+func rider_at(p: Vector3, v: Vector3) -> void:
+	life.rider_at(p, v)
+
+## Where the rider passes close: paper in the gutters, steam out of the road, pigeons on the open pavements.
+func _wild_life() -> void:
+	var own := RandomNumberGenerator.new()
+	own.seed = 1313
+	for ns: bool in [true, false]:
+		var dir := Vector3(0, 0, 1) if ns else Vector3(1, 0, 0)
+		for c: float in [-60.0, 60.0]:
+			for side: float in [-1.0, 1.0]:
+				var t := -154.0
+				while t < 154.0:
+					for off: float in [6.7, 8.6, 11.2]:
+						var p := Vector3(c + side * off, 0, t) if ns else Vector3(t, 0, c + side * off)
+						if own.randf() < 0.5 and not is_cut(p.x, p.z) and owns_ground(p.x, p.z) and is_road(p.x + dir.z * side * 0.4, p.z + dir.x * side * 0.4) == is_road(p.x - dir.z * side * 0.4, p.z - dir.x * side * 0.4):
+							p.y = 0.0 if is_road(p.x, p.z) else WALK
+							life.litter(p, dir, own.randi_range(2, 5), 0.35)
+					t += 9.0
+			for t: float in [-128.0, -96.0, -36.0, 14.0, 38.0, 92.0, 126.0]:
+				var p := Vector3(c + own.randf_range(-3.0, 3.0), 0, t + own.randf_range(-6.0, 6.0))
+				if not ns:
+					p = Vector3(p.z, 0, p.x)
+				if not is_cut(p.x, p.z) and is_road(p.x, p.z):
+					_steam(p, own.randf_range(3.4, 5.4))
+	for z in 14:
+		life.litter(Vector3(own.randf_range(-6.0, 6.0), WALK, -78.0 - z * 5.6), Vector3(0, 0, 1), 4, 1.6)
+	for span: Array in [[-156.0, -74.0], [-46.0, 46.0], [74.0, 156.0]]:
+		var z: float = span[0]
+		while z < float(span[1]):
+			for x: float in [-105.0, -108.9, -142.6]:
+				if own.randf() < 0.55:
+					life.litter(Vector3(x, WALK, z), Vector3(0, 0, 1), own.randi_range(2, 5), 0.6)
+			z += 7.0
+	for home: Vector3 in [Vector3(-51.0, WALK, 22.0), Vector3(-51.0, WALK, -28.0), Vector3(51.0, WALK, -6.0), Vector3(9.0, WALK, 50.6), Vector3(-20.0, WALK, -50.6), Vector3(-69.6, WALK, 18.0), Vector3(-69.6, WALK, -34.0),
+			Vector3(69.4, WALK, 8.0), Vector3(69.4, WALK, -30.0), Vector3(-107.4, WALK, 24.0), Vector3(-107.4, WALK, -20.0), Vector3(-107.0, WALK, 96.0), Vector3(-1.0, WALK, -98.0), Vector3(3.0, WALK, -138.0), Vector3(24.0, 6.02, -106.0), Vector3(-24.0, 6.02, -128.0), Vector3(86.0, WALK, 69.4)]:
+		life.flock(home)
+		life.litter(home, Vector3(0, 0, 1), 3, 1.0)
 
 # ------------------------------------------------------------------ downtown (E block)
 
@@ -944,10 +1025,12 @@ func _downtown() -> void:
 			if i == 2:
 				faces.append(Vector3(1, 0, 0))
 			var n := i + (3 if half > 0 else 0)
-			_midrise(Rect2(xs[i], z0, 28.0, 41.0), [34.0, 62.0, 44.0, 52.0, 26.0, 70.0][n], faces, blanks, [DECO, ROUND, DIAGRID, REFINERY, CAPSULE, BRICK][n])
+			var out := Vector3(0, 0, half)
+			var crown: Array = [["ziggurat", Vector3(-1, 0, 0), 30.0, 24.0, Vector3(1.5, 0, 0), 88.0], [], ["obelisk", out, 30.0, 30.0, Vector3.ZERO, 92.0], [], ["turned", Vector3(-1, 0, 0), 27.0, 27.0, Vector3.ZERO, 66.0], ["furnace", Vector3(-1, 0, 0), 34.0, 25.0, Vector3.ZERO, 82.0]][n]
+			_midrise(Rect2(xs[i], z0, 28.0, 41.0), [34.0, 62.0, 22.0, 52.0, 21.0, 24.0][n], faces, blanks, [DECO, ROUND, DIAGRID, REFINERY, CAPSULE, BRICK][n], crown)
 	_roof_name(75.5, 35.5, -26.0, Vector3(-1, 0, 0), "CHROME HEIGHTS", 30.0, "b:ffc24a:1.8")
 	_roof_name(76.0, 53.0, 26.0, Vector3(-1, 0, 0), "RAZORBACK YARD", 32.0, "b:ff2e88:1.9")
-	_lcd(kit, _face(72.3, 24.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 13.5, 0)), "ad_skate:ad_energy", 17.0)
+	_lcd(kit, _face(72.3, 24.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 13.5, 0)), "ad_dental:ad_energy", 17.0)
 	# the big one, facing the plaza
 	var wanted := _face(72.2, -25.0, Vector3(-1, 0, 0))
 	_lcd(kit, _at(wanted, 0, 17.0, 0), "ad_wanted", 12.0)
@@ -974,7 +1057,11 @@ func _downtown() -> void:
 
 func _west() -> void:
 	var lots: Array = [[-158.0, -130.0], [-130.0, -103.0], [-103.0, -74.0], [-46.0, -15.0], [-15.0, 18.0], [18.0, 46.0], [74.0, 101.0], [101.0, 130.0], [130.0, 158.0]]
-	var heights: Array[float] = [30, 52, 44, 40, 66, 36, 44, 30, 56]
+	# a street wall of uneven height, and the waterworks standing on it
+	var heights: Array[float] = [22, 26, 15, 20, 29, 14, 25, 30, 24]
+	var east := Vector3(1, 0, 0)
+	var crowns: Array = [["silos", east, 26.0, 22.0, Vector3.ZERO, 54.0], ["watertower", east, 22.0, 22.0, Vector3(2, 0, 0), 60.0], ["cooler", east, 27.0, 27.0, Vector3.ZERO, 54.0],
+		["spillway", east, 28.0, 17.0, Vector3(-4, 0, 0), 56.0], [], ["cooler", east, 26.0, 26.0, Vector3.ZERO, 58.0], ["watertower", east, 24.0, 24.0, Vector3(-3, 0, 0), 62.0], [], ["silos", east, 26.0, 22.0, Vector3.ZERO, 62.0]]
 	for i in lots.size():
 		var z0: float = lots[i][0]
 		var z1: float = lots[i][1]
@@ -988,9 +1075,13 @@ func _west() -> void:
 			var p: Vector3 = t[0]
 			if p.x == -74.0 and p.z > z0 and p.z < z1:
 				blanks[Vector3(1, 0, 0)] = [p]
-		_midrise(Rect2(-103.0, z0, 29.0, z1 - z0), heights[i], faces, blanks, [BRUTAL, BRICK, BALCONY, BRICK, BRUTAL, BALCONY, BRUTAL, BALCONY, BRUTAL][i])
-	_roof_logo(-78.0, 40.5, -30.0, Vector3(1, 0, 0), 10.0)
-	_roof_name(-76.0, 45.0, 87.0, Vector3(1, 0, 0), "TRINITY WATERWORKS", 24.0, "b:2effd0:1.7")
+		_midrise(Rect2(-103.0, z0, 29.0, z1 - z0), heights[i], faces, blanks, [BRUTAL, BRICK, BALCONY, BRICK, BRUTAL, BALCONY, BRUTAL, BALCONY, BRUTAL][i], crowns[i])
+	# one slim slab behind the plaza's west side, set back from the wall below
+	_arch(kit, BRUTAL, Rect2(-97.0, 2.0, 13.0, 11.0), 29.0, 56.0, [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1)] as Array[Vector3], false)
+	_arch(kit, BRUTAL, Rect2(-102.0, -11.0, 14.0, 14.0), 29.0, 74.0, [Vector3(1, 0, 0), Vector3(-1, 0, 0), Vector3(0, 0, 1), Vector3(0, 0, -1)] as Array[Vector3], false)
+	_solid(Vector3(-101, 29, -10), Vector3(-86, 56, 12))
+	_roof_fish(-76.5, 20.5, -30.0, Vector3(1, 0, 0))
+	_roof_name(-76.0, 26.0, 87.0, Vector3(1, 0, 0), "TRINITY WATERWORKS", 24.0, "b:2effd0:1.7")
 	# low warehouses beyond the Cut
 	var z := -158.0
 	var k := 0
@@ -1005,6 +1096,7 @@ func _west() -> void:
 			_solid(lo, hi)
 			_cap(Rect2(lo.x, lo.z, hi.x - lo.x, hi.z - lo.z), h)
 			var f := _face(-144.0, z + d * 0.5, Vector3(1, 0, 0))
+			_shed(f, d - 1.0, 15.0, h, k)
 			var u := -d * 0.5 + 1.0
 			while u < d * 0.5 - 1.0:
 				_fb(f, "metal_dark", u, h * 0.5, 0.12, 0.3, h - 0.2, 0.3, 0.05)
@@ -1013,8 +1105,12 @@ func _west() -> void:
 			while wu < d * 0.5 - 1.5:
 				var tint: String = ["ffb566", "6fd8ff", "8dffd0"][rng.randi() % 3]
 				_fb(f, "metal_dark", wu, 1.85, 0.03, 3.3, 3.4, 0.08, 0.02)
-				for r in 9:
-					_fb(f, "c:222834", wu, 0.45 + r * 0.32, 0.09, 3.0, 0.27, 0.05)
+				if posmod(roundi(wu / 5.0) + k, 3) == 0:
+					shops._glass(f, wu, 3.0, 0.3, 3.4, ["garage", "servers", "pawn", "synth"][(k + roundi(wu / 5.0)) % 4 if wu > 0.0 else k % 4], 1.5, 0.08)
+					_glow(f, wu, 2.2, 6.0, 4.4, Color("ffd2a0"), 0.3)
+				else:
+					for r in 9:
+						_fb(f, "t:shutter:4a5450", wu, 0.45 + r * 0.32, 0.09, 3.0, 0.27, 0.05)
 				_fb(f, "g:%s:1.6" % tint, wu, 3.75, 0.12, 1.4, 0.1, 0.12)
 				_pool(-142.2, WALK, (f * Vector3(wu, 0, 0)).z, 4.0, Color(tint), 0.22)
 				var wy := 7.4
@@ -1027,7 +1123,7 @@ func _west() -> void:
 						_fb(f, "concrete_dark", wu, wy - 0.62, 0.1, 3.3, 0.1, 0.22, 0.02)
 					wy += 2.6
 				wu += 5.0
-			signs.board(_at(f, 0, minf(h - 1.5, 5.6), 0.34), ["DOCK 7", "VOSS FREIGHT", "DEEP ELLUM DATA", "COLD STORAGE $", "TRINITY WATERWORKS"][k % 5], Vector2(minf(d - 4.0, 11.0), 1.6), _neon(), SignKit.FONT_BIG)
+			signs.board(_at(f, 0, minf(h - 1.5, 5.45), 1.0), ["DOCK 7", "VOSS FREIGHT", "DEEP ELLUM DATA", "COLD STORAGE $", "TRINITY WATERWORKS"][k % 5], Vector2(minf(d - 4.0, 11.0), 1.6), "g:%s:0.9" % _neon_color(_neon()).to_html(false), SignKit.FONT_BIG) # letters a metre high, passed at arm's length: painted light, not a tube
 			if k % 3 == 1:
 				signs.poster(_at(f, 0, h + 3.0, -1.0), ADS[k % ADS.size()], 10.0, _neon())
 		z += d
@@ -1039,8 +1135,114 @@ func _west() -> void:
 			if absf(absf(zz) - 60.0) > 18.0:
 				_barrier(Vector3(side_x, WALK, zz), Vector3(0, 0, 1), 8.0)
 			zz += 30.0
+	var turn := 0
 	for lz: float in [-135.0, -88.0, -30.0, 30.0, 88.0, 135.0]:
-		_lamp(Vector3(-106.3, WALK, lz), Vector3(-1, 0, 0), int(lz))
+		_lamp(Vector3(-106.3, WALK, lz), Vector3(-1, 0, 0), turn)
+		turn += 1
+
+## What stands on and hangs off a dockside shed. f = its street wall, w along it, d deep, h to the eaves.
+func _shed(f: Transform3D, w: float, d: float, h: float, k: int) -> void:
+	var iron := Color("39423f")
+	var sheet := SignKit.wall("sheet", Color(["5a665f", "6a5a48", "4e5a62"][k % 3]))
+	# a gantry over the doors: deck, rail, brackets, lamps under it, stairs up to it
+	var deck := 6.6
+	if h > 9.0:
+		_p(f, 0, deck, 1.0, w - 1.0, 0.12, 1.7, SignKit.wall("plate", Color("4a5450")))
+		for v: float in [0.55, 1.05]:
+			_p(f, 0, deck + v, 1.8, w - 1.0, 0.06, 0.06, Color("c89a30") if v > 1.0 else iron)
+		var n := int(w / 2.4)
+		for i in n + 1:
+			var u := (i / float(n) - 0.5) * (w - 1.0)
+			_p(f, u, deck + 0.5, 1.8, 0.06, 1.05, 0.06, iron)
+			if i % 2 == 0:
+				_strut(f * Vector3(u, deck - 1.4, 0.1), f * Vector3(u, deck - 0.05, 1.7), 0.12, iron)
+				_g(f, u, deck - 0.12, 1.2, 0.5, 0.05, 0.12, Color("d8ffe8"), 5.0)
+		# doors on to it
+		for i in 3:
+			var u := (i - 1) * w * 0.3
+			_p(f, u, deck + 1.2, 0.1, 1.2, 2.3, 0.12, SignKit.wall("shutter", Color("4a6a60")))
+			_g(f, u, deck + 2.5, 0.2, 0.5, 0.1, 0.12, Color("ffb060"), 4.0)
+		var su := -w * 0.5 + 2.0
+		for flight in 2:
+			var a := deck + flight * 3.0
+			if a + 3.0 > h:
+				break
+			var dir := 1.0 if flight == 0 else -1.0
+			_strut(f * Vector3(su - dir * 1.8, a, 0.9), f * Vector3(su + dir * 1.8, a + 3.0, 0.9), 0.2, iron)
+			_strut(f * Vector3(su - dir * 1.8, a + 1.0, 1.4), f * Vector3(su + dir * 1.8, a + 4.0, 1.4), 0.06, Color("c89a30"))
+	# floodlight thrown up the wall from the gantry, so the ironwork shows as a silhouette
+	for i in 3:
+		var u := (i - 1) * w * 0.32
+		var tone: Color = [Color("e8c8a0"), Color("b8dcc8"), Color("e0d4b8")][(i + k) % 3]
+		kit.add_quad("pool:%s:0.09" % tone.to_html(false), f * Vector3(u - 4.5, deck - 3.0, 0.42), f * Vector3(u + 4.5, deck - 3.0, 0.42), f * Vector3(u + 4.5, h + 3.0, 0.42), f * Vector3(u - 4.5, h + 3.0, 0.42))
+	# ducts and downpipes across the blank wall
+	for i in 3:
+		var v := 9.7 + i * 0.42 # over the gantry doors, clear of the firm's sign
+		if v > h - 0.6:
+			break
+		_strut(f * Vector3(-w * 0.5, v, 0.34), f * Vector3(w * (0.5 - i * 0.22), v, 0.34), 0.3, SignKit.wall("plate", Color(["5a7a70", "7a5a34", "5f686a"][i])))
+	for u: float in [-0.5, -0.16, 0.18, 0.5]:
+		_p(f, u * (w - 0.8), h * 0.5, 0.2, 0.5, h, 0.4, SignKit.wall("concrete", Color("58625c")))
+	match k % 4:
+		0:
+			# saw-tooth roof, north lights glowing
+			var n := maxi(3, int(w / 5.0))
+			var tw := w / n
+			for i in n:
+				var u := -w * 0.5 + i * tw
+				var tone := "t:sheet:5a665f"
+				kit.add_quad(tone, f * Vector3(u, h + 0.4, 0.2), f * Vector3(u, h + 0.4, -d), f * Vector3(u + tw, h + 3.6, -d), f * Vector3(u + tw, h + 3.6, 0.2))
+				kit.add_quad(tone, f * Vector3(u, h + 0.4, 0.2), f * Vector3(u + tw, h + 0.4, 0.2), f * Vector3(u + tw, h + 3.6, 0.2), f * Vector3(u + tw, h + 3.6, 0.2))
+				var side := Transform3D(f.basis.rotated(Vector3.UP, PI * 0.5), f * Vector3(u + tw, 0, 0))
+				for q in 4:
+					_win(side, 1.9 + q * 3.5, h + 2.0, 0.05, 3.2, 2.6, Color("bfe8d8"), 0.6 if (i + q) % 3 else 0.0)
+				_strut(f * Vector3(u, h + 0.5, 0.35), f * Vector3(u + tw, h + 3.7, 0.35), 0.22, iron)
+				_strut(f * Vector3(u + tw, h + 0.5, 0.35), f * Vector3(u + tw, h + 3.7, 0.35), 0.22, iron)
+		1:
+			# barrel vault with a glazed end
+			var rise := minf(w * 0.24, 6.0)
+			var prev := Vector3(-w * 0.5, h + 0.3, 0.2)
+			for i in 10:
+				var a := PI * (i + 1) / 10.0
+				var q := Vector3(-cos(a) * w * 0.5, h + 0.3 + sin(a) * rise, 0.2)
+				var back := Vector3(0, 0, -d - 0.2)
+				kit.add_quad("t:sheet:4e5a62", f * prev, f * q, f * (q + back), f * (prev + back))
+				kit.add_quad("c:161c1c", f * Vector3(0, h + 0.3, 0.1), f * (prev + Vector3(0, 0, -0.1)), f * (q + Vector3(0, 0, -0.1)), f * Vector3(0, h + 0.3, 0.1))
+				_strut(f * prev, f * q, 0.34, iron)
+				prev = q
+			for i in 7:
+				var u := (i - 3) * w * 0.12
+				var tall := sqrt(maxf(0.05, 1.0 - pow(u / (w * 0.5), 2.0))) * rise - 0.7
+				if tall > 0.8:
+					_win(f, u, h + 0.5 + tall * 0.5, 0.16, w * 0.11, tall, Color("9fe8d0"), 0.55 if i % 3 else 0.0)
+		2:
+			# tank deck behind a pipe rack
+			for i in 2:
+				var c := Vector3((i - 0.5) * w * 0.44, h + 2.6, -5.0)
+				kit.add_cyl("t:plate:52625b", Transform3D(f.basis * Basis(Vector3.BACK, PI * 0.5), f * (c + Vector3(w * 0.18, 0, 0))), 2.1, 2.1, w * 0.36, 16)
+				for q: float in [-0.12, 0.12]:
+					_p(f, c.x + q * w, h + 0.7, -5.0, 0.6, 1.4, 3.2, SignKit.wall("concrete", Color("58625c")))
+					kit.add_cyl("hazard" if i == 0 else "t:plate:3c4843", Transform3D(f.basis * Basis(Vector3.BACK, PI * 0.5), f * (c + Vector3(q * w, 0, 0))), 2.14, 2.14, 0.4, 16, false)
+			var n := int(w / 4.0)
+			for i in n + 1:
+				var u := (i / float(n) - 0.5) * (w - 0.6)
+				_strut(f * Vector3(u, h, -0.4), f * Vector3(u, h + 4.4, -0.4), 0.22, iron)
+				if i < n:
+					_strut(f * Vector3(u, h + 0.4, -0.4), f * Vector3(u + (w - 0.6) / n, h + 4.4, -0.4), 0.1, iron)
+			for i in 4:
+				_strut(f * Vector3(-w * 0.5, h + 3.2 + (i % 2) * 0.9, -0.2 - (i / 2) * 0.5), f * Vector3(w * 0.5, h + 3.2 + (i % 2) * 0.9, -0.2 - (i / 2) * 0.5), 0.36, SignKit.wall("plate", Color(["5a7a70", "8a5a2a", "5f686a", "3f7a6c"][i])))
+		3:
+			# hoist tower at one end, monitor roof along the rest
+			_p(f, -w * 0.32, h + 4.0, -3.6, w * 0.28, 8.0, 6.6, sheet)
+			_p(f, -w * 0.32, h + 8.2, -3.4, w * 0.3, 0.4, 7.4, iron)
+			_win(f, -w * 0.32, h + 5.6, -0.26, w * 0.2, 1.8, Color("ffd9a0"), 0.7)
+			_strut(f * Vector3(-w * 0.32, h + 7.4, -2.0), f * Vector3(-w * 0.32, h + 7.4, 4.2), 0.36, Color("c86a20"))
+			_strut(f * Vector3(-w * 0.32, h + 7.2, 3.8), f * Vector3(-w * 0.32, deck + 2.2, 3.8), 0.06, Color("14181a"))
+			_p(f, -w * 0.32, deck + 1.6, 3.8, 1.5, 1.2, 1.2, SignKit.wall("sheet", Color("8a5a2a")))
+			_p(f, w * 0.18, h + 1.3, -5.0, w * 0.6, 2.4, 5.4, sheet)
+			_part("matte", Transform3D(f.basis * Basis(Vector3.RIGHT, 0.3) * Basis.from_scale(Vector3(w * 0.64, 0.2, 3.6)), f * Vector3(w * 0.18, h + 2.9, -3.4)), sheet)
+			for i in 5:
+				_win(f, w * 0.18 + (i - 2) * w * 0.11, h + 1.4, -2.26, w * 0.09, 1.5, Color("bfe8d8"), 0.7 if i % 2 else 0.0)
 
 # ------------------------------------------------------------------ tags
 
@@ -1058,6 +1260,8 @@ func _tag_walls() -> void:
 			# solid through to the park wall half a metre behind it
 			var thick := 0.45 if pos.x == -108.0 else 1.05
 			kit.add_collider_box(_at(f, 0, 1.45, 0.025 - thick * 0.5), Vector3(4.5, 2.6, thick))
+			if thick > 1.0:
+				_lean_ends(f, AABB(Vector3(-2.25, 0.15, 0.025 - thick), Vector3(4.5, 2.6, thick)), "concrete")
 			# something on the back so it reads from both sides
 			var back := _at(f, 0, 0, -0.39) * Transform3D(Basis(Vector3.UP, PI), Vector3.ZERO)
 			signs.board(_at(back, 0, 1.65, 0.08), _shop_name(), Vector2(3.4, 0.8), _neon(), SignKit.FONT_BIG)
@@ -1168,88 +1372,26 @@ func _perimeter_towers() -> void:
 				_tower(centre, n, w, rng.randf_range(48.0, 118.0), k)
 				k += 1
 			t += w + rng.randf_range(3.0, 11.0)
-	var front: Array[Vector3] = [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
-	for s: float in [-1.0, 1.0]:
-		_enter(s * 50.0, -190.0)
-		_arch(far, SHOPHOUSE, Rect2(s * 54.0 - 14.0, -200.0, 28.0, 24.0), -8.0, 104.0 if s < 0 else 88.0, front, false)
+	massing.raise("pagoda", Vector3(-54, 0, -190), Vector3(0, 0, 1), 34.0, 30.0, -8.0, 98.0)
+	massing.raise("pile", Vector3(54, 0, -190), Vector3(0, 0, 1), 32.0, 26.0, -8.0, 84.0)
+	# a second row further back, so the Row has depth
+	massing.raise("twins", Vector3(-22, 0, -240), Vector3(0, 0, 1), 36.0, 26.0, -8.0, 128.0)
+	massing.raise("twins", Vector3(88, 0, -238), Vector3(0, 0, 1), 34.0, 26.0, -8.0, 112.0)
 
-## One distant tower. Districts choose its skin; the index its silhouette.
+## One distant building in the forms of the district it stands behind.
 func _tower(c: Vector3, n: Vector3, w: float, h: float, k: int) -> void:
 	_enter(c.x, c.z)
-	var r := Rect2(c.x - w * 0.5, c.z - w * 0.45, w, w * 0.9)
-	var yaw := atan2(n.x, n.z)
-	var style := -1
-	if c.x > 60.0 and c.z < -60.0:
-		style = 4
-	elif c.x > 60.0 and c.z > 60.0:
-		style = 5
-	elif c.x < -120.0:
-		style = [5, 3, 2][k % 3]
-	var a := _skin(style)
-	var b := _skin(style if style == 4 else 3)
-	var mid := h * rng.randf_range(0.55, 0.75)
-	# within sight of play: real balconies, fins and struts instead of a window grid
-	var geo := n.x < 0.5
-	if geo:
-		var kinds: Array = {"Neon Row": [SHOPHOUSE, BALCONY, SHOPHOUSE, BRICK], "Chrome Heights": [DECO, ROUND, DIAGRID, DECO, ROUND],
-			"Razorback Yard": [REFINERY, BRICK, CAPSULE, REFINERY], "The Cut": [BRUTAL, BRICK, BRUTAL, BALCONY]}.get(zone, [ROUND, DIAGRID, ROUND])
-		var kind: int = kinds[k % kinds.size()]
-		var sides: Array[Vector3] = [n, Vector3.UP.cross(n), -Vector3.UP.cross(n)]
-		# the towers ringing the arena get the near level of detail
-		_arch(far, kind, r, -8.0, h, sides, Vector2(c.x - 98.0, c.z + 138.0).length() < 125.0)
-	match -1 if geo else k % 9:
-		0, 4:
-			_mass(far, a, r, -8.0, mid, "chamfer")
-			_mass(far, b, r.grow(-w * 0.12), mid, h, "chamfer")
-		1:
-			_mass(far, a, r, -8.0, h, "round")
-			for i in 5:
-				far.add_cyl("metal_dark", Transform3D(Basis.from_scale(Vector3(w * 0.52, 1, w * 0.47)), Vector3(c.x, mid * 0.4 + i * h * 0.12, c.z)), 1.0, 1.0, 1.2, 20)
-		2:
-			_mass(far, a, r, -8.0, h, "taper", yaw)
-		3:
-			_mass(far, a, r, -8.0, mid, "box")
-			_mass(far, a, r.grow(-w * 0.14), mid, h * 0.88, "box")
-			_mass(far, b, r.grow(-w * 0.28), h * 0.88, h * 1.1, "box")
-		5:
-			# twin slabs tied by two sky bridges
-			var t := Vector3.UP.cross(n)
-			for s: float in [-1.0, 1.0]:
-				var p := c + t * s * w * 0.29
-				var size := t.abs() * w * 0.36 + n.abs() * w * 0.7
-				_mass(far, a, Rect2(p.x - size.x * 0.5, p.z - size.z * 0.5, size.x, size.z), -8.0, h - (8.0 if s > 0 else 0.0), "box")
-			for y: float in [h * 0.45, h * 0.72]:
-				var size := t.abs() * w * 0.3 + n.abs() * 4.0 + Vector3(0, 4.0, 0)
-				far.add_box(b, Transform3D(Basis.IDENTITY, c + Vector3(0, y, 0)), size, 0.3)
-				far.add_box("neon_blue", Transform3D(Basis.IDENTITY, c + Vector3(0, y - 2.2, 0)), size * Vector3(1, 0, 1) + Vector3(0.1, 0.2, 0.1))
-		6:
-			_mass(far, a, r, -8.0, h, "ell", yaw)
-		7:
-			# calm dark monolith with a single seam of light
-			_mass(far, _skin(3), r, -8.0, h, "box")
-		8:
-			_mass(far, a, r, -8.0, mid, "round")
-			_mass(far, b, r.grow(-w * 0.16), mid, h, "round")
-	var f := _face((c + n * w * 0.47).x, (c + n * w * 0.47).z, n)
-	if geo:
-		# signage hangs clear of the balconies and fins
-		f.origin += n * 1.6
-	match k % 7:
-		0:
-			_lcd(far, _at(f, 0, rng.randf_range(20.0, 34.0), 1.6), ADS[k % ADS.size()], w * 0.95)
-		3:
-			_banner(far, _at(f, w * 0.2, mid * 0.62, 1.4), ["SHOEMONEY", "VOSS CARES", "NOVA SEES", "HOWDY", "YEEHAW"][k % 5], mid * 0.55)
-		5:
-			_lift(far, _at(f, -w * 0.22, 6.0, 1.0), mid - 14.0)
-	if k % 3 == 0 and not geo:
-		far.add_box("beacon:ff3040", Transform3D(Basis.IDENTITY, c + Vector3(0, h + 4.0, 0)), Vector3(0.8, 0.8, 0.8), 0.2)
-		far.add_cyl("metal_dark", Transform3D(Basis.IDENTITY, c + Vector3(0, h, 0)), 0.5, 0.2, 4.0, 6)
-	if k % 4 == 1 and not geo:
-		var col: String = ["19b5ff", "ff2e88", "ffb020", "2effd0"][k % 16 / 4]
-		if c.x > 60.0 and c.z < -60.0:
-			col = "ffc24a"
-		for s: float in [-1.0, 1.0]:
-			_fb_on(far, f, "b:%s:1.0" % col, s * w * 0.42, mid * 0.5, 0.6, 0.25, mid - 8.0, 0.25)
+	var kind := massing.next(zone)
+	massing.raise(kind, c, n, w, w * 0.9, -8.0, h)
+	# signs only where the form has a flat front to carry them
+	var f := _face((c + n * w * 0.45).x, (c + n * w * 0.45).z, n)
+	if kind == "ziggurat" or kind == "frame":
+		if k % 2 == 0:
+			_lcd(far, _at(f, 0, rng.randf_range(20.0, 30.0), 1.8), ADS[k % ADS.size()], w * 0.8)
+		else:
+			_banner(far, _at(f, w * 0.2, h * 0.24, 1.8), ["OPEN LATE", "VOSS CARES", "NOVA SEES", "HOWDY", "YEEHAW"][k % 5], h * 0.3)
+	elif kind == "portal":
+		_banner(far, _at(f, w * 0.35, h * 0.34, 1.6), ["VOSS CARES", "NOVA SEES", "HOWDY"][k % 3], h * 0.34)
 
 func _sky() -> void:
 	var count := 30
@@ -1415,6 +1557,8 @@ func _tube(path: PackedVector3Array, thick: float, mat: String, closed := false)
 
 ## Framed animated LED wall; height follows the first advert. ads = "a" or "a:b" (slideshow).
 func _lcd(k: Kit, frame: Transform3D, ads: String, width: float) -> void:
+	if SignKit.mute:
+		return
 	var t := signs.tex(SignKit.ADS + ads.get_slice(":", 0) + ".png")
 	var size := Vector2(width, width * (float(t.get_height()) / t.get_width() if t != null else 0.56))
 	k.add_box("metal_dark", frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.5)), Vector3(size.x + 0.8, size.y + 0.8, 0.9))
@@ -1426,6 +1570,8 @@ func _lcd(k: Kit, frame: Transform3D, ads: String, width: float) -> void:
 
 ## Tall cloth banner with stacked letters. height in metres.
 func _banner(k: Kit, frame: Transform3D, word: String, height: float) -> void:
+	if SignKit.mute:
+		return
 	var w := clampf(height * 0.14, 1.4, 5.0)
 	var tone: String = ["c:101a44", "c:4a0c2a", "c:3a2a06", "c:06302c"][rng.randi() % 4]
 	var rim: String = ["neon_blue", "neon_magenta", "neon_amber", "neon_teal"][["c:101a44", "c:4a0c2a", "c:3a2a06", "c:06302c"].find(tone)]
@@ -1752,6 +1898,8 @@ func _arch_building(f: Transform3D) -> void:
 		kit.add_box("b:ffc24a:1.2", _at(f, s * 33.2, 160.0, 1.9), Vector3(0.6, 24.0, 0.6))
 	kit.add_box("l:16121c", _at(f, 0, 163.0, 2.0), Vector3(60.0, 9.0, 1.2))
 	signs.text(_at(f, 0, 163.0, 2.8), "BIG TEX TOWER", 6.0, "b:ffe2b0:1.9", 54.0, SignKit.FONT_BIG)
+	if SignKit.mute:
+		return
 	_spinner(f * Vector3(0, 117.0, -depth * 0.5), 0.55, func() -> void:
 		for s: float in [-1.0, 1.0]:
 			var horn: PackedVector3Array = []
@@ -1773,6 +1921,8 @@ func _arch_building(f: Transform3D) -> void:
 
 ## North: a cowboy boot the size of a tower, with a spinning spur.
 func _boot_sign(c: Vector3) -> void:
+	if SignKit.mute:
+		return
 	var boot_front: Array[Vector3] = [Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
 	_arch(kit, DIAGRID, Rect2(c.x - 20.0, c.z - 12.0, 40.0, 24.0), c.y, 43.0, boot_front, false)
 	kit.add_box("l:221630:0.45", Transform3D(Basis.IDENTITY, c + Vector3(0, 58, 0)), Vector3(28, 14, 18))
@@ -1813,10 +1963,8 @@ func _diamond_face(f: Transform3D) -> void:
 	var o := f.origin
 	var faces: Array[Vector3] = [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
 	_arch(kit, DIAGRID, Rect2(o.x - 17.0, o.z + 20.0, 34.0, 26.0), -9.0, 176.0, faces, false)
-	_arch(kit, ROUND, Rect2(o.x - 58.0, o.z + 8.0, 34.0, 30.0), -9.0, 118.0, faces, false)
-	_arch(kit, DECO, Rect2(o.x + 26.0, o.z + 12.0, 30.0, 26.0), -9.0, 142.0, faces, false)
-	_arch(kit, DIAGRID, Rect2(o.x - 88.0, o.z + 18.0, 24.0, 24.0), -9.0, 82.0, faces, false)
-	_arch(kit, ROUND, Rect2(o.x + 62.0, o.z + 10.0, 26.0, 26.0), -9.0, 96.0, faces, false)
+	for t: Array in [["discs", -42.0, 25.0, 36.0, 118.0], ["sail", 42.0, 26.0, 36.0, 148.0], ["blades", -77.0, 30.0, 32.0, 84.0]]:
+		massing.raise(t[0], Vector3(o.x + float(t[1]), 0, o.z + float(t[2])), Vector3(0, 0, -1), t[3], 30.0, -9.0, t[4])
 	# podium joining them, with a lit arcade
 	_part("matte", Transform3D(f.basis * Basis.from_scale(Vector3(118.0, 30.0, 12.0)), f * Vector3(0, 6.0, -7.0)), SignKit.wall("marble", Color("4a586e")))
 	for i in 13:
@@ -1841,6 +1989,8 @@ func _diamond_face(f: Transform3D) -> void:
 			_p(f, -39.0 + i * 6.0, y + 0.9, 0.6, 0.14, 1.8, 0.14, Color("8a96b4"))
 			if i % 2 == 0:
 				kit.add_box("b:ffd9a0:2.0", _at(f, -39.0 + i * 6.0, y - 0.9, 0.3), Vector3(0.5, 0.25, 0.5))
+	if SignKit.mute:
+		return
 	# the sign itself: three quarters of its old size, on a slatted dark board
 	var k := 0.72
 	var mid := 108.0
@@ -1860,9 +2010,115 @@ func _diamond_face(f: Transform3D) -> void:
 	_tube(outer, 1.7, "b:19b5ff:2.0", true)
 	_tube(inner, 0.6, "b:dff4ff:1.8", true)
 	signs.panel(_at(f, 0, mid - 3.0, 1.9), Vector2(60, 60), "logofar")
-	kit.add_box("l:0a0f1e", _at(f, 0, 44.5, 0.2), Vector3(86.0, 20.0, 0.8))
-	signs.text(_at(f, 0, 48.0, 0.9), "SHOEMONEY", 11.5, "b:dff4ff:1.9", 80.0, SignKit.FONT_BIG)
-	signs.text(_at(f, 0, 37.5, 0.9), "OWN THE STREETS", 4.4, "b:19b5ff:1.9", 70.0, SignKit.FONT_BIG)
+	# the name stays small: the diamond is the landmark, and the Yard next door is not his turf
+	kit.add_box("l:0a0f1e", _at(f, 0, 48.0, 0.2), Vector3(50.0, 9.0, 0.8))
+	signs.text(_at(f, 0, 48.0, 0.9), "SHOEMONEY", 6.2, "b:dff4ff:1.7", 45.0, SignKit.FONT_BIG)
+
+# ------------------------------------------------------------------ the Yard's horizon
+
+## What nobody else has on the skyline: portal cranes over the wall with their loads hanging lit, gas flares burning
+## behind them, and a tin stack that keeps the plaza's glass out of the picture.
+func _yard_works() -> void:
+	_enter(120.0, 120.0)
+	massing.raise("turned", Vector3(63.0, 0, 197.0), Vector3(0, 0, -1), 27.0, 24.0, -9.0, 122.0)
+	_portal_crane(Vector3(121.0, 0, 176.0), Vector3(1, 0, 0), 62.0, 46.0, 0.3)
+	_portal_crane(Vector3(177.0, 0, 118.0), Vector3(0, 0, 1), 54.0, 38.0, 0.72)
+	# containers waiting under them, three to five high
+	var tints: PackedStringArray = ["7a2a1c", "1e4a5a", "6a5a24", "4a4a50", "2c5a44", "7a4a1c"]
+	for i in 22:
+		var south := i < 11
+		var at := Vector3(77.0 + i * 8.2, 0, 173.4) if south else Vector3(173.4, 0, 74.0 + (i - 11) * 8.2)
+		for y in 3 + (i * 7) % 3:
+			var tint := tints[(i * 5 + y * 3) % tints.size()]
+			var shift := 0.35 * ((i + y) % 3 - 1)
+			var size := Vector3(7.6, 2.5, 2.6) if south else Vector3(2.6, 2.5, 7.6)
+			var o := at + Vector3(shift if south else 0.0, 1.3 + y * 2.6, 0.0 if south else shift)
+			kit.add_box("y:" + tint, Transform3D(Basis.IDENTITY, o), size, 0.05)
+			for r in 7:
+				var u := (r - 3) * 1.05
+				kit.add_box("y:" + Color(tint).darkened(0.35).to_html(false), Transform3D(Basis.IDENTITY, o + (Vector3(u, 0, 0) if south else Vector3(0, 0, u))), size * (Vector3(0.03, 0.9, 1.03) if south else Vector3(1.03, 0.9, 0.03)))
+	for s: Array in [[Vector3(84.0, 0, 175.0), 34.0, 11.0], [Vector3(174.0, 0, 160.0), 58.0, 17.0], [Vector3(175.0, 0, 78.0), 44.0, 13.0]]:
+		_flare(s[0], s[1], s[2])
+
+## along = the way its beam runs. load = where on the beam the trolley stands, 0..1.
+func _portal_crane(c: Vector3, along: Vector3, span: float, high: float, load_at: float) -> void:
+	var paint := "y:8f7420"
+	var dark := "y:2e1a10"
+	var side := along.cross(Vector3.UP)
+	var y0 := -8.0
+	for s: float in [-1.0, 1.0]:
+		var top := c + along * s * span * 0.5 + Vector3(0, high, 0)
+		for w: float in [-1.0, 1.0]:
+			var foot := c + along * s * (span * 0.5 + 2.0) + side * w * 7.0 + Vector3(0, y0, 0)
+			_beam(foot, top + side * w * 2.4, 1.7, paint)
+		for i in 4:
+			var v := (i + 1) / 5.0
+			var half := lerpf(7.0, 2.4, v)
+			var mid := c + along * s * (span * 0.5 + 2.0 * (1.0 - v)) + Vector3(0, lerpf(y0, high, v), 0)
+			_beam(mid - side * half, mid + side * half, 0.7, dark)
+	# two girders with lacing, run out past the legs
+	var a := c + Vector3(0, high, 0) - along * (span * 0.5 + 9.0)
+	var b := c + Vector3(0, high, 0) + along * (span * 0.5 + 15.0)
+	for w: float in [-2.4, 2.4]:
+		for v: float in [0.0, 4.6]:
+			_beam(a + side * w + Vector3(0, v, 0), b + side * w + Vector3(0, v, 0), 0.95, paint)
+		var n := int(a.distance_to(b) / 5.0)
+		for i in n:
+			var p := a.lerp(b, float(i) / n) + side * w
+			var q := a.lerp(b, float(i + 1) / n) + side * w
+			_beam(p + Vector3(0, 4.6 * (i % 2), 0), q + Vector3(0, 4.6 * ((i + 1) % 2), 0), 0.45, dark)
+			if i % 3 == 1:
+				kit.add_box("b:ffb05a:2.0", Transform3D(Basis.IDENTITY, p + Vector3(0, -0.7, 0)), Vector3(0.7, 0.35, 0.7))
+	for end: Vector3 in [a, b]:
+		kit.add_box("beacon:ff3020", Transform3D(Basis.IDENTITY, end + Vector3(0, 6.0, 0)), Vector3(0.9, 0.9, 0.9))
+	# mast over one leg with stays to both ends of the girders, as on a dockside crane, and a lit cab under them
+	var peak := c + along * span * 0.5 + Vector3(0, high + 24.0, 0)
+	for w: float in [-2.4, 2.4]:
+		for u: float in [-6.0, 6.0]:
+			_beam(c + along * (span * 0.5 + u) + side * w + Vector3(0, high + 4.6, 0), peak + side * w * 0.3, 0.8, paint)
+		_beam(peak + side * w * 0.3, b + side * w + Vector3(0, 4.6, 0), 0.3, dark)
+		_beam(peak + side * w * 0.3, a.lerp(b, 0.42) + side * w + Vector3(0, 4.6, 0), 0.3, dark)
+		_beam(peak + side * w * 0.3, a + side * w + Vector3(0, 4.6, 0), 0.3, dark)
+	kit.add_box("beacon:ff3020", Transform3D(Basis.IDENTITY, peak + Vector3(0, 0.8, 0)), Vector3(1.0, 1.0, 1.0))
+	var cab := c + along * (span * 0.5 - 7.0) + Vector3(0, high - 3.4, 0)
+	kit.add_box("y:3a3a3e", Transform3D(Basis.IDENTITY, cab), Vector3(4.6, 4.2, 4.6), 0.2)
+	kit.add_box("b:ffd890:1.3", Transform3D(Basis.IDENTITY, cab + Vector3(0, 0.3, 0)), Vector3(4.8, 1.5, 4.8))
+	# trolley, ropes and a container in the air
+	var car := a.lerp(b, load_at)
+	var turn := Basis(along, Vector3.UP, along.cross(Vector3.UP))
+	kit.add_box("y:c8922c", Transform3D(turn, car + Vector3(0, -1.6, 0)), Vector3(6.0, 2.2, 6.4), 0.2)
+	kit.add_box("b:ffe0a8:1.6", Transform3D(turn, car + Vector3(0, -1.7, 0)), Vector3(4.2, 0.9, 6.6))
+	var hang := car + Vector3(0, -high * 0.42, 0)
+	for u: float in [-4.6, 4.6]:
+		for w: float in [-1.0, 1.0]:
+			_beam(car + side * w, hang + along * u + side * w * 1.1 + Vector3(0, 2.0, 0), 0.14, dark)
+	kit.add_box("y:8a2a1a", Transform3D(turn, hang), Vector3(13.0, 3.6, 3.2), 0.12)
+	for i in 12:
+		kit.add_box("y:5a1a10", Transform3D(turn, hang + along * (i - 5.5) * 1.05), Vector3(0.3, 3.3, 3.4))
+
+## A lattice stack with a flame on top.
+func _flare(foot: Vector3, high: float, flame: float) -> void:
+	var steel := "y:4a2c1c"
+	var top := foot + Vector3(0, high, 0)
+	for i in 3:
+		var a := TAU * i / 3.0
+		var o := Vector3(cos(a), 0, sin(a))
+		var a2 := TAU * (i + 1) / 3.0
+		var o2 := Vector3(cos(a2), 0, sin(a2))
+		_beam(foot + o * 4.0 + Vector3(0, -8.0, 0), top + o * 0.9, 0.55, steel)
+		var n := int(high / 7.0)
+		for k in n:
+			var p := float(k) / n
+			var q := float(k + 1) / n
+			_beam(foot.lerp(top, p) + o * lerpf(4.0, 0.9, p), foot.lerp(top, q) + o2 * lerpf(4.0, 0.9, q), 0.28, steel)
+	_beam(foot, top + Vector3(0, 1.6, 0), 1.0, "y:6a3a22")
+	kit.add_cyl("y:2a1a14", Transform3D(Basis.IDENTITY, top + Vector3(0, 0.8, 0)), 1.5, 1.1, 1.6, 10)
+	kit.add_box("b:ff8a30:2.2", Transform3D(Basis.IDENTITY, top + Vector3(0, 2.5, 0)), Vector3(1.6, 0.3, 1.6))
+	for i in 3:
+		var u := Vector3(cos(PI * i / 3.0), 0, sin(PI * i / 3.0)) * flame * 0.42
+		var up := Vector3(flame * 0.18, flame, flame * 0.08)
+		var o := top + Vector3(0, 2.3, 0)
+		kit.add_quad("flame:ff8a30:0.75", o - u, o + u, o + u + up, o - u + up)
 
 # ------------------------------------------------------------------ freeway (west)
 
@@ -2034,25 +2290,27 @@ func _city_character() -> void:
 	for b: Array in [[88.0, 17.0, 0], [118.0, 27.0, 1], [144.0, 20.0, 2]]:
 		var x: float = b[0]
 		var y: float = b[1]
-		_box(_skin(0), Vector3(x - 2.6, y, -5.4), Vector3(x + 2.6, y + 3.4, 5.4), 0.25)
+		var plan: Array[PackedVector3Array] = []
+		for v: float in [y, y + 3.4]:
+			plan.append(PackedVector3Array([Vector3(x - 2.6, v, -5.4), Vector3(x + 2.6, v, -5.4), Vector3(x + 2.6, v, 5.4), Vector3(x - 2.6, v, 5.4)]))
+		kit.add_shell("w:0:46648e:0.90", plan, Vector2(1.7, 3.9))
 		for s: float in [-2.62, 2.62]:
 			_box("neon_blue" if b[2] != 1 else "neon_amber", Vector3(x + s - 0.06, y + 0.1, -5.0), Vector3(x + s + 0.06, y + 0.22, 5.0))
 		_box("metal_dark", Vector3(x - 2.9, y + 3.4, -5.4), Vector3(x + 2.9, y + 3.7, 5.4), 0.1)
-	for z: float in [-116.0, 87.0]:
-		_box("metal_dark", Vector3(-93.0, 21.0, z - 4.0), Vector3(-87.0, 21.4, z + 4.0), 0.1)
-	_banner(kit, _face(72.3, -42.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 19.0, 0.6)), "SHOEMONEY", 22.0)
+	_banner(kit, _face(72.3, -42.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 19.0, 0.6)), "RODEO BANK", 22.0)
 	_banner(kit, _face(-72.3, -3.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 18.0, 0.6)), "VOSS LOVES YOU", 20.0)
 	_banner(kit, _face(-72.3, 107.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 17.0, 0.6)), "YEEHAW", 16.0)
 	_lcd(kit, _face(-72.3, -143.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 14.0, 0.9)), "ad_energy:ad_chrome", 15.0)
-	_lcd(kit, _face(-72.3, 143.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 16.0, 0.9)), "ad_noodle:ad_skate", 17.0)
+	_lcd(kit, _face(-72.3, 143.0, Vector3(1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 16.0, 0.9)), "ad_noodle:ad_armadillo", 17.0)
 	_lcd(kit, _face(72.3, 40.0, Vector3(-1, 0, 0)) * Transform3D(Basis.IDENTITY, Vector3(0, 24.0, 1.0)), "ad_chrome:ad_noodle", 16.0)
 	_garden(Rect2(-103, 101, 29, 29), 30.2)
-	_garden(Rect2(-103, -130, 29, 27), 52.2)
+	_garden(Rect2(-103, -130, 29, 27), 26.2)
 	_searchlight(Vector3(-90, 36, -30), Color(0.2, 0.65, 1.0), 0.45, 0.4, 170.0)
 	_searchlight(Vector3(116, 62, -28), Color(1.0, 0.75, 0.3), -0.4, 1.7, 160.0)
 	_searchlight(Vector3(-205, 4, -40), Color(0.3, 1.0, 0.85), 0.35, 3.6, 200.0)
 	_searchlight(Vector3(60, 60, 200), Color(0.25, 0.55, 1.0), -0.3, 0.9, 190.0)
-	_plume(Vector3(130, 63, 26), 6.0, Color(0.6, 0.45, 0.65))
+	_plume(Vector3(140, 84, 30), 6.0, Color(0.6, 0.45, 0.65))
+	_plume(Vector3(-88.5, 57, 32), 8.0, Color(0.42, 0.6, 0.58))
 
 ## Planted roof: a rim of shrubs and small trees under string lights.
 func _garden(r: Rect2, y: float) -> void:
@@ -2337,7 +2595,7 @@ func _commit_parts() -> void:
 				mm.mesh = cyl
 			"leaf":
 				mm.mesh = leaf
-			"win", "drip", "room", "card":
+			"win", "drip", "room", "card", "cloth":
 				mm.mesh = pane
 			_:
 				mm.mesh = box
@@ -2348,20 +2606,22 @@ func _commit_parts() -> void:
 		var node := MultiMeshInstance3D.new()
 		node.name = "parts_" + key.replace("|", "_")
 		node.multimesh = mm
-		node.material_override = signs.part_material(kind)
+		node.material_override = signs.part_material(kind, small)
 		var sector := key.get_slice("|", 0).split(",")
 		var far_off := absi(int(sector[0])) > 0 or absi(int(sector[1])) > 0
 		if small or not (kind == "matte" or kind == "gloss") or far_off:
 			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		if small:
-			node.visibility_range_end = 190.0 if kind == "room" or kind == "card" else 115.0
+			# measured to the middle of a 90 m cell, so add half its diagonal
+			node.visibility_range_end = 190.0 if kind == "room" or kind == "card" else SignKit.CLUTTER_REACH + 58.0
 		add_child(node)
 	_parts.clear()
 
 # ------------------------------------------------------------------ building archetypes
 
 ## A street-fronting mid-rise: shopfronts below, one of the five archetypes above.
-func _midrise(rect: Rect2, height: float, faces: Array[Vector3], blanks: Dictionary, kind: int) -> void:
+## crown: [form, front, width, depth, offset, top], what stands on the street wall.
+func _midrise(rect: Rect2, height: float, faces: Array[Vector3], blanks: Dictionary, kind: int, crown := []) -> void:
 	_enter(rect.get_center().x, rect.get_center().y)
 	var core_lo := Vector3(rect.position.x, WALK, rect.position.y)
 	var core_hi := Vector3(rect.end.x, 4.2, rect.end.y)
@@ -2389,6 +2649,11 @@ func _midrise(rect: Rect2, height: float, faces: Array[Vector3], blanks: Diction
 			var word := _blade_name()
 			signs.blade(_at(f, (fw * 0.5 - 2.2) * (1.0 if rng.randf() < 0.5 else -1.0), 5.0 + word.length() * 0.3, 0.6), word, _neon(), 0.55)
 	_arch(kit, kind, rect, 4.2, height, faces, true)
+	if crown.is_empty():
+		return
+	var at := Vector3(rect.get_center().x, 0, rect.get_center().y) + (crown[4] as Vector3)
+	massing.raise(crown[0], at, crown[1], crown[2], crown[3], height, crown[5])
+	_solid(at + Vector3(-6, height, -6), at + Vector3(6, float(crown[5]) * 0.9, 6))
 
 func _face_of(r: Rect2, n: Vector3) -> Transform3D:
 	var mid := r.get_center()
@@ -2538,6 +2803,20 @@ func _deco_tower(k: Kit, rect: Rect2, y0: float, y1: float, faces: Array[Vector3
 				if zone == "Chrome Heights":
 					_p(f, u, (a + b) * 0.5 + 0.6, 0.6, 0.12, b - a + 1.2, 0.1, Color("c8963c"), "gloss")
 			var y := a + 0.4
+			if zone == "Chrome Heights":
+				# glass runs up between the fins, four storeys at a time
+				while y < b - 4.0:
+					var run := minf(15.2, b - y - 0.6)
+					var from := rng.randi() % bays
+					for i in bays:
+						var u := -width * 0.5 + (i + 0.5) * bw
+						var on := posmod(i - from, bays) < bays / 5
+						for v in int(run / 3.8):
+							_win(f, u, y + 1.9 + v * 3.8, 0.035, bw - 0.95, 3.7, _lamp_tint(), 0.8 if on or rng.randf() < 0.05 else 0.0)
+						_p(f, u, y + run + 0.3, 0.2, bw - 0.5, 0.7, 0.36, stone.lightened(0.1))
+						_p(f, u, y + run + 0.3, 0.4, bw * 0.4, 0.45, 0.06, Color("a87c34"), "gloss")
+					y += run + 0.8
+				y = b
 			while y < b - 2.6:
 				var lit := _floor_lights(bays)
 				var floor_tint := _lamp_tint()
@@ -2757,6 +3036,11 @@ func _sidewalk_kit() -> void:
 					var behind := p - f.basis.z * 1.5
 					if back and not owns_ground(behind.x, behind.z):
 						continue
+					var open_kerb := false
+					for spot in KERB_CLEAR:
+						open_kerb = open_kerb or (not back and Vector2(p.x - spot.x, p.z - spot.z).length() < KERB_GAP)
+					if open_kerb:
+						continue
 					_enter(p.x, p.z)
 					_street_item(f, p, slot / 2, back)
 					_prop_count += 1
@@ -2783,8 +3067,17 @@ const FURNITURE: Dictionary = {
 	"Neon Row": [["vending", "stools", "cart", "junk", "planter", "news", "crates", "scaffold", "lpg"], ["bike", "chalk", "tree", "racks", "crates", "bollards", "wetfloor", "junk"]],
 	"The Cut": [["boxes", "drums", "junk", "army", "vending", "pipes", "generator", "scaffold"], ["bollards", "barrier", "drums", "tree", "hydrant", "bike", "crates"]],
 	"Razorback Yard": [["drums", "tyres", "junk", "army", "generator", "handtruck", "vending", "lpg", "scaffold"], ["barrier", "tyres", "bike", "crates", "drums", "block", "racks"]],
-	"Chrome Heights": [["tree", "bench", "planter", "tree", "planter"], ["bollards", "tree", "bollards", "planter", "tree"]],
+	"Chrome Heights": [["tree", "bench", "planter", "tree", "planter"], ["bollards", "tree", "bollards", "bollards", "tree"]], # no tubs on the kerb: a rider hopping up from the road meets their long side flat
+	"rim": [["bench", "planter", "boxes", "stools", "vending", "planter", "pipes", "cart", "bench", "crates", "news", "generator"], []],
+	"dock": [["army", "drums", "pipes", "crates", "handtruck", "junk", "tyres", "generator", "lpg", "boxes"], []],
 }
+## Where riders come up off the road: nothing solid on the kerb strip within KERB_GAP.
+const KERB_CLEAR: Array[Vector3] = [Vector3(108.3, 0.4, -52.7),
+	# the Cut's promenade crosses both roads here
+	Vector3(-104.4, 0.4, 52.3), Vector3(-107.6, 0.4, 52.3), Vector3(-104.4, 0.4, 67.7), Vector3(-107.6, 0.4, 67.7),
+	Vector3(-104.4, 0.4, -52.3), Vector3(-107.6, 0.4, -52.3), Vector3(-104.4, 0.4, -67.7), Vector3(-107.6, 0.4, -67.7)]
+const KERB_GAP := 2.6
+var _strip := "" ## set while dressing a strip that has a list of its own
 
 func _street_item(f: Transform3D, p: Vector3, turn: int, back: bool) -> void:
 	# whatever stands in one spot collides as one block, closed to the block line behind it: a slot between two
@@ -2796,13 +3089,29 @@ func _street_item(f: Transform3D, p: Vector3, turn: int, back: bool) -> void:
 	var box := kit.take_boxes(from, f)
 	if back:
 		var front := box.end.z
-		box.position.z = minf(box.position.z, -0.5)
+		box.position.z = minf(box.position.z, -0.64 if _strip != "" else -0.5)
 		box.end.z = front
+		if _strip != "" and box.size.z > 0.3:
+			_lean_ends(f, box)
 	kit.add_collider_box(f * Transform3D(Basis.IDENTITY, box.get_center()), box.size)
+
+## The ends of a block standing against a wall lean back to it at 45 degrees: a rider sliding along that wall is turned
+## out past the block instead of stopped by it. With a material the slope is there to see as well.
+func _lean_ends(f: Transform3D, box: AABB, mat := "") -> void:
+	var depth := box.size.z
+	for s: float in [-1.0, 1.0]:
+		var end := box.end.x if s > 0.0 else box.position.x
+		var out := Vector3(s, 0, 1).normalized()
+		var mid := Vector3(end + s * depth * 0.5, box.get_center().y, box.position.z + depth * 0.5) - out * 0.15
+		var at := f * Transform3D(Basis(Vector3.UP.cross(out), Vector3.UP, out), mid)
+		var size := Vector3(depth * sqrt(2.0), box.size.y, 0.3)
+		kit.add_collider_box(at, size)
+		if mat != "":
+			kit.add_box(mat, at, size, 0.04)
 
 ## Returns true for things you can ride between.
 func _furnish(f: Transform3D, p: Vector3, turn: int, back: bool) -> bool:
-	var list: Array = FURNITURE[zone][0 if back else 1]
+	var list: Array = FURNITURE[_strip if _strip != "" else zone][0 if back else 1]
 	var what: String = list[turn % list.size()]
 	if what in ["tree", "scaffold", "news"] and _under_cable(p.x, p.z):
 		what = "bollards"
@@ -3017,6 +3326,132 @@ func _up_quad(mat: String, q: Array[Vector3]) -> void:
 	else:
 		kit.add_quad(mat, q[1], q[0], q[3], q[2], false, Rect2(0, 1, 1, -1))
 
+## The promenade between the Cut and its shops: slabs of many ages, standing water, warm and cold light in turn,
+## tarpaulins and seats against the shop fronts. The strip a rider uses, x -110 to -105, stays clear.
+func _rim_life() -> void:
+	_enter(-107.0, 0.0)
+	var own := RandomNumberGenerator.new()
+	own.seed = 77
+	var slabs: Array[String] = ["concrete", "concrete", "concrete", "t:concrete:5b5f6a", "t:concrete:444852", "t:stone:58606c", "t:concrete:68666c", "t:stone:4a4e58", "t:stone:484e58"]
+	for span: Array in [[-158.0, -73.0], [-47.0, 47.0], [73.0, 158.0]]:
+		var z: float = span[0]
+		while z < float(span[1]) - 2.6:
+			for col in 3:
+				if own.randf() < 0.62:
+					_flat(slabs[own.randi() % slabs.size()], -110.3 + col * 2.42, z + 0.02, -107.92 + col * 2.42, z + 2.58, WALK + 0.004)
+			if own.randf() < 0.16:
+				# service cover let into the slab
+				var cx := own.randf_range(-109.4, -105.4)
+				_flat("c:14181a", cx - 0.62, z + 0.5, cx + 0.62, z + 1.74, WALK + 0.006)
+				_flat("t:plate:5a625e", cx - 0.56, z + 0.56, cx + 0.56, z + 1.68, WALK + 0.008)
+			# drain, one slab wide
+			_flat("c:0a0d0d", -108.0, z, -107.7, z + 2.6, WALK + 0.007)
+			for g in 20:
+				_flat("c:2e3735", -107.98, z + g * 0.13, -107.72, z + g * 0.13 + 0.075, WALK + 0.009)
+			for col in 2:
+				if own.randf() < 0.6:
+					_flat(slabs[own.randi() % slabs.size()], -143.9 + col * 2.2, z + 0.02, -141.72 + col * 2.2, z + 2.58, WALK + 0.004)
+			z += 2.6
+		# puddles
+		var pz: float = float(span[0]) + own.randf_range(2.0, 6.0)
+		while pz < float(span[1]) - 7.0:
+			var px := own.randf_range(-108.4, -105.0)
+			var long := own.randf_range(3.5, 7.5)
+			var half := own.randf_range(1.0, 1.9)
+			var y := WALK + 0.012
+			kit.add_quad("puddle", Vector3(px - half, y, pz + long), Vector3(px + half, y, pz + long), Vector3(px + half, y, pz), Vector3(px - half, y, pz))
+			pz += long + own.randf_range(3.0, 9.0)
+		# light, seats and cover against the shops, freight against the warehouses on the far bank
+		for bank: Array in [[-103.0, -1.0, "rim", 0.14], [-144.0, 1.0, "dock", 0.24]]:
+			var out := Vector3(bank[1], 0, 0)
+			var i := own.randi() % 5
+			var lz: float = float(span[0]) + 5.0
+			while lz < float(span[1]) - 4.0:
+				var f := _face(bank[0], lz, out)
+				var tone: Color = [Color("ffb060"), Color("ff6a4a"), Color("ffd9a0"), Color("6ad8ff"), Color("ffb060")][i % 5]
+				_glow(f, 0, 2.4, 6.4, 4.6, tone, bank[3])
+				var spot := Vector3(float(bank[0]) + out.x * 0.62, WALK, lz + 2.0)
+				var free := true
+				for tag: Array in TAGS:
+					if spot.distance_to(tag[0]) < 5.0:
+						free = false
+				if free:
+					_strip = bank[2]
+					_small = true
+					_street_item(_face(spot.x, spot.z, out) * Transform3D(Basis.IDENTITY, Vector3(0, WALK, 0)), spot, i, true)
+					_small = false
+					_strip = ""
+				if i % 3 == 0:
+					_tarp(f, own.randf_range(5.0, 7.0), Color(["8a3a22", "2a6a62", "a07a2a", "5a3a6a"][own.randi() % 4]), tone)
+				i += 1
+				lz += own.randf_range(6.6, 8.6)
+		# lamps strung from the shops to posts of the rail and back
+		var a: float = float(span[0]) + 3.0
+		while a < float(span[1]) - 12.0:
+			var from := Vector3(-103.0, 5.0, a)
+			var to := Vector3(-103.0, 5.0, a + 11.0)
+			var tip := Vector3(-106.6, 5.6, a + 5.5)
+			_strut(Vector3(-103.0, 4.9, a + 5.5), tip, 0.07, Color("20262a"))
+			_strut(Vector3(-103.0, 6.6, a + 5.5), tip, 0.03, Color("20262a"))
+			for leg: Array in [[from, tip], [tip, to]]:
+				var prev: Vector3 = leg[0]
+				for q in range(1, 9):
+					var t := q / 8.0
+					var at := (leg[0] as Vector3).lerp(leg[1], t) + Vector3(0, -sin(t * PI) * 0.55, 0)
+					_strut(prev, at, 0.025, Color("0a0b10"))
+					if q < 8:
+						_part("glow", Transform3D(Basis.from_scale(Vector3(0.11, 0.15, 0.11)), at + Vector3(0, -0.1, 0)), Color(3.2, 1.8, 0.7) if (q + int(a)) % 3 else Color(0.7, 2.6, 1.9))
+					prev = at
+			a += 22.0
+	_roll_in_sides()
+	for sz: float in [-120.0, -28.0, 22.0, 96.0]:
+		_steam(Vector3(-107.85, WALK, sz))
+	for l: Array in [[-112.0, "ffb060"], [-18.0, "ff8a5a"], [12.0, "ffc890"], [104.0, "ffb060"]]:
+		_light(Vector3(-104.6, 3.0, l[0]), Color(l[1] as String), 9.0, 1.3)
+
+## The bare flanks of the Cut's three roll-ins (world/parks/cut.gd): gauge, pipes, lamps and paint. Nothing solid.
+func _roll_in_sides() -> void:
+	var n := 0
+	for r: Array in [[-100.0, -94.0], [12.0, 18.0], [94.0, 100.0]]:
+		for s: float in [-1.0, 1.0]:
+			n += 1
+			var f := _face(-119.0, float(r[0]) - 0.012 if s < 0.0 else float(r[1]) + 0.012, Vector3(0, 0, s))
+			# u runs with x on the south flank and against it on the north one: keep the tall end on the bank side
+			var up := s
+			signs.panel(_at(f, up * 0.6, -3.75, 0.015), Vector2(3.6, 1.55), "decal:" + ("tag_shoe" if n % 2 == 0 else "tag_rival"))
+			_p(f, up * 3.0, -3.1, 0.01, 1.1, 3.4, 0.02, SignKit.wall("plate", Color("3a4a46")))
+			for i in 7:
+				_p(f, up * 3.0 - 0.3, -4.6 + i * 0.5, 0.025, 0.5 if i % 2 == 0 else 0.28, 0.06, 0.01, Color("d8c060"))
+			signs.text(_at(f, up * 3.0 + 0.15, -2.0, 0.03), "%d" % (n + 1), 0.8, "c:d8c060", 0.6, SignKit.FONT_BIG)
+			for i in 2:
+				_strut(f * Vector3(-5.5, -4.72 + i * 0.2, 0.06), f * Vector3(4.4, -4.72 + i * 0.2, 0.06), 0.09, SignKit.wall("plate", Color(["8a5a2a", "5a7a70"][i])))
+			_g(f, up * 1.9, -2.55, 0.05, 0.5, 0.1, 0.06, Color("ffc070"), 6.0)
+			_drip(f, up * 0.4, -2.3, 2.4, 1.8, 0.012)
+			_drip(f, up * -2.6, -3.2, 1.6, 1.3, 0.012, true)
+
+## A strip of cloth fixed along (v0, w0), free along (v1, w1).
+func _cloth(f: Transform3D, u: float, wide: float, v0: float, w0: float, v1: float, w1: float, tone: Color) -> void:
+	var id := "cloth:" + tone.to_html(false)
+	var rows := 4
+	for r in rows:
+		var a := r / float(rows)
+		var b := (r + 1) / float(rows)
+		var sag := sin(a * PI) * 0.06
+		var sag2 := sin(b * PI) * 0.06
+		kit.add_quad(id, f * Vector3(u - wide * 0.5, lerpf(v0, v1, b) - sag2, lerpf(w0, w1, b)), f * Vector3(u + wide * 0.5, lerpf(v0, v1, b) - sag2, lerpf(w0, w1, b)),
+			f * Vector3(u + wide * 0.5, lerpf(v0, v1, a) - sag, lerpf(w0, w1, a)), f * Vector3(u - wide * 0.5, lerpf(v0, v1, a) - sag, lerpf(w0, w1, a)), false, Rect2(0, a, 1, b - a))
+
+## Sagging tarpaulin on poles from the wall, a bulb or two under it.
+func _tarp(f: Transform3D, wide: float, cloth: Color, tone: Color) -> void:
+	_cloth(f, 0.0, wide, 3.35, 0.1, 2.83, 2.58, cloth)
+	for u: float in [-wide * 0.5, 0.0, wide * 0.5]:
+		_strut(f * Vector3(u, 3.36, 0.0), f * Vector3(u, 2.84, 2.6), 0.05, Color("2a3032"))
+	for n in 9:
+		var hem := (n - 4) * wide / 9.0
+		_cloth(f, hem, wide / 9.0 - 0.06, 2.83, 2.6, 2.56, 2.62, cloth if n % 2 == 0 else Color("a8a494"))
+	for u: float in [-wide * 0.28, wide * 0.28]:
+		_g(f, u, 2.72, 1.4, 0.12, 0.16, 0.12, tone, 9.0)
+
 ## Every ledge and low rail of ours lies in its own strip of light, so the next line shows before the obstacle does.
 func _line_lights() -> void:
 	for r in city.rails:
@@ -3181,7 +3616,7 @@ func _mid_air() -> void:
 	for b: Array in [[Vector3(96, 14, -5.2), Vector3(96, 14, 5.2), "BIG TEX SAYS HOWDY", "c:6a1036"], [Vector3(130, 12, -5.2), Vector3(130, 12, 5.2), "$ 2-FOR-1 BRISKET", "c:0e3a6a"],
 			[Vector3(-73, 15, -58), Vector3(-47, 13.6, -73), "NEON ROW MARKET  >>", "c:6a4a08"], [Vector3(73, 16, 47), Vector3(73, 16, 73), "VOSS OWNS NOTHING", "c:5a0c14"]]:
 		_banner_line(b[0], b[1], b[2], b[3])
-	var ads: PackedStringArray = ["ad_energy", "ad_noodle", "ad_chrome", "ad_skate", "ad_wanted", "ad_energy"]
+	var ads: PackedStringArray = ["ad_energy", "ad_noodle", "ad_catfish", "ad_rodeo", "ad_wanted", "ad_armadillo"]
 	var homes: Array = [[Vector3(0, 19, 20), 30.0], [Vector3(98, 22, -130), 26.0], [Vector3(-90, 17, 0), 34.0], [Vector3(30, 24, 100), 28.0], [Vector3(100, 20, -20), 40.0], [Vector3(-10, 27, -115), 24.0]]
 	for i in 6:
 		_drone(homes[i][0], homes[i][1], ads[i], i)
@@ -3324,4 +3759,4 @@ func _block_dressing() -> void:
 		for i in 6:
 			var q := p0.lerp(p1, (i + 0.5) / 6.0)
 			var h := rng.randf_range(0.55, 1.05)
-			_part("matte", Transform3D(Basis(Vector3.UP, atan2(-(p1.z - p0.z), p1.x - p0.x)) * Basis.from_scale(Vector3(0.62, h, 0.03)), q + Vector3(0, -h * 0.5, 0)), Color(["9a2a4a", "2a6a8a", "a8842a", "c8ccd4", "2a7a5a"][rng.randi() % 5]))
+			_part("cloth", Transform3D(Basis(Vector3.UP, atan2(-(p1.z - p0.z), p1.x - p0.x)) * Basis.from_scale(Vector3(0.62, h, 1.0)), q + Vector3(0, -h * 0.5, 0)), Color(["9a2a4a", "2a6a8a", "a8842a", "c8ccd4", "2a7a5a"][rng.randi() % 5]))

@@ -26,5 +26,5 @@ vec2 pooling(vec2 uv, float amount) {
 }
 // Slow swell that smears a mirror into the long vertical streaks of a wet street.
 vec2 swell(vec2 uv) {
-	return (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.075 + (texture(soft_tex, uv * 0.13).rg - 0.5) * 0.03;
+	return (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.12 + (texture(soft_tex, uv * 0.13).rg - 0.5) * 0.03;
 }

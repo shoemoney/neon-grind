@@ -83,14 +83,15 @@ void fragment() {
 	// real puddles with a damp margin: near mirrors against the matte stone around them
 	float level_k = smoothstep(0.93, 0.995, n.y) * smoothstep(0.25, 0.5, wet);
 	vec2 pool = pooling(uv, wet * 0.75) * level_k;
-	nx = mix(nx, swell(uv) + rain_rings(uv, dist) * 0.16, pool.x);
-	nx += rain_rings(uv, dist) * 0.03 * pool.y * (1.0 - pool.x);
+	nx = mix(nx, swell(uv) + rain_rings(uv, dist) * 0.24, pool.x);
+	nx += rain_rings(uv, dist) * (0.1 * pool.y + 0.05 * film * polish) * (1.0 - pool.x); // drops ring in the damp film too
 	rough = mix(rough + (mid.g - 0.5) * 0.22 * floor_k, min(rough, 0.2), pool.y);
-	rough = mix(rough, 0.04, pool.x);
+	rough = mix(max(rough, 0.2 * film), 0.13, sqrt(pool.x)); // smooth before it mirrors: the other way round every puddle wore a pale outline
 	col *= 1.0 - pool.y * 0.3;
-	mirror = mix(max(mirror, pool.y * 0.2), 0.8, pool.x);
+	mirror = mix(mirror * (1.0 - pool.y * 0.6), 0.8, pool.x * pool.x);
 	joint *= 1.0 - pool.x;
 	ALBEDO = mix(col, vec3(0.34, 0.36, 0.41), mirror);
+	ALBEDO *= 1.0 - 2.4 * pool.x * (1.0 - pool.x); // half mirror, half stone is brighter than either: without this every puddle has a pale rim
 	METALLIC = mirror;
 	EMISSION = col * city_spill(wpos) * floor_k * 0.45 * (1.0 - mirror);
 	ROUGHNESS = clamp(rough + joint * 0.2, 0.03, 1.0);

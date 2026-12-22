@@ -32,8 +32,8 @@ static func build(k: Kit) -> void:
 	k.commit()
 
 
-static func _skipped(p: Vector2) -> bool:
-	for r: Rect2 in SKIP:
+static func _skipped(p: Vector2, more: Array = []) -> bool:
+	for r: Rect2 in SKIP + more:
 		if r.has_point(p):
 			return true
 	return false
@@ -43,7 +43,8 @@ static func _stripe(k: Kit, a: Vector2, b: Vector2, w: float, mat: String, lift:
 	k.ribbon(PackedVector3Array([Vector3(a.x, Y + lift, a.y), Vector3(b.x, Y + lift, b.y)]), w, mat)
 
 
-static func _wear(k: Kit, area: Rect2, seed_: int) -> void:
+## `more` = extra rectangles to keep off. `tones` = vary slab by slab (only where the floor is cast in slabs).
+static func _wear(k: Kit, area: Rect2, seed_: int, more: Array = [], tones: bool = true) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_
 	var slab := 4.0
@@ -52,7 +53,7 @@ static func _wear(k: Kit, area: Rect2, seed_: int) -> void:
 	for i in nx:
 		for j in nz:
 			var c := area.position + Vector2(i + 0.5, j + 0.5) * slab
-			if _skipped(c):
+			if not tones or _skipped(c):
 				continue
 			var r := rng.randf()
 			if PLAIN.any(func(q: Rect2) -> bool: return q.grow(1.0).has_point(c)):
@@ -64,13 +65,14 @@ static func _wear(k: Kit, area: Rect2, seed_: int) -> void:
 	var count := int(area.get_area() / 55.0)
 	for i in count:
 		var p := area.position + Vector2(rng.randf_range(2.0, area.size.x - 2.0), rng.randf_range(2.0, area.size.y - 2.0))
-		if _skipped(p):
+		if _skipped(p, more):
 			continue
 		var at := Vector3(p.x, Y, p.y)
 		var up := Vector3(0, 0, -1).rotated(Vector3.UP, rng.randf() * TAU)
 		match i % 6:
 			0 when i % 12 == 0:
-				k.decal("px:patch", at + Vector3(0, 0.005, 0), Vector3.UP, up, rng.randf_range(1.4, 3.6), rng.randf_range(1.2, 3.0))
+				# saw cuts run with the slabs
+				k.decal("px:patch", at + Vector3(0, 0.005, 0), Vector3.UP, Vector3(0, 0, -1), rng.randf_range(1.4, 3.6), rng.randf_range(1.2, 3.0))
 			1, 2:
 				k.decal("px:tyre", at + Vector3(0, 0.007 + i * 0.000002, 0), Vector3.UP, up, rng.randf_range(3.5, 6.5), rng.randf_range(0.9, 1.5))
 			3:

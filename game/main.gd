@@ -4,7 +4,12 @@ extends Node3D
 const HEAL_AFTER := 4.0 ## seconds without a hit before he starts to recover
 const HEAL_RATE := 8.0
 const PUSH_GAP := 0.45 ## a little under Skater.PUSH_PERIOD
+const LoadLog := preload("res://core/load_log.gd")
+const Swatches := preload("res://core/swatches.gd")
+const Preload := preload("res://core/preload.gd")
 const Rehearsal := preload("res://core/rehearsal.gd")
+const INTRO := "res://intro/intro.gd"
+const INTRO_LIMIT := 90.0 ## seconds; an intro that never ends must not keep anybody from the title
 const PRESENT := preload("res://assets/tex/logo.png")
 
 var look: Look
@@ -18,7 +23,11 @@ var combat: Combat
 var missions: Missions
 var hud: Hud
 var menus: Menus
+signal intro_over
+
+var swatches: Node3D
 var ready_to_play := false
+var _leaving := false
 var _last_hp := 100.0
 var pushes := 0 ## foot plants heard so far
 var _push_wait := 0.0
@@ -28,11 +37,20 @@ var _since_hit := 99.0
 var _city_share := 0.9 ## how much of the loading bar the building takes; the rest is the rehearsal
 
 func _ready() -> void:
-	var fresh := Rehearsal.first_launch()
-	var rehearse := DisplayServer.get_name() != "headless" or OS.has_environment("NG_REHEARSE")
-	if OS.get_environment("NG_REHEARSE") == "0":
-		rehearse = false
-	_city_share = 0.45 if rehearse and fresh else (0.75 if rehearse else 0.9)
+	get_tree().auto_accept_quit = false # leave() does it
+	if OS.has_environment("NG_SMOKE"): # tools/smoke.sh: plays one visit and quits
+		add_child((load("res://core/smoke.gd") as GDScript).new())
+	var fresh := Swatches.first_launch() and DisplayServer.get_name() != "headless"
+	var rehearse := OS.get_environment("NG_REHEARSE") == "1" # tests/bake_swatches.gd: play everything once, to see what it is made of
+	_city_share = 0.45 if rehearse else 0.9
+	var vsync := DisplayServer.window_get_vsync_mode()
+	var steps := Engine.max_physics_steps_per_frame
+	# loading counts in frames, so make them cheap: no waiting for the screen, no catching up on physics for a world
+	# that stands still, and few pixels, for nobody sees them
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_physics_steps_per_frame = 1
+	if OS.get_environment("NG_PRELOAD") != "0":
+		Preload.request()
 	menus = Menus.new()
 	menus.name = "Menus"
 	add_child(menus)
@@ -40,12 +58,22 @@ func _ready() -> void:
 	look = Look.new()
 	look.name = "Look"
 	add_child(look)
-	await _step(0.2, "Pouring wet asphalt")
+	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
+	get_viewport().scaling_3d_scale = 0.4
+	await _step(0.2, "Pouring wet asphalt") # draws the sky once, which settles what every material needs
+	if fresh and OS.get_environment("NG_SWATCH") != "0":
+		swatches = Swatches.lay_out(self)
+		await _step(0.22, "Pouring wet asphalt")
+		if swatches.has_node(^"eye"):
+			swatches.get_node(^"eye").queue_free()
+	Preload.start_work()
 	city = City.new()
 	city.name = "City"
 	add_child(city)
 	G.city = city
 	city.build()
+	LoadLog.mark("city built")
+	Preload.settle()
 	await _step(0.65, "Waxing every ledge in Dallas")
 	skater = Skater.new()
 	skater.name = "Skater"
@@ -73,13 +101,17 @@ func _ready() -> void:
 	combat.name = "Combat"
 	add_child(combat)
 	if rehearse: # before anybody who counts, pays or talks is there to see it
-		await Rehearsal.new().run(self, fresh, func(p: float, tip: String) -> void: menus.show_loading(_city_share + (0.95 - _city_share) * p, tip))
+		Engine.max_physics_steps_per_frame = steps
+		await Rehearsal.new().run(self, func(p: float, tip: String) -> void: menus.show_loading(_city_share + (0.95 - _city_share) * p, tip))
+		Engine.max_physics_steps_per_frame = 1
 	missions = Missions.new()
 	missions.name = "Missions"
 	add_child(missions)
 	hud = Hud.new()
 	hud.name = "Hud"
 	add_child(hud)
+	# the warm-up runs unseen: nothing to draw, and no waiting for what the swatches are still compiling
+	get_viewport().disable_3d = true
 	await _step(0.96 / _city_share, "Lacing up")
 	menus.start_game.connect(_on_start)
 	menus.resume.connect(func() -> void: G.set_state("play"))
@@ -92,9 +124,19 @@ func _ready() -> void:
 	G.hp_changed.connect(_on_hp)
 	skater.teleport(_mark("spawn", Vector3(0, 0.3, 38)), Vector3.FORWARD)
 	await _warm_up()
-	if rehearse and DisplayServer.get_name() != "headless":
-		Rehearsal.done()
+	DisplayServer.window_set_vsync_mode(vsync)
+	Engine.max_physics_steps_per_frame = steps
+	get_viewport().disable_3d = false
+	var film := _wants_intro()
+	if swatches:
+		_finish_swatches()
+		while Swatches.progress() < 1.0:
+			await get_tree().process_frame
+	if not film: # with the film, its first five seconds are a flat card: time enough for the compilers
+		await _wait_for_swatches()
+	look.apply_quality() # full resolution again
 	ready_to_play = true
+	LoadLog.mark("playable")
 	menus.show_loading(1.0, "")
 	if OS.has_environment("NG_BENCH"):
 		G.missions_done = {"m1": true}
@@ -104,7 +146,53 @@ func _ready() -> void:
 	elif OS.has_environment("NG_AUTOSTART"):
 		_on_start(OS.get_environment("NG_AUTOSTART") == "new")
 	else:
+		if film:
+			await play_intro()
+			if Swatches.busy: # he skipped it
+				await _wait_for_swatches()
+				menus.show_loading(1.0, "")
 		_to_title()
+
+## Without the film to hide behind, the bar stays up for what is left of a first launch: a few seconds now, or freezes
+## in the first fight.
+func _wait_for_swatches() -> void:
+	menus.show_loading(0.96, "Last coat of paint")
+	while Swatches.busy:
+		await get_tree().process_frame
+
+## What only later moments need is compiled while the intro is up. Quit before it is done and the next launch counts
+## as a first one again.
+func _finish_swatches() -> void:
+	if await Swatches.lay_rest(swatches):
+		Swatches.done()
+
+func _wants_intro() -> bool:
+	if OS.get_environment("NG_INTRO") == "1": # tests/shot_film.gd
+		return ResourceLoader.exists(INTRO)
+	if DisplayServer.get_name() == "headless" or not ResourceLoader.exists(INTRO):
+		return false
+	var script := load(INTRO) as GDScript
+	return script != null and script.can_instantiate() and script.call("wanted") == true
+
+## The opening film. Also behind WATCH INTRO on the title page: close the menus, await this, then _to_title().
+## Whoever waits goes on in the frame it ends in, so its last picture runs into the title's first.
+func play_intro() -> void:
+	if not ResourceLoader.exists(INTRO):
+		return
+	var intro: Node = (load(INTRO) as GDScript).new()
+	skater.set_input_enabled(false)
+	hud.visible = false
+	G.settings["intro_seen"] = true # before it plays: if it ever fails, it fails once
+	G.save_game()
+	add_child(intro)
+	intro.connect("finished", intro_over.emit, CONNECT_ONE_SHOT)
+	var watch := get_tree().create_timer(INTRO_LIMIT, false)
+	watch.timeout.connect(intro_over.emit)
+	intro.call("play")
+	await intro_over
+	watch.timeout.disconnect(intro_over.emit)
+	if is_instance_valid(intro) and not intro.is_queued_for_deletion():
+		intro.queue_free()
 
 ## Draws every enemy and effect once behind the loading screen, so shaders and models never hitch in play.
 func _warm_up() -> void:
@@ -113,11 +201,13 @@ func _warm_up() -> void:
 		await get_tree().process_frame
 	Outfit.warm()
 	var ahead := skater.global_position + Vector3(0, 0.2, -7)
+	LoadLog.mark("outfits")
 	await Crowd.warm_up(self, ahead) # models, motion clips and a shelf of finished bodies
 	crowd.spawn_wave("thug", 6, ahead + Vector3(0, 0, -3), 4.0, "warm")
 	for kind in VFX.KINDS:
 		VFX.burst(ahead + Vector3.UP, kind)
 	combat.fire_enemy(ahead + Vector3(-3, 1, 0), ahead + Vector3(3, 1, -20), 0.0, 40.0, Color("ff2e88"))
+	LoadLog.mark("crowd warm")
 	var props := missions.warm_up(ahead)
 	var sparks := VFX.sparks(self, Color(1.0, 0.7, 0.3))
 	sparks.global_position = ahead
@@ -132,12 +222,16 @@ func _warm_up() -> void:
 	VFX.clear()
 	for i in 3:
 		await get_tree().process_frame
+	LoadLog.mark("moods, props")
 	await menus.warm_up()
+	LoadLog.mark("menus warm")
 
 func _step(p: float, tip: String) -> void:
+	LoadLog.mark("before: " + tip)
 	menus.show_loading(p * _city_share, tip)
 	await get_tree().process_frame
 	await get_tree().process_frame
+	LoadLog.mark("drawn")
 
 func _mark(id: String, fallback: Vector3) -> Vector3:
 	return city.marks.get(id, fallback)
@@ -176,7 +270,7 @@ func _on_start(new_game: bool) -> void:
 	rig.follow()
 	skater.set_input_enabled(true)
 	if G.missions_done.is_empty():
-		await get_tree().create_timer(0.8).timeout
+		await get_tree().create_timer(0.8, false).timeout # a pause in the first second must not lose him the tutorial
 		var first: Dictionary = missions.list()[0]
 		if G.state == "play" and missions.active == "":
 			missions.start(str(first["id"]))
@@ -222,9 +316,11 @@ func _on_player_down() -> void:
 	var checkpoint := missions.restarting()
 	skater.force_bail("slammed")
 	Juice.shake(1.0)
-	Juice.set_slow(0.25)
+	Juice.set_slow(0.25, "slam")
 	await get_tree().create_timer(0.7, true, false, true).timeout
-	Juice.set_slow(1.0)
+	Juice.set_slow(1.0, "slam")
+	if G.state == "title":
+		return # he quit while going down: no page and no bill there
 	if checkpoint:
 		if missions.restarting():
 			missions.retry() # straight back to the checkpoint: no page, no bill
@@ -246,8 +342,6 @@ func _on_heat(level: int) -> void:
 func _on_hp(hp: float, _max_hp: float) -> void:
 	if hp < _last_hp:
 		_since_hit = 0.0
-	if hp < _last_hp and hp > 0.0 and not G.settings.get("reduce_flash", false):
-		look.flash_damage()
 	_last_hp = hp
 
 func _physics_process(delta: float) -> void:
@@ -286,8 +380,27 @@ func _process(delta: float) -> void:
 	Sfx.set_intensity(1.0 if fighting else 0.35 + 0.15 * G.heat + skater.speed / 30.0)
 	look.set_speed(clampf((skater.speed - 9.0) / 9.0, 0.0, 1.0) if G.state == "play" else 0.0)
 
+## The one way out: the window's cross and QUIT in the menu both come here. Godot 4.7 can hang for ever when it is closed
+## while shaders are still waiting to be compiled, so ask for no more and let the line run empty first.
+func leave() -> void:
+	if _leaving:
+		return
+	_leaving = true
+	G.save_game()
+	get_viewport().disable_3d = true # nothing new to compile
+	Swatches.drop()
+	var last := WorkerThreadPool.add_task(OS.delay_usec.bind(1)) # low priority: its turn comes when the line is empty
+	var end := Time.get_ticks_msec() + 5000
+	while not WorkerThreadPool.is_task_completed(last) and Time.get_ticks_msec() < end:
+		await get_tree().process_frame
+	if WorkerThreadPool.is_task_completed(last):
+		WorkerThreadPool.wait_for_task_completion(last)
+		get_tree().quit()
+	else:
+		OS.kill(OS.get_process_id()) # saved already; better than a window that never closes
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:
-		G.save_game()
+		leave()
 	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and ready_to_play and G.state == "play" and not OS.has_environment("NG_NOSAVE"):
 		menus.open_pause()

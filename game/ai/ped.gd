@@ -13,16 +13,27 @@ var dive_vel := Vector3.ZERO
 var _parked := false
 var loiter := false ## stands with a crowd at a stall or a stop instead of walking a loop
 var post := Vector3.ZERO
-var _phone: Node3D
+var _phone: Phone
 var _act_t := 0.0
 var look_id := -1 ## clothing hue index, so twins never bunch up
 var stature := 1.0
 var _phone_walker := false
+var _habit := 0 ## what this one does when something happens, and to pass the time
+var _show := "" ## what he is doing about the trick he is watching
 var _knocked := false
 var _looking := false
 var _nerve := 1.0 ## seconds of warning this one needs
+var _aside := 0.0 ## how far right of the line he walks just now
+var _give_way := false
+var _floor := 0.0 ## height of the ground above the line, eased
+var _rise := 0.0
+var _feel := 0.0
 
 const CLEAR := 0.8 ## metres between him and anybody
+## What each habit does while waiting about, and when somebody pulls a trick in front of them.
+const PASTIME := [["idle_phone", "idle_phone", "crossed"], ["crossed", "drink", ""], ["talk", "laugh", ""],
+	["smoke", "", "crossed"], ["", "talk", "idle_phone"], ["drink", "wave", ""]]
+const AMAZED := ["film", "point", "cheer", "", "film", "wave"]
 const HUES := [0.0, 0.11, 0.23, 0.36, 0.49, 0.62, 0.75, 0.88]
 const CLOTHES := preload("shaders/clothes.gdshader")
 static var _cloth: Dictionary = {}
@@ -41,7 +52,8 @@ func _ready() -> void:
 	super()
 	stature = randf_range(0.94, 1.06)
 	vis.scale = Vector3.ONE * stature
-	_phone_walker = randf() < 0.25
+	_habit = randi() % AMAZED.size()
+	_phone_walker = _habit == 0
 	dress(look_id if look_id >= 0 else randi() % HUES.size())
 
 
@@ -108,11 +120,10 @@ func _dive(to: Vector3, v: Vector3) -> void:
 		side = -side
 	mode = DIVE
 	mode_t = 0.0
-	if _phone:
-		_phone.visible = false
+	_hold_phone(false)
 	dive_vel = side * 5.6
 	# everyone startles their own way, and keeps to it
-	anim(["startle_hop", "startle_shield", "startle_clutch"][get_instance_id() % 3])
+	anim(["startle_hop", "startle_shield", "startle_clutch"][_habit % 3])
 
 
 func cheer() -> void:
@@ -127,14 +138,21 @@ func film() -> void:
 		return
 	mode = FILM
 	mode_t = 0.0
-	_act_t = 0.0
-	if _phone == null:
-		_phone = Node3D.new()
-		add_child(_phone)
-		U.mesh_node(U.box(Vector3(0.2, 0.11, 0.02)), U.glow(Color(0.6, 0.85, 1.0), 1.4), _phone)
-		U.mesh_node(U.sphere(0.022), U.glow(Color(1.0, 0.1, 0.1), 3.0), _phone, Vector3(0.07, 0.085, 0))
-		_phone.position = Vector3(0.05, 1.52, -0.48)
-	_phone.visible = true
+	# one in three gets the phone out; the rest point, cheer, laugh, or stop and stare
+	_show = str(AMAZED[_habit])
+	if _show != "":
+		anim(_show)
+	_hold_phone(_show == "film")
+
+
+## The phone is in his hand while he uses it and in his pocket otherwise.
+func _hold_phone(on: bool) -> void:
+	if on and _phone == null and vis is Humanoid and (vis as Humanoid).skeleton != null:
+		_phone = Phone.give(vis as Humanoid)
+	if _phone:
+		if not on and _phone.visible:
+			anim("") # or he would go on holding up an empty hand
+		_phone.visible = on
 
 
 func step(delta: float) -> void:
@@ -146,13 +164,10 @@ func step(delta: float) -> void:
 	_keep_clear(p)
 	if mode == FILM:
 		face(p - global_position, delta, 8.0)
-		_act_t -= delta
-		if _act_t <= 0.0:
-			_act_t = 0.7
-			anim("shoot")
-		if mode_t > 2.6 or global_position.distance_to(p) < 3.5:
+		if mode_t > 2.6 + 0.4 * _habit or global_position.distance_to(p) < 3.5:
 			mode = WALK
-			_phone.visible = false
+			_act_t = 0.0
+			_hold_phone(false)
 	elif mode == WALK:
 		if loiter:
 			var back := post - global_position
@@ -165,16 +180,19 @@ func step(delta: float) -> void:
 				_act_t -= delta
 				if _act_t <= 0.0:
 					_act_t = randf_range(2.0, 5.0)
-					anim(["idle_phone", "taunt", "cheer", "idle_phone", "crossed"][randi() % 5])
+					var next: String = PASTIME[_habit][randi() % (PASTIME[_habit] as Array).size()]
+					_hold_phone(next == "idle_phone")
+					anim(next)
 		elif walk:
 			dist = walk.wrap_dist(dist + pace * walk_dir * delta)
-			var target := walk.sample(dist)
+			var target := _path(delta)
 			var d := target - global_position
 			global_position = global_position.move_toward(target, (pace + 2.0) * delta)
 			face(d if d.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
 			if not far:
 				pose_move(pace, delta)
 				if _phone_walker and vis.has_method("current_action") and vis.call("current_action") == "":
+					_hold_phone(true)
 					anim("idle_phone")
 	elif mode == DIVE:
 		dive_vel = dive_vel.move_toward(Vector3.ZERO, 9.0 * delta)
@@ -192,6 +210,38 @@ func step(delta: float) -> void:
 		face(p - global_position, delta)
 		if mode_t > 2.2:
 			mode = WALK
+
+
+## Where he walks: on the right-hand side of the line, each at his own distance from it, a step further over
+## when somebody is in front of him, and on the ground that is really there (a ramp's foot may lie on the line).
+func _path(delta: float) -> Vector3:
+	var at := walk.sample(dist)
+	if far:
+		return at
+	var ahead := walk.tangent(dist) * walk_dir
+	var right := Vector3(-ahead.z, 0, ahead.x).normalized()
+	_feel -= delta
+	if _feel <= 0.0:
+		_feel = 0.2
+		_give_way = _somebody_ahead(ahead, right)
+		var up := U.ground_y(self, at + right * _aside + Vector3.UP * 1.2) - at.y
+		_rise = up if up > -0.3 and up < 1.0 else 0.0
+	_aside = move_toward(_aside, 0.35 + 0.11 * _habit + (0.6 if _give_way else 0.0), 1.3 * delta)
+	_floor = move_toward(_floor, _rise, 1.5 * delta)
+	return at + right * _aside + Vector3.UP * _floor
+
+
+func _somebody_ahead(ahead: Vector3, right: Vector3) -> bool:
+	if crowd == null:
+		return false
+	for a: Node3D in crowd.get("actors"):
+		if a == self or a.get_script() != get_script():
+			continue
+		var to := a.global_position - global_position
+		var front := to.dot(ahead)
+		if front > 0.0 and front < 2.5 and absf(to.dot(right)) < 1.0 and absf(to.y) < 1.5:
+			return true
+	return false
 
 
 ## Nobody is ever skated through: brushed aside when he is slow, bowled over to one side when he is not.
@@ -221,8 +271,7 @@ func _keep_clear(p: Vector3) -> void:
 func flee(from: Vector3) -> void:
 	if mode == DIVE or mode == FLEE or not alive:
 		return
-	if _phone:
-		_phone.visible = false
+	_hold_phone(false)
 	if walk == null and crowd:
 		walk = crowd.call("nearest_walk", global_position)
 		if walk:
@@ -244,7 +293,7 @@ func _run(delta: float) -> void:
 	# a beat to take it in before they bolt
 	var speed := 5.4 * clampf((mode_t + 1.2) * 2.0, 0.0, 1.0)
 	dist = walk.wrap_dist(dist + speed * walk_dir * delta)
-	var target := walk.sample(dist)
+	var target := _path(delta)
 	var way := target - global_position
 	global_position = global_position.move_toward(target, (speed + 1.0) * delta)
 	face(way if way.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
@@ -259,8 +308,7 @@ func _bumped() -> void:
 	mode = DIVE
 	mode_t = 0.0
 	_knocked = true
-	if _phone:
-		_phone.visible = false
+	_hold_phone(false)
 	var v := U.player_vel()
 	v.y = 0.0
 	var side := Vector3(-v.z, 0, v.x).normalized()

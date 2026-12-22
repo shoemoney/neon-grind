@@ -18,7 +18,7 @@ import sys
 import numpy as np
 
 GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.environ.get("RIG_SRC", "/data/Projects/GameAssets/source/originals/neon-grind")
+SRC = os.environ.get("RIG_SRC", "")  # the folder with the sculpts and their front pictures
 CV = os.environ.get("RIG_CV", "python3")
 WORK = os.environ.get("RIG_WORK", "/tmp/rig_cast")
 RENDER = (1600, 2400)  # width, height of the front render the concept is aligned to
@@ -38,7 +38,19 @@ CAST = {
     "enforcer": ("g_enforcer", 1.90, 24000, (18, 52)),
     "ped": ("g_ped", 1.68, 24000, None),
     "ped2": ("g_ped2", 1.76, 24000, None),
+    # hats and hair count toward the height
+    "ped5": ("n_ped5", 1.93, 24000, None),  # rancher in a duster
+    "ped6": ("n_ped6", 1.94, 24000, None),  # cook
+    "ped7": ("n_ped7", 1.75, 24000, None),  # courier
+    "ped8": ("n_ped8", 1.76, 26000, None),  # big red hair, flowered dress
+    "ped9": ("n_ped9", 1.90, 24000, None),  # silver suit, turban
+    "ped10": ("n_ped10", 1.62, 24000, None),  # boy in a bucket hat
+    "ped11": ("n_ped11", 1.56, 24000, None),  # grandmother in a red quilted coat
+    "ped12": ("n_ped12", 1.77, 24000, None),  # headscarf, white trench coat
+    "ped13": ("n_ped13", 1.97, 26000, None),  # big man, afro, teal tracksuit
 }
+COATS = ("ped4", "ped5", "ped11", "ped12", "boss")
+STREET = ("ped5", "ped6", "ped7", "ped8", "ped9", "ped10", "ped11", "ped12", "ped13")
 # concept picture when it is not <stem>.png, and the rows (fractions) free of captions
 CONCEPT = {"ped2": ("p_ped2.png", 0.06, 0.945), "thug": ("g_thug.png", 0.0, 0.965)}
 # Razorback boar on the back: centre height and width in body heights
@@ -48,6 +60,24 @@ EYES = ((468, (33, 7, 163, 144, 145, 153, 154, 155, 133, 173, 157, 158, 159, 160
 
 
 # ------------------------------------------------------------------ concept alignment (system python + cv2)
+
+def light_mask(img):
+    """White clothes on light grey defeat a colour key: follow the outline and the weave, and fill it in."""
+    import cv2
+    h, w = img.shape[:2]
+    g = cv2.GaussianBlur(cv2.resize(img, (w // 3, h // 3), interpolation=cv2.INTER_AREA), (0, 0), 1.2).astype(np.float32)
+    edge = np.max([np.hypot(cv2.Sobel(g[:, :, c], cv2.CV_32F, 1, 0), cv2.Sobel(g[:, :, c], cv2.CV_32F, 0, 1)) for c in range(3)], axis=0)
+    m = cv2.morphologyEx((edge > 9).astype(np.uint8), cv2.MORPH_CLOSE, np.ones((9, 9), np.uint8))
+    m[:3] = m[-3:] = 0
+    m[:, :3] = m[:, -3:] = 0
+    _n, lab, stats, _c = cv2.connectedComponentsWithStats(m)
+    m = (lab == 1 + np.argmax(stats[1:, cv2.CC_STAT_AREA])).astype(np.uint8)
+    lines, _h = cv2.findContours(m, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_NONE)
+    out = np.zeros_like(m)
+    cv2.drawContours(out, lines, -1, 1, -1)
+    out = cv2.erode(out, np.ones((3, 3), np.uint8))
+    return cv2.resize(out * 255, (w, h)) > 127
+
 
 def concept_mask(img):
     """Figure against the studio grey: distance from the per-row backdrop, refined with GrabCut."""
@@ -124,6 +154,8 @@ def warp_concept(render_path, concept_path, out_path, debug_path, top="0", botto
     art = cv2.imread(concept_path)
     art = art[int(len(art) * float(top)):int(len(art) * float(bottom))].copy()
     am, bg = concept_mask(art)
+    if os.path.basename(concept_path)[2:-4] in STREET:
+        am = light_mask(art)
     rm = ren[:, :, 3] > 127
     at, ab, ax = extents(am)
     rt, rb, rx = extents(rm)
@@ -392,12 +424,14 @@ def front_render(obj, base, H, path):
 
 def local_mean(p, value, weight, cell=0.05):
     """Weighted mean of value around each point, on a lattice, interpolated."""
-    g = (p - p.mean(axis=0)) / cell + 64.0
+    g = (p - p.mean(axis=0)) / cell
+    half = np.ceil(np.abs(g).max(axis=0)).astype(int) + 2  # lattice as large as the thing it covers
+    g = g + half
     base = np.floor(g).astype(np.int64)
     f = g - base
     corners = [np.array((a, b, c)) for a in (0, 1) for b in (0, 1) for c in (0, 1)]
     share = [np.abs(1 - c - f).prod(axis=1) for c in corners]
-    total = np.zeros((128, 128, 128, 4))
+    total = np.zeros((*(2 * half + 1), 4))
     for c, w in zip(corners, share):
         w = w * (weight + 1e-4)
         np.add.at(total, tuple((base + c).T), np.c_[value * w[:, None], w])
@@ -737,7 +771,7 @@ def swing_bones(obj, ao, kind, j, H, names, W):
     x, y, z = co[:, 0], co[:, 1], co[:, 2]
     hz, hy = j["hips"][2], j["hips"][1]
     specs = []
-    if kind in ("boss", "ped4"):
+    if kind in ("boss", "ped4", "ped5", "ped11", "ped12"):
         for side, sx in rig.SIDES:
             head = np.array((sx * 0.07 * H, hy - 0.06 * H, hz))
             tail = head + np.array((0, -0.01 * H, -0.2 * H))
@@ -773,9 +807,135 @@ def swing_bones(obj, ao, kind, j, H, names, W):
     return names, W
 
 
+def strip_hidden_legs(kind, obj, j, H, names, W):
+    """Take out the parts of the legs a coat covers from every side: in a stride they would come through it.
+    A triangle goes when a ray out of it, and half of four around that, meet a thin sheet of cloth: the
+    lining first and the outside of the coat within a few centimetres of it."""
+    if kind not in COATS:
+        return
+    me = obj.data
+    me.calc_loop_triangles()
+    co = rig.coords(me)
+    bvh = BVHTree.FromPolygons([Vector(q) for q in co], [tuple(p.vertices) for p in me.polygons])
+    top = j["hips"][2] + 0.01 * H
+
+    def covered(at, way):
+        hit = bvh.ray_cast(at + way * 0.003, way, 0.14 * H)
+        if hit[0] is None or hit[1].dot(way) > 0.0:
+            return False
+        back = bvh.ray_cast(hit[0] + way * 0.0005, way, 0.034 * H)
+        return back[0] is not None and back[1].dot(way) > 0.0
+    gone = []
+    for p in me.polygons:
+        if not 0.08 * H < p.center.z < top:
+            continue
+        n = p.normal
+        side = n.cross(Vector((0, 0, 1)))
+        if side.length < 0.2:
+            continue
+        side.normalize()
+        ways = [n] + [(n + side * a + Vector((0, 0, b))).normalized() for a, b in ((0.5, 0), (-0.5, 0), (0, 0.4), (0, -0.4))]
+        if covered(p.center, ways[0]) and sum(covered(p.center, w) for w in ways[1:]) >= 2:
+            gone.append(p.index)
+    # and whatever nobody can see on a standing figure but shows through the back of the coat in a stride
+    polys = [tuple(p.vertices) for p in me.polygons]
+    taken = set(gone)
+    hem = 0.12 * H
+    for z in np.arange(0.12, 0.45, 0.01) * H:  # the coat ends where the ring round both legs gets narrow
+        ring = np.abs(co[:, 2] - z) < 0.01 * H
+        if ring.sum() > 8 and np.ptp(co[ring, 1]) > 0.135 * H and np.ptp(co[ring, 0]) > 0.2 * H:
+            hem = z
+            break
+    maybe = [p.index for p in me.polygons if p.index not in taken and hem + 0.02 * H < p.center.z < top]
+
+    def seen(tree, pts, i, ways):
+        a, b, c = (pts[v] for v in polys[i][:3])
+        n = np.cross(b - a, c - a)
+        n = n / max(np.linalg.norm(n), 1e-12)
+        mid = (a + b + c) / 3.0
+        return any(tree.ray_cast(Vector(mid + n * 0.0008), Vector(w), 3.0)[0] is None for w in ways if n @ w > 0.05)
+
+    def way(deg, up):
+        return np.array((np.sin(np.radians(deg)), -np.cos(np.radians(deg)), up)) / np.hypot(1.0, up)
+
+    def turn(t):
+        return np.array(((1, 0, 0), (0, np.cos(t), -np.sin(t)), (0, np.sin(t), np.cos(t))))
+    around = [way(d, u) for d in range(0, 360, 20) for u in (-0.15, 0.1, 0.4)]
+    behind = [way(d, u) for d in range(-90, 91, 18) for u in (0.0, 0.25)]  # he looks along +y
+    hidden = [i for i in maybe if not seen(bvh, co, i, around)]
+    poking = set()
+    for back, bent, ahead in ((-24, -48, 28), (-14, -62, 14), (-28, -20, 30)):
+        for first, second in (("L", "R"), ("R", "L")):
+            pts = np.zeros_like(co)
+            for i, name in enumerate(names):
+                if not W[:, i].any():
+                    continue
+                q = co
+                for side, thigh, shin in ((first, back, bent), (second, ahead, -8)):
+                    hip, knee = np.array(j["hip_" + side.lower()], float), np.array(j["knee_" + side.lower()], float)
+                    if name in ("shin." + side, "foot." + side):
+                        q = (q - knee) @ turn(np.radians(shin)).T + knee
+                    if name in ("thigh." + side, "shin." + side, "foot." + side):
+                        q = (q - hip) @ turn(np.radians(thigh)).T + hip
+                pts += W[:, i:i + 1] * q
+            tree = BVHTree.FromPolygons([Vector(q) for q in pts], polys)
+            poking.update(i for i in hidden if i not in poking and seen(tree, pts, i, behind))
+    print("  through the coat in a stride: %d of %d hidden triangles, hem at %.2f m" % (len(poking), len(hidden), hem))
+    gone += sorted(poking)
+    bpy.context.view_layer.objects.active = obj
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="FACE")
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    for i in gone:
+        me.polygons[i].select = True
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.delete(type="FACE")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.delete_loose(use_verts=True, use_edges=True, use_faces=False)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    print("  hidden legs: %d triangles out" % len(gone))
+
+
+def one_sheet(kind, obj, j, H, names, W):
+    """The lining and the outside of a coat move as one: below the hips every point of the cloth takes the
+    mean weights of the cloth within a few centimetres. Shins pull at it less, or a lifted heel folds the hem."""
+    if kind not in COATS:
+        return W
+    me = obj.data
+    co = rig.coords(me)
+    bvh = BVHTree.FromPolygons([Vector(q) for q in co], [tuple(p.vertices) for p in me.polygons])
+    hz = j["hips"][2]
+    low = np.where(co[:, 2] < hz + 0.03 * H)[0]
+    thin = []
+    for i in low:
+        v = me.vertices[int(i)]
+        if v.co.z < 0.06 * H:
+            continue
+        back = bvh.ray_cast(v.co - v.normal * 0.0015, -v.normal, 0.03 * H)
+        if back[0] is not None and back[1].dot(v.normal) < 0.0:
+            thin.append(i)
+    thin = np.array(thin)
+    near = co[thin]
+    mean = np.empty((len(thin), W.shape[1]))
+    for a in range(0, len(thin), 2000):
+        d = ((near[a:a + 2000, None] - near[None]) ** 2).sum(axis=2)
+        g = np.exp(-d / (0.017 * H) ** 2)
+        mean[a:a + 2000] = (g @ W[thin]) / g.sum(axis=1, keepdims=True)
+    k = smoothstep(hz + 0.03 * H, hz - 0.03 * H, near[:, 2])[:, None]
+    W[thin] = W[thin] * (1 - k) + mean * k
+    for side, _sx in rig.SIDES:
+        a, b = names.index("shin." + side), names.index("thigh." + side)
+        moved = W[thin, a] * 0.6
+        W[thin, a] -= moved
+        W[thin, b] += moved
+    print("  coat cloth: %d points" % len(thin))
+    return W
+
+
 def loosen_coat(kind, names, W, co, j, H):
     """Coat and apron cloth that stands off the leg follows the hips partly, so it does not tear."""
-    if kind not in ("boss", "ped3", "ped4"):
+    if kind not in ("boss", "ped3", "ped4", "ped5", "ped6", "ped8", "ped11", "ped12"):
         return W
     z = co[:, 2]
     hz = j["hips"][2]
@@ -858,6 +1018,10 @@ def build(kind, src):
     orm[small.yy[wet], small.xx[wet], 1] = 0.07
     orm[small.yy[wet], small.xx[wet], 2] = 0.0
     normal[small.yy[wet], small.xx[wet], :3] = (0.5, 0.5, 1.0)
+    if kind == "ped10":  # a straw-coloured hat is not a tanned forehead
+        c = tex_small[small.yy, small.xx, :3].astype(float)
+        yellow = (c[:, 0] - c[:, 1]) < 0.55 * (c[:, 0] - c[:, 2])
+        reg["skin"] = reg["skin"] & ~(yellow & (small.p[:, 2] > eye_level(kind, H, neck_z) + 0.012 * H))
     reg["skin"] = reg["skin"] & ~wet
     reg["hair"] = reg["hair"] & ~wet
     emit = None
@@ -906,12 +1070,23 @@ def build(kind, src):
             W[:, k] -= moved
             W[:, names.index("chest")] += moved
     names, W = swing_bones(obj, ao, kind, j, H, names, W)
+    W = one_sheet(kind, obj, j, H, names, W)
     names, W = curl_bones(obj, ao, j, H, names, W)
     top = np.argsort(W, axis=1)[:, :-4]
     np.put_along_axis(W, top, 0.0, axis=1)
     W /= W.sum(axis=1)[:, None]
     save_fit(kind, rig.coords(obj.data), [tuple(int(i) for i in t) for t in verts], j, H, means, names, W)
     rig.bind(obj, ao, names, W)
+    strip_hidden_legs(kind, obj, j, H, names, W)
+    if kind == "boss":
+        if os.environ.get("RIG_KEEP"):  # to work on his jaw and gauntlet without the rest of the build
+            import pickle
+            with open(os.path.join(WORK, "boss_joints.pickle"), "wb") as f:
+                pickle.dump((j, H), f)
+            bpy.ops.wm.save_as_mainfile(filepath=os.path.join(WORK, "boss_bound.blend"))
+        if os.path.exists(os.path.join(os.path.dirname(os.path.abspath(__file__)), "voss.py")):
+            import voss
+            voss.finish(obj, ao, j, H, WORK)
     dst = os.path.join(GAME, "assets", "models", kind + ".glb")
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_yup=True, export_animations=False,
                               export_skins=True, export_image_format="WEBP", export_image_quality=90, export_normals=True)
@@ -960,6 +1135,33 @@ def zones(kind, surf, reg, tex, H, neck_z, neck_y):
     legs = fabric & (z <= waist) & (z > (0.21 if kind == "ped4" else 0.09))
     if kind == "ped":
         legs = reg["leather"] & (z <= 0.55) & (np.abs(p[:, 0]) < 0.17 * H) & (z > 0.09)
+    if kind in STREET:  # what may be dyed is a colour, not a height
+        lum = col.max(axis=1)
+        d = np.maximum(lum - col.min(axis=1), 1e-5)
+        r_, g_, b_ = col[:, 0], col[:, 1], col[:, 2]
+        hue = np.where(lum == r_, (g_ - b_) / d % 6, np.where(lum == g_, (b_ - r_) / d + 2, (r_ - g_) / d + 4)) * 60.0
+        above = p[:, 2] > neck_z
+        free = ~reg["skin"] & ~above
+        none = np.zeros(len(p), bool)
+        plain = (sat < 0.24) & (lum > 0.42)
+        top, legs, hair = {
+            "ped5": (free & (hue > 20) & (hue < 52) & (sat > 0.22) & (z > 0.2), none, none),
+            "ped6": (free & plain & (lum > 0.6) & (z > 0.5) & (z < 0.86), free & ((hue > 318) | (hue < 14)) & (sat > 0.35) & (z > 0.2) & (z < 0.6), none),
+            "ped7": (free & (hue > 8) & (hue < 42) & (sat > 0.5) & (z > 0.5), none, none),
+            "ped8": (free & (hue > 190) & (hue < 235) & (sat > 0.12) & (z > 0.52) & ((np.abs(p[:, 0]) > 0.05 * H) | (z > 0.7)), none, above & ~reg["skin"] & (hue > 4) & (hue < 34) & (sat > 0.45)),
+            "ped9": (free & plain & (z > 0.45), free & plain & (z <= 0.45), above & (hue > 205) & (hue < 265) & (sat > 0.25)),
+            "ped11": (free & ((hue > 335) | (hue < 14)) & (sat > 0.45) & (z > 0.12), none, none),
+            "ped12": (free & plain & (z > 0.2), none, ~reg["skin"] & (z > 0.72) & (hue > 30) & (hue < 54) & (sat > 0.4)),
+            "ped13": (free & (hue > 165) & (hue < 205) & (sat > 0.35) & (z > 0.5), free & (hue > 165) & (hue < 205) & (sat > 0.35) & (z <= 0.5), none),
+            "ped10": (free & plain & (z > 0.47), none, above & ~reg["skin"] & (hue > 27) & (hue < 62) & (sat > 0.3) & (lum > 0.38)),
+        }[kind]
+        around = np.where(top | legs | hair)[0]
+        # speckle where shade or weave leaves the range: decide by neighbourhood
+        every = np.where(~reg["skin"])[0]
+        near = local_mean(p[every], np.stack([top[every], legs[every], hair[every]], axis=1).astype(float), np.ones(len(every)), 0.008)
+        top, legs, hair = (np.zeros(len(p), bool) for _ in range(3))
+        top[every], legs[every], hair[every] = near[:, 0] > 0.5, near[:, 1] > 0.5, near[:, 2] > 0.5
+        print("  dyed: top %d, legs %d, hair %d of %d" % (top.sum(), legs.sum(), hair.sum(), len(around)))
     out = np.zeros((*tex.shape[:2], 3), np.float32)
     soft = hair.astype(float)
     face = np.where((p[:, 2] > neck_z) & (p[:, 1] > neck_y))[0]
@@ -1197,6 +1399,8 @@ def main():
         i = args.index("--src")
         src = args[i + 1]
         del args[i:i + 2]
+    if not os.path.isdir(src):
+        sys.exit("Set RIG_SRC (or --src) to the folder with the sculpts; they are not in this repository.")
     for kind in args or list(CAST):
         build(kind, src)
 

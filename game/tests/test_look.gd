@@ -8,6 +8,9 @@ var _checks := 0
 var _table: PackedStringArray = []
 
 func _init() -> void:
+	if OS.has_environment("CINE"):
+		process_frame.connect(_cine_shot, CONNECT_ONE_SHOT)
+		return
 	var job: Callable = _cost if OS.has_environment("COST") else (_sight_shot if OS.has_environment("SIGHT") else (_breath_shot if OS.has_environment("BREATH") else (_warn_shot if OS.has_environment("WARN") else (_over_shot if OS.has_environment("OVER") else (_tune if OS.has_environment("TUNE") else _run)))))
 	process_frame.connect(job, CONNECT_ONE_SHOT)
 
@@ -268,6 +271,7 @@ func _sight_shot() -> void:
 	for w: WeakRef in look._cutaway:
 		if w.get_ref():
 			(w.get_ref() as ShaderMaterial).set_shader_parameter("sight_a", Vector4.ZERO)
+			(w.get_ref() as ShaderMaterial).set_shader_parameter("sight_people", 0.0)
 	for m: Node in main.get("crowd").find_children("*", "GeometryInstance3D", true, false):
 		(m as GeometryInstance3D).transparency = 0.0
 	for i in 3:
@@ -305,6 +309,9 @@ func _cost() -> void:
 	g.set("missions_done", {"m1": true})
 	main.call("_on_start", false)
 	await create_timer(1.5).timeout
+	if OS.get_environment("COST") == "fast": # frame cost only, with a crowd in view; compare two builds with it
+		await _cost_fast(main)
+		return
 	# hitches: fire every effect and mood for the first time in play and watch the frame time
 	var look: Node3D = main.get("look")
 	var vfx: GDScript = load("res://look/vfx.gd")
@@ -388,6 +395,24 @@ func _cost() -> void:
 	print("\n".join(_table))
 	quit()
 
+func _cost_fast(main: Node) -> void:
+	var look: Node3D = main.get("look")
+	var marks: Dictionary = root.get_node("G").get("city").get("marks")
+	var settings: Dictionary = root.get_node("G").get("settings")
+	for id: String in ["spawn", "yard", "neon_row", "boss_arena"]:
+		paused = false
+		seed(7)
+		main.get("skater").call("teleport", marks[id] + Vector3.UP * 0.2, Vector3.FORWARD)
+		main.get("crowd").call("spawn_wave", "thug", 6, main.get("skater").global_position + Vector3(0, 0, -8), 4.0, "cost")
+		await create_timer(1.2).timeout
+		paused = true
+		for q: int in [2, 1, 0, 2]:
+			settings["quality"] = q
+			look.apply_quality()
+			print("COST %-10s %-7s %.2f ms  draws %d" % [id, look.TIERS[q].name, await _ms(40), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+		main.get("crowd").call("clear", "cost")
+	quit()
+
 func _check(ok: bool, what: String) -> void:
 	_checks += 1
 	if not ok:
@@ -407,6 +432,8 @@ func _run() -> void:
 			var s: Shader = load(dir + file)
 			# a shader that fails to compile reports no uniforms (every look shader declares some)
 			_check(not s.get_shader_uniform_list().is_empty(), "shader compiles: " + file)
+			# depth fog on an additive surface is added as light: far away it draws a pale silhouette
+			_check(not s.code.contains("blend_add") or s.code.contains("fog_disabled"), "additive shader takes no fog: " + file)
 			count += 1
 	print("shaders checked: ", count)
 
@@ -424,7 +451,7 @@ func _run() -> void:
 	var look: Node3D = look_script.new()
 	root.add_child(look)
 	# a script that fails to load inside _ready would otherwise only print an error
-	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd", "characters.gd", "line_glow.gd", "street_light.gd", "ghosts.gd"]:
+	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd", "characters.gd", "line_glow.gd", "street_light.gd", "ghosts.gd", "floods.gd"]:
 		_check((load("res://look/" + file) as GDScript).can_instantiate(), "script compiles: " + file)
 	for mood: String in look_script.MOODS:
 		look.set_mood(mood, 0.01)
@@ -516,6 +543,9 @@ func _lamps(look: Node3D) -> void:
 	_check(at[0] == street.lamps[0] and at.count(null) == 1, "spots sit on the lamps in reach, nearest first")
 	street._assign(Vector3(70, 0, 0))
 	_check(not street._at.has(street.lamps[0]) and street._at.has(street.lamps[7]), "and follow the rider")
+	(street.lamps[0] as OmniLight3D).visible = false
+	street._assign(Vector3.ZERO)
+	_check(not street._at.has(street.lamps[0]) and street._at.has(street.lamps[1]), "a lamp that is switched off gets no spot")
 	street.apply_quality(0)
 	street._assign(Vector3.ZERO)
 	_check(street._at.count(null) == 4, "none on Low")
@@ -702,7 +732,293 @@ func _bills(vfx: GDScript, look: Node3D) -> void:
 	cam.queue_free()
 	await process_frame
 
+## The hole in front of the rider: never while he can be seen, only after a moment behind something solid.
+## Also the lamps: they follow the rails, stay apart and leave the monorail alone.
+func _round_two(look: Node3D) -> void:
+	var floods: GDScript = load("res://look/floods.gd")
+	var rails: Array = []
+	for i in 6:
+		rails.append(Rail.new(PackedVector3Array([Vector3(i * 6.0, 0.5, 0), Vector3(i * 6.0, 0.5, 9)])))
+	rails.append(Rail.new(PackedVector3Array([Vector3(200, 7.5, 0), Vector3(300, 7.5, 0), Vector3(300, 7.5, 100), Vector3(200, 7.5, 100)]), "neon", true))
+	var at: Array[Vector3] = floods.plan(rails)
+	var apart := true
+	for i in at.size():
+		for k in i:
+			apart = apart and at[i].distance_to(at[k]) > floods.APART
+	_check(at.size() >= 2 and apart and at.all(func(p: Vector3) -> bool: return p.x < 100.0), "lamps sit over the rails, apart, not on the loop (%d)" % at.size())
+	var wall := StaticBody3D.new()
+	wall.collision_layer = 1
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(6, 6, 0.3)
+	shape.shape = box
+	wall.add_child(shape)
+	root.add_child(wall)
+	wall.global_position = Vector3(500, 1, 2)
+	await physics_frame
+	await physics_frame
+	_check(look.hides(Vector3(500, 2, 4), Vector3(500, 0, 0)), "a wall between lens and rider hides him")
+	_check(not look.hides(Vector3(500, 2, 1.5), Vector3(500, 0, 0)), "a wall behind the lens does not")
+	box.size = Vector3(6, 1.0, 0.3)
+	wall.global_position = Vector3(500, 0.6, 1)
+	await physics_frame
+	await physics_frame
+	_check(not look.hides(Vector3(500, 2, 4), Vector3(500, 0, 0)), "a low ledge does not: his head still shows")
+	wall.queue_free()
+
+class Block extends Node3D:
+	var rails: Array = []
+	var marks := {}
+	func district_at(_at: Vector3) -> String:
+		return "Diamond Plaza"
+
+## Lights that obey the city, bursts that wait out a pause, nobody counted twice, nothing kept for ever.
+func _bookkeeping(vfx: GDScript, look: Node3D) -> void:
+	var block := Block.new()
+	block.rails = [Rail.new(PackedVector3Array([Vector3(700, 0.5, 0), Vector3(700, 0.5, 9)]))]
+	var ground := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = Vector3(20, 0.2, 20)
+	ground.add_child(shape)
+	block.add_child(ground)
+	root.add_child(block)
+	ground.global_position = Vector3(700, 0, 4)
+	await physics_frame
+	await physics_frame
+	var floods: Node3D = (load("res://look/floods.gd") as GDScript).new()
+	root.add_child(floods)
+	floods.adopt(block)
+	_check(floods.spots.size() == 1 and block.find_children("*", "Light3D", true, false).size() == 1, "hover lamps belong to the city, so a blackout puts them out")
+	block.free()
+	block = Block.new()
+	root.add_child(block)
+	floods.adopt(block)
+	_check(floods.spots.is_empty(), "and a new city starts without the old ones")
+	floods.queue_free()
+	block.queue_free()
+
+	vfx.clear()
+	await process_frame
+	vfx.burst(Vector3.ZERO, "hit")
+	paused = true
+	await create_timer(1.4).timeout
+	_check(get_nodes_in_group("look_fx").size() == 1, "a burst stays while the game is paused")
+	paused = false
+	await create_timer(1.4).timeout
+	_check(get_nodes_in_group("look_fx").is_empty(), "and goes once it runs again")
+
+	var people: Node = null
+	for c in look.get_children():
+		if c.get_script() and (c.get_script() as Script).resource_path.ends_with("characters.gd"):
+			people = c
+	var person: Node3D = (load("res://player/humanoid.gd") as GDScript).create("thug")
+	for i in 2: # the warm-up stage, then play
+		root.add_child(person)
+		await process_frame
+		if i == 0:
+			root.remove_child(person)
+	_check(people._people.count(person) == 1, "someone who enters twice is counted once")
+	person.queue_free()
+
+	var wreck := Node3D.new()
+	wreck.set_script(load("res://ai/debris.gd"))
+	wreck.process_mode = Node.PROCESS_MODE_DISABLED
+	var part := MeshInstance3D.new()
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color(4, 2, 1)
+	part.material_override = glow
+	wreck.add_child(part)
+	root.add_child(wreck)
+	await process_frame
+	await process_frame
+	_check(glow.albedo_color.r < 4.0, "an enemy's glow is tamed")
+	var held: WeakRef = weakref(glow)
+	glow = null
+	part = null
+	wreck.free()
+	await process_frame
+	_check(held.get_ref() == null, "and its material goes when he does")
+
+	for file in DirAccess.get_files_at("res://look"):
+		if file.get_extension() in ["gd", "py"]:
+			_check(not FileAccess.get_file_as_string("res://look/" + file).contains("/home/"), "%s names no home folder" % file)
+
+class Foe extends Node3D:
+	var kind := "thug"
+	var hp := 60.0
+
+## In a fight: shorter, dimmer trail and at most two slices; alone: full strength.
+func _calm_in_fights(look: Node3D) -> void:
+	var foe := Foe.new()
+	root.add_child(foe)
+	foe.global_position = Vector3(6, 0, 0)
+	_check(look.fighting(Vector3.ZERO, [foe]), "an enemy at 6 m is a fight")
+	_check(not look.fighting(Vector3(30, 0, 0), [foe]), "an enemy at 24 m is not")
+	foe.kind = "ped2"
+	_check(not look.fighting(Vector3.ZERO, [foe]), "a passer-by is not")
+	foe.kind = "thug"
+	foe.hp = 0.0
+	_check(not look.fighting(Vector3.ZERO, [foe]), "a beaten one is not")
+	foe.free()
+	var ghosts: GDScript = load("res://look/ghosts.gd")
+	_check(ghosts.LIFE / (ghosts.LIFE / 2.0 + 0.02) < 2.0, "two slices at most in a fight")
+
+## People get a back light in the colour of their side, one each, that never jumps while it is lit; the
+## hero keeps his own light under every lamp; neon keeps its hue without dyeing the street.
+func _round_three(look: Node3D) -> void:
+	var people: Node = null
+	for c in look.get_children():
+		if c.has_method("role"):
+			people = c
+	_check(people.role("ped3") == "civil" and people.role("enforcer") == "nova" and people.role("brute") == "razorback" and people.role("boss") == "boss", "everybody has a side")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.position = Vector3(0, 1.6, 6)
+	var crowd: Array[Node3D] = []
+	for i in 12:
+		var n := Node3D.new()
+		n.set_script(load("res://tests/test_look.gd").Dummy)
+		n.set("kind", "thug" if i % 2 == 0 else "ped")
+		root.add_child(n)
+		n.position = Vector3(i * 0.6, 0, -i * 0.5)
+		crowd.append(n)
+	people.apply_quality(2)
+	people._back_light(crowd.duplicate(), cam, true, 1.0)
+	var on: Array = people._rim_on.duplicate()
+	_check(on.count(null) == 0 and on.has(crowd[0]) and not on.has(crowd[11]), "the nearest eight are lit from behind")
+	_check((people._rims[on.find(crowd[0])] as OmniLight3D).light_color.g < 0.5 and (people._rims[on.find(crowd[1])] as OmniLight3D).light_color.b > 0.9, "in the colour of their side")
+	cam.position = Vector3(6, 1.6, 0)
+	people._back_light(crowd.duplicate(), cam, true, 0.05)
+	var jumped := false
+	for i in on.size():
+		jumped = jumped or (people._rim_on[i] != on[i])
+	_check(not jumped, "a light that is on does not change hands")
+	crowd[0].free()
+	for i in 12:
+		people._back_light([] as Array[Node3D], cam, i % 3 == 0, 0.2)
+	_check(people._rims.all(func(l: OmniLight3D) -> bool: return not l.visible), "and all go out with nobody near")
+	for n: Variant in crowd:
+		if is_instance_valid(n):
+			n.free()
+	cam.free()
+	look.apply_quality()
+	var city := Node3D.new()
+	root.add_child(city)
+	var pink := OmniLight3D.new()
+	pink.light_color = Color("ff2e88")
+	pink.light_energy = 9.0
+	city.add_child(pink)
+	var pass_script: GDScript = load("res://look/city_pass.gd")
+	pass_script._temper(city)
+	pass_script._temper(city)
+	_check(absf(pink.light_color.s - Color("ff2e88").s * pass_script.HUE) < 0.01 and pink.light_energy < 5.0, "neon lamps are tempered once (%.2f)" % pink.light_color.s)
+	city.free()
+	var floods: Node3D = (load("res://look/floods.gd") as GDScript).new()
+	root.add_child(floods)
+	floods._rig = Node3D.new()
+	floods.add_child(floods._rig)
+	floods._hang(Vector3.ZERO, Color.WHITE, 5.0)
+	_check((floods.spots[0] as SpotLight3D).light_cull_mask & (1 << 10) == 0, "hover lamps light the ground, not the rider")
+	floods.free()
+	await process_frame
+
+class Dummy extends Node3D:
+	var kind := "ped"
+
+## Film light: holds against the game's own mood calls, follows its subject, and leaves nothing behind.
+func _film_light(look: Node3D) -> void:
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	var had := root.get_viewport().get_camera_3d()
+	cam.position = Vector3(0, 1.5, 4)
+	cam.current = true
+	look.set_mood("play", 0.001)
+	for i in 4:
+		await process_frame
+	var g := root.get_node_or_null("G")
+	var state: Variant = g.get("state") if g else null
+	if g:
+		g.set("state", "play") # the title has a lens of its own
+	var body := MeshInstance3D.new()
+	body.mesh = BoxMesh.new()
+	root.add_child(body)
+	var before: Dictionary = look._values.duplicate()
+	var layers := body.layers
+	var film: Dictionary = (load("res://look/cinema.gd") as GDScript).MOODS
+	for name: String in film:
+		look.cine(name, 0.0, {"subject": body, "blur": 0.05})
+		_check(look.in_cine() and is_equal_approx(look.environment.tonemap_exposure, film[name]["air"]["exposure"]), "film light %s is there in the frame of the cut" % name)
+	_check(look._cinema._rim.light_energy > 1.0 and look._cinema._key.global_position.distance_to(body.position) < 6.0 and body.layers != layers, "its lamps stand around the subject")
+	_check(cam.attributes != null, "with a lens on it")
+	look.set_mood("chase", 0.001)
+	for i in 3:
+		await process_frame
+	_check(look.mood == "hero" and look._values.chase == 0.0, "the game cannot change a film scene")
+	look.cine("street", 0.0, {"exposure": 0.7, "subject": Vector3(0, 1, 0)})
+	_check(is_equal_approx(look.environment.tonemap_exposure, 0.7) and body.layers == layers, "a value can be overridden, and a new subject frees the old one")
+	look.cine("villain", 0.0, {"subject": body})
+	body.free()
+	for i in 3:
+		await process_frame
+	_check(look._cinema._key.light_energy == 0.0, "a subject that is gone leaves no lamp behind")
+	look.cine_end()
+	_check(look.mood == "chase" and look._values.chase == 1.0 and cam.attributes == null, "the end shows what the game asked for meanwhile")
+	look.cine_end()
+	look.set_mood("play", 0.001)
+	for i in 4:
+		await process_frame
+	var off: PackedStringArray = []
+	for k: String in before:
+		if look._values[k] != before[k]:
+			off.append(k)
+	_check(off.is_empty() and not look._cinema._key.visible, "and the game's own light is back exactly %s" % ", ".join(off))
+	if g:
+		g.set("state", state)
+	if had and is_instance_valid(had):
+		had.current = true
+	cam.queue_free()
+
+## CINE=<folder> in a window: every film mood on two subjects in the real game.
+func _cine_shot() -> void:
+	change_scene_to_file("res://main.tscn")
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	var main := current_scene
+	main.call("_on_start", false)
+	main.get("hud").visible = false
+	var look: Node3D = main.get("look")
+	var crowd: Node = main.get("crowd")
+	var skater: Node3D = main.get("skater")
+	skater.call("set_input_enabled", false)
+	var boss: Node3D = (load("res://player/humanoid.gd") as GDScript).create("boss")
+	main.add_child(boss)
+	boss.global_position = Vector3(3.5, 0.15, 30)
+	for i in 30:
+		await process_frame
+	var cam := Camera3D.new()
+	cam.fov = 40.0
+	main.add_child(cam)
+	cam.current = true
+	var film: Dictionary = (load("res://look/cinema.gd") as GDScript).MOODS
+	for name: String in film:
+		for who: Node3D in [boss, skater]:
+			cam.look_at_from_position(who.global_position + (-who.global_basis.z).rotated(Vector3.UP, 0.4) * 2.6 + Vector3.UP * 1.5, who.global_position + Vector3.UP * 1.25)
+			look.cine(name, 0.0, {"subject": main.get("visual") if who == skater else who, "blur": 0.06})
+			for i in 24:
+				await process_frame
+			root.get_texture().get_image().save_jpg("%s/%s_%s.jpg" % [OS.get_environment("CINE"), name, "hero" if who == skater else "boss"], 0.9)
+	look.cine_end()
+	print("CINE done")
+	quit()
+
 func _behaviours_live(vfx: GDScript, look: Node3D) -> void:
+	await _round_two(look)
+	_calm_in_fights(look)
+	await _film_light(look)
+	await _round_three(look)
+	await _bookkeeping(vfx, look)
 	await _bills(vfx, look)
 	await _overclocked(look)
 	await _flashes(vfx, look)
@@ -715,8 +1031,8 @@ func _behaviours_live(vfx: GDScript, look: Node3D) -> void:
 	_check(get_nodes_in_group("look_fx").is_empty(), "clear() leaves no smoke behind")
 	var sfx := root.get_node_or_null("Sfx")
 	if sfx:
-		(sfx.get("_thunder_in") as Array).clear()
+		var waiting := len(sfx.get("_thunder_in"))
 		look._bolt_wait = 0.0
 		for i in 3:
 			await process_frame
-		_check((sfx.get("_thunder_in") as Array).size() == 1, "lightning calls for thunder")
+		_check(len(sfx.get("_thunder_in")) == waiting + 1, "lightning calls for thunder")

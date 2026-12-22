@@ -17,7 +17,7 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.environ.get("RIG_SRC", "/data/Projects/GameAssets/source/originals/neon-grind")
+SRC = os.environ.get("RIG_SRC", "")  # the folder with the sculpts and their front pictures
 
 # kind: source file, height (m), triangle budget, texture size, emissive hue range (deg) or None
 # (the crowd, the gang and the boss are built by rig_cast.py from the same sculpts at higher quality)

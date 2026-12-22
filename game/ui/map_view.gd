@@ -87,10 +87,10 @@ func capture() -> void:
 		return
 	_capturing = true
 	var vp := SubViewport.new()
-	vp.size = Vector2i(ART_SIZE, ART_SIZE)
+	# Twice the size and halved again: smooth edges without a set of MSAA shaders used nowhere else.
+	vp.size = Vector2i(ART_SIZE, ART_SIZE) * 2
 	vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
 	vp.world_3d = get_viewport().find_world_3d()
-	vp.msaa_3d = Viewport.MSAA_4X
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
 	cam.size = HALF * 2.0
@@ -116,6 +116,7 @@ func capture() -> void:
 	if img == null or img.is_empty():
 		return
 	img.convert(Image.FORMAT_RGB8)
+	img.shrink_x2()
 	img.generate_mipmaps()
 	art = ImageTexture.create_from_image(img)
 	_art_city = G.city.get_instance_id()
@@ -232,7 +233,7 @@ func _draw_over() -> void:
 		var share := "%d%% YOURS" % roundi(float(G.turf.get(d, 0.0)) * 100.0)
 		var tw := maxf(Kit.text_size(d.to_upper(), fs, Kit.NUM).x, Kit.text_size(share, 20, Kit.NUM).x) + 20.0
 		var h := Kit.fs(fs) + Kit.fs(20) + 16.0
-		var box := _room(Rect2(to_map(LABELS[d]) - Vector2(tw, h) * 0.5, Vector2(tw, h)), [Vector2(0, 50), Vector2(0, -50), Vector2(0, 90), Vector2(0, -90), Vector2(0, 140)])
+		var box := _room(Rect2(to_map(LABELS[d]) - Vector2(tw, h) * 0.5, Vector2(tw, h)), [Vector2(0, 50), Vector2(0, -50), Vector2(0, 90), Vector2(0, -90), Vector2(0, 140), Vector2(-70, 0), Vector2(70, 0), Vector2(-70, 60), Vector2(70, 60), Vector2(-70, -60), Vector2(70, -60), Vector2(-120, 30), Vector2(120, 30)])
 		ci.draw_colored_polygon(Kit.panel_points(box, 8), Color(0.006, 0.012, 0.03, 0.78))
 		var cx := box.get_center().x
 		Kit.text(ci, Vector2(cx, box.position.y + Kit.fs(fs) + 1.0), d.to_upper(), fs, Kit.WHITE, Kit.NUM, 1, 0.0)

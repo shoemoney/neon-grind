@@ -1,3 +1,8 @@
-Motion capture data: CMU Graphics Lab Motion Capture Database, mocap.cs.cmu.edu.
+The data used in this project was obtained from mocap.cs.cmu.edu.
 The database was created with funding from NSF EIA-0196217.
-BVH conversion by Bruce Hahne (cgspeed.com); retargeted to this game by tools/mocap.py.
+
+Terms, as quoted from mocap.cs.cmu.edu in the READMEFIRST.txt of the BVH release (read 2026-12-22):
+"This data is free for use in research and commercial projects worldwide."
+
+BVH conversion by Bruce Hahne (cgspeed.com), who adds no restrictions of his own.
+Downloaded by tools/mocap.py from github.com/una-dinosauria/cmu-mocap and retargeted to this game.

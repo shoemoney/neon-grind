@@ -83,6 +83,7 @@ static var _star_i := 0
 static var _nums: Array = []
 static var _num_i := 0
 static var _impact_mats: Dictionary = {}
+static var _ring_ms := -1000
 
 
 static func _impact_mat(color: Color, mode: int) -> ShaderMaterial:
@@ -137,9 +138,12 @@ static func impact(pos: Vector3, dir: Vector3, color: Color, size: float = 1.0) 
 		size *= clampf(cam.global_position.distance_to(pos) / 6.0, 0.35, 1.0)
 		var local := cam.global_basis.inverse() * dir
 		angle = atan2(-local.y, local.x) if Vector2(local.x, local.y).length() > 0.1 else -0.4
-	_quad(color, 0, Vector2(1.9, 1.9) * size, pos, angle, 0.17)
-	if heavy:
-		_quad(color, 1, Vector2(2.3, 2.3) * size, pos, angle, 0.24)
+	_quad(color, 0, Vector2(1.35, 1.35) * size, pos, angle, 0.15)
+	# one shock ring at a time: three men bowled over in a frame are one blow, not three targets
+	var now: int = load("res://ai/ai_util.gd").now_ms()
+	if heavy and now - _ring_ms > 500:
+		_ring_ms = now
+		_quad(color, 1, Vector2(1.5, 1.5) * size, pos, angle, 0.2)
 	debris(pos, dir, color)
 
 
@@ -204,7 +208,7 @@ static func swing(owner: Node3D, facing: Vector3, kind: String, flip: bool) -> v
 		_swings.append(mi)
 	_swing_i = (_swing_i + 1) % _swings.size()
 	var n: MeshInstance3D = _swings[_swing_i]
-	var reach := 2.7 if kind == "heavy" else (2.4 if kind == "air" else 1.9)
+	var reach := 2.1 if kind == "heavy" else (1.9 if kind == "air" else 1.6)
 	var basis := Basis.looking_at(facing, Vector3.UP)
 	if kind == "air":
 		basis = basis * Basis(Vector3.BACK, PI * 0.5)
@@ -212,7 +216,7 @@ static func swing(owner: Node3D, facing: Vector3, kind: String, flip: bool) -> v
 		basis = basis * Basis(Vector3.BACK, 0.22 if flip else -0.22)
 	basis = basis.scaled_local(Vector3((-reach if flip else reach), 1.0, reach))
 	n.set_instance_shader_parameter("tint", Color(0.1, 0.71, 1.0) if kind != "heavy" else Color(0.75, 0.93, 1.0))
-	n.set_instance_shader_parameter("thick", 0.34 if kind == "heavy" else (0.26 if kind == "air" else 0.17))
+	n.set_instance_shader_parameter("thick", 0.11 if kind == "heavy" else (0.13 if kind == "air" else 0.09))
 	n.visible = true
 	var old: Variant = n.get_meta("tween") if n.has_meta("tween") else null
 	if old is Tween:
@@ -224,34 +228,105 @@ static func swing(owner: Node3D, facing: Vector3, kind: String, flip: bool) -> v
 		n.set_instance_shader_parameter("age", v)
 		var by := instance_from_id(who) as Node3D
 		if by and by.is_inside_tree():
-			n.global_transform = Transform3D(basis, by.get_global_transform_interpolated().origin + Vector3.UP * 1.05), 0.0, 1.0, 0.34 if kind == "heavy" else 0.24)
+			n.global_transform = Transform3D(basis, by.get_global_transform_interpolated().origin + Vector3.UP * 1.05), 0.0, 1.0, 0.28 if kind == "heavy" else 0.2)
 	t.tween_callback(n.hide)
 	n.set_meta("tween", t)
 
 
-## Floating damage / score numerals.
-static func number(pos: Vector3, text: String, color: Color, size: float = 1.0) -> void:
-	var host := (Engine.get_main_loop() as SceneTree).root
-	if _nums.size() > 0 and not is_instance_valid(_nums[0]):
-		_nums.clear()
-	if _nums.size() < 12:
-		var l := glyph(host, "", color, 0.0)
-		l.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		l.no_depth_test = true
-		l.pixel_size = 0.0022
-		l.outline_size = 14
-		_nums.append(l)
-	_num_i = (_num_i + 1) % _nums.size()
-	var n: Label3D = _nums[_num_i]
-	n.text = text
-	n.modulate = color
-	n.scale = Vector3.ONE * size
+const NUMS := 4 ## most damage figures up at once
+const APART := 0.75 ## metres between two figures, seen from the lens
+static var _ko: Label3D
+static var _ko_n := 0
+static var _ko_ms := -10000
+
+
+static func _figure() -> Label3D:
+	var l := glyph((Engine.get_main_loop() as SceneTree).root, "", Color.WHITE, 0.0)
+	l.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	l.no_depth_test = true
+	l.pixel_size = 0.0019
+	l.outline_size = 14
+	return l
+
+
+## Rise a little, hold, fade: a figure is read in the first quarter second or not at all.
+static func _float(n: Label3D, pos: Vector3, rise: float, life: float) -> void:
 	n.global_position = pos
 	n.visible = true
+	n.modulate.a = 1.0
+	n.outline_modulate.a = 1.0
 	var old: Variant = n.get_meta("tween") if n.has_meta("tween") else null
 	if old is Tween:
 		(old as Tween).kill()
 	var t := n.create_tween().set_ignore_time_scale(true)
-	t.tween_property(n, "global_position", pos + Vector3(randf_range(-0.3, 0.3), 1.1, 0), 0.6).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+	t.tween_property(n, "global_position", pos + Vector3.UP * rise, life).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUART)
+	t.parallel().tween_property(n, "modulate:a", 0.0, life * 0.35).set_delay(life * 0.65)
+	t.parallel().tween_property(n, "outline_modulate:a", 0.0, life * 0.35).set_delay(life * 0.65)
 	t.tween_callback(n.hide)
 	n.set_meta("tween", t)
+
+
+## Damage figures. One per victim: a second blow adds to the figure already up. Two victims side by side
+## never print on one spot: the newer figure goes above the older.
+static func number(pos: Vector3, amount: float, color: Color, size: float = 1.0, victim: int = 0) -> void:
+	if amount < 5.0:
+		return # a scratch: the spark says it
+	if _nums.size() > 0 and not is_instance_valid(_nums[0]):
+		_nums.clear()
+	var n: Label3D = null
+	for l: Label3D in _nums:
+		if victim != 0 and l.visible and int(l.get_meta("victim", 0)) == victim:
+			n = l
+			amount += float(l.get_meta("sum", 0.0))
+	if n == null:
+		if _nums.size() < NUMS:
+			_nums.append(_figure())
+		_num_i = (_num_i + 1) % _nums.size()
+		n = _nums[_num_i]
+	n.set_meta("victim", victim)
+	n.set_meta("sum", amount)
+	n.text = str(roundi(amount))
+	n.modulate = color
+	var lens := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
+	n.scale = Vector3.ONE * size * (clampf(lens.global_position.distance_to(pos) / 5.0, 0.25, 1.0) if lens else 1.0)
+	for tries in 3:
+		for l: Label3D in _nums + ([_ko] if is_instance_valid(_ko) else []):
+			if l != n and l.visible and _seen_gap(l.global_position, pos) < APART:
+				pos.y = maxf(pos.y, l.global_position.y) + APART
+	_float(n, pos, 0.35, 0.55)
+
+
+## A takedown. There is one label for all of them: men who go down together share the first one's.
+static func ko(victim: Node3D, height: float) -> void:
+	for l: Variant in _nums:
+		if is_instance_valid(l) and int((l as Label3D).get_meta("victim", 0)) == victim.get_instance_id():
+			(l as Label3D).visible = false
+	if not is_instance_valid(_ko):
+		_ko = _figure()
+	var now: int = load("res://ai/ai_util.gd").now_ms() # play time
+	_ko_n = _ko_n + 1 if now - _ko_ms < 450 else 1
+	_ko_ms = now
+	# never a count: the combo line at the bottom keeps the score
+	_ko.text = "KO"
+	if _ko_n > 1:
+		return # the label already up says it for all of them
+	_ko.modulate = Color.WHITE
+	_ko.scale = Vector3.ONE * 0.7
+	var cam := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
+	# off his shoulder, on the side away from the middle of the frame, where the skater is not
+	var side := Vector3.ZERO
+	if cam:
+		var right := cam.global_basis.x
+		# right at the lens it would fill the picture
+		_ko.scale *= clampf(cam.global_position.distance_to(victim.global_position) / 5.0, 0.25, 1.0)
+		side = right * (0.75 if (victim.global_position - cam.global_position).dot(right) >= 0.0 else -0.75)
+	_float(_ko, victim.global_position + Vector3.UP * (height + 0.5) + side, 0.25, 0.7)
+
+
+## How far apart two points look, in metres at their own distance.
+static func _seen_gap(a: Vector3, b: Vector3) -> float:
+	var cam := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
+	if cam == null:
+		return a.distance_to(b)
+	var d := a - b
+	return Vector2(d.dot(cam.global_basis.x), d.dot(cam.global_basis.y)).length()

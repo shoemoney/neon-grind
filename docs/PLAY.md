@@ -126,10 +126,10 @@ Start missions from the map or from their markers in the street.
 | 4 | Sky Tax | Five money bags and 150 m of grinding | $1,500 | Do both on The Loop |
 | 5 | Rush Hour | Hop three convoy cars, chase the courier | $1,800 | Landing on the roof counts |
 | 6 | Repo Men | Smash six crates, drop eight Razorbacks | $2,000 | Keep moving and hit from the air |
-| 7 | Hot Wheels | Skitch a limo, then lose Nova | $2,500 | Break line of sight, then wait |
+| 7 | Tailgating | Skitch a limo, then lose Nova | $2,500 | Break line of sight, then wait |
 | 8 | Blackout | Cut three power rails, sneak to HQ | $2,800 | Stay out of the drone lights |
 | 9 | Special Delivery | Yard to Heights in 90 seconds | $3,000 | Each bail costs eight seconds |
-| 10 | Bad Company | Beat Lieutenant Gristle, defend HQ | $3,500 | Buy Ballistic Techwear first |
+| 10 | Bad Business | Beat Lieutenant Gristle, defend HQ | $3,500 | Buy Ballistic Techwear first |
 | 11 | The Long Way Down | Top of the Mega Ramp to The Cut in one combo | $4,500 | Manual across town. Breathe |
 | 12 | Hostile Takeover | Survive the bodyguards, beat Baron Voss | $8,000 | Bring everything |
 

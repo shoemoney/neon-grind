@@ -1,4 +1,4 @@
-// Contact flash on a camera-facing quad. Mode 0: a chunky burst thrown along the blow, white core,
+// Contact flash on a camera-facing quad. Mode 0: a burst thrown along the blow like a comb, white core,
 // coloured body, dark rim. Mode 1: a broken shock ring. Both are over in a few frames.
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, depth_test_disabled, cull_disabled, shadows_disabled;
@@ -24,8 +24,8 @@ void fragment() {
 		// eleven uneven teeth, long on the side the blow travels to
 		float k = (a / TAU + 0.5) * 11.0;
 		float tooth = pow(1.0 - abs(fract(k) - 0.5) * 2.0, 2.4);
-		float bias = 0.55 + 0.45 * cos(a);
-		float len = mix(0.3, 0.95, bias) * mix(0.6, 1.0, hash(floor(k) + 3.0));
+		float bias = pow(0.5 + 0.5 * cos(a), 1.7);
+		float len = mix(0.26, 1.0, bias) * mix(0.6, 1.0, hash(floor(k) + 3.0));
 		float reach = mix(0.24, len, tooth) * mix(0.7, 1.0, min(1.0, age * 5.0));
 		// eaten away from the middle as it dies
 		float hole = max(0.0, age - 0.35) * 1.5;
@@ -36,7 +36,7 @@ void fragment() {
 		ALPHA = max(body, rim * 0.75) * (1.0 - smoothstep(0.75, 1.0, age));
 	} else {
 		float at = mix(0.25, 0.92, 1.0 - pow(1.0 - age, 3.0));
-		float w = 0.07 * (1.0 - age);
+		float w = 0.045 * (1.0 - age);
 		float gap = step(0.28, hash(floor((a / TAU + 0.5) * 14.0)));
 		float ring = step(abs(r - at), w) * gap;
 		ALBEDO = mix(tint.rgb, vec3(1.3), 0.45);

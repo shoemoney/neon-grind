@@ -3,6 +3,17 @@ extends SceneTree
 ##   tools/shot.sh res://tests/shot_npc.gd /abs/out/npc.png [ONLY=walk,run]
 ## writes <out>_<strip>.png per strip.
 
+## A clip library with nothing in it: everything plays from the keys in poses.gd.
+class NoClips:
+	extends RefCounted
+
+	func has(_id: String) -> bool:
+		return false
+
+	func clip(_id: String) -> Object:
+		return null
+
+
 const STEP := 1.0 / 60.0
 const CELL := Vector2i(400, 450)
 
@@ -216,6 +227,47 @@ func _run() -> void:
 					images.append(await _capture(240, 300))
 					h.free()
 			_sheet(images, 8, out + "_heads_%s.png" % kind)
+	# phones: filming and reading, from in front and from the side
+	if want.call("phones"):
+		var images: Array[Image] = []
+		for act: String in ["film", "idle_phone"]:
+			for yaw: float in [180.0, 235.0]:
+				for kind: String in ["ped", "ped2", "ped3", "ped4"]:
+					var h := _person(kind, 6, Vector3.ZERO)
+					for n in 30:
+						_tick(h, 0.0)
+					Phone.give(h)
+					h.play_action(act)
+					for n in 70:
+						_tick(h, 0.0)
+					_label.text = act
+					_look(Vector3(0, h.height * 0.72, 0), yaw, 6.0, 3.2, 28.0)
+					images.append(await _capture(400, 450))
+					h.free()
+		_sheet(images, 8, out + "_phones.png")
+	# role outlines 10 m and 70 m away in thick fog; the left half of each pair has the fog-taking shader
+	if want.call("fog"):
+		var air := (root.find_children("*", "WorldEnvironment", true, false)[0] as WorldEnvironment).environment
+		air.fog_enabled = true
+		air.fog_light_color = Color(0.45, 0.5, 0.75)
+		air.fog_density = 0.02
+		var images: Array[Image] = []
+		for far: float in [10.0, 70.0]:
+			for clean: bool in [false, true]:
+				var h := _person("thug", 3, Vector3.ZERO)
+				h.set_archetype("brawler")
+				if not clean:
+					var old := Shader.new()
+					old.code = Humanoid._outline_shader().code.replace(", fog_disabled", "")
+					(h._mesh.material_overlay as ShaderMaterial).shader = old
+				for n in 40:
+					_tick(h, 0.0)
+				_label.text = "%d m %s" % [far, "now" if clean else "before"]
+				_look(Vector3(0, 0.95, 0), 200.0, 3.0, far, rad_to_deg(2.0 * atan(1.3 / far)))
+				images.append(await _capture(500, 560))
+				h.free()
+		_sheet(images, 4, out + "_fog.png")
+		air.fog_enabled = false
 	if want.call("classes"):
 		await _line_up(out + "_classes.png", ["brawler", "gunner", "rider", "brute", "thug", "enforcer", "boss"])
 	if want.call("baron"):
@@ -275,6 +327,13 @@ func _run() -> void:
 				images.append(await _capture(CELL.x))
 			_sheet(images, 8, out + "_act_%s.png" % action)
 			h.free()
+	if want.call("gestures"): # with the clips, then on the written keys alone
+		for source: Object in [Humanoid.mocap_source, NoClips.new()]:
+			Humanoid.mocap_source = source
+			Humanoid._bank.clear()
+			for action: String in ["point", "laugh"]:
+				await _strip(out + "_%s_%s.png" % [action, "keys" if source is NoClips else "clip"], action, "thug" if action == "point" else "ped7", 1, still,
+					{1: func(h: Humanoid) -> void: h.play_action(action)}, 32, 40.0)
 	# the capture tool checks for this file
 	Image.create_empty(8, 8, false, Image.FORMAT_RGB8).save_png(OS.get_environment("SHOT"))
 	quit()

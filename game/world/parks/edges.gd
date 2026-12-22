@@ -1,5 +1,5 @@
 ## Under and around the Loop: rails, ledges, kickers and landing banks along the block edges that face
-## it, and pylons with lit collars, the logo and hanging signs.
+## it, and pylons with lit collars, a name plate and hanging signs.
 const Kit := preload("res://world/skate_kit.gd")
 const Loop := preload("res://world/parks/loop.gd")
 const Y := 0.15
@@ -53,7 +53,7 @@ static func _pylons(k: Kit) -> void:
 	var pts := Loop.points()
 	var i := 0
 	for side: Vector2 in [Vector2(1, 0), Vector2(-1, 0), Vector2(0, 1), Vector2(0, -1)]:
-		for along: float in [-44.0, -20.0, 4.0, 28.0]:
+		for along: float in Loop.pylons_along(side):
 			var on := side * 60.0 + Vector2(side.y, side.x) * along
 			var r: Vector3 = Loop._near(pts, on)
 			var at := Vector3(r.x, Y, side.y * 70.4) if side.x == 0.0 else Vector3(side.x * 70.4, Y, r.z)
@@ -65,7 +65,7 @@ static func _pylons(k: Kit) -> void:
 			var inward := Vector3(-side.x, 0, -side.y)
 			var face := at + inward * 0.24 + Vector3(0, 3.6, 0)
 			k.box(face, Vector3(0.05 if side.x != 0.0 else 0.95, 0.95, 0.95 if side.x != 0.0 else 0.05), 0.0, "metal_dark", false)
-			k.logo(face + inward * 0.04, inward, Vector3.UP, 0.85)
+			k.label("LOOP", face + inward * 0.04, Vector3(0, atan2(inward.x, inward.z), 0), 0.0019, Color(0.7, 1.25, 1.5))
 			# a blade sign hanging under the arm, facing along the road
 			var hang := at.lerp(Vector3(r.x, Y, r.z), 0.3)
 			hang.y = h - 1.25

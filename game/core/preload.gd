@@ -1,0 +1,51 @@
+extends RefCounted
+## Files the last part of loading needs, asked for at the very start: the engine reads them on its own threads while
+## the city is being built. Whoever load()s one later gets it at once.
+
+const MODELS: PackedStringArray = ["hero", "boss", "drone", "enforcer", "thug", "brawler", "gunner", "brute", "rider", "ped", "ped2", "ped3", "ped4", "throne", "arena_props", "cars/car_cop", "cars/car_lux", "cars/drone"]
+const SONGS: PackedStringArray = ["boss_bed", "boss_bass", "boss_drums", "chase_bed", "chase_bass", "chase_drums"]
+
+static var _work: Thread
+
+
+## Clips and outfits are arithmetic: done on a thread while the main one builds the city, where nobody asks for
+## them. Call settle() before the first body is made.
+static func start_work() -> void:
+	if _work != null or OS.get_environment("NG_THREADS") == "0" or DisplayServer.get_name() == "headless":
+		return
+	_work = Thread.new()
+	if _work.start(_do_work) != OK:
+		_work = null
+
+
+static func settle() -> void:
+	if _work != null:
+		_work.wait_to_finish()
+		_work = null
+
+
+static func _do_work() -> void:
+	var body := load("res://player/humanoid.gd") as GDScript
+	var clips := load("res://player/mocap.gd") as GDScript if ResourceLoader.exists("res://player/mocap.gd") else null
+	if body and clips and body.can_instantiate():
+		for id: String in clips.call("ids"):
+			if not id.begins_with("skate"): # as Crowd.warm_up() has it, which then finds them all done
+				for name_: String in ([id] if id.ends_with("_m") else [id, id + "_m"]):
+					body.call("_baked", name_)
+	Outfit.warm()
+
+
+## Tried and dropped: asking for the city's pictures and shaders as well. They are read sooner, but the driver takes them
+## in on the main thread either way, and that is the time.
+static func request() -> void:
+	if DisplayServer.get_name() == "headless": # its stand-in renderer is not safe to call from a thread
+		return
+	for name_ in MODELS:
+		_ask("res://assets/models/%s.glb" % name_)
+	for name_ in SONGS:
+		_ask("res://assets/music/%s.ogg" % name_)
+
+
+static func _ask(path: String) -> void:
+	if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path):
+		ResourceLoader.load_threaded_request(path)

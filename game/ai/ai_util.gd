@@ -60,6 +60,33 @@ static func track() -> String:
 	return t if t is String else ""
 
 
+## May somebody talk now? 0 a gang bark, 1 banter, 2 advice the player needs. Asks the mixer; while it has no
+## opinion of its own, anything already being said comes first.
+static func voice_free(priority: int = 0) -> bool:
+	var s := _sfx_node()
+	if s == null:
+		return true
+	if s.has_method("voice_free"):
+		return s.call("voice_free", priority)
+	for left: String in ["_voice_left", "_shout_left"]:
+		var v: Variant = s.get(left)
+		if v is float and (v as float) > 0.05:
+			return false
+	return true
+
+
+## A recorded line with its subtitle; the mixer decides whether it is heard. Returns seconds until it is
+## over, 0 when somebody more important was talking (then there is no subtitle either).
+static func voice(id: String, text: String, at: Vector3, priority: int) -> float:
+	var s := _sfx_node()
+	var left := 0.0
+	if s and s.has_method("say"):
+		left = s.call("say", id, at, priority)
+	if left > 0.0 or priority >= 3:
+		G.subtitle.emit("VOSS", text, maxf(left, 2.0))
+	return left
+
+
 static func music(track: String) -> void:
 	var s := _sfx_node()
 	if s and s.has_method("music"):
@@ -80,6 +107,7 @@ static func glow(color: Color, energy: float = 2.0, add: bool = false) -> Standa
 		m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	if add:
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+		m.disable_fog = true # fog is added as light: far away it would show as a pale shape
 	_mats[key] = m
 	return m
 
@@ -142,11 +170,11 @@ static func aim_beam(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 
 ## A shot being lined up: the beam thickens and pulses faster as the charge k goes 0 to 1, then holds
 ## solid for the last moment. Nothing in the scenery behaves like that.
-static func charge_beam(mi: MeshInstance3D, a: Vector3, b: Vector3, k: float) -> void:
+static func charge_beam(mi: MeshInstance3D, a: Vector3, b: Vector3, k: float, grown: float = 2.4) -> void:
 	aim_beam(mi, a, b)
 	if not mi.visible:
 		return
-	var wide := lerpf(0.5, 2.4, k * k)
+	var wide := lerpf(minf(0.5, grown * 0.4), grown, k * k)
 	mi.global_basis = mi.global_basis.scaled_local(Vector3(wide, wide, 1.0))
 	var beat := 0.5 + 0.5 * cos(k * k * 34.0)
 	mi.transparency = 0.0 if k > 0.86 else lerpf(0.72, 0.1, beat)
@@ -197,17 +225,17 @@ static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: floa
 	var d := b - a
 	d.y = 0.0
 	var l := maxf(0.5, d.length())
-	root.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP), a + Vector3.UP * 0.07)
+	root.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP), a + Vector3.UP * 0.045)
 	root.reset_physics_interpolation()
 	# hard edges over a darkened floor: nothing here is added light, so it survives the fight's glow
 	var mat := glow(Color(color, 0.98), 1.05)
-	mesh_node(box(Vector3(width, 0.01, l)), glow(Color(0.02, 0.0, 0.0, 0.62), 1.0), root, Vector3(0, -0.02, -l * 0.5))
+	mesh_node(box(Vector3(width, 0.01, l)), glow(Color(0.02, 0.0, 0.0, 0.3), 1.0), root, Vector3(0, -0.02, -l * 0.5))
 	for x: float in [-0.5, 0.5]:
-		mesh_node(box(Vector3(0.12, 0.02, l)), mat, root, Vector3(x * width, 0, -l * 0.5))
+		mesh_node(box(Vector3(0.08, 0.02, l)), mat, root, Vector3(x * width, 0, -l * 0.5))
 	var z := 1.2
 	while z < l:
 		for x: float in [-1.0, 1.0]:
-			var arm := mesh_node(box(Vector3(width * 0.45, 0.02, 0.14)), mat, root, Vector3(x * width * 0.17, 0, -z + 0.2))
+			var arm := mesh_node(box(Vector3(width * 0.45, 0.02, 0.09)), mat, root, Vector3(x * width * 0.17, 0, -z + 0.2))
 			arm.rotation.y = -x * 0.65
 		z += 1.8
 	return root
@@ -286,6 +314,17 @@ static func ground_y(world: Node3D, pos: Vector3) -> float:
 	return 0.0
 
 
+## Nova works from what it has seen. While somebody has eyes on him that is where he is; once he has slipped
+## away they go to the last place he was seen and look around there (Combat.police_update keeps both).
+static var nova_lost := false
+static var nova_spot := Vector3.ZERO
+static var nova_blind := false ## he is on a roof or down in The Cut
+
+
+static func quarry() -> Vector3:
+	return nova_spot if nova_lost else player_pos()
+
+
 static func player_pos() -> Vector3:
 	return G.player.global_position if is_instance_valid(G.player) else Vector3(0, -1000, 0)
 
@@ -342,7 +381,7 @@ static func burst(pos: Vector3, kind: String) -> void:
 
 ## Bodies made ahead of time, by kind. A sculpt costs several milliseconds to put together, so a wave
 ## takes finished ones from here and Crowd tops the shelf up, one at a time, between fights.
-const STOCK := {"brawler": 4, "gunner": 3, "rider": 3, "brute": 2, "thug": 3, "enforcer": 4, "ped": 3, "ped2": 3, "ped3": 3, "ped4": 3, "boss": 4}
+const STOCK := {"brawler": 4, "gunner": 3, "rider": 3, "brute": 2, "thug": 3, "enforcer": 4, "ped": 2, "ped2": 1, "ped3": 1, "ped4": 1, "ped5": 2, "ped6": 1, "ped7": 2, "ped8": 2, "ped9": 1, "ped10": 1, "ped11": 1, "ped12": 2, "ped13": 1, "boss": 4}
 static var _shelf: Dictionary = {}
 static var made_live := 0 ## bodies that had to be built on demand since the shelf was filled
 
@@ -382,8 +421,11 @@ static func clear_shelf() -> void:
 
 static func humanoid(kind: String) -> Node3D:
 	var row: Array = _shelf.get(kind, [])
-	if not row.is_empty():
-		return row.pop_back()
+	# one that stands on the warm-up stage already has a parent: an actor cannot adopt it, and it would be
+	# left behind as an orphan that outlives the renderer
+	for i in range(row.size() - 1, -1, -1):
+		if (row[i] as Node).get_parent() == null:
+			return row.pop_at(i)
 	if stocked() and STOCK.has(kind):
 		made_live += 1
 	return _make_body(kind)

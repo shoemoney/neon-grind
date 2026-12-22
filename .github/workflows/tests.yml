@@ -1,16 +1,52 @@
 name: tests
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency: # a newer push to the same pull request makes the older run pointless
+  group: tests-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+env:
+  GODOT: 4.7.2-stable
+
 jobs:
-  headless:
+  tracked:
+    name: nothing private tracked
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@v4
-      - name: Godot 4.7.2
-        run: |
-          curl -fsSL -o g.zip https://github.com/godotengine/godot/releases/download/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64.zip
-          unzip -q g.zip && sudo mv Godot_v4.7.2-stable_linux.x86_64 /usr/local/bin/godot
-      - name: Clean import
-        run: cd game && (godot --headless --import --path . || true) && godot --headless --import --path . 2>&1 | tee import.log && ! grep -E "Parse Error|Couldn't load image" import.log
-      - name: Suites
-        run: game/tools/test.sh
+      - run: .github/tracked.sh
+
+  suites:
+    name: suites ${{ matrix.share }} of 5
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        share: [1, 2, 3, 4, 5]
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/godot.sh
+      - name: Clean import, textures left uncompressed
+        run: QUICK=1 .github/import.sh
+      - run: .github/suites.sh ${{ matrix.share }} 5
+
+  import:
+    name: clean import, full quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - name: Has this set of assets passed before?
+        id: seen
+        uses: actions/cache@v4
+        with:
+          path: .import-ok
+          key: import-ok-${{ env.GODOT }}-${{ hashFiles('game/assets/**', 'game/project.godot', '.github/import.sh') }}
+      - if: steps.seen.outputs.cache-hit != 'true'
+        run: .github/godot.sh && .github/import.sh && date > .import-ok

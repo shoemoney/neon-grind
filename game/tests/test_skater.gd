@@ -47,7 +47,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_highlight, t_moment, t_props, t_combo, t_overclock, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_carve, t_glance, t_snap, t_flip_sense, t_flip_capture, t_highlight, t_moment, t_props, t_combo, t_overclock, t_slow_names, t_upgrades, t_fuzz]:
 		var before := fails
 		rig.set_process(false)
 		await test.call()
@@ -181,7 +181,7 @@ func t_kickflip() -> void:
 	check(tricks().call("line") == "Kickflip", "combo line: %s" % tricks().call("line"))
 	var money: int = g.get("money")
 	run(1.0)
-	check(not tricks().call("active") and int(g.get("money")) == money + 3, "combo banks after grace, money +3")
+	check(not tricks().call("active") and int(g.get("money")) == money + 9, "combo banks after grace, money +9 (%d)" % (int(g.get("money")) - money))
 
 
 func t_grind() -> void:
@@ -348,8 +348,8 @@ func t_bad_landing() -> void:
 	reset(Vector3(0, 0, 60))
 	run(1.2, {"fwd": 1.0})
 	ollie(0.45, {"fwd": 1.0})
-	run(0.3)
-	run(0.22, {"right": 1.0})
+	run(0.25)
+	run(0.18, {"right": 1.0})
 	s.set("_stumble_at", s.get("_clock")) # the free stumble is spent
 	var t := until(func() -> bool: return st() != AIR, 2.0)
 	check(t >= 0.0 and st() == BAIL, "sideways landing bails")
@@ -610,10 +610,10 @@ func t_main_api() -> void:
 	rig.call("follow")
 	rig.call("_process", DT)
 	var rel := cam.global_position - pos()
-	check(rel.x < -3.1 and absf(rel.z) < 0.2, "follow snaps behind the skater (%s)" % str(rel))
+	check(rel.x < -2.8 and absf(rel.z) < 0.2, "follow snaps behind the skater (%s)" % str(rel))
 	s.call("teleport", Vector3(5, 0, 58), Vector3.LEFT)
 	rig.call("_process", DT)
-	check((cam.global_position - pos()).x > 3.1, "teleport snaps the camera (%s)" % str(cam.global_position - pos()))
+	check((cam.global_position - pos()).x > 2.8, "teleport snaps the camera (%s)" % str(cam.global_position - pos()))
 
 
 ## On the ground the rider fills at least 28% of the screen height, flat out included.
@@ -946,6 +946,7 @@ func t_camera() -> void:
 	var top: Vector2 = cam.unproject_position(boss.global_position + Vector3.UP * 2.4)
 	check(feet.y / h > 0.66 and feet.y < h and top.y / h > 0.06 and head.y < feet.y, "boss framing: rider low (%.2f), boss top at %.2f" % [feet.y / h, top.y / h])
 	combat.free()
+	g.set("state", "title")
 	crowd.free()
 	reset(Vector3(0, 0, 90))
 	check(rig.call("action_shot", s) == false, "no side angle when the landing is not ahead in time")
@@ -975,18 +976,18 @@ func t_grind_camera() -> void:
 	await _camera_run(0.9, {"grind": 1.0})
 	check(st() == GRIND, "grinding")
 	var rel := cam.global_position - pos()
-	check(absf(rel.y - 1.0) < 0.15 and Vector2(rel.x, rel.z).length() < 3.05, "first second: low and close (%.2f up, %.2f out)" % [rel.y, Vector2(rel.x, rel.z).length()])
+	check(absf(rel.y - 1.0) < 0.15 and Vector2(rel.x, rel.z).length() < 2.3, "first second: low and close (%.2f up, %.2f out)" % [rel.y, Vector2(rel.x, rel.z).length()])
 	var off := rad_to_deg(atan2(absf(rel.x), absf(rel.z)))
 	check(off > 20.0 and off < 33.0, "%.0f degrees off axis" % off)
 	await _camera_run(1.2)
 	rel = cam.global_position - pos()
-	check(rel.y > 1.15 and Vector2(rel.x, rel.z).length() > 3.0, "then settles back (%.2f %.2f)" % [rel.y, Vector2(rel.x, rel.z).length()])
+	check(rel.y > 1.15 and Vector2(rel.x, rel.z).length() < 2.5, "then rises, still close to his feet (%.2f %.2f)" % [rel.y, Vector2(rel.x, rel.z).length()])
 	reset(Vector3(0, 0, 90))
 	g.get("settings")["camera_distance"] = 1.3
 	rig.call("follow")
 	await _camera_run(1.0)
 	rel = cam.global_position - pos()
-	check(absf(Vector2(rel.x, rel.z).length() - 3.3 * 1.3) < 0.15, "camera_distance scales the chase (%.2f)" % Vector2(rel.x, rel.z).length())
+	check(absf(Vector2(rel.x, rel.z).length() - 3.0 * 1.3) < 0.15, "camera_distance scales the chase (%.2f)" % Vector2(rel.x, rel.z).length())
 	g.get("settings").erase("camera_distance")
 
 
@@ -1030,7 +1031,7 @@ func t_props() -> void:
 	root.add_child(prop)
 	await _camera_run(1.2)
 	var rel := cam.global_position - pos()
-	check(absf(rel.x) > 0.8 and Vector2(rel.x, rel.z).length() > 3.0, "slides sideways round a prop without zooming (%s)" % str(rel.snappedf(0.01)))
+	check(absf(rel.x) > 0.8 and Vector2(rel.x, rel.z).length() > 2.6, "slides sideways round a prop without zooming (%s)" % str(rel.snappedf(0.01)))
 	prop.free()
 	# a visual-only set piece (no collider) in the "occluders" group counts too
 	var sign_post := MeshInstance3D.new()
@@ -1067,7 +1068,7 @@ func t_company() -> void:
 	s.call("launch", Vector3(0, 3, -9))
 	await _camera_run(0.8, {"grind": 1.0})
 	var rel := cam.global_position - pos()
-	check(st() == GRIND and rel.y > 1.15 and rel.y < 1.7 and Vector2(rel.x, rel.z).length() > 3.05, "no close-up with a hostile near (%.2f up, %.2f out)" % [rel.y, Vector2(rel.x, rel.z).length()])
+	check(st() == GRIND and rel.y > 1.15 and rel.y < 1.7 and Vector2(rel.x, rel.z).length() > 2.4, "no close-up with a hostile near (%.2f up, %.2f out)" % [rel.y, Vector2(rel.x, rel.z).length()])
 	foe.free()
 
 
@@ -1173,6 +1174,230 @@ func t_weight() -> void:
 	check((s.get("look_target") as Vector3).z < pos().z - 2.0, "eyes down the line")
 
 
+## A carve: weight first, then the board, then the path. Hard and fast it costs speed and gives part of it back.
+## Slowly it is as nimble as ever, or nobody would get through the first minute.
+func t_carve() -> void:
+	reset(Vector3(0, 0, 90))
+	run(0.2)
+	s.set("velocity", Vector3(0, 0, -12))
+	run(DT)
+	check(float(s.get("turn_input")) == 0.0, "rolls straight")
+	run(DT, {"right": 1.0})
+	check(float(s.get("turn_input")) > 0.05, "the very first tick answers the stick (%.2f)" % s.get("turn_input"))
+	var when := {"lean": -1.0, "board": -1.0, "path": -1.0}
+	for i in 60:
+		run(DT, {"right": 1.0})
+		var vel: Vector3 = s.get("velocity")
+		for k: Array in [["lean", float(s.get("lean")) > 0.6], ["board", float(s.get("turn_input")) > 0.6], ["path", absf(vel.signed_angle_to(Vector3.FORWARD, Vector3.UP)) > 0.1]]:
+			if k[1] and when[k[0]] < 0.0:
+				when[k[0]] = (i + 2) * DT
+	check(when.lean + 0.02 < when.board and when.board < when.path and when.path < 0.25, "his weight goes over, then the board, then the path (%s)" % str(when))
+	# a hard turn flat out
+	reset(Vector3(0, 0, 90))
+	run(0.2)
+	s.set("velocity", Vector3(0, 0, -14))
+	run(0.8)
+	var plain: float = 14.0 - float(s.get("speed"))
+	reset(Vector3(0, 0, 90))
+	run(0.2)
+	s.set("velocity", Vector3(0, 0, -14))
+	run(0.8, {"right": 1.0})
+	var least: float = s.get("speed")
+	check(float(s.get("carve_load")) > 0.5, "it loads up (%.2f)" % s.get("carve_load"))
+	run(0.35)
+	var after: float = s.get("speed")
+	check(14.0 - least > plain + 1.2 and 14.0 - least < 4.0, "a hard turn costs %.1f m/s" % (14.0 - least))
+	check(after > least + 0.5 and after < 14.0 - plain, "and springs him out of it with %.1f of them" % (after - least))
+	# a beginner's corner
+	for v: float in [3.0, 5.0]:
+		reset(Vector3(0, 0, 90))
+		run(0.2)
+		s.set("velocity", Vector3(0, 0, -v))
+		var t := 0.0
+		while t < 2.0 and absf((s.get("velocity") as Vector3).signed_angle_to(Vector3.FORWARD, Vector3.UP)) < PI * 0.5:
+			run(DT, {"right": 1.0, "fwd": 1.0})
+			t += DT
+		check(t < 0.75 and float(s.get("speed")) >= v, "at %.0f m/s a corner takes %.2f s and costs nothing (%.1f)" % [v, t, s.get("speed")])
+
+
+## Nothing jumps: the board swings round after a glancing wall, and a wallride closes on its wall.
+func t_glance() -> void:
+	reset(Vector3(Fixture.WALL_X - 2.5, 0, 6))
+	run(0.1)
+	s.set("velocity", Vector3(6, 0, -8))
+	s.set("heading", Vector3(6, 0, -8).normalized())
+	run(DT * 2)
+	var path := 0.0
+	var board := 0.0
+	for i in 60:
+		var h: Vector3 = s.get("heading")
+		var b := s.global_basis.z
+		run(DT)
+		path = maxf(path, rad_to_deg(h.angle_to(s.get("heading"))))
+		board = maxf(board, rad_to_deg(b.angle_to(s.global_basis.z)))
+	check(st() == GROUND and path > 25.0 and board < 12.0, "a wall turns his path %.0f degrees at once, the board at most %.0f a tick" % [path, board])
+	run(0.3)
+	check((-s.global_basis.z).angle_to(s.get("heading")) < 0.06, "and it is round in half a second (%.2f)" % (-s.global_basis.z).angle_to(s.get("heading")))
+	reset(Vector3(Fixture.WALL_X - 1.0, 0, 6))
+	s.call("launch", Vector3(1.0, 5.0, -9.0))
+	var most := 0.0
+	var rode := false
+	for i in 90:
+		var was := pos()
+		var v: Vector3 = s.get("velocity")
+		run(DT, {"grind": 1.0})
+		most = maxf(most, was.distance_to(pos()) - maxf(v.length(), (s.get("velocity") as Vector3).length()) * DT)
+		rode = rode or st() == 4 # wallride
+	check(rode and most < 0.08, "a wallride does not pull him over in one tick (%.2f m)" % most)
+
+
+## Which way the board turns: a quarter into a kickflip the heel edge is down, into a heelflip the toe edge
+## is; a shove-it's tail goes to his heels. In switch all of it is the mirror image, doubles are the same way.
+func t_flip_sense() -> void:
+	for mirrored: bool in [false, true]:
+		var toe := Vector3.LEFT if mirrored else Vector3.RIGHT # chest side
+		for want: Array in [["", "heel"], ["left", "toe"], ["back", "scoop"], ["fwd", "both"], ["right", "stand"]]:
+			reset(Vector3(0, 0, 90))
+			s.set("switch_stance", mirrored)
+			s.call("launch", Vector3(0, 7, -6))
+			run(DT * 2)
+			var v := {"flip": 1.0}
+			if want[0] != "":
+				v[want[0]] = 1.0
+			run(DT, v)
+			run(DT * 3)
+			var axis: Vector3 = s.get("flip_axis")
+			var kind: String = s.get("flip_kind")
+			var turn := Basis(axis.normalized(), 0.6)
+			var toe_up := (turn * toe).y
+			var tail := (turn * Vector3.BACK).dot(toe)
+			var ok := false
+			match want[1]:
+				"heel": ok = toe_up > 0.3
+				"toe": ok = toe_up < -0.3
+				"scoop": ok = tail < -0.3
+				"both": ok = toe_up > 0.2 and tail < -0.2
+				"stand": ok = toe_up > 0.2 and (turn * Vector3.FORWARD).y > 0.2
+			check(ok, "%s%s turns the right way (axis %s)" % ["switch " if mirrored else "", kind, str(axis)])
+			if want[0] == "":
+				run(DT, {"flip": 1.0})
+				run(DT)
+				check(int(s.get("_flip_turns")) == 2 and s.get("flip_axis") == axis, "and so does the double")
+			land()
+
+
+## The same against real skating: how the board turned in the captured tricks, and in ours. The clips are not in
+## the public repo; without them only t_flip_sense stands guard.
+func t_flip_capture() -> void:
+	if SkateClip.open("res://assets/mocap_skate", "kickflip") == null:
+		print("  (no captured clips here: flips checked by geometry only)")
+		return
+	for want: Array in [["", "kickflip", false], ["left", "nollie_heel", true], ["back", "shove", false], ["back", "bigspin", false], ["fwd", "tre_flip", false], ["fwd", "bigflip", false]]:
+		var clip := SkateClip.open("res://assets/mocap_skate", want[1])
+		if want[2]:
+			clip = clip.reversed() # popped off the nose: turned round it is ours
+		for switched: bool in [false, true]:
+			var real := clip.mirrored() if switched else clip
+			var from := real.event("flip_start")
+			var to := real.event("flip_end")
+			var took := _board_turns(func(p: float) -> Basis: return real.board(lerpf(from, to, p)).basis)
+			for double: bool in [false, true]:
+				reset(Vector3(0, 0, 90))
+				s.set("switch_stance", switched)
+				s.call("launch", Vector3(0, 9, -6))
+				run(DT * 2)
+				var v := {"flip": 1.0}
+				if want[0] != "":
+					v[want[0]] = 1.0
+				run(DT, v)
+				run(DT * 3)
+				if double:
+					run(DT, {"flip": 1.0})
+					run(DT)
+				var axis: Vector3 = s.get("flip_axis").normalized()
+				var turns: int = s.get("_flip_turns")
+				var ours := _board_turns(func(p: float) -> Basis: return Basis(axis, p * TAU * turns))
+				var ok := turns == (2 if double else 1)
+				var parts := [real.info.flip, real.info.shove] # a board that flips nose high also creeps round: not a shove
+				for k in 2:
+					ok = ok and (absf(ours[k]) < 0.2 if absf(parts[k]) < 0.25 else signf(ours[k]) == signf(took[k]) and absf(ours[k]) > 0.45)
+				check(ok, "%s%s%s turns like the captured %s (flip %+.1f, shove %+.1f; captured %+.1f, %+.1f)" % ["switch " if switched else "", "double " if double else "", s.get("flip_kind"), want[1], ours.x, ours.y, took.x, took.y])
+				land()
+
+
+## Whole turns of a board over 0..1: x about its own nose, y flat round.
+func _board_turns(at: Callable) -> Vector2:
+	var sum := Vector2.ZERO
+	var was: Quaternion = (at.call(0.0) as Basis).get_rotation_quaternion()
+	for i in 60:
+		var now: Quaternion = (at.call((i + 1) / 60.0) as Basis).get_rotation_quaternion()
+		if now.dot(was) < 0.0:
+			now = -now
+		var own := was.inverse() * now
+		var flat := now * was.inverse()
+		sum += Vector2(own.get_axis().z * own.get_angle(), flat.get_axis().y * flat.get_angle()) / TAU
+		was = now
+	return sum
+
+
+## Ollies are flown faster than the clock, along the very same path: quick down, no hover, and every gap
+## still cleared. Heights, lengths and the old times were measured before the change, at 9 m/s.
+func t_snap() -> void:
+	for was: Array in [[DT, 0.66, 5.35, 0.592], [0.25, 1.30, 7.20, 0.800], [0.6, 2.00, 8.76, 0.975]]:
+		reset(Vector3(0, 0, 90))
+		run(0.3)
+		run(was[0], {"ollie": 1.0})
+		s.set("velocity", Vector3(0, 0, -9))
+		var from := pos()
+		run(DT)
+		var top := 0.0
+		var ys: Array[float] = []
+		while st() == AIR and ys.size() < 300:
+			run(DT)
+			ys.append(pos().y - from.y)
+			top = maxf(top, ys[-1])
+		var fall := 0.0
+		for i in ys.size():
+			if i > ys.find(top) and ys[i] < top * 0.9:
+				fall += DT
+		var time := (ys.size() + 1) * DT
+		check(absf(top - was[1]) < 0.06 and absf(from.distance_to(pos()) - was[2]) < 0.15, "same height and length: %.2f m up, %.2f m along (was %.2f, %.2f)" % [top, from.distance_to(pos()), was[1], was[2]])
+		check(time < was[3] * 0.88 and fall < time * 0.3, "but %.2f s in the air (was %.2f), down in %.2f" % [time, was[3], fall])
+	check(float(s.get("land_impact")) > 0.6, "and it lands hard (%.2f)" % s.get("land_impact"))
+	# and no trick got harder: the last moment to press after the pop of a tapped ollie, as before the change
+	for late: Array in [[0.15, "", "kickflip"], [0.1, "fwd", "tre flip"], [0.19, "back", "shove-it"]]:
+		reset(Vector3(0, 0, 90))
+		run(0.3)
+		run(DT, {"ollie": 1.0})
+		s.set("velocity", Vector3(0, 0, -9))
+		run(DT + float(late[0]))
+		var v := {"flip": 1.0}
+		if late[1] != "":
+			v[late[1]] = 1.0
+		run(DT, v)
+		var part := 0.0
+		while st() == AIR:
+			part = maxf(part, s.get("_flip_p"))
+			run(DT)
+		check(st() == GROUND and part > 0.87 and float(s.get("stumble_t")) == 0.0, "a %s pressed %.2f s after the pop is caught in time (%.2f)" % [late[2], late[0], part])
+	# the lens drops with his knees, and is back within half a second
+	var cam: Camera3D = rig.get("camera")
+	reset(Vector3(0, 0, 90))
+	rig.call("setup", s)
+	await _camera_run(0.5)
+	var calm := cam.global_position.y
+	s.call("launch", Vector3(0, 8, 0))
+	while st() == AIR:
+		await _camera_run(DT)
+	var least := 9.0
+	for i in 60:
+		await _camera_run(DT)
+		if i > 8:
+			least = minf(least, cam.global_position.y)
+	check(least < calm - 0.04 and least > calm - 0.25, "the camera dips on a landing (%.2f m)" % (calm - least))
+	check(absf(cam.global_position.y - calm) < 0.06, "and is back at once (%.2f)" % (cam.global_position.y - calm))
+
+
 func t_weight_air() -> void:
 	reset(Vector3(0, 0, 90))
 	s.call("launch", Vector3(0, 6, 0))
@@ -1256,10 +1481,117 @@ func t_combo() -> void:
 	t.call("tick", 0.5, false)
 	check(t.call("active") == true, "grace holds")
 	t.call("tick", 0.3, false)
-	check(t.call("active") == false and int(g.get("money")) == 700 * 5 / 100, "banks total, money %d" % int(g.get("money")))
+	check(t.call("active") == false and int(g.get("money")) == 105, "banks total, money %d" % int(g.get("money")))
+	# riding well pays: 3 % up to 10,000 points, and a monster combo still more than a big one
+	var paid: Array[int] = []
+	for points: int in [100, 1000, 10000, 60000]:
+		var before: int = g.get("money")
+		t.call("add", "Test %d" % points, points)
+		var sum: int = t.call("total")
+		t.call("bank")
+		paid.append(int(g.get("money")) - before)
+		check(paid[-1] == int(g.call("combo_cash", sum)), "a combo of %d pays $%d" % [sum, paid[-1]])
+	check(paid[0] > 0 and paid[1] >= paid[0] * 9 and paid[2] >= 300 and paid[3] > paid[2] * 1.5, "bigger combos pay more (%s)" % str(paid))
 	t.call("add", "Kickflip", 300)
 	t.call("lose")
 	check(not t.call("active"), "bail loses combo")
+
+
+## Overclock and a finisher overlap: whichever ends first, the other keeps its pace.
+func t_slow_names() -> void:
+	var juice: Node = root.get_node("Juice")
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	combat.set_process(false)
+	for overclock_first: bool in [true, false]:
+		reset(Vector3(0, 0, 60))
+		g.set("special", 1.0)
+		run(DT * 2, {"overclock": 1.0})
+		check(is_equal_approx(juice.get("_slow_target"), 0.45), "Overclock runs at 0.45")
+		combat.call("slowmo", 0.22, 5.0 if overclock_first else 0.05)
+		check(is_equal_approx(juice.get("_slow_target"), 0.22), "a finisher inside it at 0.22")
+		if overclock_first:
+			g.set("special", 0.0)
+			run(DT * 2)
+			check(s.get("overclock") == false and is_equal_approx(juice.get("_slow_target"), 0.22), "Overclock runs out, the finisher keeps its speed (%.2f)" % juice.get("_slow_target"))
+			juice.call("set_slow", 1.0, "combat")
+			(combat.get("_slows") as Dictionary).clear()
+		else:
+			await create_timer(0.1, true, false, true).timeout
+			check(s.get("overclock") == true and is_equal_approx(juice.get("_slow_target"), 0.45), "the finisher ends, Overclock keeps its own (%.2f)" % juice.get("_slow_target"))
+			s.call("_end_overclock")
+		check(is_equal_approx(juice.get("_slow_target"), 1.0), "then full speed (%.2f)" % juice.get("_slow_target"))
+	combat.free()
+
+
+## Everything the shop sells changes a number he can feel, at every level.
+func t_upgrades() -> void:
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	var feel := {
+		"pop": func() -> float: # metres up from a tapped ollie
+			reset(Vector3(0, 0, 60))
+			ollie(DT)
+			var top := 0.0
+			while st() == AIR:
+				run(DT)
+				top = maxf(top, pos().y)
+			return top,
+		"speed": func() -> float: # m/s at best in four seconds of pushing
+			reset(Vector3(0, 0, 90))
+			var best := 0.0
+			for i in 480:
+				run(DT, {"fwd": 1.0})
+				best = maxf(best, s.get("speed"))
+			return best,
+		"balance": func() -> float: # seconds until a leaning manual tips over
+			reset(Vector3(0, 0, 60))
+			(s.get("_rng") as RandomNumberGenerator).seed = 7
+			s.set("balance", 0.2)
+			s.set("_balance_vel", 0.0)
+			var ticks := 0
+			while ticks < 4000 and not s.call("_balance", DT, 0.0, 6.0):
+				ticks += 1
+			return ticks * DT,
+		"armor": func() -> float: # hits of 10 he can take
+			g.set("hp", 100.0)
+			g.set("state", "play")
+			g.call("damage_player", 10.0)
+			return 100.0 / maxf(0.01, 100.0 - float(g.get("hp"))),
+		"blaster": func() -> float: # coins in the blaster
+			combat.call("_process", 0.0)
+			return combat.get("max_ammo"),
+		"overclock": func() -> float: # seconds of one full meter
+			reset(Vector3(0, 0, 60))
+			g.set("special", 1.0)
+			run(DT, {"overclock": 1.0})
+			var ticks := 0
+			while s.get("overclock") and ticks < 6000:
+				run(DT)
+				ticks += 1
+			return ticks * DT / Engine.time_scale,
+	}
+	var bought: Dictionary = g.get("upgrades")
+	for id: String in bought:
+		check(feel.has(id), "the %s upgrade has a check here" % id)
+		if not feel.has(id):
+			continue
+		var was: int = bought[id]
+		var got: Array[float] = []
+		for level in 6:
+			bought[id] = level
+			got.append(snappedf(feel[id].call(), 0.01))
+		bought[id] = was
+		var rising := true
+		for i in 5:
+			rising = rising and got[i + 1] > got[i]
+		check(rising, "%s: every level does something (%s)" % [id, str(got)])
+		if id == "overclock":
+			check(absf(got[0] - 5.0) < 0.3 and absf(got[5] - 10.0) < 0.5, "a full Overclock is 5 s, and 10 s with the whole core (%.1f, %.1f)" % [got[0], got[5]])
+	g.set("hp", g.get("max_hp"))
+	combat.free()
+	g.set("state", "title")
+	reset(Vector3(0, 0, 60))
 
 
 func t_overclock() -> void:

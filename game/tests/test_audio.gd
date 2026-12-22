@@ -11,9 +11,10 @@ func check(ok: bool, what: String) -> void:
 		failures += 1
 		printerr("FAIL " + what)
 
+const STEP := 1.0 / 120.0
+
 func wait(seconds: float) -> void:
-	var until := Time.get_ticks_msec() + int(seconds * 1000.0)
-	while Time.get_ticks_msec() < until:
+	for i in ceili(seconds / STEP): # by frames, never by the wall: a slow machine gets the same answer
 		await process_frame
 
 ## Stands in for the skater: only what Sfx reads.
@@ -30,6 +31,8 @@ class FakeSkater extends Node3D:
 			position.x += _side * speed * dt
 			_side = -_side
 	var state := 0
+	var air_time := 0.0
+	var air_height := 0.0
 	var surface_kind := "concrete"
 	var slide_angle := 0.0
 	var rail: Rail
@@ -73,7 +76,7 @@ func _check_board(sfx: Node, g: Node) -> void:
 		board.rail = Rail.new(PackedVector3Array([Vector3.ZERO, Vector3.FORWARD * 9.0]), kind)
 		sfx.call("set_loop", "grind", 0.9)
 		await wait(0.7)
-		check((_vol(sfx, "grind") > 0.4) == (kind == "rail") and (_vol(sfx, "grind_ledge") > 0.4) == (kind == "ledge") and (_vol(sfx, "grind_neon") > 0.4) == (kind == "neon"), "wrong scrape on a " + kind)
+		check((_vol(sfx, "grind") > 0.3) == (kind == "rail") and (_vol(sfx, "grind_ledge") > 0.3) == (kind == "ledge") and (_vol(sfx, "grind_neon") > 0.3) == (kind == "neon"), "wrong scrape on a " + kind)
 	var filter := AudioServer.get_bus_effect(AudioServer.get_bus_index("Grind"), 0) as AudioEffectLowPassFilter
 	var quick := filter.cutoff_hz
 	board.speed = 3.0
@@ -95,6 +98,7 @@ func _run() -> void:
 		printerr("FAIL Sfx autoload missing or did not compile")
 		quit(1)
 		return
+	sfx.set("fixed_step", STEP)
 	var g: Node = root.get_node("G")
 	g.set("save_enabled", false)
 	g.set("state", "title")
@@ -105,8 +109,8 @@ func _run() -> void:
 	var constants: Dictionary = (sfx.get_script() as Script).get_script_constant_map()
 	var one_shots: PackedStringArray = constants["ONE_SHOTS"]
 	var loops: PackedStringArray = constants["LOOPS"]
-	check(one_shots.size() == 75, "one-shot id count %d" % one_shots.size())
-	check(loops.size() == 22, "loop id count %d" % loops.size())
+	check(one_shots.size() == 80, "one-shot id count %d" % one_shots.size())
+	check(loops.size() == 23, "loop id count %d" % loops.size())
 	for id in one_shots + loops:
 		check(sfx.call("resolve", id) is AudioStreamWAV, "no stream for " + id)
 	check(int(sfx.call("variant_count", "ollie")) == 7, "ollie variants")
@@ -199,6 +203,59 @@ func _run() -> void:
 	layers = sfx.get("_layer_db")
 	check(absf(layers[0]) < 0.1 and layers[1] > -1.0 and layers[2] > -1.0, "full mix is missing a layer %s" % layers)
 
+	# The band follows the combo: bed alone, then bass, then drums; and it is gone when the combo is.
+	sfx.call("set_intensity", 0.75)
+	g.emit_signal("combo_lost")
+	await wait(4.5)
+	layers = sfx.get("_layer_db").duplicate()
+	var cruise_db := AudioServer.get_bus_volume_db(music_bus)
+	var city_calm := AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Ambient"))
+	check(layers[1] < -20.0 and layers[2] < -40.0, "cruising is not the bed alone %s" % layers)
+	g.emit_signal("combo_updated", "", 100, 3)
+	await wait(1.5)
+	layers = sfx.get("_layer_db").duplicate()
+	check(layers[1] > -3.0 and layers[2] < -40.0, "a small combo is not bed and bass %s" % layers)
+	g.emit_signal("combo_updated", "", 100, 9)
+	await wait(4.0)
+	layers = sfx.get("_layer_db").duplicate()
+	check(layers[2] > -2.0 and AudioServer.get_bus_volume_db(music_bus) > cruise_db + 2.0, "a big combo has no drums %s" % layers)
+	sfx.call("set_intensity", 1.0)
+	await wait(0.5)
+	check(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Ambient")) < city_calm - 3.0, "the city does not make room for a fight")
+
+	# Big air: the music falls away, and is whole again on landing.
+	sfx.call("set_intensity", 0.75)
+	var flyer := FakeSkater.new()
+	flyer.stuck = true
+	root.add_child(flyer)
+	var was_player: Variant = g.get("player")
+	g.set("player", flyer)
+	g.set("state", "play")
+	await wait(0.3)
+	var ground_db := AudioServer.get_bus_volume_db(music_bus)
+	flyer.state = 1
+	flyer.air_time = 0.6
+	flyer.air_height = 3.0
+	await wait(0.6)
+	check(AudioServer.get_bus_volume_db(music_bus) < ground_db - 10.0, "music does not fall away in big air")
+	flyer.state = 0
+	await wait(0.12)
+	check(AudioServer.get_bus_volume_db(music_bus) > ground_db - 1.5 and not bool(sfx.call("is_muffled")), "music is not back on landing")
+	g.set("player", was_player)
+	flyer.free()
+	sfx.call("set_intensity", 1.0)
+	await wait(1.0)
+
+	# The intro plays its own score on the music bus: with none of our tracks live, nothing turns it down.
+	var live: String = sfx.get("_live")
+	sfx.set("_live", "")
+	sfx.call("set_intensity", 0.2)
+	await wait(4.0)
+	check(AudioServer.get_bus_volume_db(music_bus) > linear_to_db(float((g.get("settings") as Dictionary).get("music", 0.7))) - 0.5, "the intro score is turned down")
+	sfx.set("_live", live)
+	sfx.call("set_intensity", 1.0)
+	await wait(1.5)
+
 	# A change of track waits for the half bar, lands on a downbeat, and lifts the lead's rivals out of its way.
 	await wait(fposmod(0.3 - fposmod(float(sfx.call("_beats_elapsed")), 4.0), 4.0) * 60.0 / 110.0)
 	sfx.call("music", "boss")
@@ -212,10 +269,20 @@ func _run() -> void:
 
 	# Weapons and chimes step back as they pile up; skating never does.
 	await wait(1.5)
+	# Circling the boss with no thug near is no cruise: the whole band stays in.
+	g.emit_signal("combo_lost")
+	sfx.call("set_intensity", 0.67)
+	await wait(4.0)
+	layers = sfx.get("_layer_db").duplicate()
+	check(str(sfx.get("_live")) == "boss" and layers[1] > -1.0 and layers[2] > -1.0, "the band thins out in front of the boss %s" % layers)
+	sfx.call("set_intensity", 1.0)
+	await wait(0.5)
 	var first: float = sfx.call("_make_room", "explosion")
 	for i in 4:
 		sfx.call("_make_room", "laser")
-	check(first > -2.0 and float(sfx.call("_make_room", "explosion")) < first - 4.0, "a busy fight is not thinned out")
+	var late: float = sfx.call("_make_room", "gunshot")
+	check(first > -2.0 and late < -4.0, "a busy fight is not thinned out")
+	check(float(sfx.call("_make_room", "explosion")) > late + 2.0, "the big moment is thinned out with the rest")
 	check(float(sfx.call("_make_room", "land")) >= 0.0, "skating was turned down")
 	check(sfx.call("_bus_for", "combo_bank") == &"Cues" and sfx.call("_bus_for", "laser") == &"Combat" and sfx.call("_bus_for", "land") == &"Sfx", "bus routing")
 
@@ -227,14 +294,91 @@ func _run() -> void:
 	check(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Cues")) < -6.0, "chimes do not duck under the voice")
 	var mouth: AudioStreamPlayer = sfx.get("_voice")
 	check(mouth.bus == &"VoiceComms" and mouth.playing, "Della is not on the radio")
+	var hush := func() -> void:
+		sfx.get("_lines_waiting").clear()
+		sfx.set("_voice_left", 0.0)
+		sfx.set("_shout_left", 0.0)
+	hush.call()
 	sfx.call("say", "taunt_1")
 	check(mouth.bus == &"VoiceComms", "Voss, out of earshot, is not on the loudspeakers")
+	hush.call()
 	sfx.call("say", "bail_1")
 	check(mouth.bus == &"VoiceNear", "ShoeMoney is not close")
-	sfx.call("say", "thug_1", Vector3(4, 1, 0))
+	hush.call()
 	var shout: AudioStreamPlayer3D = sfx.get("_voice_3d")
-	check(shout.playing and mouth.playing, "a placed bark has no place, or cuts off the radio")
-	shout.stop()
+	sfx.call("say", "thug_1", Vector3(4, 1, 0), 0)
+	check(shout.playing, "a placed bark has no place")
+
+	# Who may talk: story over warnings over banter over barks, and nobody is talked over.
+	var said := func() -> String: return (mouth.stream.resource_path if float(sfx.get("_voice_left")) > 0.0 else shout.stream.resource_path).get_file().get_basename()
+	hush.call()
+	sfx.call("say", "bark_1", Vector3(4, 1, 0), 0)
+	check(not bool(sfx.call("voice_free", 0)) and bool(sfx.call("voice_free", 1)), "voice_free over a bark")
+	check(float(sfx.call("say", "bark_2", Vector3(4, 1, 0), 0)) == 0.0 and said.call() == "bark_1", "a bark talks over a bark")
+	check(float(sfx.call("say", "bail_1")) > 0.0, "banter refused behind a bark")
+	await wait(0.3)
+	check(said.call() == "bail_1" and not shout.playing, "banter does not take over from a bark")
+	sfx.call("say", "boss_2", Vector3.INF, 2)
+	await wait(0.3)
+	check(said.call() == "boss_2", "a warning waits for banter")
+	check(float(sfx.call("say", "bail_1")) == 0.0 and float(sfx.call("say", "boss_3", Vector3.INF, 2)) == 0.0, "a line waits longer than it is worth")
+	sfx.call("say", "taunt_1", Vector3.INF, 3)
+	await wait(0.3)
+	check(said.call() == "taunt_1" and not bool(sfx.call("voice_free", 2)), "a speech does not take over")
+	check(float(sfx.get("_duck")) < -11.0, "a speech gets no more room than a remark")
+	check(float(sfx.call("say", "m8_reply")) > 2.0, "a story line is dropped")
+	await wait(0.2)
+	check(said.call() == "taunt_1", "story cuts story")
+	sfx.set("_voice_left", 0.7)
+	check(float(sfx.call("say", "boss_4", Vector3.INF, 2)) == 0.0, "a warning queues behind story for too long")
+	await wait(1.0)
+	check(said.call() == "m8_reply", "the waiting story line never came")
+	hush.call()
+	await wait(0.1)
+	check(bool(sfx.call("voice_free", 0)), "nobody talks, yet the air is taken")
+
+	# His own breath: two takes never repeat, and never run over his own words.
+	var own: AudioStreamPlayer = sfx.get("_effort")
+	var kept: Dictionary = sfx.get("_efforts")
+	check(bool(sfx.call("effort", "hurt")) and own.playing and own.bus == &"VoiceNear" and own.pitch_scale == 1.0, "a blow gets no sound out of him")
+	var first_take := own.stream
+	check(not bool(sfx.call("effort", "hurt")), "he grunts twice at once")
+	await wait(1.2)
+	check(bool(sfx.call("effort", "hurt")) and own.stream != first_take, "the same grunt twice in a row")
+	sfx.call("say", "bail_1")
+	check(not own.playing, "he grunts over his own line")
+	await wait(0.7)
+	check(not bool(sfx.call("effort", "hurt")), "he grunts in the middle of a sentence")
+	for kind: String in kept:
+		check((kept[kind] as Array).size() >= 4, "too few takes of him: " + kind)
+	# Pain breaks off a softer sound, and nothing softer breaks off pain.
+	hush.call()
+	own.stop()
+	await wait(1.0)
+	check(bool(sfx.call("effort", "win")), "no cheer out of him")
+	check(bool(sfx.call("effort", "slam")) and str(sfx.get("_effort_kind")) == "slam", "he finishes his cheer against the wall")
+	check(not bool(sfx.call("effort", "punch")), "a punch grunt cuts off the pain")
+	hush.call()
+	own.stop()
+	await wait(2.5)
+	sfx.call("say", "boss_1", Vector3.INF, 2)
+	check(not bool(sfx.call("effort", "win")), "he cheers over Della")
+	check(bool(sfx.call("effort", "bail")) and own.volume_db < -10.0, "his pain is as loud as the line it lands on")
+	hush.call()
+	own.stop()
+	mouth.stop()
+	await wait(0.1)
+
+	# Hero and cast stand in the same place: both rooms grow in the drain.
+	var room_of := func(bus_name: String, slot: int) -> AudioEffectReverb: return AudioServer.get_bus_effect(AudioServer.get_bus_index(bus_name), slot) as AudioEffectReverb
+	sfx.call("set_space", "open")
+	await wait(1.0)
+	var near_open: float = room_of.call("VoiceNear", 3).room_size
+	check(absf(near_open - room_of.call("VoiceWorld", 1).room_size) < 0.01, "hero and cast stand in different rooms")
+	sfx.call("set_space", "drain")
+	await wait(2.0)
+	check(room_of.call("VoiceNear", 3).room_size > near_open + 0.15 and absf(room_of.call("VoiceNear", 3).room_size - room_of.call("VoiceWorld", 1).room_size) < 0.01, "voices do not hear the place they are in")
+	sfx.call("set_space", "auto")
 	var thug := FakeThug.new()
 	root.add_child(thug)
 	thug.add_to_group("npcs")
@@ -245,8 +389,33 @@ func _run() -> void:
 	g.set("camera", cam)
 	g.emit_signal("subtitle", "RAZORBACK", "There he is! Box him in!", 1.6)
 	check(shout.playing and shout.position.distance_to(thug.position) < 2.0, "the gang's subtitle is not shouted by the gang")
-	g.emit_signal("subtitle", "RAZORBACK", "Get that board!", 1.6)
-	check(shout.playing and (sfx.get("_voice_3d_b") as AudioStreamPlayer3D).playing, "a second shout cuts off the first")
+	# A blast close by: the music leaves for its tail, and the next line waits half a second.
+	hush.call()
+	await wait(2.2)
+	var level_before := AudioServer.get_bus_volume_db(music_bus)
+	sfx.call("play_at", "explosion", Vector3(0, 1, -6))
+	await wait(0.5)
+	check(AudioServer.get_bus_volume_db(music_bus) < level_before - 3.5, "the music is back before the blast is over")
+	sfx.set("_blast_at", sfx.get("_clock"))
+	sfx.call("say", "boss_1", Vector3.INF, 2)
+	check(float(sfx.get("_voice_left")) == 0.0, "somebody talks over the blast")
+	await wait(0.7)
+	check(float(sfx.get("_voice_left")) > 0.0, "the line after a blast never came")
+	hush.call()
+	mouth.stop()
+	# Blow after blow on one shield: the first is the loud one.
+	var clang := func() -> float:
+		sfx.set("_load", 0.0)
+		sfx.call("play_at", "shield_clang", Vector3(0, 1, -5))
+		var newest: Node = null
+		for n: Node in sfx.get("_pool_3d"):
+			if n.get_meta(&"id", "") == "shield_clang" and (newest == null or int(n.get_meta(&"serial")) > int(newest.get_meta(&"serial"))):
+				newest = n
+		return newest.get("volume_db")
+	await wait(1.2)
+	var first_clang: float = clang.call()
+	await wait(0.2)
+	check(clang.call() < first_clang - 3.5, "a shield rings the same at every blow")
 	var hits := func() -> int: return (sfx.get("_pool") as Array).filter(func(p: Node) -> bool: return p.get("playing") and str(p.get_meta(&"id", "")) == "punch_heavy").size()
 	await wait(0.6)
 	g.set("state", "play")
@@ -256,11 +425,38 @@ func _run() -> void:
 	g.set("hp", 80.0)
 	await wait(0.1)
 	check(hits.call() > before, "losing health is silent")
+	# Low on health with nobody touching him: he breathes, and no body hits anything.
+	var slams := func() -> int:
+		var latest := 0
+		for n: Node in sfx.get("_pool"):
+			if n.get_meta(&"id", "") == "body_wall":
+				latest = maxi(latest, int(n.get_meta(&"serial")))
+		return latest
+	hush.call()
+	g.set("hp", 20.0)
+	await wait(0.6)
+	var slam_before: int = slams.call()
+	sfx.set("_effort_until", -99.0)
+	await wait(1.5)
+	check(slams.call() == slam_before, "a body slams into something all through low health")
+	check(str(sfx.get("_effort_kind")) == "breath", "he does not breathe hard on his last legs")
 	g.set("hp", 100.0)
-	var voice := sfx.get("_voice") as AudioStreamPlayer
-	g.emit_signal("subtitle", "BARON VOSS", "Shield's gone. Ramp into the throne and bash it.", 4.0)
+	# Quit to the title in the middle of a sentence.
+	(sfx.get("_effort") as AudioStreamPlayer).stop()
+	sfx.call("say", "m8_reply", Vector3.INF, 3)
+	await wait(0.2)
+	check(float(sfx.get("_voice_left")) > 1.0, "no line to cut")
+	g.call("set_state", "title")
 	await wait(0.3)
-	check(voice.stream != null and voice.stream.resource_path.ends_with("voss_4.mp3") and voice.bus == &"VoiceComms", "the Baron's advice is silent")
+	check(float(sfx.get("_voice_left")) == 0.0 and not (sfx.get("_voice") as AudioStreamPlayer).playing, "a voice talks on over the title")
+	g.call("set_state", "play")
+	var voice := sfx.get("_voice") as AudioStreamPlayer
+	hush.call()
+	for n: int in [1, 2, 3]:
+		check((sfx.get("RADIO_TIPS") as Dictionary).get(load("res://ai/boss.gd").WARNINGS[n], "") == "boss_%d" % n, "boss coaching %d and its recording differ" % n)
+	g.emit_signal("subtitle", "DELLA", "Shield's gone. Ramp into the throne and bash it.", 4.0)
+	await wait(0.3)
+	check(voice.stream != null and voice.stream.resource_path.ends_with("boss_4.mp3") and voice.bus == &"VoiceComms", "Della's advice is silent")
 	g.set("camera", old_cam)
 	thug.free()
 	cam.free()

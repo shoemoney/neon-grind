@@ -92,7 +92,8 @@ func _run() -> void:
 			var z := r.position.y + 0.5
 			while z < r.end.y:
 				rays += 1
-				if ray(Vector3(x, 60.0, z), Vector3(x, -12.0, z)).is_empty():
+				# a ray that runs exactly down the seam between two triangles can slip through: ask again 3 cm over
+				if ray(Vector3(x, 60.0, z), Vector3(x, -12.0, z)).is_empty() and ray(Vector3(x + 0.03, 60.0, z + 0.017), Vector3(x + 0.03, -12.0, z + 0.017)).is_empty():
 					holes += 1
 					if first == "":
 						first = "%.1f, %.1f" % [x, z]
@@ -144,7 +145,8 @@ func _run() -> void:
 	var draws := 0
 	for m: Node in parks.find_children("*", "MeshInstance3D", true, false):
 		draws += (m as MeshInstance3D).mesh.get_surface_count()
-	check(draws <= 172, "merged meshes: %d draw calls for all the parks (172 before the ground plan)" % draws)
+	check(draws <= 187, "merged meshes: %d draw calls for all the parks (budget 187: 172 plus 15 for construction and wear)" % draws)
+	_same_without_props(parks, city)
 	_density(city)
 	_no_floating_floor()
 	_no_walled_rails(city)
@@ -185,6 +187,32 @@ func _rollable(from: Vector3, dir: Vector3, length: float) -> bool:
 		prev_n = n
 		s += 0.05
 	return true
+
+
+## The bought props are not in the public repo: with and without them every collider and rail must be the same.
+func _same_without_props(parks: Node3D, city: StubCity) -> void:
+	var before := OS.get_environment("NOPROPS")
+	OS.set_environment("NOPROPS", "" if before != "" else "1")
+	var other := StubCity.new()
+	root.add_child(other)
+	var twin: Node3D = (load("res://world/skate_parks.gd") as GDScript).new()
+	other.add_child(twin)
+	twin.call("build", other)
+	OS.set_environment("NOPROPS", before)
+	var print_of := func(p: Node3D, c: StubCity) -> Array:
+		var faces: Array = []
+		for n: Node in p.find_children("*", "CollisionShape3D", true, false):
+			var cs := n as CollisionShape3D
+			var of: Variant = (cs.shape as ConcavePolygonShape3D).get_faces() if cs.shape is ConcavePolygonShape3D else ((cs.shape as BoxShape3D).size if cs.shape is BoxShape3D else (cs.shape as CylinderShape3D).height)
+			faces.append(hash([of, cs.transform]))
+		var lines: Array = c.rails.map(func(r: Rail) -> int: return hash([r.points, r.kind, r.closed]))
+		return [faces.size(), hash(faces), lines.size(), hash(lines)]
+	var a: Array = print_of.call(parks, city)
+	var b: Array = print_of.call(twin, other)
+	var has := (parks.get("kit") as RefCounted).get("props") != null or (twin.get("kit") as RefCounted).get("props") != null
+	check(a == b, "with and without the bought props (%s): %d colliders and %d rails, the same" % ["installed" if has else "not installed here", a[0], a[2]])
+	twin.free()
+	other.free()
 
 
 # ---------------------------------------------------------------- ground plan
@@ -336,6 +364,25 @@ func _ride_lines() -> void:
 			["Yard gate hump", Vector3(136.6, 0.2, 77.5), Vector3.BACK, 8.0, func() -> bool: return sk.global_position.z > 89.0 and int(sk.get("state")) == 0],
 			["Yard rollers", Vector3(86.0, 0.2, 77.6), Vector3.RIGHT, 8.0, func() -> bool: return sk.global_position.x > 106.0 and int(sk.get("state")) == 0],
 			["HQ banked turn", Vector3(11.0, 0.2, 91.5), Vector3(0.8, 0, -0.6), 8.0, func() -> bool: return Vector2(sk.global_position.x - 7.0, sk.global_position.z - 94.0).length() > 15.0 and int(sk.get("state")) == 0],
+			["Plaza island to the Crown side", Vector3(-5.6, 0.2, 35.0), Vector3.FORWARD, 8.0, func() -> bool: return sk.global_position.z < 22.0 and int(sk.get("state")) == 0],
+			["Portable a-frame to the flat rail", Vector3(-10.4, 0.2, 38.0), Vector3.FORWARD, 7.0, func() -> bool: return sk.global_position.z < 27.5 and int(sk.get("state")) == 0],
+			["Portable funbox, along", Vector3(8.2, 0.2, 41.0), Vector3.FORWARD, 7.0, func() -> bool: return sk.global_position.z < 30.5 and int(sk.get("state")) == 0],
+			["Portable funbox, up the side", Vector3(14.0, 0.2, 35.8), Vector3.LEFT, 6.0, func() -> bool: return sk.global_position.x < 9.0 and sk.global_position.y > 0.6],
+			["Portable pyramid", Vector3(-35.2, 0.2, 20.0), Vector3.FORWARD, 7.0, func() -> bool: return sk.global_position.z < 10.2 and int(sk.get("state")) == 0],
+			["Terrace corner quarter, up and back", Vector3(38.0, 0.2, 44.6), Vector3.RIGHT, 7.0, func() -> bool: return sk.global_position.x > 45.0 and sk.global_position.y > 1.2],
+			["Yard pyramid", Vector3(99.6, 0.2, 94.2), Vector3.RIGHT, 7.0, func() -> bool: return sk.global_position.x > 109.0 and int(sk.get("state")) == 0],
+			["Pyramid under the mega gap", Vector3(111.0, 0.2, -90.5), Vector3.BACK, 7.0, func() -> bool: return sk.global_position.z > -79.5 and int(sk.get("state")) == 0],
+			["Mega street a-frame to the rollers", Vector3(101.2, 0.2, -75.9), Vector3.RIGHT, 7.0, func() -> bool: return sk.global_position.x > 116.0 and int(sk.get("state")) == 0],
+			["Pyramid below the statue, across", Vector3(-4.4, 0.2, -9.4), Vector3(1, 0, -0.1), 6.0, func() -> bool: return sk.global_position.x > 3.5 and int(sk.get("state")) == 0],
+			["Bowl side a-frame", Vector3(9.8, 0.2, -1.6), Vector3(-0.12, 0, -1), 7.0, func() -> bool: return sk.global_position.z < -10.8 and int(sk.get("state")) == 0],
+			["Plaza stone median, end to end", Vector3(0.2, 0.2, 26.6), Vector3(0.25, 0, -1), 7.0, func() -> bool: return sk.global_position.z < 17.0 and int(sk.get("state")) == 0],
+			["Plaza stone median, across", Vector3(-3.5, 0.2, 17.0), Vector3.RIGHT, 7.0, func() -> bool: return sk.global_position.x > 9.0 and int(sk.get("state")) == 0],
+			["Plaza north bump", Vector3(-6.4, 0.2, -43.45), Vector3.RIGHT, 6.0, func() -> bool: return sk.global_position.x > 4.0 and int(sk.get("state")) == 0],
+			["Heights wall bank", Vector3(107.6, 0.2, -99.5), Vector3(-0.35, 0, -1), 7.0, func() -> bool: return sk.global_position.z > -104.0 and sk.global_position.x < 106.0],
+			["Plaza from the street, over the quarter", Vector3(54.5, 0.3, -0.7), Vector3.LEFT, 10.0, func() -> bool: return sk.global_position.x < 43.0],
+			["Plaza four-way hip", Vector3(-1.9, 0.2, 21.0), Vector3.FORWARD, 8.0, func() -> bool: return sk.global_position.z < 8.5 and int(sk.get("state")) == 0],
+			["Plaza hip by the pit", Vector3(8.9, 0.2, 36.0), Vector3.FORWARD, 8.0, func() -> bool: return sk.global_position.z < 21.0 and int(sk.get("state")) == 0],
+			["Heights hip past the quarter", Vector3(81.2, 0.2, -88.6), Vector3.FORWARD, 7.0, func() -> bool: return sk.global_position.z < -97.5 and int(sk.get("state")) == 0],
 			["Heights marble", Vector3(89, 0.2, -87), Vector3.FORWARD, 7.0, func() -> bool: return sk.global_position.z < -104.0],
 		]:
 		var ok := _go(line[1], line[2], line[3], 7.0, roll, line[4])
@@ -366,6 +413,27 @@ func _ride_lines() -> void:
 			air[0] = maxf(air[0], sk.global_position.y)
 		return sk.global_position.x > -9.5 and sk.global_position.y < -0.8 and int(sk.get("state")) == 0)
 	check(gap and air[0] > 1.0 and bails.is_empty(), "Plaza kidney pool to bowl transfer, %.1f m up (%s)" % [air[0], where.call()])
+
+	# new street furniture: ollie onto a picnic table and a barrier, grind them, ride away
+	for g: Array in [["picnic table", Vector3(-20.6, 0.2, 18.4), Vector3(0.05, 0, -1), 0.9], ["jersey barrier", Vector3(75.4, 0.2, -95.6), Vector3.BACK, 0.98]]:
+		var held := [0.0]
+		var ok := _go(g[1], g[2], 9.0, 4.0, func(t: float) -> Dictionary: return _pop_grind(t, 0.0, 0.42), func() -> bool:
+			if int(sk.get("state")) == 2:
+				held[0] = maxf(held[0], sk.global_position.y)
+			return held[0] > 0.5 and int(sk.get("state")) == 0)
+		check(ok and held[0] > 0.85 and bails.is_empty(), "%s: ground at %.2f m and ridden away (%s)" % [g[0], held[0], where.call()])
+
+	# the second way down the mega ramp: kicker, rail down the face, lip, ring, landing
+	var held := [0.0]
+	var flown := [0.0]
+	var mega := _go(Vector3(153.0, 16.1, -81.1), Vector3.LEFT, 6.0, 9.0, func(_t: float) -> Dictionary:
+		return _hold({"fwd": 1.0, "grind": 1.0} if sk.global_position.x > 131.0 and sk.global_position.x < 146.6 else {"fwd": 1.0}), func() -> bool:
+		if int(sk.get("state")) == 2:
+			held[0] += DT
+		if sk.global_position.x < 117.0 and sk.global_position.x > 105.0:
+			flown[0] = maxf(flown[0], sk.global_position.y)
+		return sk.global_position.x < 98.0)
+	check(mega and held[0] > 0.4 and flown[0] > 3.0 and bails.is_empty(), "Mega ramp by the rail: %.1f s on it, %.1f m over the gap (%s)" % [held[0], flown[0], where.call()])
 
 	var low := [9.0]
 	var freight := _go(Vector3(153, 0.2, 80), Vector3.BACK, 9.0, 8.0, func(_t: float) -> Dictionary:

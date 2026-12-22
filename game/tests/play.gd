@@ -5,6 +5,7 @@ extends "res://tests/play_boss.gd"
 ## then leaves it alone: no launched speed, no refills, no hidden health.
 ## Env: SCENES = comma list (default: every scene), SECS = seconds per scene, OUTDIR = folder for jpgs,
 ##      EVERY = seconds between jpgs, SEED = another run of the same scenes (default 2089)
+## SAID=1 also prints every goal, line and toast with its time.
 ## Prints "FILM scene=.. start=.. end=.." in seconds of the finished film (tools/film.sh cuts at "FILM cut").
 ## Windowed for pictures (tools/shot.sh, tools/film.sh). Headless it just prints how well it did.
 
@@ -24,7 +25,7 @@ const SCN := {
 	"mega": {"mark": "mega_top", "secs": 9.0, "face": Vector3(-1, 0, 0), "drop_in": true, "goals": ["heights", "loop_b"]},
 	"loop": {"mark": "loop_b", "secs": 12.0, "kicker": true, "goals": []},
 	"street": {"mark": "hq", "secs": 10.0, "goals": ["spawn"], "heat": 3.0},
-	"boss": {"mark": "boss_arena", "secs": 12.0, "boss": true, "finish": 8.0},
+	"boss": {"mark": "boss_arena", "secs": 22.0, "boss": true, "finish": 9.0},
 	"first": {"mark": "spawn", "secs": 12.0, "mission": "m1"},
 	"flood": {"mark": "cut_south", "secs": 14.0, "mission": "m3"},
 	"tag": {"mark": "hq", "secs": 18.0, "mission": "m2"},
@@ -74,6 +75,9 @@ var _length := 12.0 ## how long this scene is meant to last
 var _oc_done := false
 var _big := -99.0 ## clock at the last blow that counted
 var _boss_was := -1.0
+var _way := 0.0 ## round the ring to the coupling he is after: 1 or -1
+var _open_blows := 0 ## that landed while Voss was open
+var _run_in := false ## behind the ramp, coming in
 var _film_from := -1 ## the movie frame the film starts on
 var _straight := false ## lined up with a kicker: ride at it until the wheels leave the ground
 var stats := {"bails": 0, "tricks": {}, "banked": 0, "best": 0, "lost": 0, "kills": 0, "worst_ms": 0.0, "worst_at": 0.0}
@@ -93,9 +97,20 @@ func _run() -> void:
 	g.connect("mission_finished", func(_id: String, _t: String, _ok: bool, _r: int) -> void: _results())
 	g.connect("enemy_downed", func(_k: String, _p: Vector3) -> void: stats.kills += 1)
 	g.connect("boss_hp", func(_n: String, left: float) -> void:
-		if left < _boss_was - 0.001:
+		if left < _boss_was - 0.015: # a coin on his guard is no blow
 			_big = clock
+			if is_instance_valid(boss) and int(boss.get("mode")) == M_STUNNED:
+				_open_blows += 1
 		_boss_was = left)
+	if OS.has_environment("SAID"): # everything the game tells the player, with the scene clock
+		var last := [""]
+		g.connect("mission_objective", func(what: String, _p: float) -> void:
+			if what != last[0]:
+				last[0] = what
+				print("PLAY %5.1f  GOAL  %s" % [clock, what.replace("\n", " | ")]))
+		g.connect("subtitle", func(who: String, what: String, _d: float) -> void: print("PLAY %5.1f  SAYS  %s: %s" % [clock, who, what]))
+		g.connect("toast", func(what: String, _k: String) -> void: print("PLAY %5.1f  TOAST %s" % [clock, what]))
+		g.connect("mission_finished", func(id: String, _t: String, ok: bool, _r: int) -> void: print("PLAY %5.1f  %s %s" % [clock, "WON" if ok else "FAILED", id]))
 	_survey()
 	physics_frame.connect(_drive)
 	var names: PackedStringArray = OS.get_environment("SCENES").split(",", false)
@@ -174,8 +189,13 @@ func _scene(name: String, c: Dictionary) -> void:
 	_dice.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 2089
 	_carve_wall = 0.0
 	_length = float(OS.get_environment("SECS")) if OS.has_environment("SECS") else float(c.secs)
+	if bossing: # three couplings, two ramps and his first charge take their time, however short the other scenes are
+		_length = maxf(_length, float(c.secs))
 	_oc_done = false
 	_big = -99.0
+	_open_blows = 0
+	_way = 0.0
+	_run_in = false
 	_flip = "none"
 	_hold = 0.0
 	_trick_n = 0
@@ -259,7 +279,7 @@ func _load_story(mission: String) -> void:
 func _good_exit(late: bool) -> bool:
 	if st() == DOWN or float(s.get("stumble_t")) > 0.0:
 		return false
-	return clock - _big > 0.45 and clock - _big < 0.7 or late and _live() > 0 and st() in [AIR, GRIND] and _state_t > 0.25
+	return clock - _big > 0.45 and clock - _big < 0.7 and (not bossing or _open_blows > 1) or late and _live() > 0 and st() in [AIR, GRIND] and _state_t > 0.25
 
 
 ## finish: up to this many seconds more, to leave on a blow that landed with him still on the board.
@@ -487,6 +507,86 @@ func _drive() -> void:
 		if fight and not _homeward:
 			_climax(v)
 	s.set("virtual_input", v)
+
+
+## The three couplings lie on a ring: ride it round and take them as they come, on whichever way he is rolling.
+func _grind_couplings(v: Dictionary) -> void:
+	if st() == GRIND:
+		_stage_t = 0.0
+		return
+	var arena: Node3D = boss.get("arena")
+	var live: Array = arena.get("live")
+	var at: PackedVector3Array = arena.get("couplings")
+	var rel := flat(pos() - center)
+	var here := atan2(rel.z, rel.x)
+	var go := flat(vel()).dot(Vector3(-sin(here), 0, cos(here)))
+	var best := INF
+	var way := 1.0
+	var had := _target
+	for i in live.size():
+		if not live[i]:
+			continue
+		var there := atan2(at[i].z - center.z, at[i].x - center.x)
+		for w: float in [1.0, -1.0]:
+			var gap := fposmod((there - here) * w, TAU)
+			if gap < (0.02 if i == had and w == _way else 0.32): # too close to get on before it: next time round
+				gap += TAU
+			var cost := gap + (2.2 if go * w < -2.0 else 0.0)
+			if i == had and w == _way and gap < 1.2: # no second thoughts this close
+				cost = -1.0
+			if cost < best:
+				best = cost
+				way = w
+				_target = i
+	if best == INF:
+		return
+	_way = way
+	var c := at[_target]
+	var ring := flat(c - center).length()
+	var left := fposmod((atan2(c.z - center.z, c.x - center.x) - here) * way, TAU) * ring
+	# clear of the ramps in between, then along the rail itself; the ledge is taken from the inside
+	var r := 13.2 if left > 13.0 else (ring - 0.5 if ring > 13.0 else ring)
+	var on := here + way * 5.5 / ring
+	steer(v, center + Vector3(cos(on), 0, sin(on)) * r)
+	if flat(vel()).length() > 11.0:
+		v.erase("fwd")
+	if st() == AIR or left < 3.0:
+		v["grind"] = 1.0
+	elif left < 8.0 and left > (2.8 if ring > 13.0 else 4.8) and absf(rel.length() - ring) < 2.2:
+		v["ollie"] = 1.0
+
+
+## Shield down: out past the ramp he hangs in front of, slow into the turn, straight up it and swing.
+func _ram(v: Dictionary) -> void:
+	var out := flat(boss.global_position - center).normalized()
+	var rel := flat(pos() - center)
+	var r := rel.dot(out)
+	var off := rel - out * r
+	var speed := flat(vel()).length()
+	if st() == AIR:
+		if flat(boss.global_position - pos()).length() < 3.6:
+			tap(v, "attack")
+		return
+	if _run_in and (r < 7.5 or r < 11.0 and off.length() > 2.4):
+		_run_in = false
+	elif not _run_in and r > 14.0 and off.length() < 7.0:
+		_run_in = true
+	if _run_in: # a slow turn at the rim, then everything he has
+		var at := center + out * (12.0 if off.length() > 1.5 and r > 12.5 else 5.0)
+		steer(v, at)
+		var turn := absf(flat(vel()).signed_angle_to(at - pos(), Vector3.UP))
+		if turn > 0.7 and speed > 5.0 or speed > 10.0 and r > 12.0:
+			v["back"] = 1.0
+			v.erase("fwd")
+		if r < 11.4 and r > 9.0 and turn < 0.7:
+			v["ollie"] = 1.0
+		return
+	# past him and round the ramp, not through them, wide enough to turn in behind it
+	var side := off.normalized() if off.length() > 0.3 else out.cross(Vector3.UP)
+	steer(v, center + out * (15.5 if r > 10.0 else 12.0) + side * 4.8)
+	if speed > 10.0: # off a rail he is far too fast for a turn this tight
+		v["back"] = 1.0
+		v.erase("fwd")
 
 
 ## The red lane on the floor: out of it by the shorter side, the way Voss's own line says.

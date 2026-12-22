@@ -46,7 +46,9 @@ vec3 city_spill(vec3 p) {
 	float amber = smoothstep(0.5, 0.68, texture(noise_tex, p.xz * 0.0135 + 0.21).r);
 	float pink = smoothstep(0.55, 0.74, texture(noise_tex, p.zx * 0.0171 + 0.63).r);
 	base = mix(base, vec3(1.0, 0.48, 0.12), amber);
-	return mix(base, vec3(0.95, 0.15, 0.48), pink * (1.0 - amber * 0.6));
+	base = mix(base, vec3(0.95, 0.15, 0.48), pink * (1.0 - amber * 0.6));
+	// most ground gets almost nothing: real lamps draw the light shapes, this only tints the dark between
+	return base * mix(0.22, 0.85, smoothstep(0.35, 0.75, max(amber, pink)));
 }
 vec3 bump(vec3 n, vec3 t, vec3 b, vec2 xy) {
 	return normalize(n + t * xy.x + b * xy.y);

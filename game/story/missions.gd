@@ -14,9 +14,15 @@ const MAGENTA := Color("#FF2E88")
 const INTRO_TIME := 2.5
 const TAG_HOLD := 0.8
 const Secrets := preload("res://world/parks/secrets.gd")
+const Ending := preload("res://story/ending.gd")
+const Flyby := preload("res://story/flyby.gd")
 const RESTART_TIME := 1.0 ## from a failure to rolling again at the checkpoint
 const FAILS_BEFORE_MENU := 3 ## this many in a row at one checkpoint bring up the results page and its way out
 const HINT_AFTER := 16.0
+const REPLAY_SHARE := 0.15
+const MEDAL_PAY := 250 ## for each medal beyond the first
+const RING_REST := 4.0 ## seconds of play before a marker takes him again after a mission: the results page comes first
+const RUN_FALLS := 3 ## the package survives two of them
 const CRATE_SPEED := 7.0
 const TRAVEL_FROM := 30.0
 const TOUCH := 3.5 ## the next story mission starts when he comes this close
@@ -28,6 +34,9 @@ const SECRET_BONUS := 5000
 const LOOP_HEIGHT := 5.0
 const SCORE_TIME := 120.0
 const MEDALS: Array[int] = [15000, 60000, 150000]
+## Bronze, silver, gold of a score attack: what each place gives a good rider in two minutes.
+const DISTRICT_MEDALS: Dictionary = {"Diamond Plaza": [12000, 35000, 90000], "The Cut": [12000, 30000, 80000], "Razorback Yard": [12000, 28000, 70000],
+	"Chrome Heights": [10000, 25000, 65000], "Neon Row": [20000, 60000, 140000]}
 const MEDAL_NAMES: Array[String] = ["none", "bronze", "silver", "gold"]
 const MEDAL_CASH: Array[int] = [0, 200, 500, 1000]
 const DISTRICT_MARKS: Dictionary = {"Diamond Plaza": "plaza", "The Cut": "cut", "Razorback Yard": "yard", "Chrome Heights": "heights", "Neon Row": "neon_row"}
@@ -41,11 +50,13 @@ var time_left := -1.0
 var turf := TurfWar.new()
 var pieces := SetPieces.new(self)
 var flyovers := true
+var ending_due := false ## Voss is down: the city gets its curtain call as soon as the results page is closed
+var _ending_wait := 0.0
+var ending: Ending ## while it plays
 var legends := LegendLines.new()
 var phones: Array[Node3D] = []
 var dailies := Dailies.new()
 var hot := HotMoney.new()
-var _pending_first := false ## first mission waiting for the FIRST TIME card to close
 var _pin := Vector3.INF ## waypoint set from the map
 var _pinning := false ## true while we emit waypoint_changed ourselves
 
@@ -74,6 +85,12 @@ var _stuck_t := 0.0
 var _stuck_at := -1.0
 var _slammed := false
 var _best_combo := 0
+var _run_t := 0.0 ## seconds on this mission, failures included, flyover not
+var _ring_from := Vector3.INF ## where the last mission ended: no marker starts the next one there
+var _ring_rest := 0.0
+var _flyby: Node3D
+static var _cheapest_for: Dictionary = {} ## the upgrades _cheapest_is was worked out for
+static var _cheapest_is: Dictionary = {}
 var _guide := ""
 var _guide_t := 0.0
 var _guide_seen := "" ## read once: not repeated to somebody who knows the city
@@ -86,6 +103,12 @@ var _pin_label := ""
 var _pin_touched := false ## he has been at the pin
 var _popped_at := -9.0 ## when he last left the ground on purpose
 var _step_age := 0.0
+var _voice_dice := RandomNumberGenerator.new() ## its own, so that a line more or less never changes a fight in a seeded run
+var _line_up := false ## put him in front of the step's rail as soon as he rolls
+var _shown: Dictionary = {} ## what he has already done in the tutorial, asked or not
+var _manual_run := 0.0
+var _grind_run := 0.0
+var _leg_time := 0.0 ## what was on the clock when this leg of a longer run began
 var _step_line := "" ## a step's line waiting for the last one to end
 var _prompt := ""
 var _secret_t := 0.0
@@ -182,11 +205,31 @@ func list() -> Array[Dictionary]:
 	var open := true
 	for d in _defs:
 		var done: bool = G.missions_done.has(d["id"])
-		out.append({"id": d["id"], "title": d["title"], "blurb": str(d["blurb"]) + (_medal_note(d["id"]) if done else ""), "medals": medals_of(d["id"]).count(true), "reward": d["reward"], "done": done, "unlocked": done or open, "pos": mark(d["mark"])})
+		out.append({"id": d["id"], "title": d["title"], "blurb": str(d["blurb"]) + (_medal_note(d["id"]) if done else ""), "medals": medals_of(d["id"]).count(true), "reward": replay_pay(d) if done else int(d["reward"]), "done": done, "unlocked": done or open, "pos": mark(d["mark"])})
 		open = done
 	return out
 
-## [cleared, never slammed, 10,000 combo], the three on the results page, kept across replays.
+## The story pays in full once. After that the medals are the reason to come back.
+static func replay_pay(def: Dictionary) -> int:
+	return roundi(int(def["reward"]) * float(def.get("replay", REPLAY_SHARE)))
+
+## The third medal is a big combo, or the clock where a mission leaves no room for one.
+func third_medal(id: String) -> String:
+	var fast := _fast(id)
+	return "finish in under %d seconds" % int(fast) if fast > 0.0 else "bank a 10,000 combo"
+
+## For the results page, in the order of medals_of().
+func medal_labels(id: String) -> PackedStringArray:
+	var fast := _fast(id)
+	return PackedStringArray(["CLEARED", "NEVER SLAMMED", "UNDER %d SECONDS" % int(fast) if fast > 0.0 else "10,000 COMBO"])
+
+func _fast(id: String) -> float:
+	for d in _defs:
+		if d["id"] == id:
+			return float(d.get("fast", 0.0))
+	return 0.0
+
+## [cleared, never slammed, the third one], the three on the results page, kept across replays.
 func medals_of(id: String) -> Array[bool]:
 	var bits := int((G.collectibles.get("medals", {}) as Dictionary).get(id, 1 if G.missions_done.has(id) else 0))
 	return [bits & 1 != 0, bits & 2 != 0, bits & 4 != 0]
@@ -197,17 +240,20 @@ func _medal_note(id: String) -> String:
 	if not won[1]:
 		left.append("never get slammed")
 	if not won[2]:
-		left.append("bank a 10,000 combo")
+		left.append(third_medal(id))
 	return "  Medals %d/3%s" % [won.count(true), "." if left.is_empty() else ": " + ", ".join(left) + "."]
 
 func _save_medals(id: String) -> void:
 	var all: Dictionary = G.collectibles.get("medals", {})
 	var before := medals_of(id).count(true)
-	all[id] = int(all.get(id, 0)) | 1 | (0 if _slammed else 2) | (4 if _best_combo >= 10000 else 0)
+	var third := _run_t < _fast(id) if _fast(id) > 0.0 else _best_combo >= 10000
+	all[id] = int(all.get(id, 0)) | 1 | (0 if _slammed else 2) | (4 if third else 0)
 	G.collectibles["medals"] = all
-	if medals_of(id).count(true) == 3 and before < 3:
-		G.add_money(500)
-		G.toast.emit("All three medals: %s  +$500" % _def.get("title", ""), "money")
+	var won := medals_of(id).count(true)
+	if won > maxi(before, 1):
+		var cash := MEDAL_PAY * (won - maxi(before, 1))
+		G.add_money(cash)
+		G.toast.emit("%s: %s  +$%d" % ["All three medals" if won == 3 else "New medal", _def.get("title", ""), cash], "money")
 	_check_looks()
 
 func _check_looks() -> void:
@@ -230,9 +276,6 @@ func start(id: String) -> void:
 		if row["id"] == id and row.has("pos"):
 			G.waypoint_changed.emit(true, row["pos"])
 			return
-	if id == _defs[0]["id"] and not G.missions_done.has(id) and _first_card_due():
-		_pending_first = true
-		return
 	for d in _defs:
 		if d["id"] == id:
 			# picked on the map from across town: go there, so its opening works as built
@@ -253,25 +296,31 @@ func start_def(def: Dictionary, from_step: int = 0) -> void:
 	_fails = 0
 	_slammed = false
 	_best_combo = 0
+	_run_t = 0.0
 	G.mission_started.emit(def["id"], def["title"])
 	_launch(def, from_step)
 	_street_music(def.has("job"))
 
 func _launch(def: Dictionary, from_step: int) -> void:
+	_drop_ending()
+	pieces.drop_waiting()
 	_show_prompt("")
 	_pin = Vector3.INF
 	_place_world()
+	_ring_from = Vector3.INF
+	if turf.has_method("end_raid"):
+		turf.call("end_raid") # a raid does not follow him into a mission
 	_def = def
 	active = def["id"]
 	_ring_armed = false
 	_job_mult = 1
+	_shown.clear()
 	_guide = ""
 	legends.stop("")
 	play_sfx("mission_start")
 	_begin_step(from_step)
 
 func abort() -> void:
-	_pending_first = false
 	_end_flyover()
 	_clear_step()
 	_clear_mission()
@@ -334,9 +383,21 @@ func _street_music(on: bool) -> void:
 	if sfx and G.heat < 2.0 and not (c and c.get("music_lock") == true):
 		sfx.call("music", "street" if on else "skate")
 
+## The clock stands still while it plays, so nothing else may start under it.
+func _drop_ending() -> void:
+	ending_due = false
+	if ending != null:
+		ending.queue_free()
+		_end_ending(Vector3.INF)
+
 ## Quitting to the title or starting over: nothing of the chase comes along.
 func leave() -> void:
 	abort()
+	pieces.drop_waiting()
+	if _flyby:
+		_flyby.call("rest") # or Voss hangs over the Yard in the next game
+	_queued.clear() # Voss does not comment on the last game in the next one
+	_drop_ending()
 	_show_prompt("")
 	hot.pot = 0
 	_last_heat = 0
@@ -364,6 +425,9 @@ func score_attack(district: String) -> void:
 	if not DISTRICT_MARKS.has(district):
 		return
 	abort()
+	_drop_ending()
+	if turf.has_method("end_raid"):
+		turf.call("end_raid")
 	score_district = district
 	score = 0
 	time_left = SCORE_TIME
@@ -382,7 +446,7 @@ static func shop_items() -> Array[Dictionary]:
 	var rows := [
 		["pop", "Pop Deck", "Higher ollies.", 1000], ["speed", "Hot Bearings", "Faster top speed.", 1000],
 		["balance", "Gyro Trucks", "Easier grinds and manuals.", 800], ["armor", "Ballistic Techwear", "Take less damage.", 1300],
-		["blaster", "Coin Blaster", "Harder hitting coins.", 1100], ["overclock", "Overclock Core", "Longer Overclock.", 1500],
+		["blaster", "Coin Blaster", "+15 % damage per level, 3 more shots.", 1100], ["overclock", "Overclock Core", "Longer Overclock.", 1500],
 	]
 	var out: Array[Dictionary] = []
 	for r: Array in rows:
@@ -439,11 +503,13 @@ func queue_line(id: String) -> void:
 	_queued.append(id)
 
 ## Optional chatter: skipped while someone is talking or on cooldown.
-func bark(ids: Array[String], key: String, cooldown: float) -> void:
-	if _clock < _voice_until or _clock < float(_bark_ready.get(key, 0.0)):
-		return
+func bark(ids: Array[String], key: String, cooldown: float) -> bool:
+	var sfx := get_node_or_null(^"/root/Sfx")
+	if _clock < _voice_until or _clock < float(_bark_ready.get(key, 0.0)) or (sfx and sfx.has_method("voice_free") and not sfx.call("voice_free", 1)):
+		return false
 	_bark_ready[key] = _clock + cooldown
-	say(ids[randi() % ids.size()])
+	say(ids[_voice_dice.randi() % ids.size()])
+	return true
 
 func mark(mark_name: String) -> Vector3:
 	var city := G.city
@@ -476,6 +542,10 @@ func targets() -> PackedVector3Array:
 						out.append(n.position)
 			"goto", "boss":
 				out.append(goal_pos(g))
+			"leave": # any way out counts; the marker shows the one towards home
+				var from := goal_pos(g)
+				var home := ((mark("hq") - from) * Vector3(1, 0, 1)).normalized()
+				out.append(from + home * (float(g["metres_out"]) + 4.0))
 			"hop", "chase", "power", "stealth", "defend", "line":
 				pieces.targets(g, out)
 			"bank":
@@ -510,9 +580,12 @@ func _nearest_ramp() -> Vector3:
 
 # ---------------------------------------------------------------- waypoint label
 
+## From the mark of the same row in StreetJobs.PHONE_MARKS: forecourt corner, planter, end of the crates, container,
+## shop wall, street above the drain.
+const PHONE_SPOTS: Array[Vector3] = [Vector3(-16.6, 0, -0.6), Vector3(-8.5, 0, 8.5), Vector3(-1.7, 0, 9.5), Vector3(2.5, 0, 7.4), Vector3(-8.3, 0, 1.5), Vector3(18.2, 0, 8)]
 const PLACES: Dictionary = {"plaza": "Diamond Plaza", "yard": "The Yard", "heights": "Chrome Heights", "neon_row": "Neon Row", "hq": "Shoe HQ", "cut": "The Cut",
 	"shop": "Shop", "boss_arena": "Voss Terrace", "mega_top": "Mega Ramp"}
-const LABELS: Dictionary = {"tag": "Pink wall", "collect": "Money bag", "race": "Gate", "destroy": "Crate", "defeat": "Razorback", "takedown": "Target", "hop": "Convoy", "chase": "Courier",
+const LABELS: Dictionary = {"tag": "Pink wall", "collect": "Money bag", "race": "Gate", "destroy": "Crate", "defeat": "Razorback", "takedown": "Target", "hop": "Convoy", "chase": "Courier", "leave": "Way out",
 	"power": "Power rail", "stealth": "Shoe HQ", "defend": "HQ shutter", "boss": "Baron Voss", "skitch": "Limo", "grind": "Rail", "line": "Checkpoint", "bet": "The bet", "heat": "Nova", "bank": "The Plaza"}
 
 func _goal_label() -> String:
@@ -522,8 +595,8 @@ func _goal_label() -> String:
 		if g["type"] == "goto":
 			if _def.get("job", "") == "run":
 				return "Delivery"
-			return str(PLACES.get(g.get("at", ""), "Delivery"))
-		return "Ramp to The Loop" if _needs_ramp(g) else str(LABELS[g["type"]])
+			return str(g.get("label", g.get("place", PLACES.get(g.get("at", ""), "Delivery"))))
+		return "Ramp to The Loop" if _needs_ramp(g) else str(g.get("label", LABELS[g["type"]]))
 	return ""
 
 func _row_label(at: Vector3) -> String:
@@ -536,12 +609,12 @@ func _row_label(at: Vector3) -> String:
 
 func list_jobs() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
-	var level := StreetJobs.rep()
 	if not G.missions_done.is_empty():
 		out.append_array(dailies.rows())
+		out.append(StreetJobs.run_row())
 	for i in StreetJobs.TYPES.size():
 		var type := StreetJobs.TYPES[i]
-		out.append({"id": "job_" + type, "title": StreetJobs.TITLES[type], "blurb": StreetJobs.BLURBS[type], "reward": StreetJobs.pay(type, level, StreetJobs.districts_owned()),
+		out.append({"id": "job_" + type, "title": StreetJobs.TITLES[type], "blurb": StreetJobs.BLURBS[type] + StreetJobs.note(type), "reward": StreetJobs.offer(type),
 			"pos": phone_pos(i), "done": false, "unlocked": true, "active": active == "job_" + type})
 	return out
 
@@ -569,7 +642,7 @@ func legend_lines() -> Array[Dictionary]:
 	for district: String in DISTRICT_MARKS:
 		var rec: Dictionary = G.collectibles.get("sa_" + district, {})
 		var got := int(rec.get("medal", 0))
-		var blurb := "Two minutes. Bank combos inside the district: bronze %d, silver %d, gold %d." % MEDALS
+		var blurb := "Two minutes. Bank combos inside the district: bronze %d, silver %d, gold %d." % medals_in(district)
 		if rec.has("best"):
 			blurb += " Best %d (%s)." % [int(rec["best"]), MEDAL_NAMES[got]]
 		out.append({"id": "sa:" + district, "title": "Score Attack: " + district, "name": "Score Attack: " + district, "blurb": blurb, "best": int(rec.get("best", 0)),
@@ -598,8 +671,9 @@ func tint() -> int:
 	var i := int(G.collectibles.get("tint", 0))
 	return i if Looks.unlocked(i) else 0
 
+## At the edge of the place, 3 m or more from every rail and line, and off the ground people ride.
 func phone_pos(index: int) -> Vector3:
-	var at := mark(StreetJobs.PHONE_MARKS[index]) + Vector3(-6, 0, 2)
+	var at := mark(StreetJobs.PHONE_MARKS[index]) + PHONE_SPOTS[index]
 	at.y = ground_at(at)
 	return at
 
@@ -614,15 +688,6 @@ func _on_waypoint(on: bool, at: Vector3) -> void:
 	_beam.visible = on
 	if on:
 		_beam.position = at
-
-## The menus hold the FIRST TIME card back for a moment after a new game.
-func _first_card_due() -> bool:
-	var menus := get_tree().get_first_node_in_group("menus")
-	if menus != null and menus.has_method("first_card_due"):
-		return menus.call("first_card_due")
-	if menus == null or not "_first_wait" in menus:
-		return false
-	return float(menus.get("_first_wait")) >= 0.0 or menus.get("page") == "first"
 
 # ---------------------------------------------------------------- mission flyover
 
@@ -689,6 +754,7 @@ func start_job(type: String = "", from: Vector3 = Vector3.INF) -> void:
 func _finish_job(def: Dictionary) -> int:
 	var reward: int = def["reward"]
 	if def["job"] == "run":
+		reward = roundi(reward * (RUN_FALLS - int(def.get("fallen", 0))) / float(RUN_FALLS))
 		reward = roundi(reward * (1.0 + 0.1 * mini(_job_mult, 20)))
 	dailies.add("job", 1.0)
 	turf.add(_district(), 0.125)
@@ -708,11 +774,7 @@ func _tick_phones(p: Node3D, pos: Vector3, delta: float) -> void:
 		(phones[i].get_node(^"dash") as Node3D).rotate_y(delta * 0.5)
 		if near(pos, phones[i].position, 2.2):
 			near = i
-	if near != _phone_near:
-		_phone_near = near
-		if near >= 0:
-			var type := StreetJobs.TYPES[near]
-			G.toast.emit("%s job, pays $%d (rep %d). Hold [C] / (L3)" % [StreetJobs.TITLES[type], StreetJobs.pay(type, StreetJobs.rep(), StreetJobs.districts_owned()), StreetJobs.rep()], "info")
+	_phone_near = near # the prompt at the foot of the screen says what it pays
 	_phone_hold = _phone_hold + delta if near >= 0 and _held(p) and _failed_id == "" else 0.0
 	if _phone_hold >= 0.4 and (hunted() or boss_here()):
 		_phone_hold = -2.0
@@ -769,7 +831,14 @@ func _begin_step(i: int) -> void:
 		_step_origin = _prev_pos
 		if G.player and int(_pget(G.player, &"state", GROUND)) != GROUND:
 			_step_origin = _pget(G.player, &"_safe_pos", _prev_pos)
+	var clock := time_left
 	time_left = _step.get("time", -1.0)
+	if _step.has("least"): # one clock over several steps: go on with what is left, or a fair minimum
+		if _retrying:
+			time_left = _leg_time
+		elif clock > 0.0:
+			time_left = maxf(clock, float(_step["least"]))
+		_leg_time = time_left
 	_stuck_t = 0.0
 	_step_age = 0.0
 	_stuck_at = -1.0
@@ -779,6 +848,8 @@ func _begin_step(i: int) -> void:
 		g["have"] = float(kept.get("have", 0.0))
 		g["done"] = false
 		g["need"] = float(g.get("count", g.get("metres", g.get("seconds", g.get("score", g.get("gates", 1))))))
+		if _def.get("safe", false) and _shown.has(g["type"]):
+			g["have"] = g["need"] # he has done it already: say so and move on, do not ask again
 		g["done"] = float(g["have"]) >= float(g["need"]) - 0.001
 		_goals.append(g)
 		_setup_goal(g)
@@ -793,6 +864,8 @@ func _begin_step(i: int) -> void:
 		# one body per frame: a whole crew at once is a visible stutter
 		for at in spawn_ring(s.get("pos", mark(s.get("at", ""))), count):
 			_arrivals.append([s["kind"], at])
+		if s.has("last") and not _arrivals.is_empty():
+			_arrivals.back()[0] = s["last"]
 	pieces.enter(_step, _retrying)
 	if _retrying:
 		pass # he has heard it
@@ -804,6 +877,7 @@ func _begin_step(i: int) -> void:
 			say(_def["stakes"])
 	elif _step.has("say"):
 		_step_line = _step["say"] # an older one still waiting is out of date by now
+	_line_up = _step.get("line_up", false) and not _goals.all(func(g: Dictionary) -> bool: return g["done"])
 	if _step.has("then") and not _retrying:
 		_queued.append(_step["then"])
 	_last_obj = ""
@@ -890,7 +964,7 @@ func _setup_goal(g: Dictionary) -> void:
 		"takedown":
 			var actors: Array = []
 			for at: Vector3 in g.get("spots", [mark(g.get("at", "yard"))]):
-				actors.append(_spawn("thug", at, {"tag": "mission", "hp": g["hp"], "guard": true, "radius": 6.0, "gunner": false}))
+				actors.append(_spawn(g.get("kind", "thug"), at, {"tag": "mission", "hp": g["hp"], "guard": true, "radius": 6.0, "gunner": false}))
 			g["actors"] = actors
 			g["need"] = float(actors.size())
 		"escape":
@@ -967,8 +1041,9 @@ func _clear_mission(keep_panel: bool = false) -> void:
 
 func _complete_step() -> void:
 	if _step.has("combo_bonus") and _combo_alive():
-		G.add_money(int(_step["combo_bonus"]))
-		G.toast.emit("Combo delivery bonus +$%d" % int(_step["combo_bonus"]), "money")
+		var bonus := roundi(int(_step["combo_bonus"]) * (REPLAY_SHARE if G.missions_done.has(active) else 1.0))
+		G.add_money(bonus)
+		G.toast.emit("Combo delivery bonus +$%d" % bonus, "money")
 	_fails = 0
 	if G.hp > 0.0:
 		G.heal(STEP_HEAL)
@@ -984,14 +1059,20 @@ func _complete_step() -> void:
 		return
 	var id := active
 	var def := _def
-	var reward: int = def["reward"]
+	var reward: int = replay_pay(def) if G.missions_done.has(id) else int(def["reward"])
 	_clear_step()
 	_clear_mission()
 	if def.has("job"):
 		reward = _finish_job(def)
 	else:
 		G.missions_done[id] = true
+		var tricks: Variant = G.player.get("tricks") if G.player else null
+		if tricks != null: # the combo he comes in on counts, banked or not
+			_best_combo = maxi(_best_combo, int(tricks.call("total")))
 		_save_medals(id)
+	_ring_armed = false
+	_ring_from = G.player.position if G.player else Vector3.INF
+	_ring_rest = RING_REST
 	G.add_money(reward)
 	play_sfx("mission_win")
 	G.mission_finished.emit(id, def["title"], true, reward)
@@ -1000,6 +1081,8 @@ func _complete_step() -> void:
 		_queued.append(outro[i])
 	if id == "m8":
 		G.toast.emit("You own the streets", "good")
+		ending_due = true
+		_ending_wait = 3.0
 		credits.emit()
 	G.save_game()
 
@@ -1011,6 +1094,7 @@ func fail(reason: String) -> void:
 		G.add_money(-int(_def["stake"]))
 		reason += " Lost the bet."
 	var title: String = _def["title"]
+	_def.erase("fallen") # another go starts with a whole package
 	_failed_step = step_index
 	_fails += 1
 	var quick := not _def.has("job") and _fails < FAILS_BEFORE_MENU
@@ -1038,8 +1122,20 @@ func fail(reason: String) -> void:
 # ---------------------------------------------------------------- frame
 
 func _process(delta: float) -> void:
+	_tick_side_markers()
 	# a slow machine drops physics steps; the clock must not run ahead of the skater
 	tick(minf(delta, Engine.max_physics_steps_per_frame * Engine.time_scale / Engine.physics_ticks_per_second))
+
+## The quiet markers belong to free play: gone on every page, in every cutscene and while Voss is there. The token
+## goes when he comes close, or it stands in his chest.
+func _tick_side_markers() -> void:
+	var on := G.state == "play" and ending == null and _intro_left <= 0.0 and not pieces.filming() and not boss_here()
+	var here := G.player.position if G.player else Vector3.INF
+	for key: String in _rings:
+		if key.begins_with("sa:"):
+			var ring: Node3D = _rings[key]
+			ring.visible = on
+			(ring.get_node(^"logo") as Node3D).visible = not near(here, ring.position, 4.0)
 
 func tick(delta: float) -> void:
 	if G.state != "play":
@@ -1058,10 +1154,12 @@ func tick(delta: float) -> void:
 	var moved := pos.distance_to(_prev_pos)
 	if moved > 60.0 * delta + 1.0:
 		moved = 0.0
-	if _pending_first and not _first_card_due():
-		_pending_first = false
-		start(_defs[0]["id"])
 	_tick_voice()
+	pieces.tick_pops(delta)
+	if ending != null:
+		_prev_pos = pos
+		_prev_state = state
+		return
 	if not _arrivals.is_empty():
 		var next: Array = _arrivals.pop_front()
 		_spawn(next[0], next[1], {"tag": "mission"})
@@ -1098,7 +1196,12 @@ func tick(delta: float) -> void:
 ## Voss is in the arena, whoever put him there.
 func boss_here() -> bool:
 	var c := find_crowd()
-	return c != null and (c.get("actors") as Array).any(func(a: Variant) -> bool: return alive(a) and (a as Node).get("kind") == "boss")
+	if c == null:
+		return false
+	for a: Variant in c.get("actors"):
+		if alive(a) and (a as Node).get("kind") == "boss":
+			return true
+	return false
 
 ## Nova is on him: no side business until they are gone.
 func hunted() -> bool:
@@ -1125,6 +1228,13 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 	if moved > 60.0 * delta + 1.0:
 		moved = 0.0
 	_step_age += delta
+	_run_t += delta
+	if _line_up and state == GROUND:
+		_line_up = false
+		_face_rail()
+		return
+	if _def.get("safe", false):
+		_watch_skills(p, state, speed, moved, delta)
 	pieces.tick_step(pos, delta)
 	if active == "":
 		return
@@ -1155,6 +1265,9 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 					advance(g, 1.0)
 			"goto":
 				if near(pos, goal_pos(g), g["radius"]) and state != BAIL:
+					advance(g, 1.0)
+			"leave":
+				if not near_flat(pos, goal_pos(g), g["metres_out"]):
 					advance(g, 1.0)
 			"race":
 				var gates: PackedVector3Array = g["points"]
@@ -1208,6 +1321,19 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 			return
 	if not _goals.is_empty() and (_step_age >= LESSON_TIME or not _def.get("safe", false)):
 		_complete_step()
+
+## Lessons he gives himself before they are asked for: half a second of manual, a few metres of rail, any flip.
+func _watch_skills(p: Node3D, state: int, speed: float, moved: float, delta: float) -> void:
+	_manual_run = _manual_run + delta if state == MANUAL else 0.0
+	_grind_run = _grind_run + moved if state == GRIND else 0.0
+	if state == GROUND and speed >= 4.0:
+		_shown["push"] = true
+	if state == AIR and _clock - _popped_at < 2.5 and String(_pget(p, &"flip_kind", "")) != "":
+		_shown["flip"] = true
+	if _manual_run >= 0.5:
+		_shown["manual"] = true
+	if _grind_run >= 8.0:
+		_shown["grind"] = true
 
 func advance(g: Dictionary, amount: float) -> void:
 	if g["done"]:
@@ -1273,11 +1399,46 @@ func _emit_hud(pos: Vector3) -> void:
 func _tick_boss(delta: float) -> void:
 	_taunt_t -= delta
 	if _taunt_t <= 0.0:
-		_taunt_t = 11.0
-		say("taunt_%d" % (1 + _taunt_i % 4))
-		_taunt_i += 1
+		# only when it will be heard: a dropped line would leave a subtitle nobody says
+		var ids: Array[String] = ["taunt_%d" % (1 + _taunt_i % 4)]
+		var said := bark(ids, "voss", 0.0)
+		_taunt_t = 11.0 if said else 1.0
+		_taunt_i += 1 if said else 0
+
+## The curtain call. The results page pauses the game, so this comes right after it is closed.
+func _begin_ending() -> void:
+	ending_due = false
+	if not flyovers or _rig() == null:
+		return
+	ending = Ending.new()
+	ending.begin(self)
+	add_child(ending)
+	_show_prompt("")
+	if G.player.has_method("set_input_enabled"):
+		G.player.call("set_input_enabled", false)
+	var hud := get_parent().get_node_or_null(^"Hud")
+	if hud:
+		hud.set("visible", false)
+	ending.closed.connect(_end_ending)
+
+func _end_ending(at: Vector3) -> void:
+	ending = null
+	var hud := get_parent().get_node_or_null(^"Hud")
+	if hud:
+		hud.set("visible", G.state != "title")
+	if _rig():
+		_rig().call("chase")
+	if G.player and G.player.has_method("set_input_enabled"):
+		G.player.call("set_input_enabled", true)
+	if at.is_finite():
+		G.waypoint_changed.emit(true, at)
 
 func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
+	if ending_due:
+		_ending_wait -= delta
+		if _ending_wait <= 0.0 and _clock >= _voice_until and _queued.is_empty():
+			_begin_ending()
+			return
 	if _failed_id != "":
 		_failed_t -= delta
 		_retry_hold = _retry_hold + delta if _held(p) else 0.0
@@ -1288,14 +1449,15 @@ func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
 		if _failed_t <= 0.0:
 			_failed_id = ""
 	var next := ""
-	for m in list():
-		var id: String = m["id"]
-		if not _rings.has(id):
-			continue
-		var ring: Node3D = _rings[id]
-		ring.visible = m["unlocked"]
-		if next == "" and m["unlocked"] and not m["done"]:
-			next = id
+	var open := true
+	for d in _defs: # as list() has it, without building rows sixty times a second
+		var id: String = d["id"]
+		var done: bool = G.missions_done.has(id)
+		if _rings.has(id):
+			(_rings[id] as Node3D).visible = done or open
+			if next == "" and open and not done:
+				next = id
+		open = done
 	if _pin != Vector3.INF:
 		_pin_touched = _pin_touched or near(pos, _pin, 2.0)
 		# it stays while he looks round for the phone or the ring
@@ -1303,7 +1465,8 @@ func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
 			_pin = Vector3.INF
 	var goal: Vector3 = (_rings[next] as Node3D).position if next != "" else Vector3.INF
 	waypoint_label = _title(next)
-	if wants_shop():
+	var shop_first := wants_shop()
+	if shop_first:
 		goal = mark("shop")
 		waypoint_label = "Shop"
 	if _pin != Vector3.INF:
@@ -1323,13 +1486,13 @@ func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
 		(ring.get_node(^"dash") as Node3D).rotate_y(delta * 0.6)
 		# never a floating logo on top of the hero
 		(ring.get_node(^"logo") as Node3D).visible = not near(pos, ring.position, 4.0)
-		if key == next and wants_shop():
+		if key == next and shop_first:
 			continue # first things first: [C] belongs to the shop until he has bought something
 		if ring.visible and _failed_id == "":
 			if key == next and near(pos, ring.position, PROMPT_FROM):
 				offer = "Start: " + _title(key)
 			elif key.begins_with("sa:") and offer == "" and near(pos, ring.position, 3.5):
-				offer = "Score Attack: two minutes, bronze at %s" % commas(MEDALS[0])
+				offer = "Score Attack: two minutes, bronze at %s" % commas(medals_in(key.substr(3))[0])
 			elif offer == "" and near(pos, ring.position, 3.0):
 				offer = "Replay: " + _title(key)
 		if ring.visible and near(pos, ring.position, (PROMPT_FROM if _held(p) else TOUCH) if key == next else 2.5):
@@ -1340,8 +1503,13 @@ func _tick_free(p: Node3D, pos: Vector3, speed: float, delta: float) -> void:
 	if active != "":
 		return # a phone has just started a job
 	if offer == "" and _phone_near >= 0:
-		offer = "Street job: " + str(StreetJobs.TITLES[StreetJobs.TYPES[_phone_near]])
+		offer = "Street job: %s  $%s" % [StreetJobs.TITLES[StreetJobs.TYPES[_phone_near]], commas(StreetJobs.offer(StreetJobs.TYPES[_phone_near]))]
 	_show_prompt(offer)
+	if _ring_from.is_finite():
+		_ring_rest -= delta
+		if _ring_rest > 0.0 or near_flat(pos, _ring_from, 8.0):
+			return # the results page first, and he has to leave the spot he finished on
+		_ring_from = Vector3.INF
 	if inside == "":
 		_ring_armed = true
 		_ring_hold = 0.0
@@ -1390,6 +1558,8 @@ static func _levels() -> int:
 
 ## {name, cost} of the cheapest thing still for sale.
 static func _cheapest() -> Dictionary:
+	if G.upgrades == _cheapest_for and not _cheapest_is.is_empty():
+		return _cheapest_is
 	var out := {"name": "", "cost": 1 << 30}
 	for item in shop_items():
 		var level := G.upgrade(item["id"])
@@ -1397,6 +1567,8 @@ static func _cheapest() -> Dictionary:
 			var cost: int = (item["cost"] as Callable).call(level)
 			if cost < int(out["cost"]):
 				out = {"name": item["name"], "cost": cost}
+	_cheapest_for = G.upgrades.duplicate()
+	_cheapest_is = out
 	return out
 
 ## One line that always answers "what now?" while no mission runs. It steps back once he knows the city.
@@ -1443,13 +1615,17 @@ func _tick_score(delta: float) -> void:
 	if _hud_t <= 0.0:
 		_hud_t = 0.1
 		G.mission_timer.emit(maxf(0.0, time_left))
-		var goal := MEDALS[mini(medal_for(score), 2)]
-		var name_ := MEDAL_NAMES[mini(medal_for(score) + 1, 3)]
-		G.mission_objective.emit("%s points\n%s" % [commas(score), "Gold is yours. Keep going" if score >= MEDALS[2] else "%s at %s" % [name_.capitalize(), commas(goal)]], clampf(float(score) / goal, 0.0, 1.0))
+		var steps := medals_in(score_district)
+		var goal: int = steps[mini(medal_for(score, score_district), 2)]
+		var name_ := MEDAL_NAMES[mini(medal_for(score, score_district) + 1, 3)]
+		G.mission_objective.emit("%s points\n%s" % [commas(score), "Gold is yours. Keep going" if score >= int(steps[2]) else "%s at %s" % [name_.capitalize(), commas(goal)]], clampf(float(score) / goal, 0.0, 1.0))
 	if time_left > 0.0:
 		return
 	var district := score_district
-	var medal := medal_for(score)
+	var tricks: Variant = G.player.get("tricks") if G.player else null
+	if tricks != null and _district() == district:
+		score += int(tricks.call("total")) # the line he is on when the clock runs out still counts
+	var medal := medal_for(score, district)
 	var key := "sa_" + district
 	var old: Dictionary = G.collectibles.get(key, {"best": 0, "medal": 0})
 	# cash only for newly reached medals
@@ -1465,17 +1641,20 @@ func _tick_score(delta: float) -> void:
 			turf.add(district, 0.125 * medal)
 		play_sfx("mission_win")
 		say("medal")
-		G.toast.emit("%s medal: %d  +$%d" % [MEDAL_NAMES[medal].capitalize(), score, cash], "good")
+		G.toast.emit("%s medal: %d%s" % [MEDAL_NAMES[medal].capitalize(), score, "  +$%d" % cash if cash > 0 else ""], "good") # one he has already pays nothing
 	else:
 		play_sfx("mission_fail")
 		say("fail")
-		G.toast.emit("No medal: %d of %d" % [score, MEDALS[0]], "bad")
+		G.toast.emit("No medal: %d of %d" % [score, medals_in(district)[0]], "bad")
 	G.mission_finished.emit("score:" + district, "Score Attack: " + district, medal > 0, cash)
 	G.save_game()
 
-static func medal_for(points: int) -> int:
+static func medals_in(district: String) -> Array:
+	return DISTRICT_MEDALS.get(district, MEDALS)
+
+static func medal_for(points: int, district := "") -> int:
 	var m := 0
-	for need in MEDALS:
+	for need: int in medals_in(district):
 		if points >= need:
 			m += 1
 	return m
@@ -1698,6 +1877,7 @@ func _hook_player(p: Node3D) -> void:
 				_event_goal("flip"))
 
 func _event_goal(type: String) -> void:
+	_shown[type] = true
 	for g in _goals:
 		if g["type"] == type:
 			advance(g, 1.0)
@@ -1744,9 +1924,13 @@ func _on_combo_lost() -> void:
 
 func _on_bailed() -> void:
 	if active != "" and _step.get("no_bail", false):
-		_bark_bail()
-		fail("You bailed with the package.")
-		return
+		_def["fallen"] = int(_def.get("fallen", 0)) + 1
+		var left: int = RUN_FALLS - int(_def["fallen"])
+		if left <= 0:
+			_bark_bail()
+			fail("The package is in pieces.")
+			return
+		G.toast.emit("Package dented: a third of the pay gone. %d fall%s left" % [left - 1, "" if left == 2 else "s"] if left > 1 else "Package hanging by a thread. No more falls", "bad")
 	if active != "" and _step.has("bail_penalty") and time_left > 0.0:
 		var penalty: float = _step["bail_penalty"]
 		time_left = maxf(0.01, time_left - penalty)
@@ -1794,11 +1978,13 @@ func _on_heat(level: int) -> void:
 		bark(["heat_off"], "heat_off", 8.0)
 	_last_heat = level
 
-func _on_crate(_crate: MissionTargets.Crate) -> void:
+func _on_crate(crate: MissionTargets.Crate) -> void:
 	for g in _goals:
 		if g["type"] == "destroy":
 			advance(g, 1.0)
-	play_sfx("glass")
+	var sfx := get_node_or_null(^"/root/Sfx")
+	if sfx and crate.is_inside_tree():
+		sfx.call("play_at", "break_wood", crate.global_position)
 	G.add_money(75)
 
 # ---------------------------------------------------------------- world
@@ -1819,8 +2005,13 @@ func _place_world() -> void:
 	for i in StreetJobs.PHONE_MARKS.size():
 		var ph := Markers.phone()
 		ph.position = phone_pos(i)
+		var to := mark(StreetJobs.PHONE_MARKS[i]) - ph.position
+		ph.rotation.y = atan2(to.x, to.z) # faces the middle of the place
 		add_child(ph)
 		phones.append(ph)
+	var rig: Node = G.camera.get_parent() if is_instance_valid(G.camera) else null
+	if rig:
+		rig.set("_props_city", null) # it gathered what to avoid before the phones stood there: look again
 	var spots: Array = []
 	if city:
 		spots = city.get("tag_spots")
@@ -1916,18 +2107,109 @@ func _bag_points(count: int) -> PackedVector3Array:
 			out.append(mark(["loop_a", "loop_b", "loop_c", "loop_d", "roof_west"][i % 5]) + Vector3.UP * 0.9)
 	return out
 
+## "Grind the long rail" is no use with the rail behind him: a blink, and he rolls towards its near end.
+func _face_rail() -> void:
+	var r := _long_rail()
+	var p := G.player
+	if r == null or p == null or not p.has_method("teleport") or not is_inside_tree() or not G.city.is_inside_tree():
+		return
+	var space := G.city.get_world_3d().direct_space_state
+	var best := INF
+	var spot := Vector3.INF
+	var dir := Vector3.ZERO
+	for far: bool in [false, true]:
+		var end := r.sample(r.length if far else 0.0)
+		var on := (r.sample(r.length - 2.0 if far else 2.0) - end) * Vector3(1, 0, 1)
+		on = on.normalized()
+		for back: float in [7.0, 6.0, 5.0]:
+			for aside: float in [4.0, -4.0, 3.0, -3.0]: # at a slant: dead straight, his own back would hide it
+				var at := end - on * back + on.cross(Vector3.UP) * aside
+				var to_end := ((end + on * 1.5) - at) * Vector3(1, 0, 1)
+				var clear := true
+				var floor_y := INF
+				for k in 6: # level ground all the way, and nothing standing on it
+					var q := at + to_end * k / 6.5
+					var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(q.x, end.y + 2.0, q.z), Vector3(q.x, end.y - 3.0, q.z), 1))
+					if hit.is_empty() or (floor_y != INF and absf((hit.position as Vector3).y - floor_y) > 0.12):
+						clear = false
+						break
+					floor_y = (hit.position as Vector3).y
+				if not clear:
+					continue
+				at.y = floor_y + 0.1
+				# what counts is that he sees it: from behind him, low, so that a ramp in between counts against the spot
+				var eye := at - to_end.normalized() * 3.0 + Vector3.UP * 1.1
+				var hidden := 0
+				for k in 5: # and room on both sides of his way
+					for wide: float in [-2.2, 2.2]:
+						var q := at + to_end * k / 5.0 + to_end.normalized().cross(Vector3.UP) * wide
+						var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(q.x, end.y + 2.0, q.z), Vector3(q.x, end.y - 3.0, q.z), 1))
+						hidden += 0 if not hit.is_empty() and absf((hit.position as Vector3).y - floor_y) < 0.15 else 1
+				for share: float in [0.03, 0.3, 0.6, 0.95]:
+					var part := r.sample(r.length * share) + Vector3.UP * 0.12
+					hidden += 0 if space.intersect_ray(PhysicsRayQueryParameters3D.create(eye, part, 1)).is_empty() else 1
+				var cost := at.distance_to(p.position) + hidden * 100.0
+				if cost < best:
+					best = cost
+					spot = at
+					dir = to_end.normalized()
+	var to := (r.sample(r.length * 0.5) - p.position) * Vector3(1, 0, 1)
+	if spot.is_finite():
+		p.call("teleport", spot, dir)
+	else:
+		p.call("teleport", p.position, to.normalized())
+		dir = to.normalized()
+	p.set("velocity", dir * 2.5) # time to read the line and look
+	p.set("speed", 2.5)
+	_prev_pos = p.position
+	if _rig() and _rig().has_method("snap"):
+		_rig().call("snap")
+	_blink()
+
+func _blink() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = 50
+	var black := ColorRect.new()
+	black.color = Color.BLACK
+	black.set_anchors_preset(Control.PRESET_FULL_RECT)
+	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(black)
+	add_child(layer)
+	var fade := layer.create_tween()
+	fade.tween_property(black, "modulate:a", 0.0, 0.45).set_delay(0.08)
+	fade.tween_callback(layer.queue_free)
+
 func _long_rail_point() -> Vector3:
+	if active != "m1":
+		return mark("loop_a")
+	var r := _long_rail()
+	if r == null:
+		return mark("plaza")
+	# the end he will come to, not the middle: that is where he has to press the button
+	var near_ := r.sample(minf(1.5, r.length))
+	var far := r.sample(maxf(0.0, r.length - 1.5))
+	return near_ if G.player == null or near_.distance_to(G.player.position) <= far.distance_to(G.player.position) else far
+
+## The straight, level one closest to where he starts. The curved ones are longer, but nobody can see where they begin.
+func _long_rail() -> Rail:
 	var best: Rail = null
-	if G.city:
+	var least := INF
+	var from := mark("spawn")
+	for plain: bool in [true, false]: # any plaza rail will do in a city without such a one
+		if best != null or G.city == null:
+			break
 		for r: Rail in G.city.get("rails"):
 			var a := r.points[0]
-			var in_plaza := absf(a.x) < 48.0 and absf(a.z) < 48.0 and a.y < 4.0
-			# "The Loop" grind in m4 wants any rail; the tutorial wants a straight plaza one
-			if in_plaza and r.kind == "rail" and not r.closed and (best == null or r.length > best.length):
+			var b := r.sample(r.length)
+			if r.kind != "rail" or r.closed or absf(a.x) > 48.0 or absf(a.z) > 48.0 or a.y > 4.0:
+				continue
+			if plain and (r.length < 10.0 or a.distance_to(b) < r.length * 0.98 or maxf(a.y, b.y) > 1.2):
+				continue
+			var far := minf(a.distance_to(from), b.distance_to(from)) if plain else -r.length
+			if far < least:
+				least = far
 				best = r
-	if active == "m1":
-		return best.sample(best.length * 0.5) if best else mark("plaza")
-	return mark("loop_a")
+	return best
 
 func limo_lane() -> Rail:
 	if G.city:
@@ -2030,6 +2312,9 @@ func _district(at: Vector3 = Vector3.INF) -> String:
 		return G.city.call("district_at", at)
 	return ""
 
+func near_flat(a: Vector3, b: Vector3, radius: float) -> bool:
+	return Vector2(a.x - b.x, a.z - b.z).length_squared() < radius * radius
+
 func near(a: Vector3, b: Vector3, radius: float) -> bool:
 	return Vector2(a.x - b.x, a.z - b.z).length_squared() < radius * radius and absf(a.y - b.y) < 4.0
 
@@ -2044,12 +2329,8 @@ func _held(p: Node) -> bool:
 	return Input.is_action_pressed("interact")
 
 func _combo_alive() -> bool:
-	if G.player:
-		for c in G.player.get_children():
-			var pts: Variant = c.get("points")
-			if pts != null and float(pts) > 0.0:
-				return true
-	return false
+	var tricks: Variant = G.player.get("tricks") if G.player else null
+	return tricks != null and tricks.call("active")
 
 func play_sfx(id: String) -> void:
 	var sfx := get_node_or_null(^"/root/Sfx")
@@ -2068,7 +2349,7 @@ func warm_up(at: Vector3) -> Node3D:
 	var n := Node3D.new()
 	add_child(n)
 	n.position = at
-	for prop: Node3D in [Markers.bag(), Markers.arch(BLUE), Markers.arch(MAGENTA), Markers.beam(Color("#FFB020")), pieces.warm_drone(), pieces.warm_door()]:
+	for prop: Node3D in [Markers.bag(), Markers.arch(BLUE), Markers.arch(MAGENTA), Markers.beam(Color("#FFB020")), pieces.warm_drone(), pieces.warm_door(), pieces.warm_dark()]:
 		n.add_child(prop)
 	var crate := MissionTargets.Crate.new()
 	crate.collision_layer = 0
@@ -2076,6 +2357,13 @@ func warm_up(at: Vector3) -> Node3D:
 	var water := Flood.new()
 	n.add_child(water)
 	water.position = Vector3(0, -3.0, -4.0)
+	if _flyby == null:
+		_flyby = Flyby.ready_made(self)
+		if _flyby:
+			add_child(_flyby)
+			_flyby.position = at + Vector3(3, 1, -4) # drawn once with the rest, then asleep
+			_flyby.visible = true
+			n.tree_exited.connect(_flyby.rest)
 	return n
 
 func _loop(id: String, volume: float) -> void:

@@ -50,7 +50,7 @@ func _run() -> void:
 		await physics_frame
 	var only := OS.get_environment("LINE")
 	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_mega_quarter, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
-			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_contact, l_boss_frame, l_fight_frame]:
+			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_crossings, l_contact, l_boss_frame, l_fight_frame]:
 		var name := line.get_method().trim_prefix("l_")
 		if only != "" and only != name:
 			continue
@@ -622,6 +622,24 @@ func l_specials() -> void:
 
 
 ## The part of the board that rides must sit on the rail top, on every kind of rail in the city.
+## The promenade beside the Cut crosses two roads in two lanes. Along it, over both kerbs, both ways.
+func l_crossings() -> void:
+	for x: float in [-104.4, -107.6]:
+		for road: float in [60.0, -60.0]:
+			for north: bool in [true, false]:
+				var dir := Vector3.FORWARD if north else Vector3.BACK
+				var way := [Vector3(x, 0, road) - dir * 7.7, Vector3(x, 0, road) + dir * 7.7]
+				place(way[0] - dir * 3.0 + Vector3.UP * 0.4, dir, 8.0)
+				var passed := [0]
+				var slowest := [99.0]
+				play(4.0, func() -> Dictionary: return steer({"fwd": 1.0}, way[1] + dir * 6.0), func() -> bool:
+					if passed[0] < 2 and Vector2(pos().x - x, pos().z - way[passed[0]].z).length() < 0.8:
+						passed[0] += 1
+					slowest[0] = minf(slowest[0], spd())
+					return passed[0] == 2)
+				check(passed[0] == 2 and bails.is_empty() and slowest[0] > 6.0, "crossing (%.1f, %.0f) going %s: %d of 2 kerbs, slowest %.1f m/s %s" % [x, road, "north" if north else "south", passed[0], slowest[0], str(bails)])
+
+
 func l_contact() -> void:
 	# hand-stepped ticks leave the interpolated transform stale; the rig must read the true one
 	s.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF

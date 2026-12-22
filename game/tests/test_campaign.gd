@@ -125,24 +125,31 @@ func c_m9() -> void:
 	await hang_on(courier, 30.0, func() -> bool: return is_won("m9"))
 	check(is_won("m9"), "m9 complete: courier run down")
 
-func c_m10() -> void:
-	await begin("m10")
-	var rails: Array = goals()[0]["rails"]
-	check(rails.size() == 3, "m10 three power rails in the real city")
+## Grind each rail of a "power" goal until its marker is gone.
+func _grind_loose(rails: Array) -> void:
+	var first := goal_step()
 	for i in rails.size():
+		if goal_step() != first or goals().is_empty():
+			return
 		var r: Object = rails[i]
 		var marker: Node3D = goals()[0]["marks"][i]
-		var mid := marker.get_instance_id()
+		var mid := marker.get_instance_id() # by id: the marker is freed with its step
+		var gone := func() -> bool: return goal_step() != first or not is_instance_id_valid(mid) or not (instance_from_id(mid) as Node3D).visible
 		for attempt in 4:
-			if goal_step() == 1 or not marker.visible:
+			if gone.call():
 				break
 			var length: float = r.get("length")
 			var from := 0.5 + attempt * length * 0.2
 			var along: Vector3 = r.call("tangent", from)
 			put(r.call("sample", from) + Vector3.UP * 0.5, along)
 			s.call("launch", along * 9.0)
-			await play(3.0, func() -> Dictionary: return balance({"grind": 1.0}), # by id: the marker is freed with its step
-				func() -> bool: return goal_step() == 1 or not is_instance_id_valid(mid) or not (instance_from_id(mid) as Node3D).visible)
+			await play(3.0, func() -> Dictionary: return balance({"grind": 1.0}), gone)
+
+func c_m10() -> void:
+	await begin("m10")
+	var rails: Array = goals()[0]["rails"]
+	check(rails.size() == 3, "m10 three power rails in the real city")
+	await _grind_loose(rails)
 	check(goal_step() == 1, "m10 power rails ground for real")
 	check(int(m.get("pieces").call("dark_count")) > 0, "m10 darkness volume up, %d nodes switched" % m.get("pieces").call("dark_count"))
 	var drone: Node3D = goals()[0]["drones"][0]
@@ -189,6 +196,8 @@ func c_m12() -> void:
 		s.set("velocity", Vector3(-7, 0, 0))
 		var at_step := goal_step()
 		await wait(0.05)
+		if k == 3:
+			s.get("tricks").call("add", "Test", 6000)
 		await play(3.0, func() -> Dictionary: return {"manual": 1.0}, func() -> bool: return is_won("m12") or goal_step() > at_step)
 	check(is_won("m12"), "m12 complete: four checkpoints in a live combo")
 
@@ -265,7 +274,7 @@ func _run() -> void:
 	main.call("_on_start", true)
 	await play(3.0, func() -> Dictionary: return {}, func() -> bool: return m.get("active") == "m1")
 	var only := OS.get_environment("ONLY")
-	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_leaks, c_legends, c_jobs, c_turf]:
+	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_boss_checkpoint, c_phones, c_leaks, c_quit_down, c_fuse_quit, c_side_markers, c_paused_start, c_abort_crew, c_secret, c_ending, c_legends, c_jobs, c_turf]:
 		var name := String(part.get_method()).trim_prefix("c_")
 		if only != "" and name != only:
 			continue
@@ -291,7 +300,17 @@ func c_m1() -> void:
 	await wait(0.25, {"ollie": 1.0, "fwd": 1.0})
 	await wait(0.1)
 	check(await play(2.0, func() -> Dictionary: return {"flip": 1.0}, func() -> bool: return goal_step() == 3), "m1 flip")
-	check(await rail_run(func() -> bool: return goal_step() == 4), "m1 grind the long rail")
+	await play(3.0, func() -> Dictionary: return {}, func() -> bool: return st() == GROUND)
+	await wait(0.1)
+	var rail: Object = m.call("_long_rail")
+	var ends: Array[Vector3] = [rail.call("sample", 0.0), rail.call("sample", rail.get("length"))]
+	ends.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.distance_to(pos()) < b.distance_to(pos()))
+	var ahead := ends[0] - pos()
+	var gap := ahead.length()
+	check((s.get("heading") as Vector3).dot((ahead * Vector3(1, 0, 1)).normalized()) > 0.95 and gap > 5.0 and gap < 15.0, "the rail lies in front of him when it is asked for (%.0f m)" % gap)
+	# holding forward and grind is all it takes from there
+	check(await play(9.0, func() -> Dictionary: return balance({"fwd": 1.0, "grind": 1.0}) if st() != GROUND or gap < 0.0 else {"fwd": 1.0, "grind": 1.0, "ollie": 1.0 if fmod(t, 0.8) < 0.3 else 0.0}, func() -> bool: return goal_step() == 4), "straight ahead with hops and the grind button does it")
+	check(goal_step() == 4 or await rail_run(func() -> bool: return goal_step() == 4), "m1 grind the long rail")
 	await play(8.0, func() -> Dictionary: return balance({}) if st() == GRIND else {}, func() -> bool: return st() == GROUND)
 	put(Vector3(0, 0.25, 38), Vector3.RIGHT)
 	s.set("velocity", Vector3(6, 0, 0))
@@ -372,7 +391,60 @@ func c_m5() -> void:
 		for a: Node in actors("mission") + actors("ambient"):
 			smack(a)
 		await wait(0.6)
-	check(is_won("m5"), "m5 complete: crates and gang down")
+		if goal_step() == 1:
+			break
+	check(goal_step() == 1, "m5 crates and gang down, the fuse is lit")
+	put(targets()[0] + Vector3.UP * 0.3)
+	await wait(0.4)
+	check(is_won("m5"), "m5 complete: out before it blows")
+
+## The hexagons of the score attacks: only in free play, and never in his chest.
+func c_side_markers() -> void:
+	m.call("abort")
+	g.call("set_state", "play")
+	var ring: Node3D = (m.get("_rings") as Dictionary)["sa:Diamond Plaza"]
+	put(ring.position + Vector3(9, 0.3, 0))
+	await wait(0.2)
+	check(ring.visible and (ring.get_node("logo") as Node3D).visible, "a side marker shows in play")
+	put(ring.position + Vector3(1, 0.3, 0))
+	await wait(0.2)
+	check(ring.visible and not (ring.get_node("logo") as Node3D).visible, "its token steps aside when he is there")
+	for state: String in ["title", "pause", "results", "photo"]:
+		g.call("set_state", state)
+		await process_frame
+		await process_frame
+		check(not ring.visible, "none on the page '%s'" % state)
+	g.call("set_state", "play")
+	crowd.call("spawn", "boss", city.get("marks")["boss_arena"], {"tag": "bot"})
+	await wait(0.2)
+	check(not ring.visible, "none while Voss is there")
+	crowd.call("clear", "bot")
+	await wait(0.2)
+	check(ring.visible, "and back afterwards")
+
+## Quit in the 14 seconds before the Yard goes up, and once more while it does: the next game stays quiet.
+func c_fuse_quit() -> void:
+	for late: bool in [false, true]:
+		await begin("m5")
+		m.call("_begin_step", 1)
+		await wait(1.5)
+		if late:
+			put(targets()[0] + Vector3.UP * 0.3)
+			for i in 20:
+				await process_frame
+			check(is_won("m5"), "m5 won, the Yard is going up")
+		main.call("_to_title")
+		main.get("menus").call("_start", true)
+		VFX.clear()
+		var heard := 0
+		for i in 1200:
+			await physics_frame
+			for n: Node in get_nodes_in_group("look_fx"):
+				heard += 1 if String(n.name).begins_with("FxYard") or String(n.name).begins_with("Fx_explosion") else 0
+		check(heard == 0 and (m.get("pieces").get("_pop") as Array).is_empty() and main.get("hud").visible and root.get_node("Juice").get("_slow_target") == 1.0,
+			"quit %s, new game: nothing explodes" % ("while it goes up" if late else "before the Yard goes up"))
+	m.call("abort")
+	g.set("missions_done", {"m1": true, "m2": true})
 
 func c_m6() -> void:
 	await begin("m6")
@@ -408,9 +480,14 @@ func c_m7() -> void:
 	put(city.get("marks")["yard"])
 	await wait(0.3)
 	check(goal_step() == 1, "m7 picked up at the Yard")
-	put(city.get("marks")["heights"])
-	await wait(0.3)
-	check(is_won("m7"), "m7 complete: delivered")
+	for i in 3:
+		var ground := targets()[0]
+		check(absf(ground.y - float(city.call("ground_height", ground.x, ground.z))) < 1.0, "m7 stop %d stands on the ground" % i)
+		put(ground + Vector3.UP * 0.2)
+		await wait(0.3)
+	check(goal_step() == 4 and g.get("heat") == 0.0 and _count("police") == 0, "m7 the package goes off, Nova is gone")
+	await wait(4.5)
+	check(is_won("m7") and not g.get("heat_locked") and main.get("combat").get("police_enabled"), "m7 complete: delivered, Nova back in business")
 
 func c_m8() -> void:
 	await begin("m8")
@@ -420,6 +497,8 @@ func c_m8() -> void:
 	check(goal_step() == 1, "m8 reached the arena")
 	await play(30.0, func() -> Dictionary: return {}, func() -> bool: return goal_step() == 2)
 	check(goal_step() == 2, "m8 survived the bodyguards")
+	g.call("add_heat", 3.0)
+	check(g.get("heat") == 0.0 and _count("police") == 0, "m8 Nova stays out of the duel")
 	var boss: Array = actors("mission").filter(func(a: Node) -> bool: return a.get("kind") == "boss")
 	check(boss.size() == 1, "m8 the real boss is there")
 	for i in 200:
@@ -529,6 +608,17 @@ func c_heal() -> void:
 	m.call("abort")
 	put(Vector3(20, 0.3, 60))
 	g.call("add_heat", -5.0)
+	# the red flash follows the size of the hit
+	var look: Node = main.get("look")
+	var reds: Array[float] = []
+	for hurt: float in [8.0, 30.0]:
+		look.set("_damage", 0.0)
+		g.set("hp", 100.0)
+		g.emit_signal("hp_changed", 100.0, 100.0)
+		g.set("hp", 100.0 - hurt)
+		g.emit_signal("hp_changed", 100.0 - hurt, 100.0)
+		reds.append(look.get("_damage"))
+	check(reds[0] > 0.0 and reds[0] < 0.65 and reds[1] > reds[0], "a scratch flashes less than a beating %s" % [reds])
 	g.set("hp", 60.0)
 	g.emit_signal("hp_changed", 60.0, 100.0)
 	for i in int(3.0 * 120):
@@ -581,6 +671,88 @@ func c_shop_door() -> void:
 
 func _count(tag: String) -> int:
 	return actors(tag).size()
+
+func _voss() -> Node:
+	var found: Array = actors("mission").filter(func(a: Node) -> bool: return a.get("kind") == "boss")
+	return found[0] if found.size() == 1 else null
+
+## Dying in the fight keeps the phase he had reached; a new game and a fresh start of the mission do not.
+func c_boss_checkpoint() -> void:
+	var boss: GDScript = load("res://ai/boss.gd")
+	await begin("m8")
+	put((city.get("marks")["boss_arena"] as Vector3) + Vector3(0, 0.2, 9))
+	m.call("_begin_step", 2)
+	await wait(0.5)
+	var voss := _voss()
+	check(voss != null and voss.get("phase") == 1, "the fight opens on the throne")
+	voss.call("_apply", 9999.0)
+	await wait(0.5)
+	check(voss.get("phase") == 2, "throne down")
+	s.set("_invuln", 0.0)
+	g.set("hp", 1.0)
+	g.call("damage_player", 50.0, pos() + Vector3.RIGHT)
+	for i in 1200:
+		await physics_frame
+		if m.get("active") == "m8" and _voss() != null and _voss() != voss:
+			break
+	voss = _voss()
+	check(boss.get("checkpoint") == 2 and voss != null and voss.get("phase") == 2, "died in the duel: the restart keeps the checkpoint")
+	m.call("fail", "test")
+	m.call("retry")
+	await wait(0.3)
+	voss = _voss()
+	check(boss.get("checkpoint") == 2 and voss != null and voss.get("phase") == 2, "RETRY keeps it too")
+	m.call("start", "m8")
+	m.call("_begin_step", 2)
+	await wait(0.3)
+	voss = _voss()
+	check(boss.get("checkpoint") == 1 and voss != null and voss.get("phase") == 1, "starting the mission again meets him on the throne")
+	m.call("abort")
+	boss.set("checkpoint", 3)
+	main.call("_on_start", true)
+	check(boss.get("checkpoint") == 1, "so does a new game")
+	await wait(1.0)
+	m.call("abort")
+	g.set("missions_done", {"m1": true, "m2": true})
+
+## The camera knows every job phone, as a slim box and not as the ring on the floor.
+func c_phones() -> void:
+	put((m.get("phones")[0] as Node3D).global_position + Vector3(3, 0.3, 3))
+	await wait(0.5)
+	var known := 0
+	for phone: Node3D in m.get("phones"):
+		for box: AABB in main.get("rig").get("_props"):
+			if box.has_point(phone.global_position + Vector3.UP * 1.2) and box.size.x < 0.8 and box.size.z < 0.8:
+				known += 1
+				break
+	check(known == (m.get("phones") as Array).size() and known > 0, "the camera avoids all %d job phones" % known)
+	var close := PackedStringArray()
+	for phone: Node3D in m.get("phones"):
+		var at := Vector2(phone.position.x, phone.position.z)
+		for r: Object in city.get("rails"):
+			for i in int(float(r.get("length")) * 2.0) + 1:
+				var p: Vector3 = r.call("sample", i * 0.5)
+				if at.distance_to(Vector2(p.x, p.z)) < 3.0 and absf(p.y - phone.position.y) < 4.0:
+					close.append("%s %.1f m from a rail" % [phone.position.snappedf(0.1), at.distance_to(Vector2(p.x, p.z))])
+					break
+	check(close.is_empty() and (m.get("phones")[5] as Node3D).position.y > -0.5, "every phone stands clear of the rails %s" % [close])
+	# ridden straight at one: he slips round the post, not through it and not onto his face
+	for k: int in [0, 2]: # the two with a clear run-up
+		var post: Node3D = m.get("phones")[k]
+		var on := -post.global_basis.z
+		for aim: float in [0.0, 0.12, -0.12]:
+			put(post.global_position - on * 4.0 + on.cross(Vector3.UP) * aim + Vector3.UP * 0.2, on)
+			s.call("launch", on * 9.0)
+			var closest := 9.0
+			var fell := false
+			for i in 480:
+				await step({"fwd": 1.0})
+				closest = minf(closest, Vector2(pos().x - post.global_position.x, pos().z - post.global_position.z).length())
+				fell = fell or st() == BAIL
+				if (pos() - post.global_position).dot(on) > 1.5:
+					break
+			check(closest > 0.25 and not fell and (pos() - post.global_position).dot(on) > 1.5 and float(s.get("speed")) > 4.0,
+				"ridden at phone %d, %.2f m off centre, he slips round it (%.2f m, %.1f m/s)" % [k, aim, closest, s.get("speed")])
 
 ## Quit, start over, get slammed: nothing leaks from one into the next.
 func c_leaks() -> void:
@@ -644,6 +816,117 @@ func c_leaks() -> void:
 	check(m.get("active") == "", "and standing up on a marker starts nothing")
 	crowd.call("clear", "raid")
 
+## Slammed, then straight to the title: no page and no bill over it.
+func c_quit_down() -> void:
+	g.set("missions_done", {"m1": true})
+	put(Vector3(20, 0.3, 60))
+	await wait(0.3)
+	g.set("money", 1000)
+	s.set("_invuln", 0.0)
+	g.set("hp", 1.0)
+	g.call("damage_player", 50.0, pos() + Vector3.RIGHT)
+	await process_frame
+	main.call("_to_title")
+	var page: String = main.get("menus").get("page")
+	for i in 600:
+		await physics_frame
+	check(g.get("money") == 1000 and main.get("menus").get("page") == page and page != "down", "quit while going down: the title stays, nothing is charged (%s, $%d)" % [main.get("menus").get("page"), g.get("money")])
+	# and when he does not quit: both
+	main.call("_on_start", false)
+	await wait(0.3)
+	s.set("_invuln", 0.0)
+	g.set("hp", 1.0)
+	g.call("damage_player", 50.0, pos() + Vector3.RIGHT)
+	for i in 600:
+		await physics_frame
+	check(g.get("money") == 950 and main.get("menus").get("page") == "down", "slammed in free roam: the page and 5 %% ($%d)" % g.get("money"))
+	main.call("_respawn")
+
+## The window loses focus in the first second of a new game: the tutorial still comes.
+func c_paused_start() -> void:
+	main.get("menus").call("_start", true) # as the button does: it closes the page first
+	await process_frame
+	main.get("menus").call("open_pause")
+	check(paused and g.get("state") != "play", "paused at once")
+	for i in 700:
+		await physics_frame
+	check(m.get("active") == "", "nothing starts behind the pause page")
+	main.get("menus").emit_signal("resume")
+	paused = false
+	await play(3.0, func() -> Dictionary: return {}, func() -> bool: return m.get("active") == "m1")
+	check(m.get("active") == "m1", "the tutorial starts after the pause")
+	m.call("abort")
+	g.set("missions_done", {"m1": true, "m2": true})
+
+## A line secret with the real rider: only in a live combo.
+func c_secret() -> void:
+	m.call("abort")
+	g.get("collectibles").erase("secrets")
+	var line: Dictionary = (m.call("secrets") as Array).filter(func(e: Dictionary) -> bool: return e["kind"] != "perch")[0]
+	put(line["pos"])
+	await wait(0.2)
+	check(not g.get("collectibles").has("secrets"), "standing on a line secret finds nothing")
+	s.get("tricks").call("add", "Test", 500)
+	put(line["pos"])
+	s.get("tricks").call("add", "Test", 500)
+	await wait(0.2)
+	check(g.get("collectibles").get("secrets", {}).has(line["id"]), "in a combo it does")
+	g.get("collectibles").erase("secrets")
+
+## The curtain call: five districts, a page, a marker, and everything handed back.
+func c_ending() -> void:
+	m.call("abort")
+	g.call("set_state", "play")
+	m.get("_queued").clear()
+	m.set("_voice_until", 0.0)
+	m.set("ending_due", true)
+	m.set("_ending_wait", 0.0)
+	await wait(0.3)
+	var show_: Node = m.get("ending")
+	check(show_ != null and not main.get("hud").visible, "it starts by itself")
+	if show_ == null:
+		return
+	for i in 12000: # the flight runs on the wall clock, four steps of physics to a frame
+		await physics_frame
+		if show_.get("page"):
+			break
+	var rows: Array = show_.get("rows")
+	check(show_.get("page") and rows.size() == 6 and (show_.call("headline", rows) == "DALLAS IS YOURS") == (int(rows[0]["done"]) == 5) and (rows[show_.get("pick")]["pos"] as Vector3).is_finite(), "after the flight a page, with somewhere to go marked")
+	var few := rows.duplicate(true)
+	few[0]["done"] = 1
+	var all_ := rows.duplicate(true)
+	all_[0]["done"] = 5
+	check(show_.call("headline", few) == "VOSS IS OUT" and show_.call("recommended", few) == 0 and show_.call("headline", all_) == "DALLAS IS YOURS", "Dallas is only his with all five districts")
+	for i in 400: # the page is deaf for its first 0.4 s
+		await physics_frame
+	show_.call("_choose", show_.get("pick"))
+	await wait(0.2)
+	check(m.get("ending") == null and main.get("hud").visible and (m.get("_pin") as Vector3).is_finite(), "a choice hands him back with a marker")
+	m.set("_pin", Vector3.INF)
+	# quitting in the middle of it
+	m.call("_begin_ending")
+	await wait(0.2)
+	m.call("leave")
+	await wait(0.2)
+	check(m.get("ending") == null and not m.get("ending_due"), "leaving ends it")
+	m.call("_begin_ending")
+	await wait(0.2)
+	m.call("start", "m1")
+	await wait(0.2)
+	check(m.get("ending") == null and m.get("active") == "m1", "a mission started under it ends it")
+	m.call("abort")
+
+## A mission that is given up takes its crew along, and nobody else's.
+func c_abort_crew() -> void:
+	await begin("m5")
+	await wait(1.0)
+	var before := _count("mission")
+	crowd.call("spawn", "thug", pos() + Vector3(0, 0, 30), {"tag": "bystander"})
+	m.call("abort")
+	await wait(0.2)
+	check(before > 0 and _count("mission") == 0 and _count("bystander") == 1, "given up: its crew of %d is gone, the others stay" % before)
+	crowd.call("clear", "bystander")
+
 ## Dropped in the middle of a mission: how long until he is rolling again?
 func c_restart() -> void:
 	await begin("m9")
@@ -672,7 +955,11 @@ func c_jobs() -> void:
 			if results.has(id):
 				break
 			match type:
-				"collect", "hit":
+				"collect":
+					await _grind_loose(goals()[0]["rails"])
+				"hit":
+					if goal_step() == 0:
+						await hang_on(goals()[0]["car"], 30.0, func() -> bool: return goal_step() != 0 or results.has(id))
 					for a: Node in actors("mission"):
 						smack(a)
 					await wait(0.3)
@@ -682,7 +969,7 @@ func c_jobs() -> void:
 					await wait(0.25)
 				"heat":
 					if goal_step() == 0:
-						for a: Node in actors("mission"):
+						for a: Node in actors("mission") + actors("police"): # late in a run it takes more than his three
 							a.call("take_hit", 5.0, Vector3.ZERO, "bash")
 						await wait(0.5)
 					else:
@@ -693,12 +980,15 @@ func c_jobs() -> void:
 					g.emit_signal("trick_landed", want["trick"], 100)
 					await wait(0.3)
 		check(results.get(id, false), "street job '%s' completes" % type)
+		if not results.get(id, false):
+			print("      heat=%s locked=%s police=%s crew=%d hunted=%s failed=%s" % [g.get("heat"), g.get("heat_locked"), main.get("combat").get("police_enabled"), actors("mission").size(), m.call("hunted"), results])
 		m.call("abort")
 		g.call("add_heat", -5.0)
 		crowd.call("clear", "police")
 	check(int(g.get("collectibles").get("rep", 0)) == rep + 6, "six jobs, six reputation levels")
 
 func c_turf() -> void:
+	m.call("abort") # no raid while a mission runs
 	var turf: Node = m.get("turf")
 	turf.call("add", "The Cut", 1.0)
 	check(turf.call("owned", "The Cut"), "The Cut owned")

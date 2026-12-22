@@ -18,5 +18,5 @@ void fragment() {
 	float body = step(d, w * 0.5) * in_arc;
 	float core = step(d, w * 0.18) * in_arc;
 	ALBEDO = mix(tint.rgb * 1.1, vec3(1.5), core);
-	ALPHA = body * (1.0 - smoothstep(0.6, 1.0, age)) * 0.9;
+	ALPHA = body * (1.0 - smoothstep(0.45, 1.0, age)) * 0.75;
 }

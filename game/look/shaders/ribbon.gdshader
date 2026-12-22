@@ -1,5 +1,5 @@
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
 uniform float energy = 2.5;
 uniform float core = 0.6; // how white the middle burns
 uniform float pulse = 0.0; // > 0: light running along the ribbon (UV.x in metres)

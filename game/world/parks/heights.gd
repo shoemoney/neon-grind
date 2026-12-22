@@ -1,6 +1,7 @@
 ## P4 Chrome Heights: corporate terraces, double 14-stair, mega ramp, Voss Tower lobby.
 const Kit := preload("res://world/skate_kit.gd")
 const Mega := preload("res://world/parks/mega_art.gd")
+const Dress := preload("res://world/parks/dress.gd")
 const Y := 0.15
 const GOLD := Color(1.0, 0.76, 0.3)
 const RED := Color("e0183c")
@@ -195,6 +196,19 @@ static func _mega(k: Kit) -> void:
 	var roll := Kit.angle_profile(16.0 - Y, [[6.0, -32.0], [straight, -32.0], [10.0, 15.0]])
 	var rf := Vector3(146, Y, z)
 	k.ramp(rf, PI / 2, 8.0, roll, "ramp_ply", "", "neon_red")
+	# a second way down: off the kicker at the edge of the deck, onto a rail down the face, and back to the wood
+	# ten metres before the lip, where the transition still sends you through the ring
+	k.kicker(Vector3(148.0, 16.001, z + 2.9), PI / 2, 1.5, 0.35, 20.0, "ramp_steel", "neon_amber")
+	var down := PackedVector3Array([Vector3(145.75, 16.62, z + 2.9)]) # level with the deck first, so you can step onto it
+	var under: Array = [15.95]
+	var end := Dress.length(roll) - 11.0
+	var s := 1.7
+	while s < end:
+		var at: Vector2 = Dress.at(roll, s)[0]
+		down.append(Vector3(rf.x - at.x, Y + at.y + 0.55, z + 2.9))
+		under.append(Y + at.y)
+		s += 1.0
+	k.round_rail(down, 0.0, "neon_amber", under)
 	var lip_x := 146.0 - roll[roll.size() - 1].x
 	var lip_top := Y + roll[roll.size() - 1].y
 	k.tube(PackedVector3Array([Vector3(lip_x, lip_top, z - 4), Vector3(lip_x, lip_top, z + 4)]), 0.05, "neon_red")

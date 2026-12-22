@@ -6,7 +6,7 @@ const U := preload("ai_util.gd")
 const DroneT := preload("drone.gd")
 const CarT := preload("car.gd")
 const Fx := preload("fx.gd")
-const BASH_RADIUS := 2.4
+const BASH_RADIUS := 1.75 ## from the skater to the near side of a body: the length of a swung board
 const COIN_SPEED := 45.0
 const RANGE := 30.0
 ## per heat level: enforcers, drones, cruisers, gunships
@@ -38,15 +38,17 @@ var _chain_ms := -10000
 var _ground_t := 0.0
 var _grounded := false
 var _hurt: Dictionary = {}
-const SWING_TIME := 0.22 ## how long a bash stays live after the button
+const SWING_TIME := 0.3 ## how long a bash stays live after the button
 const LUNGE := 5.5 ## a swing steers onto somebody this far ahead
 var _swing_left := 0.0
+var _swing_speed := 0.0
 var strike := "light" ## light | heavy | air: what the live swing is, for the rider's pose
 var _chain_n := 0 ## swings in a row; every third is heavy
 var _swing_ms := -10000
 var _swing_hit: Dictionary = {}
 var _hold := 0.0 ## seconds the live combo is kept open by the fight
 var _streak := 0
+var _stop_ms := -10000
 var _streak_ms := -100000
 
 
@@ -148,6 +150,31 @@ func _heading() -> Vector3:
 	return v.normalized() if v.length_squared() > 0.001 else Vector3.FORWARD
 
 
+## The world holds its breath on a hit, but not on every hit of a flurry: that is a stutter, not weight.
+func _stop(seconds: float) -> void:
+	var now := U.now_ms()
+	Juice.hitstop(seconds if now - _stop_ms > 350 else 0.03)
+	_stop_ms = now
+
+
+## The way to the nearest man a body thrown from here could take with it; zero if nobody stands there.
+func _pin_for(who: Actor, fwd: Vector3) -> Vector3:
+	var best := Vector3.ZERO
+	var bd := 6.0
+	for a: Actor in _actors():
+		if a == who or not a.alive or not a.hostile or a is DroneT or a.kind == "boss":
+			continue
+		var to := a.global_position - who.global_position
+		if absf(to.y) > 1.5:
+			continue
+		to.y = 0.0
+		var d := to.length()
+		if d > 0.8 and d < bd and fwd.angle_to(to) < deg_to_rad(40.0):
+			bd = d
+			best = to / d
+	return best
+
+
 ## Living NPCs plus cars, as coin / bash candidates.
 func _actors() -> Array:
 	return crowd.get("actors") if crowd else []
@@ -158,6 +185,8 @@ func do_bash() -> void:
 	if _player == null:
 		return
 	strike = _pick_strike()
+	var before := U.player_vel()
+	_swing_speed = Vector2(before.x, before.z).length() # the pull towards his man is a help, not a weapon
 	U.sfx_at("whoosh", U.player_pos(), 2.0 if strike == "heavy" else 0.0, {"light": 1.15, "heavy": 0.75, "air": 0.95}[strike])
 	Fx.swing(_player, _heading(), strike, _chain_n % 2 == 0)
 	_swing_left = SWING_TIME
@@ -243,17 +272,29 @@ func _swing() -> void:
 		# front arc, widened by 25 degrees of magnetism
 		if d > 0.6 and fwd.angle_to(dir) > deg_to_rad(75.0 + 25.0):
 			continue
-		var power := 7.0 + speed * 0.55
-		var damage := 100.0 if speed > 9.0 else 22.0 + speed * 1.5
-		var impulse := (dir + fwd).normalized() * power + Vector3.UP * (3.5 + speed * 0.12)
+		var power := maxf(7.0 + speed * 0.55, speed * 0.95 + 3.5)
+		# off to the side he already stands on, or the side the board comes from: thrown straight ahead at the
+		# skater's own speed, a body stays stuck to the front of him
+		var right := fwd.cross(Vector3.UP)
+		var lean := dir.dot(right)
+		if absf(lean) < 0.15:
+			lean = 1.0 if _chain_n % 2 == 0 else -1.0
+		var out := (fwd + right * signf(lean) * 0.6).normalized() if speed > 5.0 else (dir + fwd).normalized()
+		# a mate standing further on is what he is thrown at
+		var mate := _pin_for(a, fwd)
+		if mate != Vector3.ZERO:
+			out = (mate + right * signf(lean) * 0.12).normalized()
+		# speed is the weapon: a push hurts, a cruise drops an ordinary man, a boost nearly anybody
+		var damage := minf(22.0 + 3.5 * _swing_speed, 75.0)
+		var impulse := out * power + Vector3.UP * (3.5 + speed * 0.12)
 		if strike == "heavy":
-			damage = maxf(damage, 50.0)
+			damage = clampf(damage * 1.25, 50.0, 90.0)
 			power *= 1.35
-			impulse = (dir + fwd).normalized() * power + Vector3.UP * (4.5 + speed * 0.12)
+			impulse = out * power + Vector3.UP * (4.5 + speed * 0.12)
 		elif strike == "air" and a.kind != "boss" and not a is DroneT:
 			# driven down and away: he bounces off the floor instead of sailing
 			damage = maxf(damage, 60.0)
-			impulse = (dir + fwd).normalized() * power * 1.15 + Vector3.UP * 1.0
+			impulse = out * power * 1.15 + Vector3.UP * 1.0
 		var was_drone := a is DroneT
 		_swing_hit[a.get_instance_id()] = true
 		var opening: Variant = a.get("open_t")
@@ -261,7 +302,7 @@ func _swing() -> void:
 		if counter:
 			damage = 100.0
 			power = maxf(power, 11.0)
-			impulse = (dir + fwd).normalized() * power + Vector3.UP * 5.0
+			impulse = out * power + Vector3.UP * 5.0
 		if a.has_method("blocks") and a.call("blocks", impulse, "bash"):
 			a.take_hit(damage, impulse, "bash")
 			_swing_hit[a.get_instance_id()] = true
@@ -316,7 +357,7 @@ func _swing() -> void:
 		hold_combo(2.4 if downed else 1.5)
 		if strike == "air":
 			U.burst(p + fwd * 1.2 + Vector3.DOWN * 0.3, "land")
-		Juice.hitstop(0.12 if strike == "heavy" else (0.1 if downed else 0.06))
+		_stop(0.12 if strike == "heavy" else (0.09 if downed else 0.06))
 		Juice.shake(0.5 if downed else 0.35)
 		Juice.kick_fov(3.0)
 		Juice.rumble(0.4, 0.8, 0.12)
@@ -349,7 +390,7 @@ func do_blast() -> void:
 		if b.is_empty():
 			break
 		var spread := 0.0 if shots == 1 else (i - 1) * 0.09
-		_launch(b, from, dir.rotated(Vector3.UP, spread), COIN_SPEED, 14.0, RANGE / COIN_SPEED * 1.2)
+		_launch(b, from, dir.rotated(Vector3.UP, spread), COIN_SPEED, 14.0 * (1.0 + 0.15 * G.upgrade("blaster")), RANGE / COIN_SPEED * 1.2)
 		b.target = aim_target
 	U.sfx_at("coin_shot", from)
 	Juice.shake(0.06)
@@ -482,6 +523,9 @@ func _step_tracer(b: Dictionary, delta: float) -> void:
 		_end(b)
 		return
 	n.global_position = z
+	# a bolt passing the lens is a spark, not a ball across the picture
+	if G.camera:
+		n.scale = Vector3.ONE * clampf(G.camera.global_position.distance_to(z) / 7.0, 0.12, 1.0)
 	if b.life <= 0.0:
 		_end(b)
 
@@ -508,7 +552,7 @@ func on_actor_down(a: Actor, source: String) -> void:
 			G.add_heat(0.35)
 	elif a.kind == "enforcer" or a.kind == "drone":
 		if not _hurt.has(a.get_instance_id()):
-			G.add_heat(1.0)
+			G.add_heat(_assault())
 	_hurt.erase(a.get_instance_id())
 
 
@@ -517,8 +561,13 @@ func _watch_nova() -> void:
 	for a: Actor in _actors():
 		if (a.kind == "enforcer" or a.kind == "drone") and a.hp < a.max_hp and not _hurt.has(a.get_instance_id()):
 			_hurt[a.get_instance_id()] = true
-			unseen_t = 0.0
-			G.add_heat(1.0)
+			G.add_heat(_assault())
+
+
+## A star for each one he touches, up to the third. After that they are already coming with all they have, and
+## shooting down the drone on his tail is part of getting away.
+func _assault() -> float:
+	return 1.0 if G.heat < 3.0 else 0.34
 
 
 const IMMUNE_AFTER_DOWN := 1.5
@@ -612,19 +661,26 @@ func try_matador(attacker: Node3D) -> bool:
 	return true
 
 
-## Real-time slow motion, then back to whatever the skater's Overclock wants.
+## Real-time slow motion under its own name in Juice, so that Overclock and this never end each other.
+## Several may overlap (a Matador inside a finisher): the slowest one running holds, and full speed comes back
+## only when the last has run out.
 func slowmo(scale: float, seconds: float) -> void:
-	Juice.set_slow(scale)
+	_slow_n += 1
+	var id := _slow_n
+	_slows[id] = scale
+	Juice.set_slow(_slows.values().min(), "combat")
 	await get_tree().create_timer(seconds, true, false, true).timeout
-	var over: bool = is_instance_valid(G.player) and G.player.get("overclock") == true
-	var pace: Variant = G.player.get_script().get_script_constant_map().get("OVERCLOCK_SLOW", 0.45) if over and G.player.get_script() else 0.45
-	Juice.set_slow(float(pace) if over else 1.0)
+	_slows.erase(id)
+	Juice.set_slow(1.0 if _slows.is_empty() else float(_slows.values().min()), "combat")
 
 
 ## Last of a crew: he goes up and away in slow motion, seen from the side, at most every 8 s.
 func finisher(victim: Node3D) -> void:
 	var now := U.now_ms()
 	if now - _finish_ms < 8000 or _player == null or _streak < 2:
+		return
+	# Voss is watching: his crew gets no curtain call, and the camera stays on the fight
+	if crowd and crowd.call("boss"):
 		return
 	_finish_ms = now
 	U.strike("Lights Out", 550)
@@ -644,6 +700,7 @@ func finisher(victim: Node3D) -> void:
 	# faster than the skater, and off at once: the two must separate while the camera is on them
 	victim.set("knock", blow * maxf(17.0, U.player_vel().length() + 9.0) + Vector3.UP * 7.5)
 	victim.set("_freeze", 0.025)
+	victim.set("lie", 1.6) # the picture is of him
 	Fx.impact(victim.global_position + Vector3.UP * 1.2, blow, U.GOLD, 1.5)
 	U.burst(victim.global_position + Vector3.UP * 1.2, "cash")
 	Juice.rumble(0.8, 1.0, 0.3)
@@ -684,7 +741,39 @@ func _process(delta: float) -> void:
 		_pick_target()
 		_watch_nova()
 		_list_threats()
+		_mark_target()
 	police_update(delta)
+
+
+var _slows: Dictionary = {} ## slow motions still running: number -> pace
+var _slow_n := 0
+var bash_target: Node3D ## the man the next swing will find
+
+
+## One man at a time wears the blue line: the nearest in front of the board, close enough to be hit.
+func _mark_target() -> void:
+	var best: Actor = null
+	var bd := LUNGE + 0.6
+	var p := U.player_pos()
+	var fwd := _heading()
+	if not is_down():
+		for a: Actor in _actors():
+			if not a.alive or not a.hostile or not "aimed_at" in a:
+				continue
+			var to := a.global_position - p
+			if absf(to.y) > 2.2:
+				continue
+			to.y = 0.0
+			# the one already marked is kept unless another is plainly nearer
+			var d := to.length() - (0.5 if a == bash_target else 0.0)
+			if d < bd and fwd.angle_to(to) < deg_to_rad(60.0):
+				bd = d
+				best = a
+	if is_instance_valid(bash_target) and bash_target != best:
+		bash_target.set("aimed_at", false)
+	bash_target = best
+	if best:
+		best.set("aimed_at", true)
 
 
 ## Only what the player cannot see and is about to land: two arrows at most.
@@ -706,6 +795,38 @@ func _police() -> Array:
 	return _actors().filter(func(a: Actor) -> bool: return a.alive and a.tag == "police")
 
 
+const FORGET := 1.2 ## seconds out of sight until they no longer know where he went
+const GRACE := 3.0 ## and until the stars begin to go
+const ARRIVE := 20.0 ## how long the first ones have to find him at all
+const COOL := 0.25 ## stars a second after that: three are gone in about eleven seconds
+const REINFORCE := 6.0 ## seconds between replacements once the first response is on the street
+var _sent := 0 ## units sent since the stars last went up
+var _sent_level := 0
+var _met := false
+
+
+## 0..1 for the HUD: 0 while somebody sees him, 1 once the stars are emptying. G.heat itself carries the fraction.
+func cooling() -> float:
+	return clampf(unseen_t / GRACE, 0.0, 1.0) if G.heat > 0.0 and _met else 0.0
+
+
+## Up on the roofs of Neon Row and down in The Cut they lose him: cars cannot follow, men on the street cannot
+## see him, and a drone has to be right on top of him. The terraces of Chrome Heights are high but in the open.
+func in_cover() -> bool:
+	var p := U.player_pos()
+	if p.y < -2.0:
+		return true
+	if p.y < 4.0 or U.ground_y(_coins[0].node, p + Vector3.UP * 0.5) < 4.0:
+		return false
+	return not (G.city and G.city.has_method("district_at") and str(G.city.call("district_at", p)) == "Chrome Heights")
+
+
+func _spots(eye: Vector3, reach: float, p: Vector3, flies: bool) -> bool:
+	if eye.distance_to(p) > reach or (not flies and absf(eye.y - p.y - 1.0) > 3.5):
+		return false
+	return _wall(eye, p + Vector3.UP).is_empty()
+
+
 ## Heat decay, police spawning, sirens and music. Public so tests can step it.
 func police_update(delta: float) -> void:
 	_bind()
@@ -713,7 +834,13 @@ func police_update(delta: float) -> void:
 		return
 	var p := U.player_pos()
 	var level := int(G.heat)
+	if G.get("heat_locked") == true and traffic and (not _police().is_empty() or not (traffic.call("cops") as Array).is_empty()):
+		# a duel: nobody else is invited
+		crowd.call("clear", "police")
+		traffic.call("dismiss_cops")
 	var units := _police()
+	var cover := in_cover() if level > 0 else false
+	U.nova_blind = cover
 	var cruisers: Array = traffic.call("cops") if traffic else []
 	var seen := false
 	var nearest := 999.0
@@ -723,18 +850,32 @@ func police_update(delta: float) -> void:
 		nearest = minf(nearest, d)
 		if u.kind == "drone":
 			drone_near = minf(drone_near, d)
-		if d < 30.0 and _wall(u.aim_point(), p + Vector3.UP).is_empty():
-			seen = true
-		if d > 90.0:
+		var flies := u.kind == "drone"
+		seen = seen or _spots(u.aim_point(), (5.0 if cover else 26.0) if flies else (12.0 if cover else 30.0), p, flies)
+		if d > (90.0 if not U.nova_lost else 65.0):
 			crowd.call("notify_gone", u)
 	for c: CarT in cruisers:
 		var d := c.global_position.distance_to(p)
 		nearest = minf(nearest, d)
-		if d < 25.0:
-			seen = true
+		seen = seen or not cover and _spots(c.global_position + Vector3.UP, 25.0, p, false)
 	unseen_t = 0.0 if seen else unseen_t + delta
-	if unseen_t > 8.0 and G.heat > 0.0:
-		G.add_heat(-0.12 * delta)
+	var was_lost := U.nova_lost
+	if level > _sent_level: # reported: they know where it happened, and somebody is on the way
+		_sent = 0
+		_met = false
+		unseen_t = 0.0
+	_sent_level = level
+	# until the first of them has laid eyes on him there is nothing to slip away from, unless he goes into cover
+	# unseen: then all they know is where it happened
+	_met = _met or seen or (cover and unseen_t > FORGET)
+	var grace := GRACE if _met else ARRIVE
+	U.nova_lost = unseen_t > (FORGET if _met else ARRIVE) and G.heat > 0.0
+	if not U.nova_lost:
+		U.nova_spot = p
+	elif not was_lost and G.heat >= 1.0 and not units.is_empty() and G.state == "play":
+		G.toast.emit("OUT OF SIGHT: KEEP HIDING", "good")
+	if unseen_t > grace and G.heat > 0.0:
+		G.add_heat(-COOL * delta)
 	level = int(G.heat)
 	_siren(level, nearest, drone_near)
 	_spawn_t -= delta
@@ -747,10 +888,11 @@ func police_update(delta: float) -> void:
 		return
 	if level < 3 and not cruisers.is_empty() and traffic:
 		traffic.call("dismiss_cops")
-	if _spawn_t > 0.0 or not police_enabled:
+	# nobody new is sent after a man they cannot find
+	if _spawn_t > 0.0 or not police_enabled or (_met and unseen_t > 1.5):
 		return
-	_spawn_t = 1.5
 	var want: Array = RESPONSE[level]
+	_spawn_t = 1.5 if _sent < int(want[0]) + int(want[1]) + int(want[2]) + int(want[3]) else REINFORCE
 	var enforcers := 0
 	var drones := 0
 	var heavies := 0
@@ -775,6 +917,7 @@ func police_update(delta: float) -> void:
 		crowd.call("spawn", "drone", at + Vector3.UP * 12.0, {"tag": "police", "heavy": true})
 	else:
 		return
+	_sent += 1
 	U.sfx_at("siren_blip", at)
 
 
@@ -788,8 +931,11 @@ func _spawn_point(p: Vector3) -> Vector3:
 		q.x = clampf(q.x, -160.0, 160.0)
 		q.z = clampf(q.z, -160.0, 160.0)
 		if (q - p).normalized().dot(cam_f) < 0.3 and q.distance_to(p) > 30.0:
+			# they come by the street: nobody turns up on a roof or down in The Cut with him
+			var floor_ := U.ground_y(_coins[0].node, Vector3(q.x, 30.0, q.z))
 			best = q
-			break
+			if floor_ > -1.0 and floor_ < 3.5:
+				break
 	best.y = U.ground_y(_coins[0].node, best + Vector3.UP * 3.0) + 0.1
 	return best
 

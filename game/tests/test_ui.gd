@@ -6,18 +6,30 @@ var hud: CanvasLayer
 var menus: CanvasLayer
 var fails := 0
 var checks := 0
+var _orphans: Array = [] ## orphan nodes that existed before the UI did
 var emitted: Array[String] = []
 var Kit: GDScript
 var Bind: GDScript
 
 
 class FakeMissions extends Node:
+	var score := 0
+	func medals_in(district: String) -> Array:
+		return shop.call("medals_in", district)
+	func medal_labels(_id: String) -> PackedStringArray:
+		return PackedStringArray(["CLEARED", "NEVER SLAMMED", "UNDER 75 SECONDS"])
+	func medals_of(_id: String) -> Array[bool]:
+		return [true, false, true]
+	var lock_third := false
 	var started := ""
 	var retried := false
 	var waypoint_label := ""
 	var shop: GDScript = load("res://story/missions.gd")
 	func list() -> Array[Dictionary]:
-		return [{"id": "m1", "title": "Homecoming", "blurb": "Get your legs back.", "reward": 500, "done": true, "unlocked": true, "pos": Vector3(0, 0, 20)}, {"id": "m2", "title": "Redecorate", "blurb": "Paint over it.", "reward": 900, "done": false, "unlocked": true, "pos": Vector3(116, 0, 116)}]
+		var out: Array[Dictionary] = [{"id": "m1", "title": "Homecoming", "blurb": "Get your legs back.", "reward": 500, "done": true, "unlocked": true, "pos": Vector3(0, 0, 20)}, {"id": "m2", "title": "Redecorate", "blurb": "Paint over it.", "reward": 900, "done": false, "unlocked": true, "pos": Vector3(116, 0, 116)}]
+		if lock_third:
+			out.append({"id": "m3", "title": "Drainage", "blurb": "Outrun the flood.", "reward": 1200, "done": false, "unlocked": false, "pos": Vector3(-120, 0, 60)})
+		return out
 	func start(id: String) -> void:
 		started = id
 	func retry() -> void:
@@ -30,7 +42,7 @@ class FakeMissions extends Node:
 		return {"level": 3, "title": "Local", "xp": 40, "next": 100}
 	var tint := 0
 	func list_tints() -> Array:
-		return [{"color": "#19B5FF", "unlocked": true, "current": tint == 0}, {"color": "#3CFFB4", "unlocked": true, "current": tint == 1}, {"color": "#8A6CFF", "unlocked": false}]
+		return [{"color": "#19B5FF", "unlocked": true, "current": tint == 0}, {"color": "#3CFFB4", "unlocked": true, "current": tint == 1}, {"color": "#8A6CFF", "suit": "#FFFFFF", "unlocked": false, "name": "Landlord", "how": "own all five districts"}]
 	func set_tint(i: int) -> void:
 		tint = i
 	func shop_items() -> Array:
@@ -39,7 +51,15 @@ class FakeMissions extends Node:
 		return shop.call("buy", id)
 
 
+class FakeMain extends Node:
+	var left := 0
+
+	func leave() -> void:
+		left += 1
+
+
 class FakeCombat extends Node:
+	var threats: Array[Dictionary] = []
 	var ammo := 7
 	var max_ammo := 12
 	var aim_target: Node3D
@@ -54,6 +74,13 @@ func check(ok: bool, what: String) -> void:
 	if not ok:
 		fails += 1
 		print("FAIL: ", what, "  (page=", menus.page if menus else "", " sel=", menus.sel if menus else -1, ")")
+
+
+## Nodes outside the tree that were not there at the start. Left alone, 3D ones outlive the renderer and crash the quit.
+func _strays() -> Array:
+	return Node.get_orphan_node_ids().filter(func(id: int) -> bool: return not id in _orphans).map(func(id: int) -> String:
+		var n := instance_from_id(id) as Node
+		return "%s %s" % [n.get_class(), n.name])
 
 
 func frames(n: int = 2) -> void:
@@ -159,10 +186,13 @@ func _run() -> void:
 	var combat := FakeCombat.new()
 	combat.add_to_group("combat")
 	root.add_child(combat)
+	_orphans = Node.get_orphan_node_ids()
 	menus = load("res://ui/menus.gd").new()
 	hud = load("res://ui/hud.gd").new()
 	root.add_child(menus)
 	root.add_child(hud)
+	await frames()
+	check(_strays().is_empty(), "nothing the UI makes is left without a parent: %s" % str(_strays()))
 	for s: String in ["start_game", "resume", "restart", "quit_title"]:
 		if s == "start_game":
 			menus.start_game.connect(func(n: bool) -> void: emitted.append("start_game:%s" % n))
@@ -180,7 +210,19 @@ func _run() -> void:
 	check(all.surface_get_array_len(0) == 10 and long.surface_get_array_len(0) == 6, "rails become one mesh, short ones left off the minimap")
 	Kit.rail_lines = kept
 	await _test_menus(missions)
+	await _test_every_page(missions)
+	await _test_save_offer()
 	await _test_hud()
+	await _test_device(missions)
+	await _test_score_page(missions)
+	await _test_marker()
+	await _test_style()
+	await frames(5)
+	check(_strays().is_empty(), "nor after every page was opened and closed: %s" % str(_strays()))
+	menus.free()
+	hud.free()
+	await frames()
+	check(_strays().is_empty(), "nor once menus and HUD are gone: %s" % str(_strays()))
 	print("%d checks, %d failed" % [checks, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -226,7 +268,7 @@ func _test_menus(missions: FakeMissions) -> void:
 	check("start_game:true" in emitted and menus.page == "" and G.settings.setup_done, "START SKATING starts the game")
 	G.set_state("play")
 	await create_timer(1.8).timeout
-	check(menus.page == "" and not menus.first_card_due(), "nothing interrupts the first seconds")
+	check(menus.page == "", "nothing interrupts the first seconds")
 	menus.show_title()
 	await press("ui_accept")
 	emitted.clear()
@@ -246,6 +288,24 @@ func _test_menus(missions: FakeMissions) -> void:
 	check(menus.page == "confirm_quit" and menus.selected_id() == "stay", "QUIT asks, staying is chosen")
 	await press("ui_accept")
 	check(menus.page == "title", "KEEP PLAYING returns")
+	# Quitting goes through main.leave(), once, says so, and takes no second press.
+	var scene := FakeMain.new()
+	root.add_child(scene)
+	var had: Node = current_scene
+	current_scene = scene
+	await pick("quit")
+	await pick("leave")
+	var said: Array = menus.items.map(func(i: Dictionary) -> String: return i.label)
+	await press("ui_accept")
+	await press("ui_cancel")
+	menus.call("_leave")
+	await frames()
+	check(scene.left == 1 and "SAVING" in said and menus.page == "confirm_quit", "quit calls leave() once and shows SAVING: %d %s %s" % [scene.left, said, menus.page])
+	current_scene = had
+	scene.queue_free()
+	menus.leaving = false
+	await press("ui_cancel")
+	check(menus.page == "title", "and the menu answers again")
 	await pick("new")
 	check(menus.page == "confirm_new" and menus.selected_id() == "keep", "confirm defaults to keeping the save")
 	await press("ui_cancel")
@@ -384,6 +444,7 @@ func _test_menus(missions: FakeMissions) -> void:
 	await press("ui_right")
 	await press("ui_accept")
 	check(missions.tint == 1, "locked glow stays locked")
+	check(menus.view._glow_line(menus.shop_rows.size(), menus.tint_rows.size()) == "Landlord: To earn it, own all five districts.", "and says how to earn it")
 	await press("ui_cancel")
 	check(menus.page == "" and G.state == "play", "shop opened in world returns to play")
 
@@ -441,6 +502,19 @@ func _test_menus(missions: FakeMissions) -> void:
 
 	# Map pan and zoom; locked rows name their gate.
 	await press("map")
+	for big in [0, 2]:
+		menus.set_value("text_size", big)
+		await frames(3)
+		var placed: Array = menus.view.map._placed
+		var clash := ""
+		for i in placed.size():
+			for j in range(i + 1, placed.size()):
+				# Two pins may share a street corner; a label may cover neither a pin nor a label.
+				if (placed[j] as Rect2).size.x > 41.0 and (placed[i] as Rect2).intersects(placed[j]):
+					clash += "%s on %s; " % [placed[j], placed[i]]
+		check(placed.size() > 5 and clash.is_empty(), "map labels keep clear at text size %d: %s" % [big, clash])
+	menus.set_value("text_size", 0)
+	await frames(2)
 	menus.view.map.zoom_by(2.0)
 	check(menus.view.map.zoom == 2.0, "map zooms")
 	await frames(120) # the glide to the chosen pin settles
@@ -566,7 +640,8 @@ func _test_menus(missions: FakeMissions) -> void:
 	rider.free()
 	# A locked mission or a daily challenge has no waypoint to offer.
 	menus.map_pick = {"id": "m2", "unlocked": false, "pos": Vector3.ZERO}
-	check(menus._build("mission").size() == 1 and menus._build("mission")[0].id == "back", "a locked mission offers only the way back")
+	var locked: Array = menus._build("mission")
+	check(locked.size() == 2 and locked[0].id == "go_next" and locked[0].recommended and locked[1].id == "back", "a locked mission points at the one that is open, and back: %s" % [locked])
 
 
 func _test_access() -> void:
@@ -693,7 +768,31 @@ func _test_hud() -> void:
 	var segs: Array = hud.combo.segments()
 	check(segs[0].factor == 1.0 and segs[1].factor == 0.75 and segs[3].factor == 0.5625, "repeat decay, spin prefix ignored")
 	check(segs[2].special and not segs[0].special, "special tricks marked")
-	check(hud.callout == "FILTHY", "score milestone at 20k total")
+	check(hud.callout == "SOLID" and hud.callout_step == 1, "24k is one step up the ladder: %s" % hud.callout)
+	hud.callout_t = 0.0
+	G.combo_banked.emit(100, "")
+	G.combo_updated.emit("Kickflip", 12000, 1)
+	check(hud.callout_t == 0.0, "the same step says nothing again so soon")
+	G.combo_updated.emit("Kickflip + 50-50", 13000, 2)
+	check(hud.callout_t > 0.0 and hud.callout == "FILTHY" and hud.callout_step == 2, "a higher one does")
+	hud.callout_t = 0.0
+	hud._peak_t = 0.0
+	G.combo_banked.emit(100, "")
+	G.combo_updated.emit("Kickflip", 12000, 1)
+	check(hud.callout_t > 0.0 and hud.callout == "SOLID", "and after a rest the first step counts again")
+	G.combo_banked.emit(100, "")
+	hud.callout_t = 0.0
+	G.combo_updated.emit("Kickflip", 6000, 1)
+	check(hud.callout_t == 0.0, "an ordinary combo is left alone")
+	var record: int = G.best_combo
+	G.best_combo = 7000
+	G.combo_updated.emit("Kickflip + 50-50", 7100, 1)
+	check(hud.callout_t > 0.0 and hud.callout == "NEW BEST", "passing the record is news")
+	hud.callout_t = 0.0
+	G.combo_updated.emit("Kickflip + 50-50 + Indy", 7300, 1)
+	check(hud.callout_t == 0.0, "once per line")
+	G.best_combo = record
+	G.combo_updated.emit("Kickflip + 360 Kickflip + Diamond Drop + Kickflip", 6000, 4)
 	skater.tricks.entries = [{"name": "Indy", "points": 100, "decay": 0.42, "special": true}]
 	G.combo_updated.emit("Indy", 300, 1)
 	check(hud.combo.segments()[0].factor == 0.42 and hud.combo.segments()[0].special, "decay and special come from Tricks.entries")
@@ -717,6 +816,7 @@ func _test_hud() -> void:
 	G.overclock_changed.emit(false)
 	G.heat_changed.emit(3)
 	check(hud.heat == 3, "heat_changed")
+	_test_stars(hud)
 	G.toast.emit("hello", "info")
 	check(hud.has_toast("hello"), "toast")
 	hud.combo.mode = "idle"
@@ -725,7 +825,7 @@ func _test_hud() -> void:
 	await frames(4)
 	G.combo_updated.emit("Indy", 100, 1)
 	await frames(40)
-	check(hud.sub_time > 0.5 and hud._sub_y > 100.0, "a caption stays and moves above the combo")
+	check(hud.sub_time > 0.5, "a caption stays while the combo runs")
 	hud.combo.mode = "idle"
 	await frames(4)
 	G.mission_started.emit("m1", "Homecoming")
@@ -757,7 +857,8 @@ func _test_hud() -> void:
 	G.air_ended.emit(2.0, 3.0)
 	check(hud.has_toast("AIR 2.0s   3.0 m"), "air_ended")
 	_test_cards()
-	check(hud.toast.text == "hello" and hud.toasts.size() <= 5, "one toast on screen, the rest queued")
+	_test_combo_line()
+	check(not hud.toast.is_empty() and not hud.toast in hud.toasts and hud.toasts.size() <= 5, "one toast on screen, the rest queued")
 	await frames(5)
 	check(hud.ammo == 7 and hud.max_ammo == 12, "ammo read from combat")
 	var combat := get_first_node_in_group("combat")
@@ -810,6 +911,7 @@ func _test_hud() -> void:
 	check(hud.threats.size() == 1 and hud.in_combat(), "threats read from combat")
 	other.free()
 	fighting.add_to_group("combat")
+	await _test_layout(skater)
 	G.mission_finished.emit("m1", "Homecoming", true, 1)
 	check(hud.mission_title == "" and hud.objective == "" and hud.timer < 0.0, "mission_finished clears the panel")
 	menus.close_all()
@@ -878,6 +980,17 @@ func _test_toast_and_hints(skater: FakeSkater) -> void:
 	hud.combo.mode = "idle"
 	await create_timer(3.2).timeout
 	check(hud.toast.get("text", "") == "Turf income", "the rest follows")
+	# Fighting Voss: income waits for the end, and never takes the place of the news that came after it.
+	hud.toasts.clear()
+	hud.toast = {}
+	hud.boss_frac = 0.8
+	G.toast.emit("Turf income +$50", "money")
+	check(hud.toast.is_empty(), "income waits while he fights")
+	G.toast.emit("COUPLING CUT 2/3", "good")
+	check(hud.toast.get("text", "") == "COUPLING CUT 2/3" and hud.has_toast("Turf income +$50"), "fight news passes it at once: %s" % str(hud.toast))
+	hud.boss_frac = -1.0
+	hud.toasts.clear()
+	hud.toast = {}
 	# Tips: appear on need, once.
 	G.settings["hints_seen"] = {}
 	hud.hints.current = ""
@@ -886,6 +999,7 @@ func _test_toast_and_hints(skater: FakeSkater) -> void:
 	skater.state = 3
 	await create_timer(0.1).timeout
 	check(hud.hints.current == "level" and Kit.key_label("level") == "W S", "the first manual names W and S at once: %s %s" % [hud.hints.current, Kit.key_label("level")])
+	check(Kit.key_label("nav") == "W S" and Kit.key_label("adjust") == "A D" and Kit.key_label("tabs") == "Q E" and Kit.key_at(KEY_CTRL) == "CTRL", "menu hints name their keys")
 	skater.state = 2
 	hud.hints.current = ""
 	skater.balance = 0.8
@@ -909,3 +1023,627 @@ func _test_toast_and_hints(skater: FakeSkater) -> void:
 	G.settings.hints = true
 	hud.hints.current = ""
 	hud.hints._gap = 99.0
+
+
+func _test_combo_line() -> void:
+	var c: Control = hud.combo
+	c.set_combo("Kickflip + 50-50 + Bowled Over + Bowled Over + Bowled Over + Manual + Tre Flip", 1000, 7)
+	var line: Dictionary = c.trick_line()
+	check(line.segs.size() == 3 and line.hidden == 2, "last three tricks large, two left for the small rows: %s" % line)
+	check(c.past_rows(3).rows == [PackedStringArray(["Kickflip", "50-50"])] and c.past_rows(3).hidden == 0, "and the small row spells them out: %s" % c.past_rows(3))
+	check(c._label(line.segs[0]) == "Bowled Over ×3", "the same move in a row reads as one")
+	# Twelve different tricks at the smallest screen: every one is spelled out, none under 15 px.
+	var twelve := "360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + 180 Air + Manual + Heelflip + Tailgrab"
+	c.set_combo(twelve, 9000, 12)
+	line = c.trick_line()
+	var past: Dictionary = c.past_rows(line.segs.size())
+	var shown := " / ".join((past.rows as Array).map(func(r: PackedStringArray) -> String: return " / ".join(r)))
+	for t in twelve.split(" + "):
+		check(shown.contains(t) or line.segs.any(func(s: Dictionary) -> bool: return s.name == t), "a line of twelve shows %s: %s" % [t, shown])
+	check(past.hidden == 0 and past.rows.size() <= c.PAST_ROWS and minf(line.size, c.PAST_SIZE) * 720.0 / 1080.0 >= 15.0, "twelve tricks fit two small rows, readable at 720p")
+	# The same at the largest text: smaller type before a missing move.
+	Kit.text_k = 1.3
+	c.set_combo(twelve, 9000, 12)
+	line = c.trick_line()
+	past = c.past_rows(line.segs.size())
+	check(past.hidden == 0 and past.rows.size() <= c.PAST_ROWS, "and at the largest text size: %s" % past)
+	Kit.text_k = 1.0
+	# The same moves again and again are counted, and a line without end keeps its newest and says what it dropped.
+	c.set_combo("Rampage x2 + 50-50 + Rampage x3 + Manual + 50-50 + Kickflip + Indy + Melon", 9000, 12)
+	check(c.past_rows(3).rows == [PackedStringArray(["Rampage ×3", "50-50 ×2", "Manual"])], "repeats are counted together: %s" % c.past_rows(3))
+	var endless: PackedStringArray = []
+	for i in 40:
+		endless.append("Trick Number %d" % i)
+	c.set_combo(" + ".join(endless), 9000, 12)
+	past = c.past_rows(3)
+	check(past.rows.size() == 2 and str(past.rows[0][0]) == "+%d" % past.hidden and past.hidden + past.rows[0].size() - 1 + past.rows[1].size() == 37, "an endless line says how many it dropped: %s" % past)
+	check(line.size >= c.TRICK_MIN, "tricks are large: %d" % line.size)
+	c.set_combo("360 Shove-It + Nose Manual + Tweaked Melon + Nose Manual + 50-50 + Tweaked Tailgrab", 1000, 7)
+	line = c.trick_line()
+	check(line.segs.size() == 3 and line.hidden == 3 and line.size >= 30, "usual names leave room for three: %s" % line)
+	c.set_combo("Reverse Triple Corkscrew Payday Slide + Reverse Triple Corkscrew Diamond Drop + Upside Down Backwards Barrel Roll", 1000, 3)
+	line = c.trick_line()
+	check(line.width <= c.SLOT_W - 60.0 and line.segs.size() >= 1, "long names fit the slot: %.0f" % line.width)
+	c.mode = "idle"
+	for pair: Array in [[0, "0"], [999, "999"], [1000, "1,000"], [18494, "18,494"], [100000, "100,000"], [1234567, "1,234,567"]]:
+		check(Kit.num_str(pair[0]) == pair[1], "digit groups %d" % pair[0])
+
+
+## A file with only settings in it is no game to continue.
+func _test_save_offer() -> void:
+	var path: String = G.save_path
+	G.save_path = "user://test_ui.save"
+	FileAccess.open(G.save_path, FileAccess.WRITE).store_string("{}")
+	var kept := [G.money, G.total_score, G.missions_done, menus.has_save_override]
+	menus.has_save_override = -1
+	G.money = 0
+	G.total_score = 0
+	G.missions_done = {}
+	check(not menus.has_save() and menus._build("title")[0].id == "new", "settings alone are no save: NEW GAME comes first")
+	G.total_score = 300
+	check(menus.has_save() and menus._build("title")[0].id == "continue", "one banked trick is")
+	G.money = kept[0]
+	G.total_score = kept[1]
+	G.missions_done = kept[2]
+	menus.has_save_override = kept[3]
+	DirAccess.remove_absolute(G.save_path)
+	G.save_path = path
+
+
+## The STYLE tab: reached and left on both devices, prices against money, trying on, wearing, a finished HQ.
+func _test_style() -> void:
+	menus.close_all()
+	G.set_state("play")
+	var kept: Dictionary = G.collectibles.duplicate(true)
+	var cash: int = G.money
+	G.collectibles.erase("goods")
+	G.collectibles.erase("worn")
+	G.money = 7000
+	menus.shop_tab = 0
+	menus.open_shop()
+	menus._guard_t = 0.0
+	await frames(20)
+	await key(KEY_E)
+	check(menus.shop_tab == 1 and menus.selected_id() == "good:lone_star", "E opens STYLE on the cheapest thing: %s" % menus.selected_id())
+	await key(KEY_Q)
+	check(menus.shop_tab == 0, "Q goes back")
+	await pad(JOY_BUTTON_RIGHT_SHOULDER)
+	check(menus.shop_tab == 1 and Kit.key_label("tabs") == "TABS", "RB opens it on a pad, and the page shows LB RB")
+	await pad(JOY_BUTTON_LEFT_SHOULDER)
+	await pad(JOY_BUTTON_RIGHT_SHOULDER)
+	# Every card can be reached and every step down or up lands on the nearest one.
+	for size_ in [0, 2]:
+		menus.set_value("text_size", size_)
+		await frames(20)
+		for i in menus.items.size():
+			var r: Rect2 = menus.view.rects[i]
+			check(Rect2(Vector2.ZERO, menus.view.size).encloses(r) and not r.intersects(menus.view._back_rect), "style card %d on screen at text %d" % [i, size_])
+	menus.set_value("text_size", 0)
+	await frames(5)
+	for i in menus.items.size() - 1:
+		menus.sel = i
+		var x: float = menus.view.rects[i].get_center().x
+		menus.move(0, 1)
+		var far: float = absf(menus.view.rects[menus.sel].get_center().x - x)
+		check(menus.sel == menus.items.size() - 1 or far <= 160.0, "down from %d stays in line (%.0f px)" % [i, far])
+	# Trying on, too dear, bought, off and on again.
+	menus.sel = 7
+	await frames(3)
+	check(menus.items[7].row.id == "gold" and menus.view.hero.deck == "gold" and menus.view.hero.pose == "board", "the chosen board is tried on before it is paid for")
+	menus.activate()
+	check(G.money == 7000 and menus.view._deny > 0.0 and not menus.items[7].row.owned, "too dear: nothing happens to his money")
+	menus.sel = 0
+	menus.activate()
+	check(G.money == 4000 and menus.items[0].row.worn and menus.selected_id() == "good:lone_star", "bought, worn, and still chosen")
+	menus.activate()
+	check(G.money == 4000 and menus.items[0].row.owned and not menus.items[0].row.worn, "the same press takes it off, for free")
+	menus.sel = 8
+	await frames(3)
+	check(menus.view.hero.pose == "jacket" and menus.view.hero.jacket == "tusk", "a print turns him round")
+	menus.sel = 13
+	await frames(3)
+	check(menus.view.hero.pose == "" and menus.view.hero.jacket == "" and menus.view.hero.deck == "", "nothing tried on stays on him")
+	# Everything owned: a finished house is not a failed purchase, and there is still a suggested way out.
+	G.money = 1000000
+	for i in 13:
+		menus.sel = i
+		menus.activate()
+	for i in 3:
+		menus.sel = 13
+		menus.activate()
+	menus.view._deny = 0.0
+	var left: int = G.money
+	menus.sel = 13
+	menus.activate()
+	check(G.money == left and menus.view._deny == 0.0 and menus.items[13].row.price < 0, "a finished HQ is not a failed purchase")
+	check(menus.items[-1].get("recommended", false), "with everything bought, BACK is suggested")
+	menus.shop_tab = 0
+	menus.close_all()
+	G.collectibles = kept
+	G.money = cash
+	G.set_state("play")
+
+
+## The wanted stars empty bit by bit, the last lit one blinks while he gets away, and the row stays until all are out.
+func _test_stars(h: Node) -> void:
+	var was: float = G.heat
+	var level: int = h.heat
+	var t: float = h._time
+	G.heat = 2.4
+	var a: Array = range(5).map(func(i: int) -> float: return snappedf(h.badge_alpha(i, 0.0), 0.01))
+	check(a == [1.0, 1.0, 0.4, 0.0, 0.0], "2.4 stars: two full, the third at 40 percent: %s" % [a])
+	var low := [9.0, 9.0, 9.0]
+	var high := [0.0, 0.0, 0.0]
+	for step in 60:
+		h._time = step / 60.0
+		for i in 3:
+			low[i] = minf(low[i], h.badge_alpha(i, 1.0))
+			high[i] = maxf(high[i], h.badge_alpha(i, 1.0))
+	check(low[0] == 1.0 and low[1] == 1.0 and low[2] < 0.16 and high[2] > 0.38, "only the last lit star blinks: %s %s" % [low, high])
+	G.heat = 3.0
+	h._time = 1.0 / 3.0
+	check(h.badge_alpha(2, 0.5) < 0.5 and h.badge_alpha(3, 0.5) == 0.0, "three whole stars: the third blinks, the fourth is out")
+	h.heat = 0
+	G.heat = 0.5
+	check(h._heat_shown(), "the row stays while the last star empties")
+	G.heat = 0.0
+	check(not h._heat_shown(), "no heat, no row")
+	G.heat = was
+	h.heat = level
+	h._time = t
+
+
+## The way marker, all round him and with the camera level, up, down and straight down: on the target when it is in view,
+## else a large arrow on the rim that points the way to turn.
+func _test_marker() -> void:
+	menus.close_all()
+	G.set_state("play")
+	hud.reset()
+	var was: Vector2i = root.size
+	var skater := Node3D.new()
+	root.add_child(skater)
+	var before: Node3D = G.player
+	G.player = skater
+	skater.position = Vector3(12, 0, -7)
+	var cam := Camera3D.new()
+	cam.fov = 70.0
+	root.add_child(cam)
+	cam.current = true
+	G.camera = cam
+	var seen := {"edge": 0, "open": 0, "behind": 0}
+	for res: Vector2i in [Vector2i(1280, 720), Vector2i(3840, 2160)]:
+		root.size = res
+		await frames(2)
+		var view: Vector2 = hud.overlay.size
+		for turned in 4:
+			for pitch: float in [0.0, 14.0, -25.0, -60.0, -89.0]:
+				var yaw := TAU * turned / 4.0 + 0.3
+				cam.basis = Basis(Vector3.UP, yaw) * Basis(Vector3.RIGHT, deg_to_rad(pitch))
+				cam.position = skater.position + Vector3(0, 2.4, 0) + Basis(Vector3.UP, yaw) * Vector3(0, 0, 4.8)
+				for i in 24:
+					var round_him := TAU * i / 24.0 # 0 ahead of the camera, clockwise
+					var target := skater.position + Basis(Vector3.UP, yaw - round_him) * Vector3(0, 0, -30)
+					var m: Dictionary = hud.aim_marker(target)
+					var name := "%d wide, turned %d, pitch %d, target at %d°" % [res.x, turned * 90, pitch, roundi(rad_to_deg(round_him))]
+					var inside := not cam.is_position_behind(target + Vector3.UP * 2.0) and Rect2(Vector2.ZERO, view).grow(-hud.WAY_INSET).has_point(cam.unproject_position(target + Vector3.UP * 2.0))
+					if inside != (not m.edge):
+						check(false, name + ": in view or not")
+					if inside:
+						seen.open += 1
+						if (m.at as Vector2).distance_to(cam.unproject_position(target + Vector3.UP * 2.0)) > 1.0:
+							check(false, name + ": stands on its target")
+						continue
+					seen.edge += 1
+					var dir: Vector2 = m.dir
+					var at: Vector2 = m.at
+					var rim := minf(minf(at.x, view.x - at.x), minf(at.y, view.y - at.y))
+					if absf(rim - hud.WAY_INSET) > 1.0:
+						check(false, "%s: on the rim (%s)" % [name, at])
+					if absf(sin(round_him)) > 0.35 and (signf(dir.x) != signf(sin(round_him)) or signf(at.x - view.x * 0.5) != signf(sin(round_him))):
+						check(false, "%s: points to the side he has to turn to (%s)" % [name, dir])
+					if cos(round_him) < -0.5 and (dir.y <= 0.0 or not m.behind):
+						check(false, "%s: down and BEHIND YOU (%s)" % [name, m])
+					if cos(round_him) > 0.0 and m.behind:
+						check(false, name + ": nothing ahead is behind him")
+					seen.behind += int(m.behind)
+	check(seen.open > 60 and seen.edge > 400 and seen.behind > 200, "every kind of place was tried: %s" % seen)
+	check(hud.WAY_ARROW >= 32.0, "the arrow is at least 32 px at 1080p")
+	# Drawn: words, size and a place clear of everything, all round him, with a line of twelve on screen.
+	root.size = Vector2i(1280, 720)
+	cam.basis = Basis.IDENTITY
+	cam.position = skater.position + Vector3(0, 2.4, 4.8)
+	menus.set_value("text_size", 2)
+	hud._fight_t = 0.0
+	hud.threats = []
+	get_first_node_in_group("combat").threats.clear()
+	G.combo_updated.emit("360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + 180 Air", 88888, 14)
+	G.subtitle.emit("DELLA", "The long rail is behind you. Turn round and lock on.", 30.0)
+	for i in 16:
+		var a := TAU * i / 16.0
+		G.waypoint_changed.emit(true, skater.position + Vector3(sin(a), 0, -cos(a)) * 30.0)
+		hud.waypoint_name = "RAIL"
+		await frames(20)
+		var bad := _touching(cam, skater)
+		check(bad.is_empty(), "marker at %d°: %s" % [roundi(rad_to_deg(a)), bad])
+		check(not hud.way.is_empty() and ("BEHIND YOU" in hud.way.lines) == (cos(a) < -0.4), "marker at %d° says it: %s" % [roundi(rad_to_deg(a)), hud.way])
+	menus.set_value("text_size", 0)
+	G.combo_lost.emit()
+	G.waypoint_changed.emit(false, Vector3.ZERO)
+	hud.reset()
+	root.size = was
+	G.player = before
+	G.camera = null
+	cam.free()
+	skater.free()
+
+
+## A score attack tells the score and the marks it is measured by, won or lost.
+func _test_score_page(missions: FakeMissions) -> void:
+	for pair: Array in [[71240, true], [9000, false]]:
+		menus.close_all()
+		G.set_state("play")
+		missions.score = pair[0]
+		G.collectibles["sa_The Cut"] = {"best": 88120}
+		menus._on_mission_finished("score:The Cut", "Score Attack: The Cut", pair[1], 750 if pair[1] else 0)
+		check(menus._pending_t == menus.RESULTS_DELAY, "the page waits its usual moment")
+		menus.hold_results(1.7)
+		check(menus._pending_t == 1.7, "and longer when a last shot asks for it")
+		menus._pending_t = 0.0
+		menus._tick_results(0.1)
+		menus._guard_t = 0.0
+		await frames(90)
+		check(menus.page == "results" and menus.results.score == pair[0] and menus.results.steps == missions.medals_in("The Cut") and menus.results.best == 88120, "score attack page: %s" % menus.results)
+		check(menus.selected_id() == ("continue_play" if pair[1] else "retry") and menus.view.rects[1].end.y < menus.view._back_rect.position.y, "its choices are on screen")
+	G.collectibles.erase("sa_The Cut")
+	# Every district has marks of its own, and the page shows those.
+	var kinds := {}
+	for district: String in G.DISTRICTS:
+		menus._on_mission_finished("score:" + district, "Score Attack: " + district, true, 0)
+		var real: Array = missions.medals_in(district)
+		kinds[real] = true
+		check(real.size() == 3 and menus._pending.steps == real, "%s shows its own marks: %s, %s" % [district, menus._pending.steps, real])
+	check(kinds.size() > 1, "and they do differ")
+	menus._pending = {}
+	check(menus.view._mission_medals("m3", {"slammed": false, "combo": 0}) == [["CLEARED", true], ["NEVER SLAMMED", false], ["UNDER 75 SECONDS", true]], "a mission shows the medals Missions has for it")
+	menus.close_all()
+	G.set_state("play")
+
+
+## Prompts change in the frame the hands change, whoever saw the event first; pulling the pad out pauses the ride.
+func _test_device(missions: FakeMissions) -> void:
+	menus.close_all()
+	G.set_state("play")
+	G.mission_started.emit("m1", "Homecoming")
+	G.mission_objective.emit("Push   [W]  /  (Left Stick Up)", -1.0)
+	await key(KEY_F9)
+	await frames(3)
+	var drawn := [0]
+	hud.mission.draw.connect(func() -> void: drawn[0] += 1)
+	for on_pad: bool in [true, false, true]:
+		drawn[0] = 0
+		if on_pad:
+			var e := InputEventJoypadButton.new()
+			e.button_index = JOY_BUTTON_X
+			e.pressed = true
+			root.push_input(e)
+		else:
+			var e := InputEventKey.new()
+			e.physical_keycode = KEY_F9
+			e.pressed = true
+			root.push_input(e)
+		await frames(1)
+		check(Kit.using_pad == on_pad and drawn[0] >= 1, "the objective card redraws its keys at once for the %s (%d)" % ["pad" if on_pad else "keyboard", drawn[0]])
+	# A held d-pad arm walks down a list like the stick does.
+	menus.open_pause()
+	menus._guard_t = 0.0
+	var e := InputEventJoypadButton.new()
+	e.button_index = JOY_BUTTON_DPAD_DOWN
+	e.pressed = true
+	root.push_input(e)
+	check(menus.sel == 1, "the d-pad moves at once")
+	for i in 12:
+		menus._process(0.05)
+	check(menus.sel >= 2, "and keeps moving while held (%d)" % menus.sel)
+	menus._on_pad(0, false)
+	var at: int = menus.sel
+	for i in 12:
+		menus._process(0.05)
+	check(menus.sel == at and not Kit.using_pad and Kit.key_label("back") == "ESC", "unplugged: nothing stays held, prompts go to the keyboard")
+	check(menus.page == "pause" and menus.view._note.contains("unplugged"), "and the page says so")
+	menus._on_pad(0, true)
+	check(Kit.using_pad and menus.view._note.contains("back"), "plugged in again: pad prompts come back")
+	menus.close_all()
+	G.set_state("play")
+	menus._on_pad(0, false)
+	check(menus.page == "pause" and G.state == "pause", "unplugging in the middle of a ride pauses it")
+	# Rebinding for the pad cannot hang on a pad that is gone.
+	menus._on_pad(0, true)
+	menus._push("binds")
+	menus.bind_pad = true
+	menus._listen("ollie")
+	menus._on_pad(0, false)
+	check(menus.listening == "" and menus.bind_note.contains("unplugged"), "a rebind stops when its pad goes")
+	menus.close_all()
+	Kit.using_pad = false
+	menus._pad_gone = false
+	G.mission_objective.emit("", -1.0)
+	# The intro has a place in the menu exactly when it exists.
+	var there := ResourceLoader.exists(menus.INTRO)
+	check(menus._build("title").any(func(i: Dictionary) -> bool: return i.id == "intro") == there, "WATCH INTRO is offered when there is one (%s)" % there)
+	if there:
+		check((load(menus.INTRO) as GDScript).get_script_method_list().any(func(m: Dictionary) -> bool: return m.name == "play"), "and it has play()")
+	G.set_state("play")
+
+
+## Every pair of widgets that touch, "" when none do.
+func _touching(cam: Camera3D, skater: Node3D) -> String:
+	var all: Dictionary = {}
+	for id: String in hud.boxes:
+		if (hud.boxes[id] as Rect2).size.x > 0.0:
+			all[id] = hud.boxes[id]
+	var feet: Vector2 = hud._screen(skater.global_position)
+	var head: Vector2 = hud._screen(skater.global_position + Vector3.UP * 1.85)
+	var tall := absf(feet.y - head.y)
+	all["hero"] = Rect2(feet.x - tall * 0.3, minf(feet.y, head.y), tall * 0.6, tall)
+	var out := ""
+	var ids := all.keys()
+	var screen := Rect2(Vector2.ZERO, hud.root.size)
+	for i in ids.size():
+		if ids[i] != "hero" and not screen.encloses(all[ids[i]]):
+			out += "%s leaves the screen %s; " % [ids[i], all[ids[i]]]
+		for j in range(i + 1, ids.size()):
+			if (all[ids[i]] as Rect2).intersects(all[ids[j]]):
+				out += "%s on %s (%s, %s); " % [ids[i], ids[j], all[ids[i]], all[ids[j]]]
+	return out
+
+
+## Everything on at once, largest text, three screens: nothing may touch anything.
+func _test_layout(skater: FakeSkater) -> void:
+	var was: Vector2i = root.size
+	var cam := Camera3D.new()
+	cam.fov = 70.0
+	root.add_child(cam)
+	cam.current = true
+	G.camera = cam
+	skater.position = Vector3.ZERO
+	menus.set_value("text_size", 2)
+	menus.set_value("subtitle_size", 2)
+	var fighter := get_first_node_in_group("combat")
+	for res: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(3840, 2160)]:
+		root.size = res
+		for shot: Array in [["wide", Vector3(0, 2.4, 6.5)], ["close", Vector3(0.4, 2.3, 3.3)], ["grind", Vector3(-1.2, 1.9, 4.4)]]:
+			cam.look_at_from_position(shot[1], Vector3(0, 1.3, -1.0) if shot[0] != "close" else Vector3(0, 2.3, -1.0))
+			hud.reset()
+			skater.state = 2
+			skater.balance = 0.9
+			skater.flow = 3
+			G.special_changed.emit(1.0)
+			G.hp_changed.emit(100.0, 100.0)
+			G.hp_changed.emit(64.0, 100.0)
+			G.heat = 5.0
+			G.heat_changed.emit(5)
+			G.mission_started.emit("m1", "Hostile Takeover")
+			G.mission_objective.emit("Smash the loot crates in the yard  2/6\nDown gang members near the warehouse  3/8\nBank a big combo before Nova turns up  0/1", 0.4)
+			G.mission_timer.emit(64.3)
+			G.boss_hp.emit("Baron Voss // The Throne", 0.7)
+			G.combo_updated.emit("360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + Kickflip + 50-50 + Rampage x4 + Board to Death + Bowled Over + 360 Shove-It", 88888, 14)
+			hud.toasts.clear()
+			hud.toast = {}
+			G.toast.emit("BLOCKED - hit him from behind or from the air", "bad")
+			G.subtitle.emit("BARON VOSS", "Unregistered skateboard detected. Dismount now and put your hands where every last drone can see them, boy.", 9.0)
+			hud.hints.current = "level"
+			hud.hints.age = 0.0
+			await frames(45)
+			var name := "%dx%d %s" % [res.x, res.y, shot[0]]
+			for id: String in ["special", "key", "hp", "row3", "card", "boss", "heat", "toast", "speech", "callout", "map", "combo", "tip", "balance"]:
+				check((hud.boxes.get(id, Rect2()) as Rect2).size.x > 0.0, "%s: %s is on screen" % [name, id])
+			var bad := _touching(cam, skater)
+			check(bad.is_empty(), "%s, fight: %s" % [name, bad])
+			# Danger from every side, one at a time: the arrow never lands on a widget.
+			for i in 16:
+				var from := Vector2.from_angle(TAU * i / 16.0) * 40.0
+				fighter.threats.assign([{"pos": Vector3(from.x, 0, from.y), "urgency": 1.0}])
+				await frames(2)
+				bad = _touching(cam, skater)
+				check(bad.is_empty(), "%s, threat %d: %s" % [name, i, bad])
+			check(hud.boxes.has("threat1"), name + ": the arrow is on screen")
+			fighter.threats.clear()
+			await frames(2)
+			# The score holds its place wherever he goes.
+			var at: float = hud.combo.bounds.get_center().x
+			skater.position = Vector3(0, 6, -20)
+			await frames(20)
+			check(absf(hud.combo.bounds.get_center().x - at) < 0.5, name + ": the score never moves")
+			# Wherever the camera has him behind the score, the score turns to glass.
+			var mid: Vector2 = hud.combo.bounds.get_center()
+			skater.position = cam.project_position(mid, 9.0) - Vector3.UP * 0.9
+			await frames(30)
+			check(hud.combo.self_modulate.a < 0.5 or not hud._behind(hud.combo.bounds), name + ": the score is glass over him")
+			check(hud._behind(hud.combo.bounds), name + ": and the test had him there")
+			skater.position = Vector3.ZERO
+			await frames(30)
+			check(hud.combo.self_modulate.a == 1.0, name + ": and solid again")
+			G.combo_lost.emit()
+			await frames(6)
+			bad = _touching(cam, skater)
+			check(bad.is_empty(), "%s, combo lost: %s" % [name, bad])
+			# Free skating: money, waypoint and the banked score.
+			G.boss_hp.emit("", -1.0)
+			hud._fight_t = 0.0
+			hud.hints.current = "skitch"
+			G.waypoint_changed.emit(true, Vector3(2, 0, -60))
+			G.add_money(1234567)
+			G.combo_updated.emit("Kickflip + 50-50", 1000, 2)
+			await frames(4)
+			G.combo_banked.emit(1234567, "")
+			await frames(50)
+			bad = _touching(cam, skater)
+			check(hud.boxes.has("money") and hud.boxes.has("waypoint"), name + ": money and waypoint are on screen")
+			check(bad.is_empty(), "%s, free: %s" % [name, bad])
+			G.add_money(-1234567)
+			await create_timer(1.0).timeout
+			hud.minimap.district_t = 3.0
+			hud.minimap.district = "Razorback Yard"
+			await frames(20)
+			bad = _touching(cam, skater)
+			check(bad.is_empty(), "%s, district: %s" % [name, bad])
+	# A locked enemy replaces the waypoint, so their labels cannot meet.
+	var enemy := Node3D.new()
+	root.add_child(enemy)
+	enemy.position = Vector3(2, 0, -50)
+	fighter.aim_target = enemy
+	await frames(40)
+	check(hud.boxes.has("reticle") and not hud.boxes.has("waypoint"), "the waypoint yields to the reticle")
+	fighter.aim_target = null
+	await frames(40)
+	check(hud.boxes.has("waypoint") and not hud.boxes.has("reticle"), "and comes back")
+	enemy.free()
+	# Speech: two rows at most, every word shown once.
+	var said := "Unregistered skateboard detected. Dismount now and put your hands where every last drone can see them, boy. That is your only warning tonight."
+	G.subtitle.emit("NOVA", said, 9.0)
+	var words := ""
+	for page: Array in hud._sub_pages:
+		check(page.size() <= hud.SPEECH_LINES, "a page of speech is two rows")
+		words += " ".join(page) + " "
+	check(hud._sub_pages.size() >= 2 and words.strip_edges() == said, "pages carry the whole line: %s" % words)
+	# An offer waits until the line is banked.
+	hud.hints.current = ""
+	hud._manual_prompt = ["interact", "Replay: Fresh Grip"]
+	check(not hud._context_prompt().is_empty(), "an offer shows while free")
+	G.combo_updated.emit("Kickflip", 100, 1)
+	check(hud._context_prompt().is_empty(), "an offer waits while a combo is live")
+	G.combo_lost.emit()
+	hud._manual_prompt = []
+	menus.set_value("text_size", 0)
+	menus.set_value("subtitle_size", 0)
+	root.size = was
+	skater.state = 0
+	skater.position = Vector3.ZERO
+	hud.reset()
+	G.camera = null
+	cam.free()
+
+
+## Every page: something recommended and chosen, a way back on screen, and hints that follow the hands.
+func _test_every_page(missions: FakeMissions) -> void:
+	menus.close_all()
+	G.set_state("play")
+	menus.results = {"id": "m1", "title": "Homecoming", "success": true, "reward": 100, "combo": 0, "slammed": false}
+	missions.lock_third = true
+	menus.set_value("text_size", 0)
+	for text in [0, 2]:
+		menus.set_value("text_size", text)
+		for page: String in ["title", "confirm_new", "setup", "confirm_quit", "confirm_title", "binds", "pause", "settings", "howto", "map", "mission", "shop", "style", "photo", "results", "down"]:
+			menus.close_all()
+			menus.shop_tab = int(page == "style")
+			page = "shop" if page == "style" else page
+			if page in ["mission", "binds"]:
+				menus._open("map" if page == "mission" else "settings")
+				menus.map_pick = menus.mission_rows[1] if page == "mission" else {}
+				menus._push(page)
+			else:
+				menus._open(page)
+			menus._guard_t = 0.0
+			await frames(100)
+			var name := "%s at text %d" % [page, text]
+			var picks: Array = menus.items.filter(func(i: Dictionary) -> bool: return i.get("recommended", false))
+			if page in ["settings", "binds"]:
+				check(page == "binds" or menus.suggested(menus.selected_id()) != null, name + ": the row says what we recommend")
+			else:
+				check(picks.size() >= 1 and menus.items[menus.sel].get("recommended", false), name + ": the recommended choice is chosen")
+			check(menus.view._back_rect.size.x > 0.0, name + ": the way back is on screen")
+			var screen := Rect2(Vector2.ZERO, menus.view.size)
+			for i in menus.view.rects.size():
+				var r: Rect2 = menus.view.rects[i]
+				check(r.size.x <= 0.0 or screen.encloses(r) and not r.intersects(menus.view._back_rect), "%s: row %d is on screen and clear of the hints %s" % [name, i, r])
+			for on_pad: bool in [true, false]:
+				if on_pad:
+					var e := InputEventJoypadMotion.new()
+					e.axis = JOY_AXIS_RIGHT_X
+					e.axis_value = 0.9
+					root.push_input(e)
+				else:
+					await key(KEY_F9)
+				await frames(2)
+				var way: String = Kit.key_label("back")
+				check(Kit.using_pad == on_pad and way != "" and (way == "ESC") == not on_pad, "%s: hints follow the %s: %s" % [name, "pad" if on_pad else "keyboard", way])
+	menus.shop_tab = 0
+	menus.set_value("text_size", 0)
+	# Settings: the panel has a sentence for every row.
+	for tab: String in menus.SETTINGS:
+		for s: Array in menus.SETTINGS[tab]:
+			check(menus.ABOUT.has(s[0]), "%s is explained" % s[0])
+			check(s[2] == "button" or menus.suggested(s[0]) != null, "%s has a recommended value" % s[0])
+	# A locked mission: card in the list, and one press to the mission that opens it.
+	menus.close_all()
+	menus.map_tab = 0
+	menus._open("map")
+	var at := 0
+	for i in menus.items.size():
+		if menus.items[i].id == "mission:m3":
+			at = i
+	menus.sel = at
+	check(at > 0 and menus.unlocked_by(menus.items[at].row) == "Redecorate" and menus.steps_to(menus.items[at].row) == 1, "locked row knows what opens it and how far off it is")
+	await frames(30)
+	menus.activate()
+	for i in 6:
+		check(menus.view._ui.modulate.a == 1.0 and menus.view._map_a == 1.0, "a mission opens beside the map: map and header never dim, frame %d" % i)
+		await frames(1)
+	check(menus.selected_id() == "go_next", "locked: the open mission is suggested")
+	menus.activate()
+	check(menus.page == "mission" and menus.map_pick.id == "m2" and menus.selected_id() == "start", "and one press shows it")
+	menus.back()
+	check(menus.page == "map", "back returns to the list")
+	# Pointing at a pin shows its card.
+	await frames(3)
+	var pin: Vector2 = menus.view.map.global_position + menus.view.map.to_map(Vector2(-120, 60))
+	var move := InputEventMouseMotion.new()
+	move.position = pin
+	move.relative = Vector2(5, 0)
+	root.push_input(move, true)
+	check(menus.selected_id() == "mission:m3", "pointing at a pin chooses its row: %s" % menus.selected_id())
+	missions.lock_third = false
+	# Page changes are a cross-fade: no frame is empty, no two pages compete, and nothing of the old one is left on the new.
+	var view: Control = menus.view
+	view.set_process(false)
+	for way: Array in [["pause", "map"], ["map", "pause"], ["pause", "shop"], ["pause", "settings"]]:
+		menus.close_all()
+		menus._open(way[0])
+		for i in 40:
+			view._process(1.0 / 60.0)
+		view.pressed(menus.sel)
+		menus._open(way[1])
+		var both := 0.0
+		var least := 1.0
+		var shared := 0
+		for i in 14:
+			view._process(1.0 / 60.0)
+			var old: float = view._ghost.modulate.a if view._ghost.visible else 0.0
+			var now: float = view._ui.modulate.a
+			both = maxf(both, minf(old, now))
+			least = minf(least, maxf(old, now))
+			shared += int(minf(old, now) > 0.0)
+		check(both < 0.4 and shared <= 3, "%s to %s: one page always leads (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
+		check(least >= 0.45, "%s to %s: no frame is empty (%.2f)" % [way[0], way[1], least])
+		check(view._ui.modulate.a == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within 14 frames" % [way[0], way[1]])
+	# The logo is one thing on both title pages: it glides up and back, never twice on screen, never dimmer.
+	menus.close_all()
+	menus._open("title_press")
+	for i in 30:
+		view._process(1.0 / 60.0)
+	check(view._mark_k == 0.0 and view._mark_a == 1.0, "the logo starts where the intro leaves it")
+	menus._open("title")
+	var last := 0.0
+	for i in 20:
+		view._process(1.0 / 60.0)
+		check(view._mark_a == 1.0 and view._mark_k >= last, "it glides up in one piece, frame %d" % i)
+		last = view._mark_k
+	check(last > 0.99, "and has arrived within a third of a second (%.2f)" % last)
+	menus._push("settings")
+	for i in 5:
+		view._process(1.0 / 60.0)
+	check(view._mark_a == 0.0, "and leaves with the title page")
+	view.set_process(true)
+	menus.close_all()
+	G.set_state("play")
+	await frames(20)

@@ -80,7 +80,7 @@ func _process(delta: float) -> void:
 func _assign(eye: Vector3) -> void:
 	var near: Array[OmniLight3D] = []
 	for l in lamps:
-		if is_instance_valid(l) and l.global_position.distance_to(eye) < REACH:
+		if is_instance_valid(l) and l.is_visible_in_tree() and l.global_position.distance_to(eye) < REACH:
 			near.append(l)
 	near.sort_custom(func(a: OmniLight3D, b: OmniLight3D) -> bool: return a.global_position.distance_squared_to(eye) < b.global_position.distance_squared_to(eye))
 	near.resize(mini(near.size(), _count))
@@ -93,4 +93,4 @@ func _assign(eye: Vector3) -> void:
 		if _at[i] == null and not near.is_empty():
 			_at[i] = near.pop_front()
 			spots[i].global_position = _at[i].global_position + Vector3(0.0, 0.2, 0.0)
-			spots[i].light_color = _at[i].light_color
+			spots[i].light_color = _at[i].light_color.lerp(Color(1.0, 0.74, 0.46), 0.5) # practicals burn warm

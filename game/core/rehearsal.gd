@@ -1,11 +1,10 @@
 extends Node
-## Plays the moments of the game once behind the loading screen: a fight, a finisher, Overclock, police, Voss,
-## every kind of rail, a slam and a look at each district. The graphics driver compiles a material the first time
-## it is drawn, up to a second each on a fresh install; here nobody sees it.
+## Plays the moments of the game once: a fight, a finisher, Overclock, police, Voss, every kind of rail, a slam and a
+## look at each district. tests/bake_swatches.gd runs it (NG_REHEARSE=1) to learn which materials the game draws;
+## players never see it, they get the result, core/swatches.res.
 ## It runs before Missions and Hud exist, so nothing it does can count. What is left (G, sound, slow motion,
 ## bodies) is put back by _restore().
 
-const STAMP := "user://shader_cache/rehearsed" ## lies with the shader cache, so clearing one clears the other
 const TAG := "rehearsal" ## not "warm": people with that tag stand still
 const TIPS: PackedStringArray = [
 	"Hold jump to crouch, let go to pop", "A manual between two tricks keeps the line alive", "Grind the red walls' tags away and the block turns blue",
@@ -20,38 +19,22 @@ var _combat_was: Dictionary = {}
 var _save_was := true
 var _muted := false
 var _tip := 0
+static var times: PackedStringArray = [] ## for tests/shot_first.gd
 var _tip_ms := 0
 var _hero := true ## keep him healthy and at the ready
 
 
-## A launch with nothing compiled yet: new install, new version, new driver, or a cleared cache.
-static func first_launch() -> bool:
-	return not FileAccess.file_exists(STAMP) or FileAccess.get_file_as_string(STAMP) != _key()
-
-
-static func _key() -> String:
-	return "%s|%s|%s|%s" % [ProjectSettings.get_setting("application/config/version", ""), FileAccess.get_modified_time(OS.get_executable_path()),
-		RenderingServer.get_video_adapter_name(), ",".join(OS.get_video_adapter_driver_info())]
-
-
-static func done() -> void:
-	DirAccess.make_dir_recursive_absolute(STAMP.get_base_dir())
-	var f := FileAccess.open(STAMP, FileAccess.WRITE)
-	if f:
-		f.store_string(_key())
-
-
-func run(owner_: Node, full: bool, report_: Callable) -> void:
+func run(owner_: Node, report_: Callable) -> void:
 	main = owner_
 	report = report_
 	main.add_child(self)
 	_begin()
-	await _fight(full)
+	await _fight()
 	await _police()
-	await _voss(full)
+	await _voss()
 	await _rails()
 	await _slam()
-	await _tour(full)
+	await _tour()
 	await _restore()
 	queue_free()
 
@@ -98,6 +81,9 @@ static func _compiled() -> int:
 
 
 func _say(progress: float) -> void:
+	(load("res://core/load_log.gd") as GDScript).call("mark", "rehearsal %.2f" % progress)
+	if OS.has_environment("SHOT"):
+		times.append("%.2f:%.1f" % [progress, Time.get_ticks_msec() / 1000.0])
 	if Time.get_ticks_msec() - _tip_ms > 2200:
 		_tip_ms = Time.get_ticks_msec()
 		_tip = (_tip + 1) % TIPS.size()
@@ -127,7 +113,7 @@ func _clear() -> void:
 
 # --- the moments ----------------------------------------------------------------
 
-func _fight(full: bool) -> void:
+func _fight() -> void:
 	_say(0.02)
 	var yard := _mark("yard")
 	var ahead := Vector3(0, 0, 1)
@@ -138,7 +124,7 @@ func _fight(full: bool) -> void:
 	for kind: String in ["brawler", "gunner", "rider", "brute", "enforcer", "drone", "drone", "thug", "ped", "ped"]:
 		crew.append(main.crowd.spawn(kind, yard + Vector3((i - 4.5) * 1.5, 0.2, 5.0 + i % 3), {"tag": TAG, "shield": kind == "enforcer", "heavy": i == 6}))
 		i += 1
-	await _play(1.2 if full else 0.4, _tap.bind(["attack", "blast"]))
+	await _play(1.2, _tap.bind(["attack", "blast"]))
 	_say(0.12)
 	for foe: Variant in crew.slice(0, 4):
 		if is_instance_valid(foe) and foe.alive:
@@ -164,7 +150,7 @@ func _fight(full: bool) -> void:
 	await _fade(crew) # the fallen fade away after two seconds
 	G.special = 1.0
 	_say(0.26)
-	await _play(0.8 if full else 0.4, _tap.bind(["overclock", "attack"]))
+	await _play(0.8, _tap.bind(["overclock", "attack"]))
 	G.special = 0.0
 	_clear()
 	await _play(0.1)
@@ -209,35 +195,34 @@ func _police() -> void:
 	_clear()
 
 
-func _voss(full: bool) -> void:
+func _voss() -> void:
 	_say(0.42)
 	var center := _mark("boss_arena")
 	_put(center + Vector3(8, 0.2, 9), Vector3(-0.7, 0, -0.7))
 	main.look.set_mood("boss")
 	var boss: Node3D = main.crowd.spawn("boss", center, {"tag": "warm", "hp": 600.0, "center": center})
-	await _play(0.9 if full else 0.4)
+	await _play(0.9)
 	_say(0.5)
 	await _fade([boss])
 	boss.call("_lob", G.player.global_position)
 	boss.call("_start_ram", G.player.global_position)
-	await _play(0.5 if full else 0.2)
+	await _play(0.5)
 	boss.call("_drop_shield")
 	await _play(0.2)
 	boss.call("_apply", 9999.0) # throne down
 	_say(0.58)
-	await _play(0.8 if full else 0.3)
-	if full:
-		for mode: int in [3, 5, 8]: # slam, charge, beams
-			boss.call("_set_mode", mode)
-			await _play(0.35)
+	await _play(0.8)
+	for mode: int in [3, 5, 8]: # slam, charge, beams
+		boss.call("_set_mode", mode)
+		await _play(0.35)
 	boss.call("_apply", 9999.0) # the last phase, with the wreck burning
 	_say(0.66)
 	boss.set("limo_t", 0.05)
 	await _play(0.15)
 	boss.set("limo_p", 1.1) # the limo comes through with its headlights on
-	await _play(0.7 if full else 0.3)
+	await _play(0.7)
 	boss.call("_apply", 9999.0) # and out through his own V
-	await _play(0.8 if full else 0.3)
+	await _play(0.8)
 	_clear()
 	(boss.get_script() as GDScript).call("reset_checkpoint")
 	main.look.set_mood("play")
@@ -266,13 +251,13 @@ func _slam() -> void:
 
 
 ## Every district from two sides.
-func _tour(full: bool) -> void:
+func _tour() -> void:
 	var stops: PackedStringArray = ["spawn", "plaza", "hq", "cut", "neon_row", "roof_west", "yard", "heights", "mega_top", "loop_b"]
 	for i in stops.size():
 		_say(0.8 + 0.18 * i / stops.size())
-		for way: Vector3 in ([Vector3.FORWARD, Vector3.BACK] if full else [Vector3.FORWARD]):
+		for way: Vector3 in [Vector3.FORWARD, Vector3.BACK]:
 			_put(_mark(stops[i]), way)
-			await _play(0.1 if full else 0.03)
+			await _play(0.1)
 
 
 # --- as if nothing happened -----------------------------------------------------
@@ -290,6 +275,7 @@ func _restore() -> void:
 		await get_tree().process_frame
 	skater.use_virtual_input = false
 	VFX.clear()
+	(Juice.get("_slows") as Dictionary).clear()
 	Juice.set_slow(1.0)
 	Juice.set("_stop_left", 0.0)
 	Juice.trauma = 0.0
@@ -299,9 +285,11 @@ func _restore() -> void:
 		main.combat.set(n, _combat_was[n])
 	for n: String in _state_was:
 		G.set(n, _state_was[n])
+	var music: Array = Array(Sfx.get("_music"), TYPE_NIL, "", null)
 	for p: Node in Sfx.get_children():
-		if (p is AudioStreamPlayer or p is AudioStreamPlayer3D) and not (Sfx.get("_music") as Array).has(p):
+		if (p is AudioStreamPlayer or p is AudioStreamPlayer3D) and not music.has(p):
 			p.call("stop")
+	Sfx.set("_lines_waiting", Array([], TYPE_DICTIONARY, "", null))
 	Sfx.set("_voice_left", 0.0)
 	Sfx.set("_shout_left", 0.0)
 	AudioServer.set_bus_mute(0, _muted)

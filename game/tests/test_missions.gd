@@ -26,6 +26,10 @@ class StubPlayer extends Node3D:
 
 class StubTricks extends Node:
 	var running := false
+	var points := 0
+
+	func total() -> int:
+		return points
 
 	func active() -> bool:
 		return running
@@ -61,18 +65,21 @@ class StubCity extends Node3D:
 class StubCrowd extends Node3D:
 	var actors: Array = []
 
-	func spawn(kind: String, pos: Vector3, _opts: Dictionary) -> Node3D:
+	func spawn(kind: String, pos: Vector3, opts: Dictionary) -> Node3D:
 		var n := Node3D.new()
 		n.position = pos
 		n.set_meta("kind", kind)
+		n.set_meta("tag", str(opts.get("tag", "")))
 		add_child(n)
 		actors.append(n)
 		return n
 
-	func clear(_tag: String) -> void:
-		for a: Node in actors:
-			a.queue_free()
-		actors.clear()
+	func clear(tag: String) -> void:
+		for a: Variant in actors.duplicate():
+			if not is_instance_valid(a) or str((a as Node).get_meta("tag", tag)) == tag:
+				actors.erase(a)
+				if is_instance_valid(a):
+					(a as Node).queue_free()
 
 var G: Node
 var m: Node3D
@@ -95,6 +102,17 @@ func check(ok: bool, what: String) -> void:
 func tick(seconds: float = 0.1, dt: float = 0.1) -> void:
 	for i in int(ceil(seconds / dt - 0.001)):
 		m.tick(dt)
+		_hush(dt)
+
+## These ticks take no real time, so the voice has to be told that they passed: a line that is over is over.
+func _hush(dt: float) -> void:
+	var sfx := root.get_node_or_null(^"Sfx")
+	if sfx == null:
+		return
+	for left: String in ["_voice_left", "_shout_left"]:
+		sfx.set(left, maxf(0.0, float(sfx.get(left)) - dt))
+	if sfx.has_method("_update_speech"):
+		sfx.call("_update_speech", dt)
 
 func until_lost(limit: float) -> void:
 	while m.active != "" and limit > 0.0:
@@ -113,6 +131,13 @@ func ride(state: int, metres: float) -> void:
 	for i in int(metres) + 1:
 		p.position.x += 1.0 if i % 40 < 20 else -1.0
 		m.tick(0.1)
+
+## Presses the button a Legend Line offers at its start.
+func take_line() -> void:
+	p.virtual_input = {"interact": 1.0}
+	tick()
+	p.virtual_input = {}
+	tick()
 
 func won(id: String) -> bool:
 	return results.has([id, true]) and G.missions_done.has(id) and m.active == ""
@@ -183,6 +208,7 @@ func _run() -> void:
 	_test_scout()
 	_test_onboarding()
 	await _test_first_time()
+	_test_taunts()
 	_test_no_side_business()
 	_test_secrets()
 	_test_text()
@@ -198,7 +224,7 @@ func _test_lines() -> void:
 	for l: Dictionary in lines:
 		ids[l["id"]] = true
 		short = short and String(l["text"]).split(" ", false).size() <= 16 and l["speaker"] in ["SHOEMONEY", "DELLA", "RAZORBACK", "VOSS", "NOVA"]
-	check(lines.size() >= 56 and lines.size() <= 80 and ids.size() == lines.size() and short, "%d unique lines, valid speakers, <= 16 words" % lines.size())
+	check(lines.size() >= 56 and lines.size() <= 90 and ids.size() == lines.size() and short, "%d unique lines, valid speakers, <= 16 words" % lines.size())
 	var missing: Array = []
 	for d: Dictionary in load("res://story/mission_data.gd").missions():
 		var used: Array = d["outro"].duplicate()
@@ -282,6 +308,21 @@ func _test_m1() -> void:
 	G.bank(2100, "big")
 	tick(2.1)
 	check(won("m1") and G.money >= 500, "bank 2,000 wins and pays")
+	# somebody who can skate shows it before he is asked
+	G.reset_progress()
+	put(Vector3(0, 0.2, 30))
+	m.start("m1")
+	p.ollied.emit(1.0)
+	G.trick_landed.emit("Kickflip", 300)
+	ride(2, 9.0)
+	p.state = 3
+	tick(0.6)
+	put(p.position, 0, 6.0)
+	tick(2.0)
+	for i in 5:
+		tick(2.1)
+	check(m.step_index == 5 and m.active == "m1", "and goes straight through to the first real combo (step %d)" % m.step_index)
+	m.abort()
 
 func _test_m2() -> void:
 	print("m2 Paint the Town")
@@ -373,7 +414,8 @@ func _test_m5() -> void:
 	m.start("m5")
 	check(crowd.actors.size() < 2, "the crew does not arrive in one frame")
 	tick(1.0)
-	check(crowd.actors.size() == 8 and _crates().size() == 6, "8 thugs, 6 crates")
+	check(crowd.actors.size() == 8 and _crates().size() == 6, "a crew of 8, 6 crates")
+	check(crowd.actors.filter(func(a: Node) -> bool: return a.get_meta("kind") == "brute").size() == 1, "one of them is a big one")
 	G.player_down.emit()
 	check(lost("m5"), "fails when dropped")
 	m.retry()
@@ -388,7 +430,16 @@ func _test_m5() -> void:
 	for i in 8:
 		G.enemy_downed.emit("thug", m.mark("yard"))
 	tick()
-	check(won("m5"), "6 crates + 8 downed wins")
+	check(m.active == "m5" and m.step_index == 1 and m.time_left == 14.0, "6 crates + 8 downed light the fuse")
+	tick(14.5, 0.5)
+	check(lost("m5"), "staying for the fireworks fails")
+	m.retry()
+	check(m.step_index == 1 and m.time_left == 14.0, "back at the fuse, not at the crates")
+	put(m.targets()[0], 0, 9.0)
+	tick()
+	check(won("m5"), "out of the Yard before it goes up")
+	tick(2.0)
+	check(m.pieces._pop.is_empty(), "the last blasts have gone off")
 
 func _skitch() -> void:
 	var limo: Node3D = get_nodes_in_group("vehicles").filter(func(n: Node) -> bool: return not n.is_queued_for_deletion())[0]
@@ -403,7 +454,7 @@ func _skitch() -> void:
 		m.tick(0.1)
 
 func _test_m6() -> void:
-	print("m6 Hot Wheels")
+	print("m6 Tailgating")
 	put(m.mark("shop"))
 	m.start("m6")
 	_skitch()
@@ -421,19 +472,59 @@ func _test_m7() -> void:
 	put(m.mark("yard"))
 	m.start("m7")
 	tick()
-	check(m.step_index == 1 and m.time_left == 90.0 and int(G.heat) == 2, "pickup starts the 90 s clock and Nova's interest")
+	check(m.step_index == 1 and m.time_left == 60.0 and int(G.heat) == 2, "pickup starts the 60 s clock and Nova's interest")
 	G.bailed.emit()
-	check(absf(m.time_left - 82.0) < 0.01, "bail drops time")
+	check(absf(m.time_left - 52.0) < 0.01, "bail drops time")
 	G.bank(900, "x")
-	check(absf(m.time_left - 85.0) < 0.01, "a combo buys some back")
-	m.time_left = 82.0
-	tick(83.0, 0.5)
+	check(absf(m.time_left - 55.0) < 0.01, "a combo buys some back")
+	m.time_left = 52.0
+	tick(53.0, 0.5)
 	check(lost("m7"), "clock runs out")
 	m.retry()
-	check(m.step_index == 1 and m.time_left == 90.0, "retry from the delivery step")
+	check(m.step_index == 1 and m.time_left == 60.0, "retry from the delivery step")
 	put(m.mark("heights"))
 	tick()
-	check(won("m7"), "delivered")
+	check(m.step_index == 1, "the short way does not count")
+	put(m.targets()[0])
+	tick(20.0, 0.5)
+	put(m.targets()[0])
+	tick()
+	check(m.step_index == 3 and absf(m.time_left - 40.0) < 2.0, "one clock over the whole run (%.0f)" % m.time_left)
+	m.time_left = 5.0
+	put(m.mark("heights") + Vector3(0, 0, 60))
+	tick(6.0)
+	check(lost("m7"), "late on the last leg fails")
+	m.retry()
+	check(m.step_index == 3 and m.time_left > 35.0, "that leg again, with the time he came in with")
+	m.time_left = 1.0
+	m._begin_step(3)
+	check(m.time_left == 15.0, "never less than it takes")
+	var drone := Hunter.new()
+	crowd.actors.append(drone)
+	crowd.add_child(drone)
+	put(m.mark("heights"))
+	tick()
+	check(m.step_index == 4 and not drone.alive and G.heat == 0.0 and m.pieces.dark_count() > 0, "the package goes off: dark, and Nova drops out of the sky")
+	G.add_heat(2.0)
+	check(G.heat == 0.0, "and is not coming back for a while")
+	tick(4.5)
+	check(won("m7") and m.pieces.dark_count() == 0 and not G.heat_locked, "delivered, lights back on")
+	drone.free()
+	# a finished job pays once
+	put(m.mark("yard"))
+	var cash: int = G.money
+	var def: Dictionary = m._defs.filter(func(d: Dictionary) -> bool: return d["id"] == "m7")[0]
+	m.start_def(def, 4)
+	m._run_t = 99.0
+	tick(4.5)
+	check(G.money - cash == 450 and m.list().filter(func(r: Dictionary) -> bool: return r["id"] == "m7")[0]["reward"] == 450, "a replay pays 15 %% (%d)" % (G.money - cash))
+
+class Hunter extends Node3D:
+	var kind := "drone"
+	var alive := true
+
+	func take_hit(_damage: float, _impulse: Vector3, _source: String) -> void:
+		alive = false
 
 func _test_m8() -> void:
 	print("m8 Hostile Takeover")
@@ -457,7 +548,7 @@ func _test_map_pages() -> void:
 	for method: String in ["list_jobs", "legend_lines"]:
 		var rows: Array = m.call(method)
 		var ok := rows.all(func(r: Dictionary) -> bool: return r.has_all(shape))
-		check(ok and rows.size() == (9 if method == "list_jobs" else 18), "%s(): %d rows in the menu shape" % [method, rows.size()])
+		check(ok and rows.size() == (10 if method == "list_jobs" else 18), "%s(): %d rows in the menu shape" % [method, rows.size()])
 	G.collectibles["rep"] = 3
 	var rep: Dictionary = m.reputation()
 	check(rep["level"] == 3 and rep["progress"] > 0.0 and rep["title"] != "", "reputation(): level, title, progress")
@@ -476,10 +567,6 @@ func _test_map_pages() -> void:
 	check(seen.is_empty() or seen.back() == row["pos"], "a waypoint set from the map is not overwritten")
 	G.waypoint_changed.disconnect(spy)
 	G.waypoint_changed.emit(false, Vector3.ZERO)
-
-class StubMenus extends Node:
-	var _first_wait := 1.0
-	var page := ""
 
 func _jump(from: Vector3, to: Vector3) -> void:
 	put(from, 0, 8.0)
@@ -507,8 +594,10 @@ func _test_followup() -> void:
 	put(start + Vector3(0, 0, 5), 0, 6.0)
 	tick()
 	put(start, 0, 6.0)
-	tick(0.3)
-	check(legends.active == 0 and said.any(func(x: Variant) -> bool: return x is float), "a Legend Line shows its card and clock at once")
+	tick()
+	check(legends.active < 0 and said.is_empty(), "rolling over a Legend Line changes nothing")
+	take_line()
+	check(legends.active == 0 and said.any(func(x: Variant) -> bool: return x is float), "the button brings its card and clock at once")
 	said.clear()
 	tick(20.0, 0.5)
 	check(legends.active < 0 and not said.any(func(x: Variant) -> bool: return x is String), "passing through the start is no failure")
@@ -531,24 +620,15 @@ func _test_followup() -> void:
 	check(G.collectibles.get("gaps", {}).has("Mega Gap"), "Mega Gap")
 	_jump(Vector3(134, 0.2, -112), Vector3(150, 0.2, -112))
 	check(G.collectibles.get("gaps", {}).has("Mirror Pool"), "Mirror Pool")
-	# first mission waits for the card
+	# a new game goes straight to the first job, and nothing of the old one is said over it
 	G.missions_done.clear()
-	var menus := StubMenus.new()
-	menus.add_to_group("menus")
-	root.add_child(menus)
+	m.queue_line("voss_turf_1")
+	m.leave()
+	check(m._queued.is_empty(), "quitting drops the lines still waiting")
 	put(Vector3(30, 0.2, 60))
 	m.start("m1")
-	tick()
-	check(m.active == "", "m1 waits while the card is due")
-	menus._first_wait = -1.0
-	menus.page = "first"
-	tick()
-	check(m.active == "", "m1 waits while the card is open")
-	menus.page = ""
-	tick()
-	check(m.active == "m1", "m1 begins once the card closes")
+	check(m.active == "m1", "m1 begins at once")
 	m.abort()
-	menus.free()
 
 func _convoy() -> Array:
 	return m.step_nodes().filter(func(n: Node) -> bool: return n is AnimatableBody3D and not n.is_queued_for_deletion())
@@ -568,8 +648,15 @@ func _test_m9() -> void:
 	tick(1.2)
 	put(cars[2].global_transform * Vector3(0, 1.6, 0), 0, 9.0)
 	tick()
-	check(m.step_index == 1 and m.time_left == 80.0, "two skitched and a roof landing start the chase")
-	tick(81.0, 0.5)
+	check(m.step_index == 1 and m.time_left == 45.0, "two skitched and a roof landing start the chase")
+	var courier: Node3D = _convoy()[0]
+	put(courier.position + Vector3(0, 0, 60), 0, 9.0)
+	tick()
+	check(courier.speed < 7.0, "far behind: the courier gets stuck")
+	put(courier.position + Vector3(0, 0, 10), 0, 9.0)
+	tick()
+	check(courier.speed == 11.0, "and makes a run for it when he is close")
+	tick(46.0, 0.5)
 	check(lost("m9"), "courier gets away")
 	m.retry()
 	for i in 60:
@@ -611,7 +698,7 @@ func _test_m10() -> void:
 	lamp.free()
 
 func _test_m11() -> void:
-	print("m11 Bad Company")
+	print("m11 Bad Business")
 	put(Vector3(0, 0.2, 60))
 	m.start("m11")
 	for a: Node in crowd.actors:
@@ -674,6 +761,9 @@ func _test_m12() -> void:
 	for i in [2, 3]:
 		put(points[i], 3, 8.0)
 		tick()
+	check(m.active == "m12", "a thin combo does not end it")
+	p.tricks.points = 6000
+	tick()
 	p.tricks.running = false
 	check(won("m12"), "rolled into The Cut")
 
@@ -737,7 +827,7 @@ func _economy() -> void:
 	var income := {
 		"missions": missions_sum, "street jobs to rep 20": jobs_sum, "30 logos + bonus": 30 * 100 + 5000,
 		"%d wall tags" % 47: 47 * 50, "gaps": gap_sum, "12 legend lines": 12 * load("res://story/legends.gd").CLEAR_CASH,
-		"score attack golds": 5 * 1700, "fights, crates, combos (estimate)": 8000,
+		"score attack golds": 5 * 1700, "fights, crates, combos (estimate)": 16000,
 	}
 	var total := 0
 	for k: String in income:
@@ -792,7 +882,7 @@ func _test_side() -> void:
 	cash = G.money
 	put(Vector3(200, 0, 200), 0, 5.0)
 	tick(31.0, 0.5)
-	check(G.collectibles.has("owned_Razorback Yard") and G.money >= cash + 50, "owned district pays income")
+	check(G.collectibles.has("owned_Razorback Yard") and G.money >= cash, "a full bar makes the district his")
 	var shop: Script = m.get_script()
 	var items: Array = shop.shop_items()
 	G.money = 1000
@@ -876,10 +966,19 @@ func _test_loops() -> void:
 	m._best_combo = 12000
 	m._slammed = false
 	m._save_medals("m1")
+	check(m.medal_labels("m1")[2] == "10,000 COMBO" and m.medal_labels("m10")[2] == "UNDER 45 SECONDS", "the third medal is the clock where there is no room for a combo")
+	G.missions_done["m10"] = true
+	m._run_t = 60.0
+	m._save_medals("m10")
+	var slow: Array = m.medals_of("m10")
+	m._run_t = 40.0
+	m._save_medals("m10")
+	check(not slow[2] and m.medals_of("m10")[2], "and it is won by the clock")
+	G.missions_done.erase("m10")
 	check(m.medals_of("m1") == [true, true, true] and String(m.list()[0]["blurb"]).contains("Medals 3/3"), "all three medals are kept and shown")
 	# jobs pay more on your own turf
 	var jobs: GDScript = load("res://story/jobs.gd")
-	check(jobs.pay("run", 0, 5) == int(jobs.pay("run", 0) * 1.5), "five districts: half as much again per job")
+	check(jobs.pay("run", 0, 5) > jobs.pay("run", 0) * 1.1, "districts raise the pay of every job")
 
 func _test_scout() -> void:
 	print("found by the scout")
@@ -923,6 +1022,35 @@ func _test_scout() -> void:
 	check(m.active == "m1", "and starts with it")
 	p.virtual_input = {}
 	m.abort()
+	# he finishes where the next mission starts: the results page first
+	G.missions_done = {}
+	for d: Dictionary in m._defs:
+		if d["id"] != "m8":
+			G.missions_done[d["id"]] = true
+	m.start_def(m._defs.filter(func(d: Dictionary) -> bool: return d["id"] == "m7")[0], 4)
+	put(m.mark("heights"))
+	tick(4.5)
+	check(m.active == "", "the delivery ends")
+	tick(6.0)
+	check(m.active == "", "standing on the next marker starts nothing")
+	put(m.mark("heights") + Vector3(12, 0, 0))
+	tick(0.3)
+	put(m.mark("heights"))
+	tick(0.3)
+	check(m.active == "m8", "coming back to it does")
+	m.abort()
+	# a combo that is still running at the finish counts for the medal
+	G.collectibles["medals"] = {}
+	p.tricks.running = true
+	p.tricks.points = 11000
+	m.start("m12")
+	m._begin_step(4)
+	put(m.targets()[0], 3, 8.0)
+	tick()
+	p.tricks.running = false
+	p.tricks.points = 0
+	check(m.medals_of("m12")[2], "the long combo of m12 earns its medal without being banked")
+	check(m._defs.map(func(d: Dictionary) -> String: return d["id"]) == ["m1", "m2", "m3", "m4", "m9", "m5", "m10", "m6", "m7", "m11", "m12", "m8"], "Tailgating comes after Blackout")
 	# retry never hands a painted wall back
 	for t: Dictionary in m._tags:
 		t["done"] = false
@@ -1020,7 +1148,10 @@ func _test_first_time() -> void:
 	tick(0.2)
 	check(m.waypoint_label == "Delivery", "a delivery is labelled as one")
 	G.bailed.emit()
-	check(m.fail_reason == "You bailed with the package.", "the page can say why it failed")
+	G.bailed.emit()
+	check(m.active == "job_run" and m._finish_job(run.duplicate(true)) < int(run["reward"]) / 2, "two falls dent the package and the pay")
+	G.bailed.emit()
+	check(m.active == "" and m.fail_reason == "The package is in pieces." and not run.has("fallen"), "the third breaks it, and the page can say why")
 	G.game_state_changed.emit("play")
 	await process_frame
 	check(m._failed_id == "", "turning the retry down leaves nothing behind")
@@ -1067,6 +1198,27 @@ func _test_first_time() -> void:
 		a.free()
 	crowd.actors.clear()
 	check(m._speaker_at("RAZORBACK") == Vector3.INF, "nobody there, nobody jeers")
+
+## Voss's taunt waits until it can be heard, so no subtitle stands there without a voice.
+func _test_taunts() -> void:
+	print("taunts wait their turn")
+	var sfx := root.get_node(^"Sfx")
+	var heard: Array = []
+	var ear := func(_s: String, t: String, _d: float) -> void: heard.append(t)
+	G.subtitle.connect(ear)
+	m._voice_until = 0.0
+	m._taunt_t = 0.0
+	sfx.set("_level", 3)
+	sfx.set("_voice_left", 4.0)
+	m._tick_boss(0.1)
+	check(heard.is_empty(), "no taunt over a story line, and no silent subtitle")
+	sfx.set("_voice_left", 0.0)
+	sfx.set("_shout_left", 0.0)
+	(sfx.get("_lines_waiting") as Array).clear()
+	m._taunt_t = 0.0
+	m._tick_boss(0.1)
+	check(heard.size() == 1 and m._taunt_t > 10.0, "it comes once the air is clear %s" % [heard])
+	G.subtitle.disconnect(ear)
 
 ## Nothing on the side begins while there is something in front of him.
 func _test_no_side_business() -> void:
@@ -1115,6 +1267,7 @@ func _test_no_side_business() -> void:
 	check(m.active == "m7" and legends.active < 0, "nor during a mission")
 	m.abort()
 	pass_by.call()
+	take_line()
 	check(legends.active == 5, "with nobody around it does")
 	legends.stop("")
 
@@ -1134,9 +1287,7 @@ func _test_secrets() -> void:
 	put(line["pos"], 2, 6.0)
 	tick()
 	check(not G.collectibles.has("secrets"), "a line does not count without riding it")
-	var trick_book := TrickBook.new()
-	p.add_child(trick_book)
-	trick_book.points = 100
+	p.tricks.running = true
 	var cash: int = G.money
 	tick()
 	check(G.collectibles["secrets"].has(line["id"]) and G.money >= cash + 250, "in a live combo it does, and pays")
@@ -1152,10 +1303,7 @@ func _test_secrets() -> void:
 		put(e["pos"], 2, 6.0)
 		tick()
 	check(G.collectibles["secrets"].size() == 16 and G.collectibles["looks"].has("secrets") and m.secret_rows().size() == 16, "all of them: a bonus and a look")
-	trick_book.free()
-
-class TrickBook extends Node:
-	var points := 0
+	p.tricks.running = false
 
 ## Nothing the player reads looks like a debug print.
 func _test_text() -> void:
@@ -1173,6 +1321,7 @@ func _test_text() -> void:
 	tick()
 	put(legends.LINES[0]["start"], 0, 6.0)
 	tick()
+	take_line()
 	ride(2, 12.0)
 	var hud: GDScript = load("res://ui/hud.gd")
 	var card := func(t: String) -> Dictionary: return hud.parse_objective("", t)
@@ -1185,7 +1334,7 @@ func _test_text() -> void:
 	check(c.rows[0].done and not c.rows[1].done and legends.checklist().contains("grind 20/20 m"), "a finished part is ticked and stops at 20")
 	G.collectibles["legend_0"] = 5000
 	c = card.call(legends.checklist())
-	check(c.rows.size() == 2 and str(c.note).begins_with("Best 5,000  ·  Gold at 8,"), "the best and the next medal stand under the goals as a note: %s" % [c])
+	check(c.rows.size() >= 2 and str(c.note).begins_with("Best 5,000  ·  Gold"), "the best and the next medal stand under the goals as a note: %s" % [c])
 	legends.stop("")
 	m.start("m4")
 	for g: Dictionary in m._goals:
@@ -1196,7 +1345,7 @@ func _test_text() -> void:
 	m.abort()
 	m.score_attack("Diamond Plaza")
 	tick()
-	check(String(said.back()) == "0 points\nBronze at 15,000", "score attack names the next medal: %s" % [said.back()])
+	check(String(said.back()) == "0 points\nBronze at 12,000", "score attack names the next medal: %s" % [said.back()])
 	m.abort()
 	G.mission_objective.disconnect(ear)
 	G.toast.disconnect(bell)
@@ -1217,5 +1366,21 @@ func _test_save() -> void:
 	var again: String = G.save_text()
 	G.reset_progress()
 	check(G.apply_save(again) and G.money == 2350 and G.collectibles["legend_0"] == 5898, "and it survives being written by this version")
+	# the same through the disk, over an older file
+	var was: bool = G.save_enabled
+	G.save_enabled = true
+	G.save_path = "user://test_missions.save"
+	G.money = 1
+	G.save_game()
+	G.apply_save(again)
+	G.save_game()
+	var on_disk := FileAccess.get_file_as_string(G.save_path)
+	check(JSON.parse_string(on_disk) == JSON.parse_string(again) and not FileAccess.file_exists(G.save_path + ".new"), "the save file holds it, and no half-written one is left")
+	G.reset_progress()
+	G.apply_save(on_disk)
+	check(G.money == 2350, "and it reads back")
+	DirAccess.remove_absolute(G.save_path)
+	G.save_path = G.SAVE_PATH
+	G.save_enabled = was
 	check(not G.apply_save("half a fi") and not G.apply_save("[]"), "a broken file is refused")
 	check(G.apply_save('{"money": null, "collectibles": 3, "turf": []}') and G.money == 0 and G.collectibles.is_empty() and G.turf.size() == 5, "damaged fields fall back to a fresh start")

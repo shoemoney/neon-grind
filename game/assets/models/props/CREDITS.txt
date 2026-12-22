@@ -1,0 +1,2 @@
+prop_dumpster: mesh generated for this game with an image-to-3D model, then cut down by tools/props.py. Which generator made it was not written down at the time.
+../statue.glb: our own logo, extruded by tools/statue.py.

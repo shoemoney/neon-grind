@@ -22,7 +22,7 @@ class FakeMissions extends Node:
 	var shop: GDScript = load("res://story/missions.gd")
 	func list() -> Array[Dictionary]:
 		var out: Array[Dictionary] = []
-		var rows := [["Homecoming", 500, Vector3(0, 0, 20)], ["Redecorate", 900, Vector3(20, 0, -100)], ["Drain Race", 1500, Vector3(-125, 0, -40)], ["Sky Tax", 2000, Vector3(60, 0, 0)], ["Repo Time", 2500, Vector3(116, 0, 116)], ["Hot Wheels", 3000, Vector3(14, 0, 80)], ["Special Delivery", 4000, Vector3(100, 0, -110)], ["The Baron", 10000, Vector3(130, 0, -135)]]
+		var rows := [["Homecoming", 500, Vector3(0, 0, 20)], ["Redecorate", 900, Vector3(20, 0, -100)], ["Drain Race", 1500, Vector3(-125, 0, -40)], ["Sky Tax", 2000, Vector3(60, 0, 0)], ["Repo Time", 2500, Vector3(116, 0, 116)], ["Tailgating", 3000, Vector3(14, 0, 80)], ["Special Delivery", 4000, Vector3(100, 0, -110)], ["The Baron", 10000, Vector3(130, 0, -135)]]
 		for i in rows.size():
 			out.append({"id": "m%d" % (i + 1), "title": rows[i][0], "blurb": "Their courier route runs down The Cut. Beat the clock and take the drain back.", "reward": rows[i][1], "done": i < 2, "unlocked": i < 3, "pos": rows[i][2]})
 		return out
@@ -210,12 +210,14 @@ func _run() -> void:
 	await wait(0.6)
 	await shot("hud_mission")
 	# heat
+	G.heat = 4.0
 	G.heat_changed.emit(4)
 	G.toast.emit("Nova Security is on you", "bad")
 	G.overclock_changed.emit(true)
 	G.subtitle.emit("NOVA", "Unregistered skateboard detected. Dismount and put your hands where the drone can see them.", 8.0)
 	await wait(0.5)
 	await shot("hud_heat")
+	G.heat = 0.0
 	G.overclock_changed.emit(false)
 	# boss
 	G.boss_hp.emit("Baron Voss", 0.62)

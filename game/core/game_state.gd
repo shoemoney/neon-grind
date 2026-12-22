@@ -39,6 +39,7 @@ var state := "title"
 
 var money := 0
 var heat := 0.0 ## 0..5, floor() is the displayed level
+var heat_locked := false ## a duel: Nova takes no notice, whatever he does
 var hp := 100.0
 var max_hp := 100.0
 var special := 0.0
@@ -51,6 +52,7 @@ var turf: Dictionary = {}
 var collectibles: Dictionary = {}
 var settings: Dictionary = {"music": 0.7, "sfx": 0.9, "voice": 1.0, "sensitivity": 1.0, "shake": 1.0, "quality": 2, "invert_y": false, "subtitles": true}
 var save_enabled := true
+var save_path := SAVE_PATH ## tests write elsewhere
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -71,6 +73,8 @@ func add_money(d: int) -> void:
 	money_changed.emit(money, d)
 
 func add_heat(d: float) -> void:
+	if heat_locked and d > 0.0:
+		return
 	var before := int(heat)
 	heat = clampf(heat + d, 0.0, 5.0)
 	if int(heat) != before:
@@ -100,6 +104,10 @@ func add_turf(district: String, d: float) -> void:
 	turf[district] = clampf(float(turf[district]) + d, 0.0, 1.0)
 	turf_changed.emit(district, float(turf[district]))
 
+## What a banked combo is worth in cash: 3 % of the first 10,000 points, little on top for monster combos.
+static func combo_cash(total: int) -> int:
+	return roundi(minf(total, 10000.0) * 0.03 + maxf(0.0, total - 10000.0) * 0.005)
+
 func bank(total: int, line: String) -> void:
 	total_score += total
 	best_combo = maxi(best_combo, total)
@@ -112,21 +120,21 @@ func save_text() -> String:
 func save_game() -> void:
 	if not save_enabled:
 		return
-	var part := SAVE_PATH + ".new"
+	var part := save_path + ".new"
 	var f := FileAccess.open(part, FileAccess.WRITE)
 	if f == null:
 		return
 	f.store_string(save_text())
 	f.close()
-	if f.get_error() != OK or DirAccess.rename_absolute(part, SAVE_PATH) != OK:
+	if f.get_error() != OK or DirAccess.rename_absolute(part, save_path) != OK:
 		push_warning("Could not write the save file")
 
 func load_game() -> void:
 	if OS.has_environment("NG_NOSAVE"):
 		save_enabled = false
 		return
-	if FileAccess.file_exists(SAVE_PATH):
-		apply_save(FileAccess.get_file_as_string(SAVE_PATH))
+	if FileAccess.file_exists(save_path):
+		apply_save(FileAccess.get_file_as_string(save_path))
 
 ## Reads any save since 1.0. Unknown or damaged fields keep their defaults. False when it is not a save.
 func apply_save(text: String) -> bool:

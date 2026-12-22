@@ -39,6 +39,7 @@ func _run() -> void:
 	var before := _state(g)
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
+	current_scene = main
 	var saw := {"stage": false, "save": false, "loud": false, "downed": 0, "boss": false, "clock": false, "cops": 0}
 	g.connect("enemy_downed", func(_k: String, _p: Vector3) -> void: saw.downed += 1)
 	g.connect("boss_hp", func(_t: String, f: float) -> void: saw.boss = saw.boss or f > 0.0)

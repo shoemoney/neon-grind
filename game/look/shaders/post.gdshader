@@ -6,9 +6,10 @@ uniform float boost = 0.0;
 uniform float punch = 0.0; // two-frame impact flash
 uniform vec3 shadow_tone = vec3(1.0); // district colour script, split between darks and lights
 uniform vec3 high_tone = vec3(1.0);
-uniform vec3 shadow_floor = vec3(0.026, 0.034, 0.062); // nothing is ever pure black
+uniform vec3 shadow_floor = vec3(0.006, 0.008, 0.016); // a trace of night in the blacks
 uniform vec4 hero = vec4(0.0); // screen uv of the rider, reach in screen heights, aspect
-uniform float midtones = 0.22;
+uniform float midtones = 0.06;
+uniform float depth_k = 0.24; // how hard darks and lights are pulled apart
 uniform float protect = 0.3; // how hard bright effects are held down, most of all around the rider
 uniform float overclock = 0.0;
 uniform float kick = 0.0; // the first third of a second of Overclock
@@ -75,12 +76,16 @@ void fragment() {
 	// lift the midtones by scaling, never by adding: hue and black point stay where they are
 	float l3 = luma(col);
 	col *= 1.0 + midtones * smoothstep(0.02, 0.16, l3) * (1.0 - smoothstep(0.3, 0.7, l3));
+	// pull darks and lights apart around a low pivot, on brightness only so hues stay put
+	float l5 = luma(col);
+	float curve = l5 < 0.22 ? l5 * mix(1.0, l5 / 0.22, depth_k) : l5 + (l5 - 0.22) * (0.9 - l5) * depth_k * 0.9;
+	col *= max(curve, 0.0) / max(l5, 0.001);
 	if (hero.w > 0.0) {
 		// dodge the rider and his ground, burn the skyline above him a touch
 		vec2 to = (uv - hero.xy) * vec2(hero.w, 1.0);
 		float pool = 1.0 - smoothstep(hero.z * 0.5, hero.z * 1.9, length(to * vec2(1.25, 1.0)));
 		float sky = smoothstep(0.05, 0.55, hero.y - uv.y) * (1.0 - pool);
-		col *= (1.0 + 0.16 * pool) * (1.0 - 0.2 * sky);
+		col *= (1.0 + 0.16 * pool) * (1.0 - (0.1 + 0.4 * protect) * sky);
 		float lc = luma(col);
 		col = mix(col, mix(vec3(lc), col, 0.86), sky); // and calmer in colour
 	}
@@ -105,7 +110,7 @@ void fragment() {
 	float beat = sin(TIME * 5.0);
 	vec3 police = dir.x < 0.0 ? vec3(0.5, 0.02, 0.03) * mix(0.3, max(beat, 0.0), strobe) : vec3(0.02, 0.07, 0.55) * mix(0.3, max(-beat, 0.0), strobe);
 	col += police * chase * smoothstep(0.16, 0.45, r2) * 0.22;
-	col = mix(col, vec3(0.75, 0.02, 0.02), damage * smoothstep(0.1, 0.48, r2) * 0.7);
+	col = mix(col, vec3(0.75, 0.02, 0.02), damage * smoothstep(0.12, 0.48, r2) * 0.5);
 	float n = fract(sin(dot(FRAGCOORD.xy + fract(TIME * 13.0) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
 	col += (n - 0.5) * grain * (1.0 - l2 * 0.6);
 	COLOR = vec4(col, 1.0);

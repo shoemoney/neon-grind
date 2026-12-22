@@ -39,6 +39,7 @@ var _pop_t := 0.0
 var _gang_cool := 0.0
 var _stock_t := 0.0
 var _due: Array[Dictionary] = [] ## arrivals waiting for their frame
+var _seat_ms := 0
 
 
 func _ready() -> void:
@@ -78,7 +79,7 @@ static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
 	if not at.is_finite():
 		at = cam.global_position - cam.global_basis.z * 8.0 + Vector3.DOWN * 1.5 if cam else Vector3.ZERO
 	# a scene nobody holds is dropped again: keep every one a fight can ask for
-	for path: String in ["boss", "drone", "enforcer", "thug", "brawler", "gunner", "brute", "rider", "ped", "ped2", "ped3", "ped4", "cars/car_cop", "cars/car_lux", "cars/drone"]:
+	for path: String in ["boss", "drone", "enforcer", "thug", "brawler", "gunner", "brute", "rider", "cars/car_cop", "cars/car_lux", "cars/drone", "throne", "arena_props"] + Array(Humanoid.STREET):
 		var full := "res://assets/models/%s.glb" % path
 		if ResourceLoader.exists(full):
 			_kept[full] = load(full)
@@ -89,7 +90,7 @@ static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
 			if ResourceLoader.exists(song):
 				_kept[song] = load(song)
 	# baking a captured clip takes milliseconds: do all the ones bodies can pick, not on the first punch
-	var t0 := Time.get_ticks_msec()
+	var baked := 0
 	var source := load("res://player/humanoid.gd") as GDScript
 	var clips := load("res://player/mocap.gd") as GDScript if ResourceLoader.exists("res://player/mocap.gd") else null
 	if source and clips and source.can_instantiate():
@@ -98,9 +99,10 @@ static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
 				continue
 			for name_: String in ([id] if id.ends_with("_m") else [id, id + "_m"]):
 				source.call("_baked", name_)
-			if Time.get_ticks_msec() - t0 > 60:
+			# a fixed number a frame, not a time budget: loading then takes the same frames on every machine
+			baked += 1
+			if baked % 3 == 0:
 				await tree.process_frame
-				t0 = Time.get_ticks_msec()
 	U.clear_shelf()
 	while U.restock():
 		await tree.process_frame
@@ -112,13 +114,22 @@ static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
 	for i in bodies.size():
 		stage.add_child(bodies[i])
 		bodies[i].position = Vector3((i % 9 - 4) * 0.9, 0, -(i / 9) * 1.2)
+	# Voss's after-images: seen once here, then kept hidden until his last phase
+	var crowd := tree.get_first_node_in_group("crowd") as Crowd
+	var ghosts: Array[Node3D] = []
+	if crowd:
+		ghosts = BossT.stock_ghosts(crowd)
+	for i in ghosts.size():
+		ghosts[i].global_position = at + Vector3(i - 1.0, 0, -1.0)
+		ghosts[i].visible = true
 	for i in 6:
 		await tree.process_frame
+	for g in ghosts:
+		g.visible = false
 	for b: Node3D in bodies:
 		stage.remove_child(b)
 		b.transform = Transform3D(Basis.from_scale(b.scale), Vector3.ZERO)
 	stage.queue_free()
-	var crowd := tree.get_first_node_in_group("crowd") as Crowd
 	if crowd:
 		var i := 0
 		for kind: String in ["brawler", "gunner", "rider", "brute", "enforcer", "drone", "ped", "boss"]:
@@ -147,7 +158,7 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 	if ALIASES.has(kind):
 		opts = opts.merged({"variant": ALIASES[kind]})
 		kind = "thug"
-	elif kind == "ped3" or kind == "ped4":
+	elif kind.begins_with("ped") and kind != "ped2":
 		kind = "ped"
 	var a: Actor
 	match kind:
@@ -170,9 +181,7 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 			_assign(a, kind, opts)
 	a.kind = kind
 	if a is PedT:
-		var bodies := ["ped", "ped2", "ped3", "ped4"].filter(func(k: String) -> bool: return U.has_model(k))
-		if not bodies.is_empty():
-			a.model = bodies[randi() % bodies.size()]
+		a.model = _next_body(pos)
 		var ped := a as PedT
 		if opts.has("post"):
 			ped.loiter = true
@@ -185,7 +194,7 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 			ped.walk_dir = 1.0 if randf() < 0.5 else -1.0
 	a.tag = opts.get("tag", "")
 	if kind == "enforcer":
-		a.hp = 55.0
+		a.hp = 65.0 # vest and helmet: one bash at cruising speed is not enough
 	a.hp = opts.get("hp", a.hp)
 	a.max_hp = a.hp
 	a.crowd = self
@@ -196,6 +205,27 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 	a.add_to_group("npcs") # the minimap, hints and camera look here
 	a.tree_exiting.connect(_forget.bind(a)) # whoever frees him, nobody may be left holding a dead reference
 	return a
+
+
+static var _deck: Array = []
+
+
+## Deal the street cast like a deck, so nobody comes back before everybody has been out, and never two of one
+## sculpt close together.
+func _next_body(pos: Vector3) -> String:
+	if _deck.size() < 4:
+		var more := Array(Humanoid.STREET).filter(func(k: String) -> bool: return U.has_model(k) and not _deck.has(k))
+		more.shuffle()
+		_deck = more + _deck
+	for i in range(_deck.size() - 1, -1, -1):
+		var twin := false
+		for a: Actor in actors:
+			if a is PedT and a.model == _deck[i] and a.global_position.distance_squared_to(pos) < 900.0:
+				twin = true
+				break
+		if not twin:
+			return _deck.pop_at(i)
+	return _deck.pop_back() if not _deck.is_empty() else "ped"
 
 
 const MIX: PackedStringArray = ["", "pistol", "rider", "", "brute", ""] ## slot 3 wears the thug body
@@ -246,16 +276,26 @@ func nearest_mate(who: Actor) -> Node3D:
 	return best
 
 
-## A flying body takes down whoever it meets: bowling-pin chains.
+## A flying body takes two men down with it, no more, and those two take nobody: everyone else it brushes is
+## knocked aside and stays in the fight. Without that limit one bash ran through a crew of twelve in two seconds.
+const PINS := 2
+
+
 func bowl(flyer: Actor, vel: Vector3) -> void:
 	for a: Actor in actors.duplicate():
 		if a.alive and a is GangsterT and a != flyer:
 			var d := a.global_position - flyer.global_position
-			if d.x * d.x + d.z * d.z < 1.7 and absf(d.y) < 1.8:
+			if d.x * d.x + d.z * d.z < 1.7 and absf(d.y) < 1.8 and not flyer.brushed.has(a.get_instance_id()):
+				flyer.brushed[a.get_instance_id()] = true
+				var man := a as GangsterT
 				var push := Vector3(vel.x, 0, vel.z) * 0.85 + Vector3.UP * 4.0
-				Fx.impact(a.global_position + Vector3.UP * 1.1, push, a.hit_color(), 1.0)
 				U.sfx_at("land_hard", a.global_position, 0.0, 0.8)
-				a.take_hit(100.0, push, "pin")
+				# a brute is a wall: he rocks, his shield swings wide, and that is your opening
+				if flyer.pins < PINS and flyer._blow != "swept" and man.variant != "brute":
+					flyer.pins += 1
+					a.take_hit(100.0, push, "pin")
+				else:
+					man.jostle(push)
 
 
 ## Count takedowns from one launch (the bashed and everyone they bowl over); three is a strike.
@@ -294,6 +334,14 @@ func spawn_wave(kind: String, count_: int, center: Vector3, radius: float, tag: 
 func _forget(a: Actor) -> void:
 	actors.erase(a)
 	_tokens.erase(a)
+
+
+## Voss, while he is standing.
+func boss() -> Actor:
+	for a: Actor in actors:
+		if a.kind == "boss" and a.alive:
+			return a
+	return null
 
 
 ## Living actors with this tag ("" = all).
@@ -369,6 +417,42 @@ func release_token(a: Node) -> void:
 		_next_ms = maxi(_next_ms, U.now_ms() + BREATH_MS)
 
 
+## Deal out the places round the skater twice a second: each place in turn goes to whoever stands nearest to
+## it, so nobody crosses the ring to reach his, and no two men ever hold the same one.
+func seat_ring() -> void:
+	var now := U.now_ms()
+	if now < _seat_ms:
+		return
+	_seat_ms = now + 500
+	var p := U.player_pos()
+	var free: Array[GangsterT] = []
+	for a: Actor in actors:
+		if a is GangsterT and a.alive:
+			var g := a as GangsterT
+			if g.mode != GangsterT.IDLE and g.global_position.distance_squared_to(p) < 400.0:
+				free.append(g)
+			else:
+				g.seat = -1
+	var front := U.player_facing()
+	for n in GangsterT.RING.size():
+		if free.is_empty():
+			return
+		var r: float = GangsterT.RING_R if n < GangsterT.INNER else GangsterT.RING_BACK
+		var spot := p + front.rotated(Vector3.UP, deg_to_rad(GangsterT.RING[n])) * r
+		var best: GangsterT = null
+		var low := INF
+		for g in free:
+			# gunners belong at the back; whoever has the place keeps it unless somebody is clearly nearer
+			var cost := g.global_position.distance_to(spot) - (1.5 if g.seat == n else 0.0) + (4.0 if g.gunner and n < GangsterT.INNER else 0.0)
+			if cost < low:
+				low = cost
+				best = g
+		best.seat = n
+		free.erase(best)
+	for g in free:
+		g.seat = GangsterT.INNER + g.slot % (GangsterT.RING.size() - GangsterT.INNER)
+
+
 func separation(who: Actor) -> Vector3:
 	var push := Vector3.ZERO
 	for a: Actor in actors:
@@ -376,9 +460,10 @@ func separation(who: Actor) -> Vector3:
 			var d := who.global_position - a.global_position
 			d.y = 0.0
 			var l2 := d.length_squared()
-			if l2 < 1.4 and l2 > 0.001:
-				push += d / l2
-	return push.limit_length(3.0)
+			if l2 < 4.0 and l2 > 0.001:
+				var l := sqrt(l2)
+				push += d / l * (2.0 - l) * 3.0
+	return push.limit_length(4.0)
 
 
 func enemy_shot(from: Vector3, to: Vector3, damage: float, speed: float, color: Color, by: String = "") -> void:
@@ -505,6 +590,7 @@ func _physics_process(delta: float) -> void:
 	var n := actors.size()
 	if n == 0:
 		return
+	seat_ring()
 	for a: Actor in actors:
 		a.think_accum += delta
 	for i in ceili(float(n) / THINK_SLICES):

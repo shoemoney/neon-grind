@@ -19,7 +19,7 @@ import numpy as np
 SR = 44100
 GAME = Path(__file__).resolve().parent.parent
 OUT = GAME / "assets" / "sfx"
-LIB = Path("/data/Projects/GameAssets/source/downloads")
+LIB = Path(os.environ.get("NG_SAMPLES", "."))  # folder with the three Kenney packs, see audio/CREDITS.txt
 ZIPS = {
     "impact": LIB / "kenney-audio" / "impact.zip",
     "scifi": LIB / "kenney-audio" / "sci-fi.zip",
@@ -50,15 +50,16 @@ ONE_SHOTS = {
     "crowd_gasp": ("crowd", 3), "crowd_cheer": ("crowd", 3), "crowd_whoa": ("crowd", 3), "crowd_boo": ("crowd", 3),
     "thunder": ("impact", 4), "car_pass": ("action", 5), "sting_bank": ("stinger", 1), "sting_ko": ("impact", 1),
     "sting_win": ("stinger", 1), "grunt": ("action", 5), "combo_lost": ("cue", 1), "lock_on": ("cue", 1), "turn_hit": ("impact", 1), "turn_rise": ("action", 1),
-    "comms_open": ("ui", 2), "comms_close": ("ui", 2), "grind_neon_start": ("impact", 3),
+    "comms_open": ("ui", 2), "comms_close": ("ui", 2), "grind_neon_start": ("impact", 3), "splash": ("action", 6),
+    "break_wood": ("impact", 6), "break_metal": ("impact", 5), "break_plastic": ("impact", 5), "break_glass": ("impact", 5),
 }
 LOOPS = {
     "roll_asphalt": "loop", "grind": "scrape", "wind": "ambient", "boost_loop": "loop", "rain": "ambient",
     "city": "ambient", "siren": "ambient", "drone_hum": "loop", "spray_loop": "loop", "engine": "loop",
     "roll_tile": "loop", "roll_concrete": "loop", "roll_wood": "loop", "roll_metal": "loop", "roll_wet": "loop",
-    "throne_loop": "loop", "roll_spin": "loop", "slide": "scrape", "grind_ledge": "scrape", "grind_neon": "scrape", "comms_bed": "ambient", "beam": "scrape",
+    "throne_loop": "loop", "roll_spin": "loop", "slide": "scrape", "grind_ledge": "scrape", "grind_neon": "scrape", "comms_bed": "ambient", "beam": "scrape", "rain_drops": "ambient",
 }
-STEREO = ("rain", "city")
+STEREO = ("rain", "city", "rain_drops")
 
 rng = np.random.default_rng(0)
 
@@ -720,8 +721,10 @@ def run_on(v, dur=0.55, decay=0.2):
 
 
 def s_ollie(v):
-    return mix((pop(v, 0.17), 0, 1.0), (tilt(pop(v + 3, 0.12, 0.8), 700, 4, -8), 0.001, 0.4), (thud(v, 1.5), 0, 0.2),
-               (jacket(v, 0.2), 0.03, 0.15), (run_on(v, 0.12, 0.03), 0, 0.15))
+    """Pop: the tail cracks on the ground, wood and nothing else; the loudest and shortest of the trick sounds, and it goes up."""
+    lift = air(v, 1.5)
+    return mix((pop(v, 0.15, 1.08), 0, 1.0), (tilt(pop(v + 3, 0.12, 0.72), 600, 4, -10), 0.0, 0.7), (thud(v, 1.7), 0, 0.3),
+               (tilt(lift, 1500, -6, 0), 0.03, 0.16))
 
 
 def s_land(v):
@@ -751,15 +754,19 @@ def s_land_metal(v):
 
 
 def s_flip(v):
-    """Board turning over: air, the scuff of the shoe, a rattle of the trucks."""
-    k, t = [(105066, 0.18), (196703, 3.28), (105068, 0.84), (105066, 0.31)][v % 4]
-    return mix((air(v, 1.35), 0.02, 0.8), (cut(k, t, 0.13, True, 1.05, 400), 0.0, 0.5), (jacket(v + 1, 0.28), 0.03, 0.45),
-               (cut(k, t, 0.1, True, 1.2, 700), 0.13, 0.22))
+    """Flick: rubber drags off the grip tape at once, then the board turns over in the air. No knock in it."""
+    k, a, b = [(105079, 0.17, 0.36), (105069, 0.02, 0.27), (105070, 0.02, 0.24), (105082, 0.02, 0.22)][v % 4]
+    scuff = swell(k, a, b, 0.004, 0.09, True, 900, 11000)
+    return mix((scuff, 0, 1.0), (air(v, 1.35), 0.03, 0.75), (jacket(v + 1, 0.28), 0.03, 0.35))
 
 
 def s_catch(v):
-    k, t = CATCHES[v % len(CATCHES)]
-    return mix((cut(k, t, 0.13, True, 1.0 + 0.03 * v), 0, 1.0), (cut(431902, [1.15, 1.69, 2.22, 2.79][v % 4], 0.09, True, 1.1, 200, 5000), 0.004, 0.35))
+    """Catch: two rubber soles come down on the deck, one just after the other. Dull and close, all below the crack of a pop."""
+    def sole(i, pitch):
+        k, t = [(431902, 1.15), (431902, 1.69), (166509, 0.01), (431902, 2.22), (431902, 2.79), (166509, 0.105)][i % 6]
+        return tilt(cut(k, t, 0.1, True, pitch, 110, 2600), 900, 3, -12)
+    deck = tilt(cut(*CATCHES[v % len(CATCHES)], 0.09, True, 0.62 + 0.02 * v, 120, 1500), 500, 3, -14)
+    return mix((sole(v, 0.8), 0, 1.0), (deck, 0.001, 0.8), (sole(v + 2, 0.92), 0.034 + 0.004 * (v % 3), 0.75))
 
 
 def s_push(v):
@@ -785,10 +792,10 @@ def s_joint_click(v):
 
 
 def s_grind_start(v):
-    """Truck meets steel: a real board hit, a short pipe tone, the first bite of the scrape."""
-    bite = swell(391752, [0.75, 2.95, 5.26, 0.14][v % 4], [1.15, 3.4, 5.65, 0.5][v % 4], 0.005, 0.25, True, 300, 7000)
-    return mix((touchdown(v + 2, 0.18, 1.05), 0, 0.9), (pipe(v, 0.6, 1.3 + 0.08 * v), 0, 0.7), (anvil(v, 0.25, 0.75), 0.002, 0.3),
-               (dip(bite, 3500, 2, -6), 0.02, 0.4), (thud(v, 1.3), 0, 0.4))
+    """Lock: two axles clank onto steel and the rail rings; the first bite of the scrape follows. Metal first, wood last."""
+    bite = swell(391752, [0.75, 2.95, 5.26, 0.14][v % 4], [1.15, 3.4, 5.65, 0.5][v % 4], 0.005, 0.25, True, 500, 8000)
+    return mix((anvil(v, 0.45, 0.72 + 0.03 * v), 0, 1.0), (anvil(v + 1, 0.4, 0.8), 0.028, 0.6), (tilt(pipe(v, 0.6, 1.5 + 0.08 * v), 400, -6, 2), 0, 0.7),
+               (touchdown(v + 2, 0.16, 1.05), 0, 0.4), (dip(bite, 3500, 2, -5), 0.03, 0.5))
 
 
 def s_grind_ledge_start(v):
@@ -848,9 +855,15 @@ def s_board_clang(v):
 
 
 def s_shield_clang(v):
-    n = secs(0.35)
-    zing = tone(glide(1500 + 120 * v, 700, n), n) * (0.5 + 0.5 * np.sin(2 * np.pi * 70 * tline(n))) * env(n, 0.002, 0.09)
-    return mix((cut(400866, [1.72, 3.5, 5.26, 7.12][v % 4], 0.6, False, 1.25, 120, 9000), 0, 0.8), (anvil(v, 0.5, 0.85), 0, 0.7), (pipe(v, 0.7, 1.3), 0, 0.5), (zing, 0, 0.2), (thud(v, 1.2), 0, 0.5))
+    """A plate of steel takes it: pot lid and pan slowed down to the size of a door, a hammer edge on top. It is all ring and hardly any
+    thud: in a fight the bass belongs to the bodies, and a clang that lives down there is not heard as metal."""
+    lid, t = [(33923, 0.01), (33925, 0.01), (33921, 0.01), (33919, 0.01)][v % 4]
+    pan, u = [(164573, 0.18), (164579, 0.18), (164578, 0.07), (164581, 0.10)][v % 4]
+    ring = mix((cut(lid, t, 1.1, False, 0.8 + 0.05 * v, 350, 11000), 0, 1.0), (cut(pan, u, 0.8, False, 0.75, 400, 11000), 0, 0.9),
+               (anvil(v, 0.7, 0.8), 0, 1.0), (anvil(v + 1, 0.7, 0.53), 0.004, 0.7))
+    n = np.arange(len(ring)) / SR
+    ring = np.tanh(unit(tilt(ring, 900, -9, 2)) * (1 + 2.2 * np.minimum(n / 0.25, 1.0)) * 0.8)  # hold the ring up as it dies away
+    return mix((ring, 0, 1.0), (cut(400866, [1.72, 3.5, 5.26, 7.12][v % 4], 0.4, False, 1.1, 150, 6000), 0, 0.3), (thud(v, 1.3), 0, 0.12))
 
 
 def s_body_wall(v):
@@ -860,8 +873,12 @@ def s_body_wall(v):
 
 
 def s_body_container(v):
-    return mix((cut(369082, 0.09, 1.3, False, 0.62 + 0.05 * v, 35, 5000), 0, 0.9), (cut(48980, 0.04, 0.7, False, 0.8 + 0.05 * v, 50, 6000), 0, 0.7),
-               (cut(414848, 0.03, 0.8, False, 0.7, 60, 6000), 0, 0.4), (fall(v, 0.45), 0, 0.7), (thud(v, 0.7), 0, 0.9), (jacket(v, 0.4), 0.04, 0.25))
+    """A body thrown into sheet steel: the panel booms and rings, a loose part rattles after it, and under it all there is a man."""
+    k, t = [(267486, 0.01), (33923, 0.01), (267486, 0.01), (33925, 0.01)][v % 4]
+    return mix((cut(k, t, 1.0, False, 0.62 + 0.05 * v, 70, 9000), 0, 1.0), (cut(369082, 0.09, 1.3, False, 0.62 + 0.05 * v, 35, 5000), 0, 0.9),
+               (cut(400866, [1.72, 3.5, 5.26, 7.12][v % 4], 0.6, False, 0.75, 70, 7000), 0, 0.7), (pipe(v, 0.8, 0.75 + 0.06 * v), 0, 0.5),
+               (cut([164574, 164578, 164581, 33926][v % 4], [0.06, 0.07, 0.10, 0.01][v % 4], 0.4, False, 0.9, 250, 9000), 0.16 + 0.03 * v, 0.35),
+               (anvil(v, 0.5, 0.62), 0, 0.55), (cut(164573, 0.18, 0.7, False, 0.6, 200, 9000), 0, 0.6), (fall(v, 0.45), 0, 0.3), (thud(v, 0.7), 0, 0.35))
 
 
 def s_ko(v):
@@ -877,12 +894,57 @@ def s_gunshot(v):
 
 
 def s_explosion(v):
-    """Layered blast: Kenney crunch and rumble for the body, a real firework shell for the crack and the air."""
+    """Crack, chest, tail. The chest is what was missing: half a second of real cannon and a falling sub, heard on small speakers by its overtones."""
     k, t = [(212678, 0.01), (198351, 4.52), (212678, 0.01), (198351, 5.97)][v % 4]
-    return mix((cut(k, t, 0.35, False, [0.8, 0.9, 0.7, 1.0][v % 4], 60, 12000), 0, 0.7), (sample("scifi", "explosionCrunch_%03d" % v), 0, 0.9),
-               (sample("scifi", "lowFrequency_explosion_%03d" % (v % 2), 0.9), 0, 0.8), (thump(95, 28, 0.3), 0, 1.0),
-               (burst(1.4, 90, 1400, 0.34, 0.004), 0, 1.2), (cut(186929, 0.02, 1.4, False, 0.75, 35, 1200), 0.02, 0.35),
-               (burst(0.7, 1500, 6000, 0.14, 0.03), 0.05, 0.15))
+    n = secs(0.9)
+    sub = tone(glide(88 - 5 * v, 34, n, 0.6), n) * env(n, 0.004, 0.26)
+    chest = np.tanh(sub * 2.6) + 0.35 * np.tanh(3 * tone(glide(176 - 10 * v, 70, n, 0.6), n) * env(n, 0.004, 0.16))
+    cannon = cut(186929, 0.02, 1.5, False, 0.8 + 0.05 * v, 35, 2500)
+    y = mix((cut(k, t, 0.35, False, [0.8, 0.9, 0.7, 1.0][v % 4], 60, 12000), 0, 1.0), (sample("scifi", "explosionCrunch_%03d" % v), 0, 0.9), (chest, 0.004, 0.7),
+            (cannon, 0.004, 1.0), (burst(1.3, 130, 900, 0.36, 0.004), 0.004, 1.6), (burst(0.9, 1200, 6000, 0.24, 0.03), 0.06, 0.35))
+    return np.tanh(dip(y, 260, 2.4, 6) * 0.9)
+
+
+# ---- things that break: the crack, the body of the thing, the bits that come down after it
+
+CRACKS = [(183450, 0.10), (183453, 0.05), (109359, 0.32), (351422, 1.69), (183451, 0.98), (368621, 2.45)]
+BOARDS = [(349271, 0.60), (349267, 0.48), (349273, 0.43), (349265, 0.35), (349272, 0.35), (349264, 0.41)]
+
+
+def s_break_wood(v):
+    """Bench, crate, pallet: it splits, then the boards land."""
+    k, t = CRACKS[v % 6]
+    b, u = BOARDS[v % 6]
+    c, w = BOARDS[(v + 3) % 6]
+    return mix((cut(k, t, 0.35, False, 0.85 + 0.03 * v, 120, 11000), 0, 1.0), (cut(*CRACKS[(v + 2) % 6], 0.25, False, 1.1, 300, 10000), 0.035, 0.6), (cut(*CRACKS[(v + 4) % 6], 0.25, False, 0.95, 300, 10000), 0.085, 0.5),
+               (cut(b, u, 0.8, False, 0.9, 60, 9000), 0.02, 0.9), (cut(c, w, 0.7, False, 1.15, 120, 9000), 0.24 + 0.02 * v, 0.4), (thud(v, 1.1), 0, 0.5))
+
+
+def s_break_metal(v):
+    """Bin, barrier, street furniture: sheet metal takes the blow, rings, and drops. No glass in any of these takes."""
+    k, t = [(267486, 0.01), (33923, 0.01), (164573, 0.18), (33925, 0.01), (164579, 0.18)][v % 5]
+    k2, t2 = [(164574, 0.06), (164578, 0.07), (267486, 0.01), (164581, 0.10), (33926, 0.01)][v % 5]
+    k3, t3 = [(164578, 0.07), (267486, 0.01), (164581, 0.10), (164574, 0.06), (267486, 0.01)][v % 5]
+    return mix((cut(k, t, 0.9, False, 0.7 + 0.03 * v, 90, 9000), 0, 1.0), (cut(400866, [1.72, 3.5, 5.26, 7.12, 1.72][v % 5], 0.5, False, 0.9, 70, 7000), 0, 0.8),
+               (pipe(v, 0.7, 0.8 + 0.07 * v), 0, 0.4), (cut(k2, t2, 0.5, False, 0.85, 200, 9000), 0.19 + 0.02 * v, 0.5),
+               (cut(k3, t3, 0.4, False, 1.05, 300, 9000), 0.34 + 0.03 * v, 0.28), (thud(v, 1.0), 0, 0.35))
+
+
+def s_break_plastic(v):
+    """Cone, bin, crate: a hollow tub goes bonk, its skin buckles and crackles, and it hops away. Cracks alone were taken for wood."""
+    skin = [swell(391500, 4.56, 4.98, 0.003, 0.2, False, 500, 11000), swell(378295, 0.15, 0.6, 0.003, 0.2, False, 500, 11000), swell(390175, 0.55, 1.0, 0.003, 0.2, False, 500, 11000),
+            swell(391500, 6.76, 7.2, 0.003, 0.2, False, 500, 11000), swell(274117, 0.62, 1.05, 0.003, 0.2, False, 500, 11000)][v % 5]
+    def tub(pitch):
+        return dip(tilt(cut(427390, 0.18, 0.25, False, pitch, 80, 6000), 260, -12, 4), 520, 1.0, 6)
+    base = 1.7 + 0.16 * v
+    return mix((tub(base), 0, 1.0), (skin, 0.004, 0.75), (tub(base * 1.12), 0.15 + 0.015 * v, 0.55), (tub(base * 1.2), 0.27 + 0.02 * v, 0.3), (tub(base * 1.25), 0.36 + 0.025 * v, 0.16))
+
+
+def s_break_glass(v):
+    """A whole pane or a sign, not a bottle: it goes, then it rains down."""
+    k, t, length = [(389793, 0.78, 1.1), (177959, 0.23, 1.6), (389804, 0.31, 1.0), (321143, 0.03, 1.5), (378321, 1.57, 1.6)][v % 5]
+    k2, t2, l2 = GLASS[(v + 3) % 5]
+    return mix((cut(k, t, length, False, 0.92, 150, 13000), 0, 1.0), (cut(k2, t2, l2, False, 0.8, 300, 12000), 0.05, 0.5), (cut(48980, 0.04, 0.25, False, 1.3, 80, 4000), 0, 0.3), (thud(v, 1.1), 0, 0.4))
 
 
 GLASS = [(389804, 0.31, 0.6), (389793, 0.78, 0.6), (401619, 0.07, 0.9), (378321, 1.57, 1.4), (245410, 0.02, 1.2)]
@@ -1080,7 +1142,7 @@ def l_roll_asphalt():
     rough = band(denoise(src(418542, 1.7, 5.2), 0.25), 90, 12000, 2)
     ride = band(denoise(src(348317, 1.0, 5.4), 0.25), 90, 12000, 2)
     y = unit(texture(roll_take(), 9.0, 0.5, 0.75)) * 0.7 + unit(texture(rough, 9.0, 0.35, 0.5)) * 0.4 + unit(texture(ride, 9.0, 0.5, 0.5)) * 0.4
-    return lane(tilt(y, 200, -6, 0), 2.4)
+    return lane(tilt(y, 200, -6, 0), 1.5)
 
 
 def l_roll_tile():
@@ -1108,7 +1170,7 @@ def l_roll_metal():
     x = band(src(238522, 1.25, 3.25), 110, 10000, 2)
     dry = unit(texture(x, 9.0, 0.3, 0.45))
     ring = unit(convolve(dry, pipe(1, 0.35, 1.2), True))
-    return tilt(dry * 0.75 + ring * 0.35, 1500, 2, -7)
+    return even_out(tilt(dry * 0.75 + ring * 0.35, 1500, 2, -7), 1.6)
 
 
 def _wheel_spray():
@@ -1161,7 +1223,7 @@ def l_grind():
     """Steel rail: slowed steel friction, a real board slide, and a pipe answering underneath."""
     ring = unit(convolve(steel(0.62), pipe(0, 0.6, 1.25), True)) * 0.6 + unit(convolve(steel(0.5), anvil(1, 0.35, 0.8), True)) * 0.3
     y = unit(steel(0.45)) * 0.55 + drag() * 0.3 + ring
-    return dip(tilt(y, 300, -2, 0), 3300, 1.8, -3)
+    return dip(tilt(y, 300, -1, -1), 3600, 2.0, -7)
 
 
 def l_grind_neon():
@@ -1185,16 +1247,35 @@ def stereo(left, right):
 
 
 def l_rain():
-    """Rain on street and puddles, a different stretch of it in each ear."""
-    dur = 18.0
+    """The far wash of the rain, a different stretch of it in each ear, with the music's room (2 to 6 kHz) kept clear."""
     def side(o):
-        puddle = seamless(band(np.roll(src(202898, 0.2, 18.4), secs(o)), 250, 12000, 2)[:secs(17.9)].repeat(1), 9.0, 2.0)
-        wash = seamless(band(src(241195, 0.1, 7.5), 300, 12000, 2), 6.0, 1.2)
-        close = seamless(band(np.roll(src(369494, 0.2, 15.7), secs(o * 0.7)), 400, 12000, 2), 9.0, 2.0)
-        drops = seamless(band(np.roll(denoise(src(395415, 0.2, 16.4), 0.08), secs(o)), 700, 14000, 2), 9.0, 2.0)
-        n = secs(dur)
-        return np.resize(unit(drops), n) * 1.3 + np.resize(unit(puddle), n) * 0.6 + np.roll(np.resize(unit(wash), n), secs(o)) * 0.5 + np.resize(unit(close), n) * 0.35
-    return tilt_pair(stereo(side(0.0), side(4.3)), 1300, -11, 0)
+        yard = seamless(band(np.roll(src(392980, 0.1, 9.6), secs(o)), 250, 12000, 2), 8.0, 1.3)
+        puddle = seamless(band(np.roll(src(202898, 0.2, 18.4), secs(o)), 250, 12000, 2), 16.0, 2.0)
+        n = secs(16.0)
+        return np.resize(unit(yard), n) * 0.8 + unit(puddle) * 0.5
+    x = stereo(side(0.0), side(4.3))
+    return np.stack([dip(tilt(x[:, c], 1300, -5, 0), 3600, 2.2, -6) for c in range(2)], axis=1)
+
+
+def l_rain_drops():
+    """The near rain, which is what tells it from hiss: a tin roof, water running off a wall, fat drops on a metal sill. All recorded."""
+    n = secs(24.0)
+    def side(o):
+        roof = np.resize(seamless(band(np.roll(src(415236, 0.1, 9.9), secs(o)), 250, 11000, 2), 8.0, 1.5), n)
+        runoff = seamless(band(np.roll(src(394792, 0.2, 26.4), secs(o * 2)), 200, 11000, 2), 24.0, 2.0)
+        sill = np.resize(seamless(band(np.roll(src(394934, 0.2, 13.5), secs(o)), 250, 9000, 2), 12.0, 1.2), n)
+        return unit(roof) * 0.5 + unit(runoff) * 0.7 + unit(sill) * 0.9
+    x = stereo(side(0.0), side(3.1))
+    return np.stack([dip(x[:, c], 3600, 1.8, -3) for c in range(2)], axis=1)
+
+
+def s_splash(v):
+    """Small hard wheels through a puddle: the slap and the sheet of water. No drips in it, drawn or recorded: any rising plop is heard as a cartoon."""
+    k = [0.30, 0.66, 1.35, 1.60, 2.06, 2.40][v % 6]
+    n = secs(0.32)
+    sheet = band(noise(n), 900, 5000, 2) * env(n, 0.012, 0.08)
+    slap = tilt(cut(249930, k, 0.32, False, 0.95 + 0.04 * v, 180, 8000), 500, -4, 1)
+    return mix((slap, 0, 1.0), (cut(249930, [1.60, 2.06, 0.30, 2.40, 0.66, 1.35][v % 6], 0.3, False, 1.15, 500, 9000), 0.045, 0.45), (sheet, 0, 0.45))
 
 
 def tilt_pair(x, *args):
@@ -1494,8 +1575,9 @@ def build():
     global rng
     OUT.mkdir(parents=True, exist_ok=True)
     missing = [str(p) for p in ZIPS.values() if not p.exists()]
-    if missing:
-        print("sample library missing, synthesis only:", missing)
+    if missing:  # going on would write every layered sound without its samples
+        raise SystemExit("make_sfx.py needs the Kenney packs: set NG_SAMPLES to the folder that holds kenney-audio/impact.zip, "
+                         "kenney-audio/sci-fi.zip and kenney_ui-audio.zip (see audio/CREDITS.txt). Missing: " + ", ".join(missing))
     wanted = names()
     for old in OUT.glob("*.wav"):
         if old.stem not in wanted:

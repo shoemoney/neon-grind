@@ -2,7 +2,7 @@ extends Node3D
 ## Overclock's time slices: every tenth of a second the rider's pose is left hanging in the air as an
 ## outline and fades. The slices share his meshes and copy his bones, so the GPU does the skinning.
 
-const COUNT := 4
+const COUNT := 3
 const EVERY := 0.11 ## real seconds between slices
 const LIFE := 0.38
 const DRIFT := 0.95 ## metres a slice slides aside while it fades: straight ahead they would hide behind him
@@ -127,7 +127,7 @@ func _process(delta: float) -> void:
 			var here := body.global_position
 			# standing still would pile slices on one spot
 			if skeleton is Skeleton3D and is_instance_valid(skeleton) and (_warm or here.distance_to(_last) > 0.18):
-				_wait = EVERY
+				_wait = lerpf(EVERY, LIFE / 2.0 + 0.02, Look.fight) # spaced so that a fight never shows more than two
 				_last = here
 				snap(source, skeleton)
 	for s in _slices:
@@ -143,5 +143,5 @@ func _process(delta: float) -> void:
 			near = smoothstep(1.9, 2.7, (s.bones as Node3D).global_position.distance_to(cam.global_position))
 		root.visible = float(s.life) * near > 0.01
 		var mat: ShaderMaterial = s.mat
-		mat.set_shader_parameter("life", float(s.life) * near)
+		mat.set_shader_parameter("life", float(s.life) * near * lerpf(1.0, 0.5, Look.fight))
 		mat.set_shader_parameter("hero", hero)

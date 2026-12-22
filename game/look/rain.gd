@@ -3,8 +3,8 @@ extends Node3D
 ## kicked-up droplets and drips off the rails and ledges nearby. freeze() holds it for Overclock.
 
 # radius, drops, width, length, alpha, fall speed, wind share
-const LAYERS: Array = [[7.0, 320, 0.007, 0.34, 0.3, 17.0, 1.3], [18.0, 1700, 0.012, 0.8, 0.3, 22.0, 1.0], [42.0, 2400, 0.03, 1.8, 0.16, 27.0, 0.65]]
-const WIND := Vector3(0.09, 0.0, 0.04)
+const LAYERS: Array = [[7.0, 320, 0.007, 0.34, 0.3, 17.0, 1.3], [18.0, 1900, 0.011, 0.85, 0.42, 22.0, 1.0], [42.0, 2400, 0.022, 1.8, 0.12, 27.0, 0.65]]
+const WIND := Vector3(0.15, 0.0, 0.07)
 const DRIP_POINTS := 96
 
 var _layers: Array[GPUParticles3D] = []
@@ -41,32 +41,36 @@ func _ready() -> void:
 
 	var sm := ParticleProcessMaterial.new()
 	sm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	sm.emission_box_extents = Vector3(13.0, 0.0, 13.0)
+	sm.emission_box_extents = Vector3(10.0, 0.0, 10.0)
 	sm.gravity = Vector3.ZERO
 	sm.scale_min = 0.45
 	sm.scale_max = 1.4
 	sm.color = Color(0.65, 0.75, 1.0, 1.0)
 	sm.color_ramp = _ramp(Color(1, 1, 1, 1), Color(1, 1, 1, 0))
 	var ring := PlaneMesh.new()
-	ring.size = Vector2(0.11, 0.11)
+	ring.size = Vector2(0.13, 0.13)
 	var ring_mat := ShaderMaterial.new()
 	ring_mat.shader = load("res://look/shaders/splash.gdshader")
+	ring_mat.set_shader_parameter("glow", 0.07)
+	ring_mat.set_shader_parameter("thickness", 0.13)
+	ring_mat.set_shader_parameter("near", Vector2(2.5, 5.0)) # at the lens a ring is a washer lying on the street
+	ring_mat.set_shader_parameter("strength", 0.95)
 	ring.material = ring_mat
-	_splash = _emitter(sm, 800, 0.3, ring, 18.0)
+	_splash = _emitter(sm, 1600, 0.32, ring, 18.0)
 
 	var dm := ParticleProcessMaterial.new()
 	dm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	dm.emission_box_extents = Vector3(9.0, 0.0, 9.0)
+	dm.emission_box_extents = Vector3(8.0, 0.0, 8.0)
 	dm.direction = Vector3.UP
 	dm.spread = 35.0
 	dm.initial_velocity_min = 0.6
 	dm.initial_velocity_max = 1.5
 	dm.gravity = Vector3(0.0, -9.8, 0.0)
-	dm.color = Color(0.7, 0.8, 1.0, 0.3)
-	_drops = _emitter(dm, 350, 0.25, _streak(0.012, 0.07, 1.0), 14.0)
+	dm.color = Color(0.7, 0.8, 1.0, 0.7)
+	_drops = _emitter(dm, 700, 0.25, _streak(0.012, 0.075, 1.0), 14.0)
 	_drops.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
 
-	var img := Image.create_empty(DRIP_POINTS, 1, false, Image.FORMAT_RGBF)
+	var img := Image.create_empty(DRIP_POINTS, 1, false, Image.FORMAT_RGBAF)
 	_drip_map = ImageTexture.create_from_image(img)
 	var fm := ParticleProcessMaterial.new()
 	fm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_POINTS
@@ -184,7 +188,7 @@ func _find_drips(city: Node, eye: Vector3) -> void:
 	if found.is_empty():
 		return
 	_drips.global_position = eye
-	var img := Image.create_empty(DRIP_POINTS, 1, false, Image.FORMAT_RGBF)
+	var img := Image.create_empty(DRIP_POINTS, 1, false, Image.FORMAT_RGBAF)
 	for i in DRIP_POINTS:
 		var p := found[randi() % found.size()] - eye
 		img.set_pixel(i, 0, Color(p.x, p.y - 0.06, p.z))
@@ -215,7 +219,7 @@ func _process(delta: float) -> void:
 	var has_city: bool = city is Object and is_instance_valid(city)
 	if has_city and city.has_method("ground_height"):
 		ground = city.call("ground_height", eye.x, eye.z)
-	var at := eye + ahead * 9.0
+	var at := eye + ahead * 7.5
 	_splash.global_position = Vector3(at.x, ground + 0.025, at.z)
 	_drops.global_position = Vector3(at.x, ground + 0.03, at.z)
 	_drip_wait -= delta

@@ -7,6 +7,8 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
 
+from hero_hands import Glb
+
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "assets/models/hero"
 rng = np.random.default_rng(2089)
@@ -91,6 +93,42 @@ def write(name, normal, height, orm, quality):
     Image.fromarray((np.clip(orm, 0, 1) * 255).round().astype(np.uint8)).save(OUT / f"{name}_orm.webp", quality=88, method=6)
 
 
+def smoothstep(a, b, v):
+    t = np.clip((v - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def places(glb, surface, size, keep=None):
+    """Which point of the body each texel lies on: (rows, columns, positions). `keep` limits it to triangles
+    whose vertices it holds for."""
+    prim = glb.doc["meshes"][0]["primitives"][surface]
+    P, UV = glb.get(prim["attributes"]["POSITION"]), glb.get(prim["attributes"]["TEXCOORD_0"])
+    tris = glb.get(prim["indices"]).reshape(-1, 3)
+    if keep is not None:
+        tris = tris[keep[tris].all(1)]
+    hit = np.zeros((size, size), np.float32)
+    where = np.zeros((size, size, 3), np.float32)
+    for t in tris:
+        q = UV[t] * size - 0.5
+        lo, hi = np.floor(q.min(0)).astype(int), np.ceil(q.max(0)).astype(int) + 1
+        lo, hi = np.maximum(lo, 0), np.minimum(hi, size)
+        if (hi - lo).min() <= 0 or (hi - lo).max() > 700:
+            continue
+        x, y = np.meshgrid(np.arange(lo[0], hi[0]), np.arange(lo[1], hi[1]))
+        e0, e1 = q[1] - q[0], q[2] - q[0]
+        det = e0[0] * e1[1] - e0[1] * e1[0]
+        if abs(det) < 1e-9:
+            continue
+        dx, dy = x - q[0, 0], y - q[0, 1]
+        b = (dx * e1[1] - dy * e1[0]) / det
+        c = (dy * e0[0] - dx * e0[1]) / det
+        ok = (b > -0.03) & (c > -0.03) & (b + c < 1.03)
+        where[y[ok], x[ok]] = P[t[0]] + b[ok][:, None] * (P[t[1]] - P[t[0]]) + c[ok][:, None] * (P[t[2]] - P[t[0]])
+        hit[y[ok], x[ok]] = 1
+    rows, cols = np.where(hit > 0)
+    return rows, cols, where[rows, cols]
+
+
 def body(maps):
     size = 4096
     normal, albedo, orm = load(maps[0], size), load(maps[1], size), load(maps[2], size)
@@ -117,6 +155,10 @@ def body(maps):
     worn = tile(unit(blur(rng.standard_normal((2048, 2048)).astype(np.float32), 40)), size)
     orm[..., 1] += leather * ((1 - grain) * 0.14 + (1 - crease) * 0.10 + worn * 0.05) + cloth * ((twill - 0.5) * 0.06 + worn * 0.02)
     orm[..., 1] += skin * ((1 - pores) * 0.10 + worn * 0.03)
+    height += skin * tile(cells(1024, 11), size) * 0.05
+    # his forearm came pebbled like orange peel: keep a third of it (the right hand has maps of its own)
+    calm = (skin * 0.65)[..., None]
+    normal = normal * (1 - calm) + np.array((0.5, 0.5, 1.0), np.float32) * calm
     write("body", normal, height, np.asarray(orm), 82)
 
 
@@ -128,9 +170,25 @@ def head(maps):
     lines = tile(cells(1024, 11), size)
     luma = albedo.mean(2)
     fine = np.clip((blur(luma, 1) - blur(luma, 7)) * 5.0, -0.5, 0.5)  # creases, lids and stubble from the photo
-    height = skin * (pores * 0.09 + lines * 0.05) + fine * 0.8
+    glb = Glb(ROOT / "assets/models/hero.glb")
+    rows, cols, at = places(glb, 1, size)
+    face, oily, crown = (np.zeros((size, size), np.float32) for _ in range(3))
+    top = at[:, 1].max()
+    front = smoothstep(-0.03, -0.075, at[:, 2])  # he faces -z
+    down = top - at[:, 1]
+    nose = np.exp(-(at[:, 0] / 0.02) ** 2) * smoothstep(0.17, 0.15, down) * smoothstep(0.08, 0.1, down) * front
+    brow = smoothstep(0.095, 0.075, down) * front * np.exp(-(at[:, 0] / 0.055) ** 2)
+    face[rows, cols] = front * smoothstep(0.07, 0.1, down)
+    oily[rows, cols] = np.clip(nose + brow * 0.8, 0, 1)
+    crown[rows, cols] = smoothstep(0.1, 0.05, down)
+    face, oily, crown = blur(face, 3), blur(oily, 3), blur(crown, 3)
+    # open pores on nose and cheeks, finer skin on brow and scalp, the shadow of shaved hair on the crown
+    big, tiny = tile(cells(1024, 7), size), tile(cells(1024, 3), size)
+    height = skin * (pores * 0.16 + lines * 0.09 + face * np.clip(0.55 - big, 0, 1) * -0.5 + crown * (tiny - 0.5) * 0.16) + fine * 0.8
     oil = tile(unit(blur(rng.standard_normal((1024, 1024)).astype(np.float32), 60)), size)
-    orm[..., 1] += skin * ((1 - pores) * 0.09 + oil * 0.04)
+    orm[..., 1] += skin * ((1 - pores) * 0.12 + oil * 0.05 + 0.05 - oily * 0.09 + crown * 0.02)
+    # beard and brows scatter light instead of shining, or their dark hair would read pale
+    orm[..., 1] += (1 - skin) * np.clip((0.3 - luma) / 0.12, 0, 1) * face * 0.25
     write("head", normal, height, np.asarray(orm), 88)
 
 

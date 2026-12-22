@@ -4,6 +4,7 @@ extends Node
 var trauma := 0.0
 var fov_kick := 0.0
 var _slow_target := 1.0
+var _slows: Dictionary = {} ## who asked -> scale; the slowest wins
 var _stop_left := 0.0 ## unscaled seconds of hit-stop still to run
 
 func _ready() -> void:
@@ -18,8 +19,13 @@ func kick_fov(amount: float) -> void:
 func hitstop(seconds: float) -> void:
 	_stop_left = maxf(_stop_left, minf(seconds, 0.15))
 
-func set_slow(scale: float) -> void:
-	_slow_target = clampf(scale, 0.05, 1.0)
+## 1.0 ends what `who` asked for; somebody else's slow motion keeps running.
+func set_slow(scale: float, who := "") -> void:
+	if scale >= 1.0:
+		_slows.erase(who)
+	else:
+		_slows[who] = maxf(scale, 0.05)
+	_slow_target = 1.0 if _slows.is_empty() else float(_slows.values().min())
 
 func rumble(weak: float, strong: float, seconds: float) -> void:
 	for pad in Input.get_connected_joypads():

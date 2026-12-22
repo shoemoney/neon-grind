@@ -1,6 +1,7 @@
 ## The mega ramp's dressing: panel skin, scaffold towers, sponsor art, start gate, barriers, floodlights.
 const Kit := preload("res://world/skate_kit.gd")
 const Dress := preload("res://world/parks/dress.gd")
+const BuildUp := preload("res://world/parks/build_up.gd")
 const Y := 0.15
 
 
@@ -13,18 +14,13 @@ static func build(k: Kit, access_foot: Vector3, access: PackedVector2Array, rf: 
 	# giant logo and the title on the face, read from the ground looking up the ramp
 	Dress.patch(k, "logo", rf, yaw, roll, total * 0.3, total * 0.3 + 6.6, -3.3, 3.3, 0.018, true)
 	Dress.patch(k, "tag:tag_shoe", rf, yaw, roll, total * 0.3 + 7.6, total * 0.3 + 10.6, -3.5, 3.5, 0.02, true)
-	Dress.patch(k, "logo", lf, yaw, land, 2.4, 6.4, -2.0, 2.0, 0.018, true)
 	# electric-blue inlay running the whole face, chevrons into the logo
 	for lat: float in [-3.78, 3.75]:
 		Dress.patch(k, "neon_blue", rf, yaw, roll, 0.6, total - 0.3, lat - 0.03, lat + 0.06, 0.02)
 	for lat: float in [-3.62, 3.59]:
 		Dress.patch(k, "paint_blue", rf, yaw, roll, 0.6, total - 0.3, lat, lat + 0.09, 0.019)
 	for i in 3:
-		var at_s := total * 0.3 - 1.4 - i * 1.3
-		for j in 6:
-			var lat := 0.35 * j
-			for sgn: float in [-1.0, 1.0]:
-				Dress.patch(k, "paint_blue", rf, yaw, roll, at_s - j * 0.16, at_s - j * 0.16 + 0.3, sgn * lat - 0.18, sgn * lat + 0.18, 0.021)
+		BuildUp.slant(k, "paint_blue", rf, yaw, roll, total * 0.3 - 1.4 - i * 1.3, -0.9, 2.2, 0.32, 0.021)
 	Dress.patch(k, "paint_blue", lf, yaw, land, 0.8, 1.0, -4.4, 4.4, 0.02)
 	_structure(k, rf, yaw, 8.0, roll, "neon_red")
 	_structure(k, access_foot, PI, 6.0, access, "neon_amber")
@@ -90,7 +86,7 @@ static func _structure(k: Kit, origin: Vector3, yaw: float, width: float, profil
 
 ## Ad hoardings hung on both sides of the roll-in scaffold.
 static func _sponsors(k: Kit, rf: Vector3, roll: PackedVector2Array, z: float) -> void:
-	var ads: Array = ["ad_skate", "ad_energy", "ad_chrome", "ad_noodle"]
+	var ads: Array = ["ad_rodeo", "ad_energy", "ad_chrome", "ad_noodle"]
 	for side: float in [-1.0, 1.0]:
 		var i := 0
 		for x: float in [142.0, 136.2, 130.4, 124.6]:
@@ -128,7 +124,7 @@ static func _gate(k: Kit, z: float) -> void:
 		var n := Vector3(face, 0, 0)
 		k.logo(c, n, Vector3.UP, 2.5)
 		for s: float in [-1.0, 1.0]:
-			k.decal("ad:ad_skate", c + Vector3(0, 0, s * 2.55), n, Vector3.UP, 2.3, 1.3)
+			k.decal("ad:ad_noodle", c + Vector3(0, 0, s * 2.55), n, Vector3.UP, 2.3, 1.3)
 	k.box(Vector3(146, 24.28, z), Vector3(0.22, 0.09, 7.7), 0.0, "neon_blue", false)
 	k.label("DROP IN", Vector3(145.6, 20.55, z), Vector3(0, -PI / 2, 0), 0.008, Color(1.0, 0.72, 0.22))
 	k.label("DROP IN", Vector3(146.4, 20.55, z), Vector3(0, PI / 2, 0), 0.008, Color(1.0, 0.72, 0.22))
@@ -147,18 +143,17 @@ static func _quarter(k: Kit, lf: Vector3, land: PackedVector2Array, z: float) ->
 		Dress.patch(k, "neon_blue", origin, PI / 2, face, s_at, s_at + 0.035, -4.8, 4.8, 0.024)
 		Dress.patch(k, "paint_blue", origin, PI / 2, face, s_at + 0.14, s_at + 0.34, -4.8, 4.8, 0.021)
 	Dress.patch(k, "tag:tag_shoe", origin, PI / 2, face, 3.0, 5.6, -3.2, 3.2, 0.018)
-	Dress.patch(k, "logo", origin, PI / 2, face, 2.6, 4.4, -4.8, -3.0, 0.02)
-	Dress.patch(k, "logo", origin, PI / 2, face, 2.6, 4.4, 3.0, 4.8, 0.02)
 	for i in 6:
 		var zz := z - 4.7 + i * 1.88
 		k.box(Vector3(back - 0.12, Y + 2.6, zz), Vector3(0.16, 5.2, 0.16), 0.0, "ramp_steel", false)
 		k.tube(PackedVector3Array([Vector3(back - 1.6, Y, zz), Vector3(back - 0.15, Y + 3.6, zz)]), 0.06, "ramp_steel", false, 6)
 	k.box(Vector3(back - 0.24, Y + 3.9, z), Vector3(0.06, 2.2, 7.4), 0.0, "metal_dark", false)
-	k.decal("ad:ad_skate", Vector3(back - 0.29, Y + 3.9, z), Vector3(-1, 0, 0), Vector3.UP, 3.8, 2.1)
+	k.decal("ad:ad_energy", Vector3(back - 0.29, Y + 3.9, z), Vector3(-1, 0, 0), Vector3.UP, 3.8, 2.1)
 	for s: float in [-1.0, 1.0]:
 		k.logo(Vector3(back - 0.29, Y + 3.9, z + s * 2.8), Vector3(-1, 0, 0), Vector3.UP, 1.7)
 		# side faces of the quarter
-		k.decal("tag:tag_shoe", Vector3(foot - run - 1.0, Y + 1.5, z + s * 5.02), Vector3(0, 0, s), Vector3.UP, 3.6, 1.55)
+		k.box(Vector3(foot - run - 1.0, Y + 1.5, z + s * 5.045), Vector3(3.7, 1.7, 0.02), 0.0, "ply_dark", false)
+		k.decal("tag:tag_shoe", Vector3(foot - run - 1.0, Y + 1.5, z + s * 5.06), Vector3(0, 0, s), Vector3.UP, 3.6, 1.55)
 
 
 static func _ground(k: Kit, lf: Vector3, z: float) -> void:

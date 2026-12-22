@@ -68,13 +68,13 @@ static func burst(pos: Vector3, kind: String) -> void:
 			# water and dust kicked out in a low ring
 			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.2, 0.26, 0.3, 0.09)
 			_splash_crown(n, 80, 0.38, 3.6)
-			_puffs(n, 14, 0.5, Color(0.42, 0.44, 0.52, 0.4), 3.8, 85.0, 0.34, 0.18)
+			_puffs(n, 10, 0.42, Color(0.36, 0.37, 0.42, 0.26), 3.8, 85.0, 0.34, 0.18)
 		"shockwave":
 			life = 0.7
 			_ring(n, Color(0.55, 0.82, 1.0, 1.0), 4.4, 0.3, 0.42, 0.045)
 			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.6, 0.22, 0.3, 0.1)
 			_splash_crown(n, 130, 0.45, 5.4)
-			_puffs(n, 18, 0.55, Color(0.42, 0.44, 0.52, 0.45), 5.0, 85.0, 0.4, 0.2)
+			_puffs(n, 14, 0.5, Color(0.36, 0.37, 0.42, 0.3), 5.0, 85.0, 0.4, 0.2)
 		"boost":
 			# kicked off the tail: ring behind the wheels, streaks and a wink of blue
 			life = 0.5
@@ -108,13 +108,13 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_ring(n, Color(1.0, 0.7, 0.4, 1.0), 12.0, 0.35)
 			_flash(n, Color(1.0, 0.55, 0.2), 6.0, 14.0, 0.5)
 		"hit":
-			Look.impact(0.75)
+			Look.impact(0.3)
 			life = 0.7
-			_star(n, 1.05, 0.08)
-			_streaks(n, 12, 0.14, Color(1.0, 0.95, 0.86, 1.0), 12.0, 180.0, 0.014, 0.42, 1.8)
-			_streaks(n, 16, 0.38, Color(1.0, 0.62, 0.22, 1.0), 6.0, 120.0, 0.009, 0.1, 2.6)
-			_puffs(n, 6, 0.4, Color(0.5, 0.5, 0.56, 0.35), 2.4, 85.0, 0.3, 0.12)
-			_flash(n, Color(0.95, 0.95, 1.0), 1.3, 3.0, 0.1)
+			_star(n, 0.6, 0.06)
+			_streaks(n, 8, 0.12, Color(1.0, 0.95, 0.86, 0.8), 10.0, 180.0, 0.011, 0.3, 1.3)
+			_streaks(n, 12, 0.32, Color(1.0, 0.62, 0.22, 0.9), 5.0, 120.0, 0.008, 0.08, 2.0)
+			_puffs(n, 4, 0.3, Color(0.4, 0.4, 0.45, 0.2), 1.8, 85.0, 0.24, 0.1)
+			_flash(n, Color(1.0, 0.95, 0.88), 0.7, 2.4, 0.08)
 		"ricochet":
 			_star(n, 0.55, 0.06)
 			_streaks(n, 14, 0.3, Color(1.0, 0.8, 0.4, 1.0), 9.0, 120.0, 0.012, 0.24, 3.5)
@@ -125,7 +125,7 @@ static func burst(pos: Vector3, kind: String) -> void:
 		_:
 			push_warning("VFX.burst: unknown kind " + kind)
 	_keep(kind, n)
-	tree.create_timer(life + 0.3).timeout.connect(n.queue_free)
+	tree.create_timer(life + 0.3, false).timeout.connect(n.queue_free)
 
 ## Holds on to the first burst's materials. A particle or surface shader is thrown away with its last
 ## material, so without this every explosion after a quiet spell would compile from scratch and hitch.
@@ -455,7 +455,7 @@ class Sparks extends GPUParticles3D:
 		var dot := QuadMesh.new()
 		dot.size = Vector2.ONE
 		_core.mesh = dot
-		_core.material_override = VFX._shader("star", {"color": Color(1.0, 0.72, 0.34), "fade": 0.55})
+		_core.material_override = VFX._shader("star", {"color": Color(1.0, 0.62, 0.24), "fade": 0.3})
 		_core.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		_core.visible = false
 		add_child(_core)
@@ -464,6 +464,7 @@ class Sparks extends GPUParticles3D:
 		_light.omni_range = 2.6
 		_light.omni_attenuation = 1.6
 		_light.light_specular = 0.15
+		_light.light_cull_mask = 0xFFFFF & ~(1 << 10) # it lights the rail; at this distance it burnt his shoe to a blot
 		_light.position = Vector3(0.0, 0.18, 0.15)
 		_light.visible = false
 		add_child(_light)
@@ -472,8 +473,8 @@ class Sparks extends GPUParticles3D:
 		_light.visible = emitting
 		_core.visible = emitting
 		if emitting:
-			_light.light_energy = 0.4 if Look.gentle() else randf_range(0.3, 0.75)
-			_core.scale = Vector3.ONE * randf_range(0.09, 0.17)
+			_light.light_energy = 0.2 if Look.gentle() else randf_range(0.12, 0.32)
+			_core.scale = Vector3.ONE * randf_range(0.045, 0.08)
 			(_core.material_override as ShaderMaterial).set_shader_parameter("roll", randf() * TAU)
 			_mat.set_shader_parameter("floor_y", global_position.y - 0.9)
 

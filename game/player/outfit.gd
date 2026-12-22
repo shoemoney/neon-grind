@@ -15,42 +15,67 @@ const OWN := Color(1, 1, 1, 0)
 const WARDROBE: Dictionary = {
 	"ped": [[OWN, Color("b8323a"), Color("2f7fae"), Color("d9d4c8"), Color("6a4fa3"), Color("2f8f6b"), Color("e07a2c"), Color("31343d")],
 		[OWN, Color("39435c"), Color("5b4a3a"), Color("6b6f78")], [OWN, Color("2a1c16"), Color("b34a6e"), Color("c9a463"), Color("6d3418")]],
-	"ped2": [[OWN, Color("7c2f33"), Color("2c4a6e"), Color("8a7a55"), Color("3f5f49"), Color("a9acb0"), Color("a85a24"), Color("23252c")],
-		[OWN, Color("2f3f63"), Color("6e5b41"), Color("26272c")], [OWN]],
-	"ped3": [[OWN, Color("70463a"), Color("5c6470"), Color("8f7640"), Color("3d5670"), Color("6d3b4c")],
-		[OWN, Color("3a4150"), Color("4e4a44")], [OWN, Color("4a4038"), Color("8d8a86"), Color("241e1b")]],
-	"ped4": [[OWN, Color("8c3a3a"), Color("365a7d"), Color("b89f78"), Color("4c6b52"), Color("5d4377"), Color("26282f")],
-		[OWN, Color("41384c"), Color("5a4634")], [OWN, Color("a3714c"), Color("b98f66"), Color("a8593e"), Color("c9c2b8")]],
-	"brawler": [[OWN, Color("2a2c34"), Color("4d2633"), Color("6d6f74")], [OWN, Color("26282e"), Color("3a4458"), Color("4c3c34")], [OWN]],
-	"gunner": [[OWN, Color("22222a"), Color("4b2448"), Color("6e5644")], [OWN, Color("2a2c33"), Color("4a4032")], [OWN, Color("6e2348"), Color("8a7a6a")]],
-	"rider": [[OWN, Color("3a2550"), Color("4a1f33"), Color("2b3b48")], [OWN, Color("3b3440"), Color("5b5d66")], [OWN, Color("4fb0c9"), Color("8e6bd0"), Color("d8d3cc")]],
-	"brute": [[OWN, Color("4a2a34"), Color("4c4f58")], [OWN, Color("3d3a44"), Color("4a4640")], [OWN]],
-	"thug": [[OWN, Color("3a2230"), Color("2c3038")], [OWN, Color("35363e"), Color("514534")], [OWN]],
-	"enforcer": [[OWN, Color("26335c"), Color("35405e")], [OWN], [OWN]],
+	"ped2": [[Color("b23a34"), Color("cfc8ba"), Color("2f8f94"), Color("c99a35"), Color("5f8f4f"), Color("a9acb0"), Color("cf6a2c"), OWN],
+		[OWN, Color("2b3550"), Color("4b3f33"), Color("26272c")], [OWN]],
+	"ped3": [[Color("b08a5a"), Color("a5452f"), Color("c2793a"), Color("cfc6b2"), Color("7d8a4a"), OWN],
+		[OWN, Color("2c313d"), Color("3b3833")], [OWN, Color("4a4038"), Color("8d8a86"), Color("241e1b")]],
+	"ped4": [[Color("b5383a"), Color("d8cdb6"), Color("2f8a86"), Color("c9962f"), Color("8a4f94"), OWN, Color("7fa3c4")],
+		[OWN, Color("2f2938"), Color("3f3226")], [OWN, Color("a3714c"), Color("b98f66"), Color("a8593e"), Color("c9c2b8")]],
+	# the street cast: big flat colours, because at ten metres a person is three blocks of light and dark
+	"ped5": [[OWN, Color("5a3826"), Color("d8cfb8"), Color("55603f"), Color("2b2d33"), Color("7a6a58")], [OWN], [OWN]],
+	"ped6": [[OWN, Color("2c2f38"), Color("a9c4d4"), Color("8a2f35")], [OWN, Color("26407a"), Color("24262c"), Color("2f6b4a"), Color("c9a13c")], [OWN]],
+	"ped7": [[OWN, Color("c7e23a"), Color("e8e6df"), Color("d23a34"), Color("27a5b8"), Color("f0c530")], [OWN], [OWN]],
+	"ped8": [[OWN, Color("e6e0d4"), Color("26282f"), Color("c98f2f"), Color("8c3a4e"), Color("4d6b52")], [OWN],
+		[OWN, Color("1d1716"), Color("d9b36a"), Color("5b3420"), Color("a9a4a0")]],
+	"ped9": [[OWN, Color("26335c"), Color("6b2a3c"), Color("b3905e"), Color("30323a"), Color("e4dfd2")],
+		[OWN, Color("26335c"), Color("6b2a3c"), Color("b3905e"), Color("30323a"), Color("e4dfd2")],
+		[OWN, Color("e08a2a"), Color("b8323a"), Color("e8e2d2"), Color("2f7a5c")]],
+	"ped10": [[OWN, Color("c23b3b"), Color("3f7a55"), Color("2f62a8"), Color("8463b5"), Color("33363f")], [OWN],
+		[OWN, Color("e9e5da"), Color("2a2c33"), Color("d2553a"), Color("4a86b8")]],
+	"ped11": [[OWN, Color("7a3f8c"), Color("2f6f8a"), Color("d8a23a"), Color("dcd6ca"), Color("3f6b45")], [OWN], [OWN]],
+	"ped12": [[OWN, Color("8fb3c9"), Color("c9a27a"), Color("2b2f3a"), Color("b9596a"), Color("7f8f6a")], [OWN],
+		[OWN, Color("3c7f8f"), Color("a83f5a"), Color("e6e0d6"), Color("5a4a8c")]],
+	"ped13": [[OWN, Color("b3372f"), Color("d9b13a"), Color("3a4f9c"), Color("2d3038"), Color("9a968c")],
+		[OWN, Color("b3372f"), Color("d9b13a"), Color("3a4f9c"), Color("2d3038"), Color("9a968c")], [OWN]],
+	"brawler": [[Color("8e2148"), Color("a83a66"), Color("6e2a5c"), Color("9c2f3a")], [Color("8f8878"), Color("6f7f95"), Color("a39a86")], [OWN]],
+	"gunner": [[Color("a8491f"), Color("7a2a1a"), Color("8a5226"), Color("6e2a4a")], [Color("23252c"), OWN, Color("33302a")], [OWN, Color("d23a7c"), Color("cfc6b4")]],
+	"rider": [[Color("7a45d0"), Color("d8d4e4"), Color("a33a8c"), Color("3f8fb0")], [Color("23222b"), OWN, Color("3b3440")], [OWN, Color("4fd0e9"), Color("a98ef0"), Color("f0ece2")]],
+	"brute": [[Color("b9b3a6"), Color("a02a4c"), Color("5a5f6c")], [Color("2a2830"), OWN, Color("35332f")], [OWN]],
+	"thug": [[Color("a9adb8"), Color("c2beb4"), Color("8e939f")], [Color("1b1c22"), Color("23242b"), OWN], [OWN]],
+	"enforcer": [[Color("4a68b8"), Color("5d7cc4"), Color("3d58a0")], [Color("171d30")], [OWN]],
 }
 const SKIN: PackedColorArray = [Color(1, 1, 1), Color(0.86, 0.76, 0.7), Color(0.66, 0.52, 0.44), Color(1, 0.95, 0.9), Color(0.5, 0.38, 0.32)]
 ## Crew colour on the silhouette: [colour, strength].
-const EDGE: Dictionary = {"brawler": [MAGENTA, 0.24], "thug": [MAGENTA, 0.24], "gunner": [Color("ff5a3c"), 0.24], "rider": [Color("a04dff"), 0.27],
-	"brute": [Color("ff2e5e"), 0.28], "enforcer": [AMBER, 0.2]}
+const EDGE: Dictionary = {"brawler": [MAGENTA, 0.34], "thug": [MAGENTA, 0.34], "gunner": [Color("ff5a3c"), 0.34], "rider": [Color("a04dff"), 0.4],
+	"brute": [Color("ff2e5e"), 0.36], "enforcer": [AMBER, 0.32]}
 ## Worn things to choose from; "" is nothing. "always" is the class shape.
 const WORN: Dictionary = {
-	"ped": [["", "phones", "visor", "pack", "phones", "sling"], []],
+	"ped": [["umbrella", "phones", "visor", "pack", "umbrella", "sling"], []],
 	"ped2": [["pack", "phones", "", "shades", "sling", "pack"], []],
 	"ped3": [["cap", "", "shades", "cap", "sling"], []],
-	"ped4": [["", "sling", "shades", "phones", "sling", "pack"], []],
-	"brawler": [["", "cap", "shades"], ["spikes"]],
+	"ped4": [["", "umbrella", "shades", "phones", "sling", "umbrella"], []],
+	"ped5": [[""], []],
+	"ped6": [[""], []],
+	"ped7": [[""], ["crate"]],
+	"ped8": [["sling", "", "shades"], []],
+	"ped9": [["umbrella", "", "shades", "umbrella"], []],
+	"ped10": [["pack", "", "pack"], []],
+	"ped11": [["umbrella", "sling", "umbrella"], []],
+	"ped12": [["sling", "umbrella", ""], []],
+	"ped13": [["", "phones", ""], []],
+	"brawler": [["", "cap", "shades"], ["chain"]],
 	"thug": [[""], ["spikes"]],
 	"gunner": [["", "visor"], ["rifle"]],
-	"rider": [["", "phones", "visor"], ["ribbons"]],
+	"rider": [[""], ["ribbons", "batons", "lamp"]],
 	"brute": [[""], ["stacks", "spikes"]],
 	"enforcer": [[""], ["radio"]],
 	"boss": [[""], ["mantle"]],
 }
 
-const CLASS_SHAPES: PackedStringArray = ["spikes", "rifle", "stacks", "radio", "mantle"]
+const CLASS_SHAPES: PackedStringArray = ["crate", "chain", "batons", "lamp", "spikes", "rifle", "stacks", "radio", "mantle"]
 
 ## Worn on the trunk: these bend with the cloth below them. The rest rides one bone.
-const SKINNED: PackedStringArray = ["pack", "sling", "rifle", "stacks", "radio", "mantle"]
+const SKINNED: PackedStringArray = ["pack", "crate", "chain", "batons", "sling", "rifle", "stacks", "radio", "mantle"]
 
 static var _materials: Dictionary = {}
 static var _skins: Dictionary = {}
@@ -78,9 +103,10 @@ static func pick(kind: String, person: int) -> Dictionary:
 	var tops: int = (sets[0] as Array).size()
 	return {
 		"top": n % tops,
-		"legs": (n / 2 + n / tops) % (sets[1] as Array).size(),
+		# a suit is one cloth
+		"legs": n % tops if kind in ["ped9", "ped13"] else (n / 2 + n / tops) % (sets[1] as Array).size(),
 		"hair": (n * 2 + n / tops) % (sets[2] as Array).size(),
-		"skin": [0, 1, 0, 2, 3, 0, 4][n % 7] if kind in ["ped", "ped2", "ped4", "gunner"] else 0,
+		"skin": [0, 1, 0, 2, 3, 0, 4][n % 7] if kind in ["ped", "ped2", "ped4", "ped8", "ped10", "gunner"] else 0,
 		"worn": (worn[0] as Array)[(n + n / tops) % (worn[0] as Array).size()],
 		"tall": 0.955 + 0.09 * fposmod(n * 0.618034 + 0.2, 1.0),
 		"wide": 0.97 + 0.07 * fposmod(n * 0.754878 + 0.5, 1.0),
@@ -148,10 +174,10 @@ static func worn(kind: String, look: Dictionary) -> Array:
 	var items: Array = [look.get("worn", "")]
 	items.append_array((WORN.get(kind, [[], []]) as Array)[1])
 	for item: String in items:
-		if item == "" or item == "ribbons":
+		if item in ["", "ribbons", "umbrella"]:
 			continue
 		var bone := "chest"
-		if item in ["cap", "visor", "shades", "phones"]:
+		if item in ["cap", "visor", "lamp", "shades", "phones"]:
 			bone = "head"
 		elif item == "spikes":
 			bone = "upper_arm.L"
@@ -421,14 +447,16 @@ static func _build(item: String, f: Dictionary, hue: int, skinned: bool) -> Arra
 					row.append(Vector3(sin(u) * (hw + 0.013), base + 0.006 - out * 0.022 - 0.02 * u * u * out, hz - cos(u) * (hd + 0.012) - out * 0.075 * cos(u * 0.9)))
 				peak.append(row)
 			m.loft(CLOTH, cloth.darkened(0.3), peak)
-		"visor", "shades":
+		"visor", "shades", "lamp":
 			var y: float = eye.y
 			var ew: float = float(f.face) + 0.006
 			var ez: float = float(eye.front) - 0.004
 			var at := func(u: float, h: float, off: float) -> Vector3:
 				return Vector3(sin(u * 1.45) * (ew + off), y + h, lerpf(ez - off, ez + 0.085, 1.0 - cos(u * 1.45)))
-			if item == "visor":
-				for band: Array in [[METAL, Color("23262e"), 0.017, 0.0], [LIGHT, neon.darkened(0.1), 0.007, 0.0025]]:
+			if item != "shades":
+				# the road crew's is a slab of red light: two eyes' worth of warning
+				var wide := item == "lamp"
+				for band: Array in [[METAL, Color("23262e"), 0.031 if wide else 0.017, 0.0], [LIGHT, Color("ff2f55") if wide else neon.darkened(0.1), 0.019 if wide else 0.007, 0.0025]]:
 					var rows: Array = []
 					for h: float in [-1.0, 1.0]:
 						var row := PackedVector3Array()
@@ -479,6 +507,52 @@ static func _build(item: String, f: Dictionary, hue: int, skinned: bool) -> Arra
 			m.seat = Transform3D.IDENTITY
 			m.spine = Vector2.ZERO
 			_straps(m, cloth.darkened(0.45), f, 0.055 * tall)
+		"chain":
+			# a tow chain round his neck, hanging on the chest
+			var reach := 0.088 * tall / 1.8
+			var path := PackedVector3Array()
+			for i in 45:
+				var u := TAU * i / 44.0
+				var x := sin(u) * reach
+				var drop := pow(maxf(0.0, cos(u)), 1.5) * 0.105 * tall / 1.8
+				var side := smoothstep(-0.25, 0.25, cos(u))
+				var crest := _body(f, "over", x, lerpf(0.03, -0.045, side))
+				var y := minf(crest + 0.012, float(high.y) + 0.075 * tall / 1.8) - drop
+				var z := lerpf(_body(f, "back", x, y) + 0.012, _body(f, "front", x, y) - 0.014, side)
+				path.append(Vector3(x, y, z))
+			for pass_ in 3:
+				for i in range(1, 44):
+					path[i] = path[i] * 0.5 + (path[i - 1] + path[i + 1]) * 0.25
+			for i in 22: # links lie flat and on edge in turn
+				var a := path[i * 2]
+				var b := path[i * 2 + 2]
+				var over := (b - a) * 0.18
+				m.tube(METAL, Color("858a96") if i % 2 == 0 else Color("545863"), PackedVector3Array([a - over, b + over]), 0.017 if i % 2 == 0 else 0.0115, -1.0, 6)
+				if i in [0, 3, 19]:
+					m.meet(a)
+		"batons":
+			# two shock staves crossed on the back, lit where they bite: tips stand above both shoulders
+			_lean(m, f, 0.09, float(high.y) - 0.24, float(high.y) + 0.05, false)
+			for s: float in [-1.0, 1.0]:
+				var way := Vector3(s * 0.55, 0.83, 0.0).normalized()
+				var c := Vector3(0, -0.02, 0.03 if s > 0.0 else 0.062)
+				m.tube(METAL, Color("23222b"), PackedVector3Array([c - way * 0.44, c + way * 0.36]), 0.0175, 0.0175, 8)
+				m.tube(METAL, Color("8d86a6"), PackedVector3Array([c - way * 0.5, c - way * 0.42]), 0.026, 0.022, 8)
+				m.tube(METAL, Color("8d86a6"), PackedVector3Array([c + way * 0.34, c + way * 0.39]), 0.028, 0.028, 8)
+				m.tube(LIGHT, Color("d08cff"), PackedVector3Array([c + way * 0.39, c + way * 0.66]), 0.021, 0.016, 8)
+		"crate":
+			# the courier's insulated box, wider than she is: square is the one shape no body has
+			var side := 0.42 * tall / 1.75
+			_lean(m, f, 0.13, float(high.y) - 0.3, float(high.y) + 0.04)
+			var at := Vector3(0, 0.05, side * 0.5)
+			var shell: Color = [Color("e8e4da"), Color("20242e"), Color("f0b429"), Color("2aa6a0")][hue]
+			m.pillow(CLOTH, shell, at, Vector3(side, side, side), Basis.IDENTITY, 0.14)
+			m.pillow(CLOTH, shell.darkened(0.45), at + Vector3(0, side * 0.44, 0), Vector3(side * 1.03, side * 0.2, side * 1.03), Basis.IDENTITY, 0.14)
+			m.pillow(LIGHT, Color("aeb8c8").darkened(0.25), at + Vector3(0, -side * 0.12, 0), Vector3(side * 1.012, 0.028, side * 1.012), Basis.IDENTITY, 0.14)
+			m.pillow(LIGHT, neon.darkened(0.2), at + Vector3(0, side * 0.12, side * 0.5), Vector3(side * 0.34, side * 0.12, 0.012), Basis.IDENTITY, 0.3)
+			m.seat = Transform3D.IDENTITY
+			m.spine = Vector2.ZERO
+			_straps(m, Color("1b1d24"), f, 0.05 * tall)
 		"sling":
 			var path := PackedVector3Array()
 			var across := PackedVector3Array()
@@ -676,28 +750,42 @@ static func _mantle(m: Maker, f: Dictionary) -> void:
 	m.loft(CLOTH, Color("3b3540"), pelt)
 	for c in [4, 14, 24, 34, 44]:
 		m.meet(pelt[6][c])
-	# guard hairs, combed outward and down, lighter at the edge
-	for ring in 9:
-		var out := (ring + 0.3) / 8.6
-		var count := 34 + ring * 5
+	# guard hairs in overlapping coats, combed outward and down: thin tufts, dark at the skin and pale at the
+	# edge, each bending over the one below it
+	for ring in 15:
+		var out := (ring + 0.3) / 14.4
+		var count := 74 + ring * 9
 		for i in count:
-			var u := lerpf(0.44, TAU - 0.44, (i + rng.randf()) / count)
-			var root: Vector3 = skin.call(u, out)
+			var u := lerpf(0.42, TAU - 0.42, (i + rng.randf()) / count)
+			var root: Vector3 = skin.call(u, clampf(out + rng.randf_range(-0.03, 0.03), 0.0, 1.0))
 			var comb: Vector3 = ((skin.call(u, minf(out + 0.12, 1.12)) as Vector3) - root).normalized()
-			var dir := (comb + Vector3.UP * lerpf(0.55, 0.1, out) + Vector3(rng.randf_range(-0.3, 0.3), rng.randf_range(-0.1, 0.1), rng.randf_range(-0.3, 0.3))).normalized()
-			var size := rng.randf_range(0.038, 0.062)
-			var grey := Color("4d4652").lerp(Color("b9b2bb"), clampf(out * 0.6 + rng.randf_range(-0.3, 0.45), 0.0, 1.0))
+			var stray := 0.42 if rng.randf() < 0.12 else 0.17
+			var dir := (comb + Vector3.UP * lerpf(0.5, 0.16, out) + Vector3(rng.randf_range(-stray, stray), rng.randf_range(-0.08, 0.1), rng.randf_range(-stray, stray))).normalized()
+			var size := rng.randf_range(0.036, 0.064) * lerpf(0.85, 1.12, out)
+			var fall := Vector3.DOWN * size
+			var grey := Color("3f3a45").lerp(Color("a79fab"), clampf(out * 0.62 + rng.randf_range(-0.25, 0.32), 0.0, 1.0))
 			m.stiff = PackedFloat32Array()
 			m.stiff = m.grip(root)
-			m.tube(CLOTH, grey, PackedVector3Array([root - dir * 0.012, root + dir * size * 0.5, root + dir * size + Vector3.DOWN * 0.012]), 0.0125, 0.0012, 3, false)
+			m.tube(CLOTH, grey, PackedVector3Array([root - dir * 0.01, root + dir * size * 0.42, root + dir * size * 0.78 + fall * 0.09, root + dir * size + fall * 0.3]), 0.0047, 0.0006, 3, false)
 	for s: float in [-1.0, 1.0]:
 		var at := Vector3(s * 0.108 * tall, 0.84 * tall, cz)
 		at.y = _body(f, "over", at.x, cz) + 0.008
 		m.stiff = PackedFloat32Array()
 		m.stiff = m.grip(at)
 		m.meet(at)
-		m.pillow(METAL, GOLD, at, Vector3(0.12, 0.03, 0.15), Basis(Vector3.BACK, -s * 0.42), 0.6)
-		for i in 9:
-			var p := at + Vector3(s * 0.055, -0.02, (i - 4) * 0.016)
-			m.tube(METAL, GOLD, PackedVector3Array([p, p + Vector3(s * 0.012, -0.065, 0)]), 0.006, 0.005, 5)
-		m.pillow(METAL, GOLD, Vector3(s * 0.062, 0.792 * tall, float(high.front) - 0.022), Vector3(0.05, 0.05, 0.02), Basis.IDENTITY, 0.8)
+		# epaulette: a rimmed plate in three steps, a dark field in the middle, and a fringe of cords
+		var lean := Basis(Vector3.BACK, -s * 0.42)
+		for step: Array in [[0.0, 0.122, 0.150, 0.016, 0.0], [0.006, 0.104, 0.132, 0.012, 0.6], [0.009, 0.070, 0.098, 0.012, 0.0], [0.013, 0.044, 0.070, 0.010, 0.6], [0.016, 0.020, 0.044, 0.010, 0.0]]:
+			m.pillow(METAL, GOLD.darkened(float(step[4])), at + lean * Vector3(0, float(step[0]), 0), Vector3(float(step[1]), float(step[3]), float(step[2])), lean, 0.22)
+		for i in 21:
+			var p := at + lean * Vector3(s * 0.058, -0.002, (i - 10) * 0.0071)
+			var drop := 0.058 + 0.007 * (i % 2)
+			m.tube(METAL, GOLD.darkened(0.12 * (i % 2)), PackedVector3Array([p, p + Vector3(s * 0.011, -0.012, 0), p + Vector3(s * 0.013, -drop, 0)]), 0.0037, 0.0042, 5)
+		# clasps: a small stepped plate, wide and flat
+		for step: Array in [[0.0, 0.040, 0.030], [0.005, 0.028, 0.019], [0.009, 0.012, 0.010]]:
+			var y := 0.792 * tall
+			var z := float(high.front) - 0.016 - float(step[0])
+			var w := float(step[1]) * 0.5
+			var h := float(step[2]) * 0.5
+			var cx := s * 0.064
+			m.pillow(METAL, GOLD if step[0] != 0.005 else GOLD.darkened(0.55), Vector3(cx, y, z), Vector3(w * 2.0, h * 2.0, 0.007), Basis.IDENTITY, 0.12)

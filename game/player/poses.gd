@@ -170,13 +170,13 @@ const ACTIONS: Dictionary = {
 			"upper_arm.L": Vector3(118, -18, 24), "forearm.L": Vector3(118, 0, 0),
 			"upper_arm.R": Vector3(108, -18, 24), "forearm.R": Vector3(125, 0, 0), "_hips": Vector3(0, -0.45, 0.12)}],
 	]},
-	"idle_phone": {"dur": 4.0, "plant": true, "loop": true, "idle": true, "keys": [
-		[0.0, {"head": Vector3(-24, 0, 0), "neck": Vector3(-10, 0, 0),
-			"upper_arm.R": Vector3(18, -14, 8), "forearm.R": Vector3(98, -30, 0), "_hips": Vector3(0.02, -0.01, 0)}],
-		[2.0, {"head": Vector3(-20, -6, 0), "neck": Vector3(-10, 0, 0), "spine": Vector3(-2, -3, 2),
-			"upper_arm.R": Vector3(20, -14, 8), "forearm.R": Vector3(102, -30, 0), "_hips": Vector3(-0.025, -0.012, 0)}],
-		[4.0, {"head": Vector3(-24, 0, 0), "neck": Vector3(-10, 0, 0),
-			"upper_arm.R": Vector3(18, -14, 8), "forearm.R": Vector3(98, -30, 0), "_hips": Vector3(0.02, -0.01, 0)}],
+	"idle_phone": {"dur": 4.6, "plant": true, "loop": true, "idle": true, "keys": [
+		[0.0, {"head": Vector3(-26, -8, 0), "neck": Vector3(-12, 0, 0), "chest": Vector3(-4, 0, 0),
+			"upper_arm.R": Vector3(16, -26, 5), "forearm.R": Vector3(96, -34, 0), "upper_arm.L": Vector3(4, 0, 5), "forearm.L": Vector3(22, 0, 0), "_hips": Vector3(0.03, -0.012, 0)}],
+		[2.3, {"head": Vector3(-22, -4, 2), "neck": Vector3(-12, 0, 0), "chest": Vector3(-5, -3, 0), "spine": Vector3(-2, -3, 2),
+			"upper_arm.R": Vector3(19, -26, 5), "forearm.R": Vector3(100, -34, 0), "upper_arm.L": Vector3(2, 0, 6), "forearm.L": Vector3(26, 0, 0), "_hips": Vector3(-0.03, -0.014, 0)}],
+		[4.6, {"head": Vector3(-26, -8, 0), "neck": Vector3(-12, 0, 0), "chest": Vector3(-4, 0, 0),
+			"upper_arm.R": Vector3(16, -26, 5), "forearm.R": Vector3(96, -34, 0), "upper_arm.L": Vector3(4, 0, 5), "forearm.L": Vector3(22, 0, 0), "_hips": Vector3(0.03, -0.012, 0)}],
 	]},
 	# --- directional reactions ("hit_l" = struck from the left, so the body whips right)
 	"hit_l": {"dur": 0.55, "plant": true, "quick": 2.6, "keys": [[0.0, {}],
@@ -243,10 +243,11 @@ const ACTIONS: Dictionary = {
 		[0.3, {"spine": Vector3(8, 0, 0), "head": Vector3(16, 0, 0), "upper_arm.L": Vector3(10, 0, 168), "forearm.L": Vector3(8, 0, 0), "upper_arm.R": Vector3(10, 0, 168), "forearm.R": Vector3(8, 0, 0), "_hips": Vector3(0, 0.02, 0)}],
 		[0.62, {"head": Vector3(8, 0, 0), "upper_arm.L": Vector3(20, 0, 130), "forearm.L": Vector3(55, 0, 0), "upper_arm.R": Vector3(10, 0, 165), "forearm.R": Vector3(10, 0, 0), "_hips": Vector3(0.05, -0.13, 0)}],
 		[1.1, {"head": Vector3(8, 0, 0), "upper_arm.L": Vector3(20, 0, 130), "forearm.L": Vector3(50, 0, 0), "upper_arm.R": Vector3(20, 0, 130), "forearm.R": Vector3(50, 0, 0), "_hips": Vector3(0, -0.14, 0)}]]},
-	"film": {"dur": 3.0, "plant": true, "loop": true, "idle": true, "keys": [
-		[0.0, {"head": Vector3(-6, 0, 0), "upper_arm.R": Vector3(82, -20, 4), "forearm.R": Vector3(62, -20, 0), "upper_arm.L": Vector3(76, -30, 4), "forearm.L": Vector3(74, -20, 0), "_hips": Vector3(0, -0.04, 0)}],
-		[1.5, {"chest": Vector3(0, 16, 0), "head": Vector3(-6, 6, 0), "upper_arm.R": Vector3(90, -26, 4), "forearm.R": Vector3(56, -20, 0), "upper_arm.L": Vector3(84, -34, 4), "forearm.L": Vector3(68, -20, 0), "_hips": Vector3(0.04, -0.09, 0)}],
-		[3.0, {"head": Vector3(-6, 0, 0), "upper_arm.R": Vector3(82, -20, 4), "forearm.R": Vector3(62, -20, 0), "upper_arm.L": Vector3(76, -30, 4), "forearm.L": Vector3(74, -20, 0), "_hips": Vector3(0, -0.04, 0)}]]},
+	# phone up at the shoulder, beside the face and not in front of it, the other hand under the elbow
+	"film": {"dur": 3.4, "plant": true, "loop": true, "idle": true, "keys": [
+		[0.0, {"chest": Vector3(0, -8, 0), "head": Vector3(-4, -12, -3), "upper_arm.R": Vector3(44, 6, 20), "forearm.R": Vector3(94, 8, 0), "upper_arm.L": Vector3(24, -34, 4), "forearm.L": Vector3(88, -48, 0), "_hips": Vector3(0.03, -0.02, 0)}],
+		[1.7, {"chest": Vector3(0, 4, 0), "head": Vector3(-6, -5, 2), "upper_arm.R": Vector3(50, 0, 22), "forearm.R": Vector3(90, 6, 0), "upper_arm.L": Vector3(27, -34, 4), "forearm.L": Vector3(92, -48, 0), "_hips": Vector3(-0.03, -0.035, 0)}],
+		[3.4, {"chest": Vector3(0, -8, 0), "head": Vector3(-4, -12, -3), "upper_arm.R": Vector3(44, 6, 20), "forearm.R": Vector3(94, 8, 0), "upper_arm.L": Vector3(24, -34, 4), "forearm.L": Vector3(88, -48, 0), "_hips": Vector3(0.03, -0.02, 0)}]]},
 	# --- standing around
 	"lean": {"dur": 4.0, "plant": true, "loop": true, "idle": true, "keys": [
 		[0.0, {"spine": Vector3(10, 0, 5), "head": Vector3(-8, 12, -4), "upper_arm.L": Vector3(-20, 0, 8), "forearm.L": Vector3(30, 0, 0), "upper_arm.R": Vector3(-22, 0, 14), "forearm.R": Vector3(75, -40, 0), "_hips": Vector3(0.1, -0.05, 0.08)}],
@@ -294,7 +295,26 @@ const ACTIONS: Dictionary = {
 		[0.7, {"spine": Vector3(-10, -6, -4), "head": Vector3(-6, 18, 0),
 			"upper_arm.L": Vector3(22, -34, 4), "forearm.L": Vector3(92, -52, 0), "upper_arm.R": Vector3(96, -16, 14), "forearm.R": Vector3(126, -20, 0), "_hips": Vector3(0.04, -0.09, 0)}],
 		[1.1, {}]]},
-	# --- Baron Voss on the throne: revolver in the right hand, left hand on the coat
+	# --- anybody making a point of it; over when it is over (Voss has his own below, and goes on to his loop)
+	"point": {"dur": 1.8, "plant": true, "keys": [[0.0, {}],
+		[0.32, {"spine": Vector3(-8, 14, 0), "chest": Vector3(-2, 10, 0), "head": Vector3(-4, -16, 0), "upper_arm.R": Vector3(88, -6, 8), "forearm.R": Vector3(8, 0, 0),
+			"upper_arm.L": Vector3(-14, 0, 12), "forearm.L": Vector3(34, 0, 0), "_hips": Vector3(-0.04, -0.05, -0.07)}],
+		[0.8, {"spine": Vector3(-10, 16, 0), "chest": Vector3(-4, 12, 0), "head": Vector3(-8, -18, 4), "upper_arm.R": Vector3(82, -8, 8), "forearm.R": Vector3(16, 0, 0),
+			"upper_arm.L": Vector3(-16, 0, 13), "forearm.L": Vector3(38, 0, 0), "_hips": Vector3(-0.045, -0.06, -0.08)}],
+		[1.25, {"spine": Vector3(-8, 14, 0), "chest": Vector3(-2, 10, 0), "head": Vector3(-3, -16, -3), "upper_arm.R": Vector3(90, -6, 8), "forearm.R": Vector3(6, 0, 0),
+			"upper_arm.L": Vector3(-14, 0, 12), "forearm.L": Vector3(34, 0, 0), "_hips": Vector3(-0.04, -0.05, -0.07)}],
+		[1.8, {}]]},
+	"laugh": {"dur": 2.0, "plant": true, "quick": 1.8, "keys": [[0.0, {}],
+		[0.28, {"spine": Vector3(12, 0, 0), "chest": Vector3(8, 0, 0), "head": Vector3(22, 6, 0), "upper_arm.R": Vector3(24, -30, 8), "forearm.R": Vector3(92, -44, 0),
+			"upper_arm.L": Vector3(-6, 0, 14), "forearm.L": Vector3(40, 0, 0), "_hips": Vector3(0, -0.03, 0.05)}],
+		[0.6, {"spine": Vector3(-22, 4, 0), "chest": Vector3(-8, 0, 0), "head": Vector3(-4, 0, 4), "upper_arm.R": Vector3(34, -30, 8), "forearm.R": Vector3(88, -44, 0),
+			"upper_arm.L": Vector3(20, 0, 12), "forearm.L": Vector3(34, 0, 0), "_hips": Vector3(0.02, -0.12, 0.05)}],
+		[0.9, {"spine": Vector3(-14, 4, 0), "chest": Vector3(-4, 0, 0), "head": Vector3(8, -8, 0), "upper_arm.R": Vector3(30, -30, 8), "forearm.R": Vector3(92, -44, 0),
+			"upper_arm.L": Vector3(14, 0, 12), "forearm.L": Vector3(38, 0, 0), "_hips": Vector3(0.02, -0.08, 0.04)}],
+		[1.2, {"spine": Vector3(-22, -2, 0), "chest": Vector3(-8, 0, 0), "head": Vector3(-2, 4, 0), "upper_arm.R": Vector3(34, -30, 8), "forearm.R": Vector3(88, -44, 0),
+			"upper_arm.L": Vector3(20, 0, 12), "forearm.L": Vector3(34, 0, 0), "_hips": Vector3(0, -0.12, 0.05)}],
+		[2.0, {}]]},
+	# --- Baron Voss on the throne: the armoured right hand does the talking, the left one stays on the coat
 	"voss_idle": {"dur": 7.0, "plant": true, "loop": true, "idle": true, "quick": 0.8, "keys": [
 		[0.0, {"spine": Vector3(-4, -6, 5), "head": Vector3(-6, 8, -4), "upper_arm.L": Vector3(-10, -6, 27), "forearm.L": Vector3(92, -62, 0), "upper_arm.R": Vector3(22, -8, 6), "forearm.R": Vector3(52, 0, 0), "_hips": Vector3(0.08, -0.05, 0)}],
 		[1.8, {"spine": Vector3(-12, 4, -2), "head": Vector3(-10, -16, 2), "upper_arm.L": Vector3(-10, -6, 27), "forearm.L": Vector3(92, -62, 0), "upper_arm.R": Vector3(30, -12, 6), "forearm.R": Vector3(66, 0, 0), "_hips": Vector3(-0.02, -0.09, -0.04)}],
@@ -353,11 +373,9 @@ const CLIPS: Dictionary = {
 	"taunt": {"clips": ["taunt_a", "taunt_b"]},
 	"cheer": {"clips": ["cheer_a", "cheer_b"], "dur": 2.4},
 	"dance": {"clips": ["dance_a", "dance_b"], "proc": "cheer", "dur": 6.0},
-	"film": {"clips": ["phone"], "overlay": true},
-	"idle_phone": {"clips": ["phone"], "overlay": true},
 	"wave": {"clips": ["wave"], "proc": "cheer", "overlay": true, "loop": false, "idle": false, "dur": 2.0},
-	"point": {"clips": ["point"], "proc": "voss_point", "overlay": true},
-	"laugh": {"clips": ["laugh"], "proc": "voss_laugh", "overlay": true},
+	"point": {"clips": ["point"], "overlay": true},
+	"laugh": {"clips": ["laugh"], "overlay": true},
 	"talk": {"clips": ["talk_a", "talk_b"], "proc": "taunt", "overlay": true, "dur": 3.0},
 	"drink": {"clips": ["drink"], "proc": "smoke", "overlay": true, "loop": false, "idle": false},
 	"smoke": {"clips": ["drink"], "overlay": true},

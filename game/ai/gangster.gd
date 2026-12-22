@@ -16,8 +16,13 @@ const POUND_RADIUS := 3.6
 const PARRY := Color("ffd05a")
 const HEAVY := U.HOSTILE
 ## Where the crew stands around a slow skater, degrees from the way he faces: mostly where he can see them.
-const RING := [0.0, 52.0, -52.0, 105.0, -105.0, 165.0]
-const RING_R := 3.9
+## Four stand close, the rest of a big crew waits in a second row behind the gaps (Crowd.seat_ring).
+const RING := [0.0, 58.0, -58.0, 116.0, -116.0, 29.0, -29.0, 87.0, -87.0, 145.0, -145.0, 180.0]
+const INNER := 5
+const RING_R := 3.7
+const RING_BACK := 6.2
+const CLEAR := 1.2 ## nobody stands closer to the skater than this, measured to his middle
+const REACH := U.BLUE ## outline of the man the next bash will find
 ## variant -> [model, accent, scale]
 const LOOKS := {
 	"": ["brawler", Color("ff2e88"), 1.06],
@@ -26,13 +31,14 @@ const LOOKS := {
 	"brute": ["brute", Color("ff2e4e"), 1.2],
 }
 ## Where each crew member holds station around a moving skater: [degrees off his line, metres].
-const SLOTS := [[0.0, 4.6], [42.0, 3.9], [-42.0, 3.9], [82.0, 3.3], [-82.0, 3.3], [20.0, 6.5]]
+const SLOTS := [[0.0, 5.0], [40.0, 4.2], [-40.0, 4.2], [80.0, 3.6], [-80.0, 3.6], [20.0, 7.2], [-20.0, 7.2], [60.0, 6.6], [-60.0, 6.6], [105.0, 5.6], [-105.0, 5.6], [0.0, 8.5]]
 const BARKS: PackedStringArray = ["There he is! Box him in!", "Baldy's in the yard! Cut him off!", "Get that board!", "Left side! Don't let him roll!"]
 ## strike actions and the second at which each one's clip lands the blow (Poses.CLIPS "lead")
 const COMBOS := {"punch": 0.2, "swing_a": 0.4, "swing_b": 0.34, "kick": 0.35}
 
 static var _last_bark := -10000
 static var _last_block := -10000
+static var _barked := -1
 static var _lessons := 0
 
 var mode := IDLE
@@ -51,6 +57,10 @@ var aim_at := Vector3.ZERO
 var strafe := 1.0
 var alert_in := -1.0
 var slot := 0
+var seat := -1 ## his place in the ring, dealt out by Crowd; -1 = none yet
+var aimed_at := false ## the next bash finds him (Combat)
+var _pace_t := 0.0
+var _lit := false
 var color := Color("ff2e88")
 var mounted := false
 var hits_left := 0 ## strikes still coming in the current combo
@@ -170,20 +180,28 @@ func _rehearse() -> void:
 	if _lane:
 		_lane.global_position = global_position
 		_lane.visible = true
-	_mark_hit(1.0)
+	if gunner:
+		aimed_at = true # one of them wears the line, the others the flash
+	else:
+		_mark_hit(1.0)
+	_light()
 	Fx.impact(global_position + Vector3.UP * 1.5, Vector3.RIGHT, color)
 	Fx.swing(self, Vector3.FORWARD, "heavy", false)
-	Fx.number(global_position + Vector3.UP * 2.0, "0", Color.WHITE)
+	Fx.number(global_position + Vector3.UP * 2.0, 10.0, Color.WHITE)
+	Fx.ko(self, height)
 
 
 static var _hull_mat: ShaderMaterial
+static var _flash_mat: ShaderMaterial
 
 
-## A thin line in his role's colour: brawler magenta, gunner orange, rider violet, brute red, Nova amber.
+## The line round a body, kept ready and switched on by _light() for the two men who matter.
 func _outline() -> void:
 	if _hull_mat == null:
 		_hull_mat = ShaderMaterial.new()
 		_hull_mat.shader = preload("shaders/hull.gdshader")
+		_flash_mat = ShaderMaterial.new()
+		_flash_mat.shader = preload("shaders/flash.gdshader")
 	var sk: Variant = vis.get("skeleton")
 	if not sk is Node:
 		return
@@ -191,34 +209,84 @@ func _outline() -> void:
 		var mi := n as MeshInstance3D
 		if mi.skin == null:
 			continue
-		mi.material_overlay = _hull_mat
-		mi.set_instance_shader_parameter("hull_tint", color)
 		_hulls.append(mi)
+
+
+## Whoever is attacking wears the colour of his blow, the man in reach of the board wears blue, whoever was
+## just hit flashes. Everybody else stands there as a person, lit by the yard.
+func _light() -> void:
+	var attacking := winding() or engage_t >= 0.0
+	_lit = alive and (attacking or aimed_at) and _hull_hit <= 0.0
+	if _lit:
+		_tint(REACH if not attacking else (HEAVY if variant == "brute" or gunner or charging or mode == CHARGE else PARRY))
+	var want: Material = _flash_mat if _hull_hit > 0.0 else (_hull_mat if _lit else null)
+	# through a body that is being faded, by us or by look/characters.gd, the line would show as a solid figure
+	var first := _hulls[0] if not _hulls.is_empty() and is_instance_valid(_hulls[0]) else null
+	if first == null:
+		return
+	if _hulls_off or first.transparency > 0.01:
+		want = null
+	if first.material_overlay == want:
+		return
+	for mi in _hulls:
+		if is_instance_valid(mi):
+			mi.material_overlay = want
+			# look/characters.gd puts back what it took off a body it was fading: that is out of date now
+			if mi.has_meta("look_outline"):
+				mi.remove_meta("look_outline")
+
+
+var _tinted := Color.BLACK
+
+
+func _tint(c: Color) -> void:
+	if c == _tinted:
+		return
+	_tinted = c
+	for mi in _hulls:
+		if is_instance_valid(mi):
+			mi.set_instance_shader_parameter("hull_tint", c)
 
 
 ## A see-through body cannot hide the back of its own outline: drop the line while he fades.
 func _set_fade(t: float) -> void:
 	super(t)
-	# only when it changes: look/characters.gd also takes the line off a body it is dissolving
-	var hide_ := t >= 0.02
-	if hide_ == _hulls_off:
-		return
-	_hulls_off = hide_
-	for mi in _hulls:
-		if is_instance_valid(mi):
-			mi.material_overlay = null if hide_ else _hull_mat
+	if _shield: # a black door at the lens hides more than the man behind it
+		_shield.visible = t < 0.3
+	_hulls_off = t >= 0.02
 
 
 func _mark_hit(t: float) -> void:
 	_hull_hit = t
 	for mi in _hulls:
-		mi.set_instance_shader_parameter("hull_hit", t)
+		if is_instance_valid(mi):
+			mi.set_instance_shader_parameter("hull_hit", t)
 
 
 func _process(delta: float) -> void:
 	super(delta)
 	if _hull_hit > 0.0:
-		_mark_hit(maxf(0.0, _hull_hit - delta * 2.2))
+		# by the real clock: the stop on impact would hold him up as a white dummy for a third of a second
+		_mark_hit(maxf(0.0, _hull_hit - delta / clampf(Engine.time_scale, 0.02, 1.0) * 8.0))
+	_light()
+
+
+## Knocked aside by a mate flying past: he stumbles the way he was pushed and has to start over.
+func jostle(push: Vector3) -> void:
+	if not alive or mode == STAGGER:
+		return
+	if mode == IDLE:
+		alert(true)
+	knock += Vector3(push.x, 0, push.z) * 0.45
+	var local := global_basis.inverse() * push.normalized()
+	_lean = Vector2(local.z, -local.x) * 0.35
+	_set_mode(STAGGER)
+	mode_t = -0.25
+	cool = maxf(cool, 0.8)
+	if variant == "brute":
+		open_t = 1.2
+		_guard_hit = 1.0
+	anim("stagger" if push.length() > 8.0 else reaction(push))
 
 
 ## A heavy blow on the shield: it swings wide and so does he.
@@ -249,7 +317,7 @@ func _threat_ring() -> void:
 	if _lane:
 		_lane.visible = lined
 		if lined and mode == WINDUP and to.length() > 0.3:
-			_lane.global_transform = Transform3D(Basis.looking_at(to.normalized(), Vector3.UP), global_position + Vector3.UP * 0.08)
+			_lane.global_transform = Transform3D(Basis.looking_at(to.normalized(), Vector3.UP), global_position + Vector3.UP * 0.045)
 	if _aim_ring:
 		if mode == AIM:
 			U.set_arc(_aim_ring, Vector3(aim_at.x, aim_at.y - 0.85, aim_at.z), urgency())
@@ -302,9 +370,11 @@ func alert(spread: bool) -> void:
 	vis.rotation.z = 0.0
 	anim("taunt")
 	var now := U.now_ms()
-	if kind == "thug" and now - _last_bark > 6000:
+	# nobody shouts over somebody else, and Voss's own crew leaves the talking to him
+	if kind == "thug" and tag != "boss_wave" and now - _last_bark > 6000 and U.voice_free(0):
 		_last_bark = now
-		G.subtitle.emit("RAZORBACK", BARKS[randi() % BARKS.size()], 1.6)
+		_barked += 1 # in turn: whether he may talk hangs on the sound clock, and that must not shift the dice
+		G.subtitle.emit("RAZORBACK", BARKS[_barked % BARKS.size()], 1.6)
 		U.sfx_at("heat_up", global_position, -6.0, 1.3)
 	if spread and crowd:
 		crowd.call("alert_crew", self)
@@ -313,9 +383,12 @@ func alert(spread: bool) -> void:
 func think(dt: float) -> void:
 	lod()
 	cool = maxf(0.0, cool - dt)
-	var p := U.player_pos()
+	var p := U.quarry() if tag == "police" else U.player_pos()
 	var to := p - global_position
 	var d := Vector2(to.x, to.z).length()
+	if tag == "police" and U.nova_lost and mode != IDLE and mode != STAGGER and mode != ALERT:
+		_search(p)
+		return
 	if mode == COVER:
 		return
 	# momentum carries through a swing and its recovery
@@ -339,6 +412,32 @@ func think(dt: float) -> void:
 			if crowd:
 				var push: Vector3 = crowd.call("separation", self)
 				_move += push
+			if tag == "police" and U.nova_blind:
+				_keep_to_street()
+
+
+## Nova has lost him: they jog to where he was last seen and spread out from there, looking about.
+func _search(p: Vector3) -> void:
+	if mode != CHASE:
+		_set_mode(CHASE)
+	var round_ := p + Vector3.FORWARD.rotated(Vector3.UP, slot * 1.9 + floorf(U.clock * 0.3 + slot * 0.4) * 2.1) * (3.0 + slot * 1.5)
+	var go := round_ - global_position
+	go.y = 0.0
+	_move = go.normalized() * (5.0 if go.length() > 8.0 else 2.2) if go.length() > 0.8 else Vector3.ZERO
+	if crowd:
+		_move += crowd.call("separation", self)
+	_keep_to_street()
+
+
+## Men on foot hold the street: nobody jumps into the drain after him, and nobody climbs to the roofs or walks
+## down into The Cut while he is there. That is what makes those two places safe.
+func _keep_to_street() -> void:
+	var ahead := Vector3(_move.x, 0, _move.z).limit_length(1.0)
+	if ahead.length() < 0.1:
+		return
+	var y := U.ground_y(self, global_position + ahead)
+	if y < global_position.y - 1.6 or U.nova_blind and absf(y) > 1.5 and absf(y) > absf(global_position.y) + 0.02:
+		_move = Vector3.ZERO
 
 
 func _plan(p: Vector3, to: Vector3, d: float) -> void:
@@ -352,7 +451,7 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		strike_at = 0.6
 		hits_left = 1
 		_set_mode(WINDUP)
-		anim("taunt")
+		anim("block") # shoulder behind the shield: with his arms in the air it hung there by itself
 		U.sfx_at("heat_up", global_position, -4.0, 0.6)
 		return
 	if speed > 3.0 and kind == "thug":
@@ -384,15 +483,26 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		top = 4.2
 	if engage_t < 0.0 and d < 9.0 and crowd:
 		# hold the ring until it is his turn, then step out of it: one mover among standing men reads
-		var face_ := U.player_facing()
-		var spot := p + face_.rotated(Vector3.UP, deg_to_rad(RING[slot % RING.size()])) * (RING_R + (0.8 if variant == "brute" else 0.0))
+		var face_ := _ring_front()
+		var n := (seat if seat >= 0 else slot) % RING.size()
+		# he prowls: some steps left, some steps right, in and out, never planted like a shop dummy
+		var prowl := sin(U.clock * 0.85 + n * 1.7) * (20.0 if n < INNER else 16.0)
+		var out := (RING_R if n < INNER else RING_BACK) + (0.5 if variant == "brute" else 0.0) + 0.45 * sin(U.clock * 1.3 + n * 2.3)
+		var spot := p + face_.rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + prowl)) * out
 		var gap := spot - global_position
 		gap.y = 0.0
-		_move = (gap * 2.5).limit_length(top) if gap.length() > 0.4 else Vector3.ZERO
+		_move = (gap * 2.5).limit_length(top)
+		# a gesture is made standing; then he makes up the ground
+		if _gesturing() and gap.length() < 1.6:
+			_move = Vector3.ZERO
+		# round him, not through him
+		if to.length() < out and gap.length() > 2.0:
+			_move = (_move - dir * _move.dot(dir) - dir * 2.0).limit_length(top)
+		_menace(d)
 		if cool <= 0.0 and d < 6.0 and absf(to.y) < 1.8 and _token():
 			engage_t = 0.0
 	if engage_t >= 0.0 or d >= 9.0 or not crowd:
-		_move = go.normalized() * top if d > 1.6 else Vector3.ZERO
+		_move = go.normalized() * top if d > 1.7 else Vector3.ZERO
 	if engage_t > 2.5 or engage_t >= 0.0 and d > 9.0:
 		engage_t = -1.0
 		cool = 0.6
@@ -403,16 +513,17 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 
 ## Stay with a moving skater: the rider at matching speed, the rest sprinting to head him off.
 func _pursue(p: Vector3, pv: Vector3, speed: float, d: float, to: Vector3) -> void:
-	var ahead := pv / speed
-	var s: Array = SLOTS[slot % SLOTS.size()]
+	var ahead := pv / speed if tag != "boss_wave" else _ring_front()
+	var n := (seat if seat >= 0 else slot) % SLOTS.size()
+	var s: Array = SLOTS[n]
 	var r: float = s[1]
 	# every few seconds this one cuts into his line to be smashed (or to hit him)
-	var turn := fmod(U.clock + slot * 0.85, 2.6)
-	if turn < 0.9 and not gunner and slot % SLOTS.size() < 3:
-		r = 1.2
+	var turn := fmod(U.clock + n * 0.85, 2.6)
+	if turn < 0.9 and not gunner and n < 3:
+		r = 1.5
 	if gunner:
 		r = minf(r + 2.5, 6.5)
-	var at := p + ahead.rotated(Vector3.UP, deg_to_rad(s[0])) * r
+	var at := p + ahead.rotated(Vector3.UP, deg_to_rad(s[0] if tag != "boss_wave" or r < 2.0 else _ring_angle(n))) * r
 	var gap := at - global_position
 	gap.y = 0.0
 	# whoever has dropped back sprints until he is level again
@@ -491,6 +602,49 @@ func _back_off(to: Vector3, d: float) -> void:
 	_move = -Vector3(to.x, 0, to.z).normalized() * 3.5 if d < 6.0 else Vector3.ZERO
 
 
+## Waiting is not idling: he squares up, points, mouths off, weighs the pipe in his hand.
+func _menace(d: float) -> void:
+	if U.clock < _pace_t or far or d > 8.0:
+		return
+	_pace_t = U.clock + randf_range(1.8, 3.8)
+	if _gesturing():
+		return
+	if variant == "brute":
+		anim("block") # behind a shield there is no room to wave
+	else:
+		anim(["taunt", "point", "wave", "taunt"][randi() % 4] if not gunner else ["point", "crouch"][randi() % 2])
+
+
+func _gesturing() -> bool:
+	return vis.has_method("current_action") and str(vis.call("current_action")) != ""
+
+
+## Up go the fists: from now on he stands like somebody in a fight, not like somebody at a bus stop.
+func _square_up() -> void:
+	if gunner or mounted or not (vis.has_method("_baked") and "_base" in vis):
+		return
+	var base: Array = vis.get("_base")
+	var guard_: Dictionary = vis.call("_baked", "box_idle")
+	if base.size() == 3 and not guard_.is_empty() and base[0] != guard_:
+		base[0] = guard_
+		vis.set("_blend_next", true)
+
+
+## The ring is laid out from the way he faces; Voss's crew works from the line between the two of them
+## instead, and only from its flanks, so that the middle of the picture stays the boss's.
+func _ring_front() -> Vector3:
+	var voss: Node3D = crowd.call("boss") if tag == "boss_wave" and crowd else null
+	if voss == null:
+		return U.player_facing()
+	var v := voss.global_position - U.player_pos()
+	v.y = 0.0
+	return v.normalized() if v.length() > 0.3 else U.player_facing()
+
+
+func _ring_angle(n: int) -> float:
+	return RING[n] if tag != "boss_wave" else [78.0, -78.0, 100.0, -100.0][n % 4]
+
+
 func _token() -> bool:
 	return crowd == null or crowd.call("request_token", self, gunner)
 
@@ -503,7 +657,7 @@ func step(delta: float) -> void:
 		engage_t += delta
 	if _guard:
 		_show_guard(delta)
-	var p := U.player_pos()
+	var p := U.quarry() if tag == "police" else U.player_pos()
 	var to := p - global_position
 	# he is down: drop the swing and give him room
 	if (mode == WINDUP or mode == AIM or mode == SHOOT or mode == CHARGE) and U.player_down_now():
@@ -522,6 +676,7 @@ func step(delta: float) -> void:
 			face(to, delta)
 			_marker.rotation.y += delta * 6.0
 			if mode_t > 0.55:
+				_square_up()
 				_set_mode(CHASE)
 		CHASE:
 			face(_move if _move.length() > 2.0 else to, delta)
@@ -535,12 +690,12 @@ func step(delta: float) -> void:
 			if not mounted:
 				# brawlers step in with each blow
 				var close := Vector3(to.x, 0, to.z)
-				_move = close.normalized() * 4.0 if not charging and close.length() > 1.6 else Vector3.ZERO
+				_move = close.normalized() * 5.5 if not charging and close.length() > 1.45 else Vector3.ZERO
 				# a rolling skater gets a running swing: he keeps up while he winds up
 				var pv := U.player_vel()
 				pv.y = 0.0
 				if not charging and pv.length() > 3.0 and variant != "brute":
-					_move = (pv + close.normalized() * (3.0 if close.length() > 1.6 else 0.0)).limit_length(12.0)
+					_move = (pv + close.normalized() * (4.0 if close.length() > 1.45 else 0.0)).limit_length(13.0)
 			face(to, delta, 8.0)
 			# small and steady through the wind-up, then a pop as the parry window opens
 			var due := strike_at - mode_t
@@ -555,7 +710,9 @@ func step(delta: float) -> void:
 					_strike(to)
 		RECOVER:
 			if not mounted:
-				_move = _move.move_toward(Vector3.ZERO, 14.0 * delta)
+				# in, hit, and out again: nobody admires his work from a hand's breadth away
+				var away := Vector3(-to.x, 0, -to.z)
+				_move = _move.move_toward(away.normalized() * 3.5 if away.length() < 3.2 else Vector3.ZERO, 22.0 * delta)
 			if mode_t > (0.9 if variant == "brute" else 0.45):
 				_set_mode(CHASE)
 		AIM:
@@ -564,7 +721,7 @@ func step(delta: float) -> void:
 			if mode_t < AIM_TIME - 0.25:
 				aim_at = p + Vector3.UP * 0.9
 			face(aim_at - global_position, delta, 14.0)
-			U.charge_beam(_laser, muzzle(), aim_at, urgency())
+			U.charge_beam(_laser, muzzle(), aim_at, urgency(), 1.0)
 			if mode_t >= AIM_TIME:
 				shots_left = 3
 				_set_mode(SHOOT)
@@ -601,7 +758,8 @@ func step(delta: float) -> void:
 				_charge_hit = true
 				var combat := get_tree().get_first_node_in_group("combat")
 				if not (combat and combat.call("try_matador", self)):
-					U.hurt(14.0, global_position, "heavy", who())
+					if U.hurt(14.0, global_position, "heavy", who()):
+						_show_hit()
 			if mode_t > 1.0 or _charge_hit or (mode_t > 0.15 and is_on_wall()):
 				_set_mode(POUND)
 				anim("kick")
@@ -631,8 +789,11 @@ func step(delta: float) -> void:
 	var off := -to
 	off.y = 0.0
 	var near := off.length()
-	if near < radius + 0.45 and near > 0.01 and absf(to.y) < 1.2 and mode != CHARGE:
-		global_position += off / near * (radius + 0.45 - near)
+	var room := maxf(CLEAR + 0.06, radius + 0.8)
+	if near < room and near > 0.01 and absf(to.y) < 1.4 and mode != CHARGE:
+		var out := off / near
+		global_position += out * (room - near)
+		velocity -= out * minf(0.0, velocity.dot(out))
 	if velocity.x * velocity.x + velocity.z * velocity.z > 0.01 or not is_on_floor():
 		move_and_slide()
 	# stagger: the body leans away from the blow and eases back
@@ -746,7 +907,7 @@ func _strike(to: Vector3) -> void:
 	U.sfx_at("whoosh", global_position, -3.0)
 	hits_left -= 1
 	var fwd := -global_transform.basis.z
-	var reach := 3.4 if mounted else 2.8
+	var reach := 2.7 if mounted else 2.1 # an arm and a pipe: no blow lands from where it cannot touch
 	var combat := get_tree().get_first_node_in_group("combat")
 	var near := Vector2(to.x, to.z).length() <= reach and fwd.dot(Vector3(to.x, 0, to.z).normalized()) >= 0.2 and absf(to.y) < reach
 	if near and combat:
@@ -760,13 +921,22 @@ func _strike(to: Vector3) -> void:
 			return
 	if near:
 		U.sfx_at("punch_heavy" if variant == "brute" else "punch_light", U.player_pos())
-		if U.hurt(14.0 if variant == "brute" else 8.0, global_position, "heavy" if variant == "brute" else "melee", who()) and crowd:
-			crowd.call("landed")
+		if U.hurt(14.0 if variant == "brute" else 8.0, global_position, "heavy" if variant == "brute" else "melee", who()):
+			_show_hit()
+			if crowd:
+				crowd.call("landed")
 	if hits_left > 0 and Vector2(to.x, to.z).length() < reach + 1.5:
 		_next_strike(false)
 	else:
 		cool = randf_range(1.0, 2.0)
 		_set_mode(RECOVER)
+
+
+## The blow is seen where it lands: a red burst on the skater's side of the pipe.
+func _show_hit() -> void:
+	var at := U.player_pos() + Vector3.UP * 1.1
+	var way := at - (global_position + Vector3.UP * 1.1)
+	Fx.impact(at - way.normalized() * 0.35, way, U.HOSTILE, 0.8)
 
 
 ## Knocked back into something solid: that hurts too.
@@ -864,7 +1034,8 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		U.burst(muzzle(), "ricochet")
 		U.sfx_at("coin_hit", global_position, -4.0, 1.6)
 		damage *= 0.15
-	_mark_hit(1.0)
+	if source != "pin": # the white flash is for the man he hit, not for everyone that man fell on
+		_mark_hit(1.0)
 	super(damage, impulse, source)
 	if alive:
 		if mode == IDLE and crowd:
@@ -901,6 +1072,7 @@ func _on_death(source: String) -> void:
 		_weapon = null
 	if _shield:
 		Debris.fling(_shield, throw * 0.7)
+		U.sfx_at("break_metal", global_position, -6.0)
 		_shield = null
 	if _board:
 		(_board.get_node("Wake") as GPUParticles3D).emitting = false
@@ -915,7 +1087,7 @@ func _on_death(source: String) -> void:
 	if crowd:
 		crowd.call("release_token", self)
 		crowd.call("alert_crew", self)
-	Fx.number(aim_point() + Vector3.UP * 0.5, "KO", Color.WHITE, 1.25)
+	Fx.ko(self, height)
 	U.sfx_at("money", global_position)
 	G.add_money(randi_range(15, 35))
 	G.add_special(0.08)

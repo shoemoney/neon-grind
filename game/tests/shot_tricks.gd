@@ -34,7 +34,7 @@ func _run() -> void:
 		quit(1)
 		return
 	crowd.call("clear", "")
-	var all := {"diamond_drop": _diamond, "wallride": _wallride, "skitch": _skitch, "slow_turn": _slow_turn, "push": _push,
+	var all := {"diamond_drop": _diamond, "wallride": _wallride, "skitch": _skitch, "slow_turn": _slow_turn, "spin": _spin, "stumble_pop": _stumble_pop, "push": _push, "grabs": _grabs, "vert_grabs": _vert_grabs,
 		"powerslide": _powerslide, "stumble_yaw": _stumble.bind("yaw"), "stumble_flip": _stumble.bind("flip")}
 	for kind: String in ["50-50", "nosegrind", "5-0", "smith", "feeble", "boardslide", "payday"]:
 		all[kind] = _grind.bind(kind)
@@ -64,6 +64,10 @@ func _save(title: String) -> void:
 
 
 func _snap() -> void:
+	if OS.has_environment("GRABS"):
+		_tell_grab()
+	if DisplayServer.get_name() == "headless":
+		return
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	var cam := root.get_camera_3d()
@@ -75,6 +79,19 @@ func _snap() -> void:
 	_sheet.append(img)
 	if OS.has_environment("TRACE"):
 		print("  %d speed %.1f slide %.2f lean %.2f" % [_sheet.size(), s.get("speed"), s.get("slide_angle"), main.get("visual").get("_skid")])
+
+
+## What the lens gets of a grab: deck length across the picture, how far the board is from the chest.
+func _tell_grab() -> void:
+	var v: Node3D = main.get("visual")
+	var cam := root.get_camera_3d()
+	var board: Node3D = v.get("board")
+	var across := (board.global_basis.z.normalized() * 0.8)
+	var sight := (board.global_position - cam.global_position).normalized()
+	var chest: Vector3 = (v.get("hero") as Node3D).get("skeleton").global_transform * ((v.get("hero") as Node3D).get("skeleton") as Skeleton3D).get_bone_global_pose(2).origin
+	var apart := board.global_position - chest
+	print("  STATE %s t %.2f w %.2f length %.2f apart %.2f give %.2v shift %.2v lean_in %.2f eye %.2v side %.1f tipped %.1f" % [s.get("grab_kind"), v.get("_grab_time"), v.get("_grab"),
+		across.slide(sight).length(), apart.slide(sight).length(), v.get("_board_give"), v.get("_reach_shift"), v.get("_lean_in"), v.get("_eye"), v.get("_grab_side"), v.get("_tipped")])
 
 
 ## Drive with `inputs` and take `count` pictures, starting once `begin` says so.
@@ -270,6 +287,68 @@ func _stumble(reason: String) -> void:
 	print("  stumble ", reason, " state ", _state(), " saved ", float(s.get("_stumble_at")) > 0.0)
 
 
+## A full turn with a flip in it, left then right: who turns first?
+func _spin() -> void:
+	for way: String in ["left", "right"]:
+		put(center + Vector3(0, 0.2, 10), Vector3.FORWARD)
+		s.set("velocity", Vector3(0, 0, -8))
+		await wait(0.2)
+		await wait(0.3, {"ollie": 1.0, way: 1.0})
+		s.call("launch", Vector3(0, 9.0, -8))
+		var want := _sheet.size() + 10
+		var flipped := [false]
+		await _film(want, func() -> Dictionary:
+			if not flipped[0] and way == "right" and _sheet.size() > want - 8:
+				flipped[0] = true
+				s.call("_start_flip_key", "")
+			return {way: 1.0} if _sheet.size() < want - 4 else {}, func() -> bool: return true, 3.0)
+
+
+## Every grab off the flat, straight and while turning, two pictures each from the game's own camera.
+func _grabs() -> void:
+	for turn: String in ["", "right"]:
+		for key: String in ["", "right", "left", "fwd", "back"]:
+			put(center + Vector3(0, 0.2, 12), Vector3.FORWARD)
+			s.set("velocity", Vector3(0, 0, -9))
+			await wait(0.5)
+			s.call("launch", Vector3(0, 8.0, -9))
+			await wait(0.04)
+			s.set("_fwd_tap", 0.0)
+			await wait(0.02, {"grab": 1.0, key: 1.0} if key != "" else {"grab": 1.0})
+			await wait(0.34, {"grab": 1.0, turn: 1.0} if turn != "" else {"grab": 1.0})
+			await _snap()
+			await wait(0.14, {"grab": 1.0, turn: 1.0} if turn != "" else {"grab": 1.0})
+			await _snap()
+			await wait(0.5)
+
+
+## The same over the halfpipe, where he is tipped right over.
+func _vert_grabs() -> void:
+	for key: String in ["", "right", "left", "fwd", "back"]:
+		put(HALFPIPE, Vector3.RIGHT)
+		var held := [0.0]
+		var want := _sheet.size() + 3
+		await _film(want, func() -> Dictionary:
+			if s.get("vert") and float(s.get("air_time")) > 0.12:
+				if key == "fwd" and held[0] == 0.0:
+					s.set("_fwd_tap", 0.0)
+				held[0] += TICK_S
+				return {"grab": 1.0, key: 1.0} if key != "" and held[0] < 0.05 else {"grab": 1.0}
+			return {"fwd": 1.0}, func() -> bool: return held[0] > 0.2, 7.0)
+
+
+## Popping straight out of a stumble into a grab: the stumble must let go of him.
+func _stumble_pop() -> void:
+	put(center + Vector3(0, 0.2, 8), Vector3.FORWARD)
+	s.set("velocity", Vector3(0, 0, -8))
+	await wait(0.2)
+	s.set("stumble_t", 1.0)
+	s.emit_signal("stumbled", "yaw")
+	await wait(0.12)
+	s.call("launch", Vector3(0, 7.0, -8))
+	await _film(10, func() -> Dictionary: return {"grab": 1.0, "back": 1.0}, func() -> bool: return true, 3.0)
+
+
 func _powerslide() -> void:
 	put(center + Vector3(0, 0.2, 12), Vector3.FORWARD)
 	s.set("velocity", Vector3(0, 0, -10))
@@ -311,8 +390,8 @@ func _title() -> void:
 	await create_timer(1.0).timeout
 	var dir := OS.get_environment("OUTDIR")
 	var player: Node3D = root.get_node("G").get("player")
-	for i in 10:
-		await create_timer(1.6).timeout
+	for i in 12:
+		await create_timer(1.3).timeout
 		await RenderingServer.frame_post_draw
 		var img := root.get_texture().get_image()
 		img.save_png(dir + "/title_%d.png" % i)

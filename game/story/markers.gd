@@ -133,11 +133,35 @@ static func side_ring() -> Node3D:
 ## Fixer phone for Street Jobs.
 static func phone() -> Node3D:
 	var n := Node3D.new()
-	_part(n, _box(Vector3(0.12, 1.1, 0.12)), Look.mat("metal_dark"), Vector3(0, 0.55, 0))
-	_part(n, _box(Vector3(0.42, 0.55, 0.2)), Look.mat("metal_dark"), Vector3(0, 1.35, 0))
+	# the camera keeps clear of the post. Slim enough for Skater._is_post(): he slips round it and rides on
+	var body := StaticBody3D.new()
+	body.name = "body"
+	body.collision_layer = 1
+	body.collision_mask = 0
+	var shape := CollisionShape3D.new()
+	var round_ := CylinderShape3D.new()
+	round_.radius = 0.12
+	round_.height = 1.75
+	shape.shape = round_
+	shape.position.y = 0.875
+	body.add_child(shape)
+	n.add_child(body)
+	var post := Node3D.new()
+	post.name = "post"
+	post.add_to_group("occluders")
+	n.add_child(post)
+	_part(post, _box(Vector3(0.12, 1.1, 0.12)), Look.mat("metal_dark"), Vector3(0, 0.55, 0))
+	_part(post, _box(Vector3(0.52, 0.66, 0.18)), Look.mat("metal_dark"), Vector3(0, 1.38, 0))
 	var c := Color("#3CFFB4")
-	_part(n, _box(Vector3(0.26, 0.16, 0.02)), holo(c, 0.9), Vector3(0, 1.45, 0.11))
-	_part(n, _box(Vector3(0.07, 0.3, 0.07)), holo(c, 0.7), Vector3(-0.26, 1.3, 0.05))
+	# lit on both sides and round the edge: from behind it must not read as a black box
+	_part(post, _box(Vector3(0.56, 0.05, 0.22)), holo(c, 0.9), Vector3(0, 1.73, 0))
+	_part(post, _box(Vector3(0.56, 0.03, 0.22)), holo(c, 0.7), Vector3(0, 1.04, 0))
+	for side: float in [1.0, -1.0]:
+		_part(post, _box(Vector3(0.42, 0.22, 0.02)), holo(c, 0.9), Vector3(0, 1.55, 0.095 * side)) # screen
+		for i in 9: # keypad
+			_part(post, _box(Vector3(0.07, 0.045, 0.02)), holo(c, 0.7), Vector3((i % 3 - 1) * 0.11, 1.35 - (i / 3) * 0.09, 0.095 * side))
+		_part(post, _box(Vector3(0.02, 0.95, 0.03)), holo(c, 0.7), Vector3(0, 0.52, 0.066 * side)) # strip down the post
+	_part(post, _box(Vector3(0.07, 0.34, 0.09)), holo(c, 0.7), Vector3(-0.31, 1.36, 0)) # receiver
 	_part(n, _dashes(0.8, 0.03, 10, 0.5), holo(c, 0.7), Vector3(0, 0.06, 0)).name = "dash"
 	var l := Label3D.new()
 	l.text = "STREET JOBS"
@@ -145,7 +169,7 @@ static func phone() -> Node3D:
 	l.pixel_size = 0.004
 	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	l.modulate = c
-	l.position.y = 1.9
+	l.position.y = 2.0
 	l.visibility_range_end = 25.0
 	n.add_child(l)
 	return n

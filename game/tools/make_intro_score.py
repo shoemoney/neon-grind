@@ -1,0 +1,367 @@
+#!/usr/bin/env python3
+"""Builds assets/music/intro.ogg, the 48 s score of the opening film, on the grid of its shot list.
+
+    python3 tools/make_intro_score.py STEMS_DIR [out.wav]
+
+90 BPM, E minor, bar 1 at 0.000; 3 s of tail lie over the menu track, which starts on bar 19 in the same key.
+STEMS_DIR holds Demucs (htdemucs_ft) splits of our own machine-made takes: <take>/{drums,bass,other,vocals}.flac for
+punk, voss, western, march, night and menu (see audio/CREDITS.txt). Drones, hits, brass, strings, the held note, the
+metal ting and the extra guitar are made here. Needs numpy, scipy, soundfile, pyloudnorm, and ffmpeg with rubberband.
+"""
+import subprocess
+import sys
+from pathlib import Path
+
+import numpy as np
+import pyloudnorm as pl
+import soundfile as sf
+from scipy.ndimage import maximum_filter1d, uniform_filter1d
+from scipy.signal import butter, fftconvolve, resample_poly, sosfilt, sosfiltfilt
+
+SR = 48000
+BEAT = 2 / 3
+OUT = Path(__file__).resolve().parent.parent / "assets" / "music" / "intro.ogg"
+STEMS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("stems")
+rng = np.random.default_rng(2089)
+NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
+_ir = {}
+
+
+def hz(n):
+    return 440 * 2 ** ((NOTE[n[:-1]] + 12 * (int(n[-1]) + 1) - 69) / 12)
+
+
+def n_(sec):
+    return int(round(sec * SR))
+
+
+def env(sec, a, r, curve=1.0):
+    n = n_(sec); e = np.ones(n); a, r = max(n_(a), 1), max(n_(r), 1)
+    e[:a] = np.linspace(0, 1, a) ** curve
+    e[-r:] *= np.linspace(1, 0, r) ** 1.5
+    return e
+
+
+def decay(sec, t60):
+    return 10 ** (-3 * np.arange(n_(sec)) / SR / t60)
+
+
+def filt(x, kind, f, order=2):
+    return sosfilt(butter(order, f, kind, fs=SR, output="sos"), x, axis=0)
+
+
+def sweep(x, cut, order=2, block=256, q_kind="low"):
+    """Low-pass whose corner follows cut (Hz per sample)."""
+    y = np.empty_like(x); zi = None
+    for i in range(0, len(x), block):
+        sos = butter(order, float(np.clip(cut[min(i, len(cut) - 1)], 30, 20000)), q_kind, fs=SR, output="sos")
+        if zi is None: zi = np.zeros((sos.shape[0], 2) + x.shape[1:])
+        y[i:i + block], zi = sosfilt(sos, x[i:i + block], axis=0, zi=zi)
+    return y
+
+
+def saw(f, n, phase=0.0):
+    """Band-limited saw (polyBLEP); f in Hz, a number or a curve."""
+    f = np.broadcast_to(np.asarray(f, float), n)
+    p = (phase + np.cumsum(f) / SR) % 1; dt = f / SR
+    y = 2 * p - 1
+    a = p < dt; t = p[a] / dt[a]; y[a] -= t + t - t * t - 1
+    b = p > 1 - dt; t = (p[b] - 1) / dt[b]; y[b] -= t * t + t + t + 1
+    return y
+
+
+def sine(f, n, phase=0.0):
+    return np.sin(2 * np.pi * (phase + np.cumsum(np.broadcast_to(np.asarray(f, float), n)) / SR))
+
+
+def pan(x, p):
+    a = (p + 1) * np.pi / 4
+    return np.stack([x * np.cos(a), x * np.sin(a)], 1) * 1.414
+
+
+def unison(f, n, voices=7, cents=12, width=0.9, vib=0.0):
+    out = np.zeros((n, 2)); t = np.arange(n) / SR
+    for i in range(voices):
+        k = 0 if voices == 1 else 2 * i / (voices - 1) - 1
+        lfo = 1 + vib * np.sin(2 * np.pi * (4.6 + 0.5 * k) * t + i) * np.minimum(t / 0.8, 1)
+        out += pan(saw(np.asarray(f) * 2 ** (k * cents / 1200) * lfo, n, rng.random()), k * width)
+    return out / np.sqrt(voices)
+
+
+def noise(n):
+    return rng.standard_normal((n, 2))
+
+
+def room(x, sec=3.2, wet=0.3, dark=5000, pre=0.012):
+    """Hall made of decaying noise; the top dies first."""
+    key = (sec, dark)
+    if key not in _ir:
+        r = np.random.default_rng(7); n = n_(sec); t = np.arange(n) / SR; ir = np.zeros((n, 2))
+        for lo, hi, k in ((60, 250, 0.9), (250, 1000, 1.0), (1000, 4000, 0.7), (4000, 12000, 0.35)):
+            b = sosfilt(butter(2, (lo, hi), "band", fs=SR, output="sos"), r.standard_normal((n, 2)), axis=0)
+            ir += b * (10 ** (-3 * t / (sec * k)))[:, None]
+        ir = filt(ir, "low", dark); ir[:n_(0.004)] *= np.linspace(0, 1, n_(0.004))[:, None]
+        _ir[key] = ir / np.sqrt((ir ** 2).sum(0).mean())
+    w = fftconvolve(x, _ir[key], axes=0)
+    out = np.zeros((len(w) + n_(pre), 2)); out[n_(pre):] = w * wet; out[:len(x)] += x
+    return out
+
+
+def pad(notes, sec, a=1.2, r=1.5, lo=300, hi=1100, cents=11, vib=0.0):
+    n = n_(sec); x = sum(unison(hz(q), n, 7, cents, vib=vib) for q in notes) / np.sqrt(len(notes))
+    c = lo + (hi - lo) * np.sin(np.linspace(0, np.pi, n)) ** 2
+    return sweep(x, c) * env(sec, a, r)[:, None] * 0.35
+
+
+def braam(notes, sec, bright=1800, a=0.012, fall=0.0, drive=2.2):
+    n = n_(sec); t = np.arange(n) / SR; x = 0
+    for q in notes:
+        f = hz(q) * (1 - 0.012 * np.exp(-t / 0.05)) * 2 ** (-fall * (t / sec) ** 2 / 12)
+        x = x + unison(f, n, 5, 14, 0.8)
+    c = 140 + bright * np.exp(-t / (sec * 0.33)) * np.minimum(t / 0.05 + 0.35, 1)
+    x = sweep(x, c); x = np.tanh(drive * x) / drive
+    # a brass-like honk around 500 Hz
+    x = x + 0.7 * filt(x, "band", (380, 720), 1)
+    return x * env(sec, a, sec * 0.45)[:, None] * 0.6
+
+
+def sub(f0, f1, sec, drop=0.12):
+    n = n_(sec); t = np.arange(n) / SR; f = f1 + (f0 - f1) * np.exp(-t / drop)
+    x = np.tanh(1.5 * sine(f, n, 0.0) * decay(sec, sec * 1.1)) * 0.8
+    x[-n_(0.02):] *= np.linspace(1, 0, n_(0.02)); return pan(x, 0)
+
+
+def boom(sec=2.6, size=1.0):
+    n = n_(sec); t = np.arange(n) / SR
+    body = sine(38 + 120 * np.exp(-t / 0.028), n) * decay(sec, 1.5 * size)
+    skin = filt(noise(n), "low", 420) * (decay(sec, 0.5 * size))[:, None] * 1.6
+    snap = filt(noise(n), "band", (900, 6000)) * decay(sec, 0.09)[:, None] * 0.5
+    return room(np.tanh(1.6 * (pan(body, 0) + skin + snap)) * 0.7, 3.4, 0.35, 3000)
+
+
+def taiko(f=62, sec=1.2, p=0.0, hard=1.0):
+    n = n_(sec); t = np.arange(n) / SR
+    b = sine(f * (1 + 0.7 * np.exp(-t / 0.018)), n) * decay(sec, 0.75) + 0.35 * sine(f * 1.59, n) * decay(sec, 0.4)
+    s = filt(rng.standard_normal(n), "band", (200, 2200)) * decay(sec, 0.12) * 0.55 * hard
+    return room(pan(np.tanh(1.5 * (b + s)) * 0.7, p), 1.8, 0.22, 3500)
+
+
+def snare(sec=0.8):
+    n = n_(sec); t = np.arange(n) / SR
+    tone = (sine(182 + 60 * np.exp(-t / 0.01), n) + 0.6 * sine(331, n)) * decay(sec, 0.22)
+    ns = filt(filt(noise(n), "high", 900), "low", 9500) * decay(sec, 0.32)[:, None]
+    return room(np.tanh(1.8 * (pan(tone, 0) * 0.7 + ns * 0.55)) * 0.7, 1.3, 0.35, 7000)
+
+
+def ting(f=5274.0, sec=2.2, p=0.35):
+    n = n_(sec); x = sum(sine(f * r, n) * decay(sec, t60) * g for r, t60, g in ((1, 1.9, 1), (1.004, 1.7, .5), (1.52, 1.1, .5), (2.37, .7, .35), (3.1, .3, .25)))
+    x[:24] *= np.linspace(0, 1, 24); return room(pan(x * 0.16, p), 2.6, 0.3, 14000)
+
+
+def gtr(root, sec, mute=False, p=0.0):
+    """Power chord through a clipped amp and a cabinet curve."""
+    n = n_(sec); out = np.zeros((n, 2)); t = np.arange(n) / SR
+    for side in (-1, 1):
+        x = 0
+        for st, a in ((0, 1), (7, .9), (12, .7)):
+            f = hz(root) * 2 ** (st / 12) * (1 + side * .0016)
+            x = x + saw(f, n, rng.random()) * a
+        x = x * (decay(sec, .16) if mute else decay(sec, max(2.5, sec * 2)))
+        x = np.tanh(6 * filt(x, "high", 110)); x = filt(filt(x, "low", 4300, 4), "high", 90)
+        x = x + .5 * filt(x, "band", (90, 200), 1) - .45 * filt(x, "band", (1100, 2600), 1)
+        out += pan(x, side * .85)
+    return out * env(sec, .002, min(.05, sec / 3))[:, None] * .3
+
+
+def swell(sec, top=6000, stop=0.03):
+    n = n_(sec); u = np.linspace(0, 1, n); x = sweep(noise(n) * .3, 200 + top * u ** 2.5) * (u ** 3)[:, None]
+    x[-n_(stop):] *= np.linspace(1, 0, n_(stop))[:, None]; return x
+
+
+def strings_up(notes, sec, stop=.06):
+    """The long rise as a string section: bowed tremolo climbing a scale, sliding into every note, over a low pedal."""
+    n = n_(sec); u = np.linspace(0, 1, n); t = np.arange(n) / SR; k = len(notes); st = np.array([12 * np.log2(hz(q) / hz("E3")) for q in notes])
+    pos = np.clip(u ** .92 * k, 0, k - 1e-6); i = pos.astype(int); fr = pos - i; nxt = st[np.minimum(i + 1, k - 1)]
+    s = st[i] + (nxt - st[i]) * np.clip((fr - .8) / .2, 0, 1) ** 2; f = hz("E3") * 2 ** (s / 12); x = np.zeros((n, 2))
+    for o, g in ((.5, .7 * np.ones(n)), (1, .8 * np.ones(n)), (2, .15 + .6 * u ** 1.6), (4, .22 * u ** 2.5)):
+        x += unison(f * o, n, 7, 13, .9, .005) * g[:, None]
+    bow = .62 + .38 * np.abs(sine(4.5, n)) ** .6 * (.7 + .3 * rng.random()); x = x * bow[:, None]
+    x = sweep(x, 500 + 3800 * u ** 1.8); x = x + .8 * filt(x, "band", (260, 620), 1) - .35 * filt(x, "band", (1300, 2600), 1)
+    x += unison(hz("E2"), n, 5, 8, .5) * .25 * (1 - .4 * u)[:, None] * 0 + pan(sine(hz("E1"), n), 0) * (.25 + .35 * u)[:, None]
+    x *= (.12 + .88 * u ** 1.9)[:, None]; y = room(x * env(sec, .35, .01)[:, None] * .3, 3.0, .45, 7000)[:n]; y[-n_(stop):] *= np.linspace(1, 0, n_(stop))[:, None]
+    return y
+
+
+def ring(T, beat, db=-10, take=.5, sec=3.0, dark=3500):
+    """What the hall keeps after a hard stop."""
+    i = n_(beat * BEAT); x = T.x[i - n_(take):i].copy(); w = room(x, sec, 1.0, dark, .001); w = w[len(x):]; w[:n_(.003)] *= np.linspace(0, 1, n_(.003))[:, None]
+    T.x[i:i + len(w)] += w[:len(T.x) - i] * 10 ** (db / 20)
+
+
+def wall(T, beat, fade=.012):
+    """Everything stops here."""
+    i = n_(beat * BEAT); f = n_(fade)
+    T.x[i - f:i] *= np.linspace(1, 0, f)[:, None]; T.x[i:] = 0
+
+
+class Track:
+    def __init__(self, sec=51.0): self.x = np.zeros((n_(sec), 2))
+    def add(self, y, at, db=0.0):
+        i = n_(at); y = y[:max(0, len(self.x) - i)]; self.x[i:i + len(y)] += y * 10 ** (db / 20); return self
+
+
+# ---------------------------------------------------------------- cuts from the takes
+
+SHIFT = dict(western=-1, punk=2, voss=2, march=0, night=-5, menu=0)
+PHASE = dict(western=.073, punk=.079, voss=.072, march=.062, night=.075, menu=.077)  # first beat of each file
+_c = {}
+def stem(song, part, semi=None):
+    semi = SHIFT[song] if semi is None else semi
+    if part == "drums": semi = 0
+    k = (song, part, semi)
+    if k not in _c:
+        af = ["-af", f"rubberband=pitch={2 ** (semi / 12)}:pitchq=quality:formant=shifted:channels=together"] if semi else []
+        raw = subprocess.run(["ffmpeg", "-v", "error", "-i", str(STEMS / song / (part + ".flac")), *af, "-ar", str(SR), "-ac", "2", "-f", "f32le", "-"], check=True, capture_output=True).stdout
+        _c[k] = np.frombuffer(raw, "<f4").reshape(-1, 2).astype(float)
+    return _c[k]
+def clip(song, parts, beat, beats, fade_in=.004, fade_out=.03, semi=None, tail=0.0, nudge=0.0):
+    """beats of a take from beat number `beat` (0 = first downbeat of the file); starts a hair early so the attack is whole."""
+    a = max(0, n_(PHASE[song] + beat * BEAT + nudge)); b = a + n_(beats * BEAT + tail)
+    x = sum(stem(song, p, semi)[a:b] for p in parts.split("+")).copy()
+    i, o = max(n_(fade_in), 1), max(n_(fade_out), 1)
+    x[:i] *= np.linspace(0, 1, i)[:, None]; x[-o:] *= (np.linspace(1, 0, o) ** 1.5)[:, None]
+    return x
+
+
+# ---------------------------------------------------------------- the score, shot by shot
+
+B = lambda b: b * BEAT
+A = "drums+bass+other+vocals"
+NOTES = ["E3", "F#3", "G3", "A3", "B3", "C4", "D4", "E4"]
+def droop(x, semis):
+    """The pitch sinks while the note dies."""
+    v = 2 ** (-semis / 12 * np.linspace(0, 1, len(x)) ** 1.6); p = np.cumsum(v)
+    return np.stack([np.interp(p, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
+def harp(beat, beats, tail=.0, hp=420): return filt(clip("voss", "other", beat, beats, .003, .06, tail=tail, nudge=-.004), "high", hp, 3)
+def build():
+    bed, hit, band, air = Track(), Track(), Track(), Track()
+    # 1 card: a low E that swells into the city
+    bed.add(filt(pad(["E1", "B1", "E2"], 5.33, 3.2, .1, 90, 420), "high", 28), 0, -9)
+    bed.add(room(clip("night", "other+bass", 0, 8, .9, .3), 3, .25)[:n_(5.6)] * np.linspace(.25, 1, n_(5.6))[:, None], 0, -10); air.add(swell(2.4, 3500), B(8) - 2.4, -15)
+    bed.add(clip("menu", "bass+other", 0, 8, .5, .1), 0, -9)
+    # 2 city: wide and cold, the menu's guitar far away in it
+    hit.add(boom(2.6, .9), B(8), -8); bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], B(4) + .3, .02, 1.0, 420, 1500), 3.2, .45), B(8), -9); bed.add(room(pad(["C2", "G2", "E3", "G3", "D4", "B4"], B(4), .25, .3, 420, 1500), 3.2, .45), B(12), -9); hit.add(sub(75, 41.2, 2.6), B(8), -7)
+    bed.add(room(clip("menu", "bass+other", 28, 4, .004, .1), 2.8, .3), B(8), -3); bed.add(room(clip("menu", "bass+other", 24, 4, .02, .1), 2.8, .3), B(12), -3)
+    bed.add(clip("night", "other", 28, 4, .004, .25, tail=.2), B(8), -13); bed.add(clip("night", "other", 48, 4, .02, .12), B(12), -13)
+    for k in range(32):  # a neon tube of an arpeggio, far back
+        q = (("E4", "B3", "G4", "D4") if k < 16 else ("C4", "G3", "E4", "B3"))[k % 4]
+        bed.add(room(pan(sweep(saw(hz(q), n_(.3)), 260 + 900 * np.exp(-np.arange(n_(.3)) / SR / .05) * (.4 + .6 * np.sin(np.pi * k / 32))) * decay(.3, .35), .5 * (-1) ** k), 2.4, .5, 5000), B(8 + k / 4), -21)
+    air.add(swell(1.2, 3500), B(16) - 1.2, -17)
+    # 3 Voss: one heavy chord, his harpsichord walking about on top of it
+    hit.add(boom(3), B(16), -11); hit.add(braam(["E1", "E2", "B2"], 3.4, 1000), B(16), -12)
+    bed.add(clip("voss", A, 120, 2, .003, 1.0, tail=.6), B(16), -4); bed.add(clip("voss", A, 24, 6, .003, .04), B(16), 1); bed.add(harp(24, 6), B(16), 3)
+    for b, d in ((18, -9), (20, -8), (21, -10), (21.5, -8)): hit.add(taiko(54, p=.15), B(b), d)
+    # 4 jaw: his phrase ends on the metal
+    bed.add(filt(pad(["C1", "C2", "G2", "B2"], B(2), .01, .06, 160, 500), "low", 900), B(22), -7); hit.add(taiko(48, hard=.4), B(22), -7); bed.add(room(harp(30, 1.6), 2.4, .5, 6000), B(22), 2); hit.add(ting(), B(23), -5)
+    # 5 gang: the band, held back; a boot on every beat
+    band.add(clip("punk", A, 152, 6, .003, .02), B(24), 0); bed.add(clip("march", "bass+other", 24, 6, .02, .05), B(24), -4)
+    for i in range(6): hit.add(taiko(50, p=(-.25, .25)[i % 2]), B(24 + i), -8 + i * .4)
+    # 6 the neck
+    hit.add(boom(1.3, .7), B(30), -6); hit.add(braam(["E1", "E2", "A#2", "E3"], B(3.2), 1700, fall=-1), B(30), -8); band.add(clip("punk", "drums+bass+other", 166, 2.2, .003, .03), B(30), -1); band.add(gtr("E2", B(2.4)), B(30), -8); air.add(swell(B(2.05), 6000, .01), B(30), -13)
+    for t in (bed, hit, air, band): wall(t, 32)
+    for t in (bed, hit, band): ring(t, 32, -21, .35, 2.4)
+    # 7 nothing, 8 one held note, and the guitar breathing in
+    hit.add(taiko(41, hard=.1), B(32), -24)
+    bed.add(filt(pad(["E1", "E2"], B(8) - .1, .02, .08, 120, 380, 7, .003), "high", 28), B(36), -5); hit.add(taiko(41, hard=.1), B(36), -10)
+    air.add(clip("night", "other", 4, 8, 3.5, .06), B(36), -13); air.add(swell(2.4, 8000, .02), B(44) - 2.46, -10)
+    back = room(gtr("E2", 1.6), 2.2, .5, 5000)[:n_(2.6)][::-1]; back = back * (np.linspace(0, 1, len(back)) ** 2.2)[:, None]; back[-n_(.03):] *= np.linspace(1, 0, n_(.03))[:, None]; air.add(back, B(44) - .06 - 2.6, -9)
+    # 9 the drop
+    hit.add(boom(3), B(44), -5); hit.add(sub(115, 41.2, 2.0), B(44), -8)
+    band.add(clip("punk", A, 8, 6, .003, .02), B(44), 0); band.add(gtr("E2", B(1)), B(44), -5)
+    # 10 his chin: the same riff, heard from his chair, far off and coming closer, with his low brass under it
+    a, b = n_(B(48)), n_(B(50)); far = np.concatenate([band.x[a - n_(.3):a], band.x[a:b]]); u = np.linspace(0, 1, len(far))
+    band.x[a:b] = room(sweep(far, 900 + 2600 * u ** 2, 2), 1.6, .3, 4000)[n_(.3):n_(.3) + b - a]
+    band.x[a - n_(.006):a] *= np.linspace(1, .5, n_(.006))[:, None]
+    hit.add(braam(["E1", "E2", "B2"], 2.0, 1000), B(48), -9); hit.add(boom(1.6, .8), B(48), -11); air.add(swell(B(2), 5000, .02), B(48), -14)
+    for t in (band, hit): wall(t, 50)
+    # 11 the floor goes; his guitar goes up with him, strings only behind it
+    hang = room(gtr("E2", B(6)) * decay(B(6), 3.2)[:, None], 3.2, .8, 4500)[:n_(B(6) - .06)]; band.add(hang, B(50), -5)
+    hit.add(sub(95, 27, 2.0, .35), B(50), -4); hit.add(boom(2.2, .8), B(50), -8); air.add(strings_up(NOTES, B(6)), B(50), -9)
+    lift = clip("western", "other", 42, 6, 1.0, .05); lift = room(lift, 3, .6)[:n_(B(6) - .06)] * np.linspace(.35, 1.1, n_(B(6) - .06))[:, None]; air.add(lift, B(50), 6)
+    for k, q in enumerate(("E2", "G2", "A2", "B2")): band.add(room(gtr(q, B(1) - (.06 if k == 3 else 0)), 2.4, .5, 5000)[:n_(B(5.92 - 2 - k))], B(52 + k), -15 + 2.5 * k)
+    for b, d in ((51, -16), (52, -14), (53, -12), (54, -10), (54.5, -11), (55, -8), (55.25, -10), (55.5, -7), (55.75, -8)): hit.add(taiko(46, hard=.3), B(b), d)
+    # 12 everything, his world and the band's at once
+    hit.add(boom(2.6), B(56), -5); band.add(clip("punk", A, 104, 4, .003, .02), B(56), .5); band.add(clip("voss", "other+vocals", 144, 4, .003, .02), B(56), -3)
+    for k in range(4): hit.add(snare(), B(58.5 + k / 4), -10 + 2 * k)
+    wall(band, 59.5); wall(hit, 59.5); ring(band, 59.5, -14, .2, 1.2)
+    # 13 the biggest hit
+    hit.add(boom(3.4, 1.3), B(60), 1); hit.add(sub(140, 41.2, 1.4), B(60), -5); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.5, 3400), B(60), 0)
+    band.add(gtr("E2", 1.34), B(60), 0); band.add(clip("punk", "drums", 104, .7, .002, .2), B(60), 3); band.add(clip("voss", A, 144, 2, .003, .02), B(60), 3)
+    for t in (band, hit, air): wall(t, 62)
+    ring(band, 62, -23, .2, 1.4)
+    # his phrase again, alone, in a hurry, and it does not hold its pitch. Then his line has the room to itself
+    for b, src, n, d in ((62, 28.51, .30, 0), (62.25, 29.26, .30, 0), (62.5, 30.0, 1.3, 1.6)):
+        x = harp(src, n); bed.add(room(droop(x, d) if d else x, 1.8, .45, 6000), B(b), -4)
+    # 14 home: C, D and the chord the menu starts on; band, harpsichord and the menu's own guitar
+    for b, src in ((66, 226), (68, 230)): band.add(clip("western", "bass+other", src, 2, .004, .06), B(b), -4); hit.add(taiko(52), B(b), -7)
+    band.add(clip("punk", "drums", 110, 3.95, .003, .05), B(66), -8); air.add(swell(B(2), 6000, .02), B(68), -11)
+    band.add(gtr("C2", B(2)), B(66), -8); band.add(gtr("D2", B(2) - .05), B(68), -7)
+    hit.add(boom(3.4, 1.1), B(70), -4); hit.add(sub(90, 41.2, 3), B(70), -9); band.add(clip("western", A, 48, 1.8, .003, 1.0, tail=.2), B(70), -5); band.add(clip("punk", "drums", 104, .8, .002, .4), B(70), -3)
+    bed.add(clip("menu", "other", 32, 6, .01, 2.5), B(70), 0); band.add(room(gtr("E2", 3.2) * decay(3.2, 4)[:, None], 3, .4), B(70), -7)
+    bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], 4.0, .01, 3.3, 600, 1400), 3, .4), B(70), -5)
+    return {"bed": bed.x, "hit": hit.x, "band": band.x, "air": air.x}
+
+
+# ---------------------------------------------------------------- levels
+
+# picture cut -> loudness of that shot (RMS dBFS). This is the shape of the film.
+SHAPE = [(0, -32), (5.333, -20.5), (10.667, -19.5), (14.667, -22), (16, -20.5), (20, -17.5), (21.333, -42), (24, -26), (29.333, -14.5), (32, -16), (33.333, -20.5), (37.333, -14.2), (39.667, -31), (40, -10.5), (41.333, -30), (44, -24.5), (46.667, -18.5)]
+f = lambda z: 20 * np.log10(np.sqrt((z ** 2).mean()) + 1e-9)
+def shape(x):
+    g = np.ones(len(x)); r = n_(.008); prev = None; info = []
+    for i, (a, want) in enumerate(SHAPE):
+        i0 = n_(a); i1 = n_(SHAPE[i + 1][0]) if i + 1 < len(SHAPE) else n_(51)
+        k = 10 ** ((want - f(x[i0:i1])) / 20); g[i0:i1] = k; info.append("%g:%+.0f" % (a, 20 * np.log10(k)))
+        if prev: g[i0 - r:i0] = np.linspace(prev, k, r)
+        prev = k
+    print("   shot gain", " ".join(info)); return x * g[:, None]
+
+
+VOICE = [(5.8, 10.5), (11.0, 15.5), (16.3, 20.9), (22.0, 23.8), (25.0, 29.0), (42.0, 44.1), (44.3, 47.3)]
+LEN = 51.0
+def master(x, target=-14.5, dip=7, thr=.80):
+    x = filt(x[:n_(LEN)], "high", 26)
+    g = np.zeros(len(x))
+    for a, b in VOICE: g[n_(a):n_(b)] = 1
+    k = n_(.12); g = np.convolve(np.pad(g, k), np.hanning(k) / np.hanning(k).sum(), "same")[k:-k]
+    band = sosfiltfilt(butter(1, (1000, 3000), "band", fs=SR, output="sos"), x, axis=0)
+    x = x - band * (g * (1 - 10 ** (-dip / 20)))[:, None]
+    m = pl.Meter(SR); shelf = .62
+    gain = 1.0
+    for _ in range(6):
+        y = x * gain; a = np.abs(y); y = np.where(a > shelf, np.sign(y) * (shelf + (1 - shelf) * np.tanh((a - shelf) / (1 - shelf))), y)  # soft knee before the limiter
+        # look-ahead limiter on 4x peaks
+        pk = np.abs(resample_poly(y, 4, 1, axis=0)).max(1)[:len(y) * 4].reshape(-1, 4).max(1)
+        r = np.minimum(1, thr / np.maximum(pk, 1e-9)); w = n_(.006)
+        r = -maximum_filter1d(-r, 2 * w + 1); r = uniform_filter1d(r, w)
+        # slower release
+        rel = np.minimum(r, uniform_filter1d(-maximum_filter1d(-r, n_(.05)), n_(.05))); y = y * rel[:, None]
+        l = m.integrated_loudness(y); gain *= 10 ** ((target - l) / 20)
+        if abs(target - l) < .1: break
+    f = n_(.6); y[-f:] *= (np.linspace(1, 0, f) ** 1.5)[:, None]
+    print("LUFS %.1f, limiter max %.1f dB, makeup %.1f dB" % (l, -20 * np.log10(rel.min()), 20 * np.log10(gain)))
+    i = int(rel.argmin()); print("   deepest limiting at %.2f s, over 3 dB for %.2f s in all" % (i / SR, (rel < .708).sum() / SR)); return y
+
+
+def main():
+    x = sum(build().values())
+    y = master(shape(x + .09 * (room(x, 2.4, 1, 4500)[:len(x)] - x)), -16)
+    if len(sys.argv) > 2:
+        sf.write(sys.argv[2], y, SR, "PCM_24")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "6", str(OUT)],
+                   input=y.astype("<f4").tobytes(), check=True)
+    print("wrote", OUT.name)
+
+
+if __name__ == "__main__":
+    main()

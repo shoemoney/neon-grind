@@ -4,7 +4,8 @@ extends RefCounted
 const BLUE := Color("19b5ff")
 const BLUE_DEEP := Color("005ea8")
 const WHITE := Color("f4f9ff")
-const DIM := Color(0.66, 0.74, 0.84, 1.0)
+const DIM := Color(0.76, 0.83, 0.92, 1.0) ## second-rank words: 10:1 on the glass
+const SKY := Color("7fd4ff") ## blue light enough for small type
 const GLASS := Color(0.018, 0.03, 0.055, 0.82)
 const GLASS_SOFT := Color(0.018, 0.03, 0.055, 0.6)
 const EDGE := Color(0.75, 0.88, 1.0, 0.16)
@@ -35,6 +36,7 @@ const BODY: Font = preload("res://assets/fonts/ChakraPetch-SemiBold.ttf")
 const DIAMOND: Array[Vector2] = [Vector2(0.0, 0.4), Vector2(0.25, 0.0), Vector2(0.78, 0.07), Vector2(1.0, 0.42), Vector2(0.6, 1.0)]
 
 static var using_pad := false
+static var rev := 0 ## goes up whenever a drawn key or button may have changed; whoever keeps a drawing compares it
 static var _pad_name := ""
 
 const KEY_NAMES := {"Escape": "ESC", "Enter": "ENTER", "Space": "SPACE", "Shift": "SHIFT", "Ctrl": "CTRL", "Tab": "TAB", "Backspace": "BKSP", "CapsLock": "CAPS", "Up": "↑", "Down": "↓", "Left": "←", "Right": "→"}
@@ -50,6 +52,7 @@ static func apply_settings(s: Dictionary) -> void:
 	motion = 0.0 if s.get("reduce_motion", false) else 1.0
 	flash = 0.2 if s.get("reduce_flash", false) else 1.0
 	pad_icons = clampi(int(s.get("pad_icons", 0)), 0, 3)
+	rev += 1
 	var cue: Array = CUES[clampi(int(s.get("colour_cues", 0)), 0, 2)]
 	MAGENTA = Color(cue[0])
 	AMBER = Color(cue[1])
@@ -65,10 +68,22 @@ static func watch_device(event: InputEvent) -> bool:
 		var pad_name := Input.get_joy_name(event.device)
 		if pad_name != _pad_name:
 			_pad_name = pad_name
+			rev += 1
 			return true
 	elif event is InputEventKey or event is InputEventMouseButton or (event is InputEventMouseMotion and (event as InputEventMouseMotion).relative.length() > 3.0):
 		using_pad = false
+	if was != using_pad:
+		rev += 1
 	return was != using_pad
+
+
+## Trigger or stick of whichever pad is pushed furthest; a pad plugged back in may have another number.
+static func pad_axis(axis: JoyAxis) -> float:
+	var out := 0.0
+	for id in Input.get_connected_joypads():
+		var v := Input.get_joy_axis(id, axis)
+		out = v if absf(v) > absf(out) else out
+	return out
 
 
 static func _faces() -> Array:
@@ -84,15 +99,29 @@ static func _faces() -> Array:
 	return PAD_FACES[0]
 
 
+## What the player's own keyboard has printed on the key at this place: KEY_W is Z on a French one.
+static func key_at(place: int) -> String:
+	# Ctrl, Shift, Esc and the arrows are the same on every layout, and without one the system names them wrongly.
+	if (place & KEY_SPECIAL) != 0 or DisplayServer.get_name() == "headless":
+		return _key_name(place)
+	var name := _key_name(int(DisplayServer.keyboard_get_keycode_from_physical(place)))
+	return name if name != "" else _key_name(place)
+
+
+static func _key_name(code: int) -> String:
+	var s := OS.get_keycode_string(code)
+	return KEY_NAMES.get(s, s.to_upper().replace(" ", "\u00a0")) # a plain space means two keys
+
+
+static func keys_at(places: Array) -> String:
+	return " ".join(places.map(key_at))
+
+
 ## Glyph token of one InputEvent: what is printed on the key or button.
 static func event_token(e: InputEvent) -> String:
 	if e is InputEventKey:
 		var k := e as InputEventKey
-		var code: int = k.keycode
-		if k.physical_keycode != 0:
-			code = k.physical_keycode if DisplayServer.get_name() == "headless" else int(DisplayServer.keyboard_get_keycode_from_physical(k.physical_keycode))
-		var s := OS.get_keycode_string(code)
-		return KEY_NAMES.get(s, s.to_upper().replace(" ", "\u00a0")) # a plain space means two keys
+		return key_at(k.physical_keycode) if k.physical_keycode != 0 else _key_name(k.keycode)
 	if e is InputEventMouseButton:
 		var m: int = (e as InputEventMouseButton).button_index
 		return "MOUSE%d" % m
@@ -119,11 +148,11 @@ static func key_label(action: String) -> String:
 	match action:
 		"accept": return _faces()[0] if using_pad else "ENTER"
 		"back": return _faces()[1] if using_pad else "ESC"
-		"nav": return "LS" if using_pad else "W S"
-		"adjust": return "LSX" if using_pad else "A D"
+		"nav": return "LS" if using_pad else keys_at([KEY_W, KEY_S])
+		"adjust": return "LSX" if using_pad else keys_at([KEY_A, KEY_D])
 		"steer": return "LSX" if using_pad else _pair("left", "right")
 		"level": return "LSY" if using_pad else _pair("fwd", "brake")
-		"tabs": return "TABS" if using_pad else "Q E"
+		"tabs": return "TABS" if using_pad else keys_at([KEY_Q, KEY_E])
 		"brake": action = "back" # the riding action; plain "back" is the menu's way out
 		"look": return "RS" if using_pad else "MOUSE1"
 	if not InputMap.has_action(action):
@@ -363,20 +392,20 @@ static func token(ci: CanvasItem, pos: Vector2, label: String, h: float = 30.0, 
 		"LT", "L2", "RT", "R2":
 			_cap(ci, r.grow_individual(-h * 0.08, 0, -h * 0.08, 0), Vector4(h * 0.46, h * 0.46, h * 0.12, h * 0.12), dark, color, int(line))
 			_letter(ci, c + Vector2(0, h * 0.08), label, int(h * 0.48), color)
-		"LS", "RS", "LSX", "LSY", "L3", "R3":
+		"L3", "R3":
+			# The stick pressed in: one solid cap with its full name, so it is never taken for "move the stick".
+			ci.draw_circle(c, h * 0.5, color, true, -1.0, true)
+			ci.draw_arc(c, h * 0.41, 0, TAU, 32, Color(INK, a), maxf(1.5, h * 0.04), true)
+			_letter(ci, c, label, int(h * 0.46), Color(INK, a))
+		"LS", "RS", "LSX", "LSY":
 			ci.draw_circle(c, h * 0.5, dark, true, -1.0, true)
 			ci.draw_arc(c, h * 0.5 - line * 0.5, 0, TAU, 32, Color(color, a * 0.55), line, true)
 			ci.draw_circle(c, h * 0.27, color, true, -1.0, true)
 			_letter(ci, c, label.left(1), int(h * 0.4), Color(INK, a))
-			var tips: Array = [Vector2.LEFT, Vector2.RIGHT] if label == "LSX" else [Vector2.UP, Vector2.DOWN] if label == "LSY" else ([] if label.ends_with("3") else [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT])
+			var tips: Array = [Vector2.LEFT, Vector2.RIGHT] if label == "LSX" else [Vector2.UP, Vector2.DOWN] if label == "LSY" else [Vector2.UP, Vector2.DOWN, Vector2.LEFT, Vector2.RIGHT]
 			for d: Vector2 in tips:
 				var tip := c + d * h * 0.43
 				ci.draw_colored_polygon(PackedVector2Array([tip, tip - d * h * 0.1 + d.orthogonal() * h * 0.09, tip - d * h * 0.1 - d.orthogonal() * h * 0.09]), color)
-			if tips.is_empty():
-				# Pressed in: two chevrons pointing at the cap.
-				for d: Vector2 in [Vector2.UP, Vector2.DOWN]:
-					var tip := c + d * h * 0.31
-					ci.draw_colored_polygon(PackedVector2Array([tip, tip + d * h * 0.12 + Vector2(h * 0.12, 0), tip + d * h * 0.12 - Vector2(h * 0.12, 0)]), color)
 		"up", "down", "left", "right":
 			var arm := h * 0.17
 			var reach := h * 0.46

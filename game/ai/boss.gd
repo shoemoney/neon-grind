@@ -14,6 +14,7 @@ enum { INTRO, THRONE, IDLE, SLAM_WARN, SLAM, DASH_WARN, DASH, STUNNED, LASER, SW
 
 const ArenaT := preload("arena.gd")
 const SeatT := preload("seat.gd")
+const Debris := preload("debris.gd")
 const HEX := preload("shaders/hex.gdshader")
 
 const TITLE := "BARON VOSS"
@@ -25,15 +26,30 @@ const THRONE_SIZE := 1.25
 const DECK := 1.6 ## throne deck above the floor
 const LIGHT_COIN := 30.0 ## blaster coins below this only scratch the shield
 const STUN_CAP := 40.0 ## most one blow takes while he is open
+const OPENINGS := 3.0 ## openings a phase of the duel is worth: one good read never ends a phase
+const BREATHER := 10.0 ## health back for each phase won
+const BITE := 0.9 ## all his damage at once: set so that an average player loses about half of the first tries
+const RAMP_REST := 12.0 ## seconds before another ramp strike hurts him outside an opening
 const PUNCH_AT: PackedFloat32Array = [0.85, 1.3, 1.8]
 const LEAP := 0.36 ## the first punch leaps: its landing circle locks this long before it hits
 const RAM_WARN := 0.95
-## Short unvoiced warnings only: Missions plays the voiced taunts.
+const FLANK := 1.5 ## throne: how far round from straight ahead he drifts, radians
+## What to do about him: Della says it on the radio. Missions plays his own taunts.
 const WARNINGS := {
 	1: "Three couplings feed the shield. Grind them. Red lane: get out of it.",
 	2: "Leave the circle. Jump the shockwave. Turn out of the charge, then hit him.",
 	3: "Red beam: jump. Gold beam: duck. Overclock and bash to finish.",
 }
+
+const COACH := "DELLA"
+## His recorded threats, word for word (story/lines.json).
+const THREATS := {
+	"taunt_1": "Skate faster. I'd hate to bore my own bodyguards.",
+	"taunt_2": "Every board breaks, Mister Money. So do kneecaps.",
+	"taunt_3": "I bought this city. I kept the receipt.",
+	"taunt_4": "Enough! Nobody dents the jaw!",
+}
+const GLOATS: PackedStringArray = ["taunt_2", "taunt_1"]
 
 static var checkpoint := 1
 static var _sheen: ShaderMaterial
@@ -76,6 +92,9 @@ var _still_t := 0.0
 var _grab_cd := 6.0
 var _punch := 0
 var _stun_len := 3.2
+var _window := 0.0 ## what this opening can still cost him
+var _ramp_ready := 0.0
+var _rocked := false ## the throne has taken its first ramp strike
 var _dash_hit := false
 var _slam_hit := false
 var _limo_hit := false
@@ -119,6 +138,14 @@ var _ghosts: Array[Node3D] = []
 var _trail: Array[Transform3D] = []
 var _trail_t := 0.0
 var _bar: CanvasLayer
+var _advice := "" ## waiting for whoever is talking to finish
+var _advice_s := 0.0
+var _advice_t := 0.0
+var _threat_end := 0.0
+var _threat_next := 0.0
+var _gloats := 0
+var _fans: Array[Node3D] = []
+
 
 
 func _init() -> void:
@@ -152,7 +179,7 @@ func _ready() -> void:
 	reset_physics_interpolation()
 	_emit_hp()
 	_music_on()
-	G.subtitle.emit(TITLE, WARNINGS[phase], 3.0)
+	_advise(WARNINGS[phase], 4.8)
 	U.sfx("heat_up")
 
 
@@ -184,7 +211,7 @@ func _dress() -> void:
 	if _sheen == null:
 		var sheen := Shader.new()
 		sheen.code = """shader_type spatial;
-render_mode blend_add, unshaded, depth_draw_never, cull_back, shadows_disabled;
+render_mode blend_add, unshaded, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 uniform vec4 tint : source_color;
 void fragment() {
 	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5);
@@ -197,7 +224,8 @@ void fragment() {
 		_sheen = mat
 	for m: Node in vis.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).material_overlay = _sheen
-	_key = _lamp(self, Color(1.0, 0.92, 0.82), 1.7, 7.5, Vector3(1.4, 4.0, -3.0))
+	# cool and from the front: warm light on a gold throne made it one more gold tower of the skyline behind it
+	_key = _lamp(self, Color(0.82, 0.92, 1.0), 3.2, 9.5, Vector3(1.4, 4.4, -3.4))
 	_rim = _lamp(self, Color(1.0, 0.68, 0.15), 2.2, 5.5, Vector3(-1.0, 4.2, 1.4))
 
 
@@ -236,6 +264,43 @@ func _build_throne() -> void:
 	_throne = Node3D.new()
 	_throne.scale = Vector3.ONE * THRONE_SIZE
 	add_child(_throne)
+	if not _wear_model():
+		_box_throne()
+	var sk: Variant = vis.get("skeleton")
+	if sk is Skeleton3D:
+		_seat = SeatT.new()
+		(sk as Skeleton3D).add_child(_seat)
+	var belly := _throne.find_child("lamp_belly", true, false) as Node3D
+	_lamp(belly if belly else _throne, Color(1.0, 0.45, 0.12), 0.9, 5.0, Vector3.ZERO if belly else Vector3(0, -1.0, 0))
+	# his shadow on the floor: where he is, without a pool of light over the skater
+	_glow_disc = U.disc(self, Color.BLACK, 2.3)
+	_glow_disc.material_override = U.glow(Color(0.0, 0.0, 0.0, 0.5), 1.0)
+
+
+const THRONE_MODEL := "res://assets/models/throne.glb"
+
+
+## The modelled throne. False while the file is missing.
+func _wear_model() -> bool:
+	var file := load(THRONE_MODEL) as PackedScene if not ArenaT.plain and ResourceLoader.exists(THRONE_MODEL) else null
+	if file == null:
+		return false
+	var made := file.instantiate() as Node3D
+	_throne.add_child(made)
+	for side: String in ["L", "R"]:
+		var fan := made.find_child("fan_" + side, true, false) as Node3D
+		if fan:
+			_fans.append(fan)
+		var nozzle := made.find_child("jet_" + side, true, false) as Node3D
+		var jet := _fire(nozzle if nozzle else _throne, Vector3.ZERO if nozzle else Vector3(-1.55 if side == "L" else 1.55, -0.5, 0.3), 22, 0.14, -3.5, 0.35)
+		jet.local_coords = false
+		if nozzle:
+			jet.rotation.x = -PI * 0.5 # out of the back of the engine
+	return true
+
+
+## Stand-in built from boxes, for when the model is not there.
+func _box_throne() -> void:
 	var gold := _metal(Color("c8962a"), 0.28)
 	var black := _metal(Color("14101a"), 0.45)
 	var red := _metal(Color("6a0a18"), 0.35)
@@ -275,14 +340,6 @@ func _build_throne() -> void:
 	for x: float in [-1.0, 1.0]:
 		U.mesh_node(U.box(Vector3(0.16, 0.16, 0.95)), gold, _throne, Vector3(x * 0.62, 1.12, 0.42))
 		U.mesh_node(U.box(Vector3(0.12, 0.62, 0.12)), black, _throne, Vector3(x * 0.62, 0.74, 0.05))
-	var sk: Variant = vis.get("skeleton")
-	if sk is Skeleton3D:
-		_seat = SeatT.new()
-		(sk as Skeleton3D).add_child(_seat)
-	_lamp(_throne, Color(1.0, 0.45, 0.12), 0.9, 5.0, Vector3(0, -1.0, 0))
-	# his shadow on the floor: where he is, without a pool of light over the skater
-	_glow_disc = U.disc(self, Color.BLACK, 2.3)
-	_glow_disc.material_override = U.glow(Color(0.0, 0.0, 0.0, 0.5), 1.0)
 
 
 static var _flames: Dictionary = {} ## "size speed" -> [process material, quad]
@@ -308,6 +365,7 @@ static func _flame(size: float, speed: float) -> Array:
 	m.billboard_keep_scale = true
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.disable_fog = true
 	m.albedo_color = Color(1.0, 0.45, 0.08, 0.5)
 	q.material = m
 	return [pm, q]
@@ -374,7 +432,12 @@ func _build_furniture() -> void:
 		var n := Node3D.new()
 		n.top_level = true
 		add_child(n)
-		U.mesh_node(coin, coin_mat, n).rotation.x = PI * 0.5
+		var made := ArenaT.prop("coin")
+		if made:
+			n.add_child(made)
+			made.rotation.x = PI * 0.5
+		else:
+			U.mesh_node(coin, coin_mat, n).rotation.x = PI * 0.5
 		n.visible = false
 		var mark := U.arc(self, U.HOSTILE, 2.2, true)
 		_bombs.append({"node": n, "arc": mark, "t": -1.0, "from": Vector3.ZERO, "to": Vector3.ZERO, "dur": 1.3})
@@ -405,6 +468,51 @@ func _emit_hp() -> void:
 	G.boss_hp.emit("%s  //  %s" % [TITLE, PHASE_NAMES[phase]], hp / max_hp)
 
 
+## Advice waits for a line that is being spoken instead of cutting it off, up to three seconds; a newer
+## piece replaces one still waiting, because by then the old one is wrong.
+func _advise(text: String, seconds: float) -> void:
+	if tag == "warm":
+		return
+	_advice = text
+	_advice_s = seconds
+	_advice_t = 3.0
+	_speak(0.0)
+
+
+## Voss himself: a threat at every turn of the fight, and one when he lands a blow, no more than one in ten
+## seconds. `must`: a phase change, which speaks over anything but the story.
+func _threaten(id: String, must: bool = false) -> void:
+	if tag == "warm" or not must and (U.clock < _threat_next or _advice != "" or not U.voice_free(1)):
+		return
+	var secs := U.voice(id, THREATS[id], global_position + Vector3.UP * 3.0, 3 if must else 1)
+	if secs > 0.0:
+		_threat_next = U.clock + secs + 10.0
+		_threat_end = U.clock + secs
+
+
+## He got through: he says so.
+func _gloat() -> void:
+	_threaten(GLOATS[_gloats % GLOATS.size()])
+	if U.clock < _threat_end:
+		_gloats += 1
+
+
+func _hurt(damage: float, from: Vector3, how: String = "heavy") -> void:
+	if U.hurt(damage * BITE, from, how, TITLE_NAME):
+		_gloat()
+
+
+func _speak(delta: float) -> void:
+	if _advice == "":
+		return
+	_advice_t -= delta
+	# his own threat is heard out; then the radio
+	if U.clock < _threat_end or _advice_t > 0.0 and not U.voice_free(2):
+		return
+	G.subtitle.emit(COACH, _advice, _advice_s)
+	_advice = ""
+
+
 # --- checkpoints and phases ---------------------------------------------------
 
 func _on_player_down() -> void:
@@ -431,6 +539,13 @@ func _bound(p: int) -> float:
 	return max_hp * (3 - p) / 3.0
 
 
+## Won a phase: he gets some of his breath back, so the next one is not decided by the last.
+func _breather() -> void:
+	if tag == "warm" or G.hp <= 0.0:
+		return
+	G.heal(BREATHER)
+
+
 func _enter_phase3() -> void:
 	phase = 3
 	attack_i = -1
@@ -440,7 +555,8 @@ func _enter_phase3() -> void:
 	_make_ghosts()
 	G.add_special(1.0)
 	G.toast.emit("VOSS OVERCLOCKS", "bad")
-	G.subtitle.emit(TITLE, WARNINGS[3], 3.5)
+	_threaten("taunt_4", true)
+	_advise(WARNINGS[3], 4.8)
 	U.burst(focus_point(), "explosion")
 	U.sfx("overclock_on", 0.0, 0.7)
 	U.sfx("heat_up")
@@ -454,6 +570,7 @@ func _set_mode(m: int) -> void:
 			arena.sink_pillar(0.3)
 	mode = m
 	mode_t = 0.0
+	_beam_sound(false)
 	if vis and phase > 1:
 		vis.position.y = 0.0
 	_stun_star.visible = m == STUNNED
@@ -496,6 +613,7 @@ func step(delta: float) -> void:
 	mode_t += delta
 	_clock += delta
 	_read_line(delta)
+	_speak(delta)
 	if arena == null:
 		return
 	var p := U.player_pos()
@@ -529,6 +647,7 @@ func _show(delta: float) -> void:
 	_glow_disc.global_position = floor_at
 	_mark.position = Vector3(0, (1.95 * SIZE + 1.5 if phase == 1 else 1.95 * SIZE + 0.7) + sin(_clock * 4.0) * 0.12, 0)
 	_mark.rotate_y(delta * 2.0)
+	_mark.visible = phase > 1 # nobody loses sight of the throne
 	_gauntlet.visible = phase > 1
 	if _gauntlet.visible and vis.has_method("bone_position"):
 		var hand: Vector3 = vis.call("bone_position", "hand.R")
@@ -563,7 +682,17 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	else:
 		_orbit += delta * 0.42
 		var reach := 6.6 + 1.4 * sin(_clock * 0.55)
-		want = p + Vector3(cos(_orbit), 0, sin(_orbit)) * reach
+		var round_ := Vector3(cos(_orbit), 0, sin(_orbit))
+		var cam := get_viewport().get_camera_3d()
+		if cam:
+			# never on the camera's side of the skater: from there the throne hides him, and nothing it does
+			# can be read. It swings from one flank to the other across the front instead
+			var ahead := p - cam.global_position
+			ahead.y = 0.0
+			if ahead.length() > 0.5:
+				var turn := ahead.signed_angle_to(round_, Vector3.UP)
+				round_ = ahead.normalized().rotated(Vector3.UP, clampf(turn, -FLANK, FLANK))
+		want = p + round_ * reach
 		var off := Vector3(want.x - center.x, 0, want.z - center.z)
 		if off.length() > 12.0:
 			want = center + off.normalized() * 12.0
@@ -593,6 +722,8 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	vis.rotation = Vector3(bank.x, 0, bank.z)
 	vis.position = Basis.from_euler(bank) * Vector3(0, 0.14, 0.5)
 	_sit(delta)
+	for i in _fans.size():
+		_fans[i].rotate_object_local(Vector3.BACK, delta * (6.0 + _vel.length() * 1.5) * (1.0 if i == 0 else -1.0) * (0.35 if shield_down else 1.0))
 	U.loop("throne_loop", 0.7, 1.0 + _vel.length() * 0.02 - (0.3 if shield_down else 0.0))
 	arena.feed(global_position + Vector3.UP * 0.2, delta)
 	_couple()
@@ -603,7 +734,7 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 func _sit(delta: float) -> void:
 	if _seat == null:
 		return
-	var coming := _aim_t > 0.0 or _ram > 0 or _attack_t < 0.6 or shield_down
+	var coming := _aim_t > 0.0 or _ram > 0 or _attack_t < 0.35 or shield_down
 	_seat.set("lean", lerpf(float(_seat.get("lean")), 1.0 if coming else 0.0, 1.0 - exp(-(9.0 if coming else 3.0) * delta)))
 	var busy: bool = vis.has_method("current_action") and not str(vis.call("current_action")) in ["", "voss_idle"]
 	_seat.set("arms", move_toward(float(_seat.get("arms")), 0.0 if busy else 1.0, delta * 5.0))
@@ -648,8 +779,9 @@ func _drop_shield() -> void:
 	_end_ram()
 	_attack_t = 3.0
 	arena.drop_couplings()
+	arena.call_ramps(true)
 	G.toast.emit("SHIELD DOWN", "good")
-	G.subtitle.emit(TITLE, "Shield's gone. Ramp into the throne and bash it.", 4.0)
+	_advise("Shield's gone. Ramp into the throne and bash it.", 3.2)
 	U.sfx_at("glass", global_position, 3.0, 0.6)
 
 
@@ -686,7 +818,7 @@ func _ram_step(delta: float, p: Vector3) -> void:
 	if not _ram_hit and near < 1.9 and p.y - center.y < 1.4:
 		_ram_hit = true
 		_shove(_ram_dir * 10.0 + Vector3.UP * 5.5, "ram")
-		U.hurt(16.0, global_position, "heavy", TITLE_NAME)
+		_hurt(16.0, global_position, "heavy")
 	if _ram_len <= 0.0:
 		_end_ram()
 
@@ -782,9 +914,13 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 			_crew_t = 20.0
 			_do("point", "voss_point")
 			U.sfx_at("horn", global_position, -4.0, 1.4)
-			var a0 := randf() * TAU
+			# from the wings: left, right and right again, never between the lens and the throne
+			var cam := get_viewport().get_camera_3d()
+			var ahead := global_position - (cam.global_position if cam else p)
+			ahead.y = 0.0
+			ahead = ahead.normalized() if ahead.length() > 0.5 else Vector3.FORWARD
 			for i in 3:
-				var at := center + Vector3(cos(a0 + i * TAU / 3.0), 0, sin(a0 + i * TAU / 3.0)) * ARENA * 0.6 + Vector3.UP * 0.1
+				var at := center + ahead.rotated(Vector3.UP, deg_to_rad([70.0, -70.0, -100.0][i])) * ARENA * 0.75 + Vector3.UP * 0.1
 				crowd.call("arrive", "thug", at, {"tag": "boss_wave"})
 				Fx.pop(at + Vector3.UP, U.MAGENTA, 1.5)
 		1:
@@ -795,7 +931,7 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 			_aim_len = 1.0
 			_shots = 1 if shield_down else 3
 			_do("shoot_a", "voss_aim")
-			U.sfx_at("siren_blip", global_position, -4.0, 1.6)
+			U.sfx_at("lock_on", global_position)
 		3:
 			_start_ram(p)
 
@@ -844,7 +980,7 @@ func _step_bombs(delta: float, p: Vector3) -> void:
 			U.sfx_at("explosion", to, -3.0, 1.2)
 			Juice.shake(0.2)
 			if Vector2(p.x - to.x, p.z - to.z).length() < 2.2 and p.y - center.y < 1.4:
-				U.hurt(20.0, to, "heavy", TITLE_NAME)
+				_hurt(20.0, to, "heavy")
 
 
 func _clear_bombs() -> void:
@@ -866,6 +1002,7 @@ func _knock_down() -> void:
 	_ram = 0
 	_clear_bombs()
 	arena.drop_couplings()
+	arena.call_ramps(false)
 	_set_mode(FALL)
 	U.loop("throne_loop", 0.0)
 	var wreck_at := Vector3(global_position.x, center.y, global_position.z)
@@ -888,7 +1025,8 @@ func _knock_down() -> void:
 		crowd.call("clear", "boss_wave")
 	_do("fall_back", "stagger")
 	G.toast.emit("THRONE DOWN", "good")
-	G.subtitle.emit(TITLE, WARNINGS[2], 3.5)
+	_threaten("taunt_3", true)
+	_advise(WARNINGS[2], 4.5)
 
 
 ## The chariot stays where it fell, tipped over: it burns in the last phase.
@@ -902,12 +1040,30 @@ func _wreck_throne(at: Vector3) -> void:
 		n.free()
 	_wreck.top_level = true
 	add_child(_wreck)
+	var pods: Array[Node3D] = []
+	for side: String in ["L", "R"]:
+		var pod := _wreck.find_child("pod_" + side, true, false) as Node3D
+		if pod:
+			pods.append(pod)
 	var from := Transform3D(Basis(Vector3.UP, rotation.y), Vector3(global_position.x, maxf(global_position.y, center.y + 0.3), global_position.z))
 	_wreck.global_transform = from
 	_wreck.reset_physics_interpolation()
+	# the engines tear off and roll away; what is left of the throne burns on its own
+	for pod in pods:
+		var out := (pod.global_position - _wreck.global_position)
+		out.y = 0.0
+		U.sfx_at("break_metal", pod.global_position, 0.0, 0.8)
+		Debris.fling(pod, out.normalized() * 6.0 + Vector3.UP * 2.0)
 	var t := _wreck.create_tween().set_parallel()
 	t.tween_property(_wreck, "global_position", Vector3(at.x, center.y + 0.35, at.z), 0.5).set_ease(Tween.EASE_IN).set_trans(Tween.TRANS_QUAD)
-	t.tween_property(_wreck, "rotation", Vector3(1.15, rotation.y + 1.0, 0.35), 0.5)
+	# on its side with its face to the terrace: the seat, the V and the boar still read as his throne
+	var inward := center - at
+	var yaw := atan2(-inward.x, -inward.z) + 0.45
+	yaw = rotation.y + wrapf(yaw - rotation.y, -PI, PI)
+	t.tween_property(_wreck, "rotation", Vector3(0.16, yaw, 0.62), 0.5)
+	var embers := _lamp(self, Color(1.0, 0.5, 0.2), 2.2, 6.0, Vector3.ZERO)
+	embers.top_level = true
+	embers.global_position = Vector3(at.x, center.y + 2.2, at.z) + inward.normalized() * 2.4
 
 
 func _burn() -> void:
@@ -1008,15 +1164,19 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 			if not _dash_hit and d < 1.6 and absf(to.y) < 1.8:
 				_dash_hit = true
 				_shove(dash_dir * 10.0 + Vector3.UP * 5.0, "charge")
-				U.hurt(18.0, global_position, "heavy", TITLE_NAME)
+				_hurt(15.0, global_position, "heavy")
 			if dash_len <= 0.0:
 				_crash()
 		STUNNED:
 			pose_move(0.0, delta)
 			_stun_star.rotation.y += delta * 8.0
 			if mode_t > _stun_len or open_hits >= 3 and mode_t > 0.25:
+				var spent := _window <= 1.0
 				_set_mode(IDLE)
-				_do("taunt_a", "voss_point")
+				if spent: # he has had enough of that: straight into the next attack
+					mode_t = 0.45
+				else:
+					_do("taunt_a", "voss_point")
 		GRAB_WARN:
 			pose_move(0.0, delta)
 			U.set_arc(_swipe_ring, global_position, clampf(mode_t / 0.75, 0.0, 1.0))
@@ -1029,7 +1189,7 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 			if d < 2.0 and absf(to.y) < 1.5 and U.can_hurt():
 				G.toast.emit("HE GRABBED YOUR BOARD", "bad")
 				_shove(dir * 9.0 + Vector3.UP * 7.0, "grab")
-				U.hurt(16.0, global_position, "heavy", TITLE_NAME)
+				_hurt(16.0, global_position, "heavy")
 				U.sfx_at("board_clang", global_position, 2.0)
 				_set_mode(IDLE)
 				_do("taunt_b", "voss_laugh")
@@ -1041,9 +1201,10 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 
 func _next_attack(p: Vector3) -> void:
 	attack_i += 1
-	var order: Array[int] = [SWIPE, SLAM_WARN, DASH_WARN]
+	# only the charge leaves him open. Off his throne he charges at once: whoever broke it gets his chance now
+	var order: Array[int] = [DASH_WARN, SWIPE, SLAM_WARN, DASH_WARN, SWIPE]
 	if phase == 3:
-		order = [LASER, DASH_WARN, SWIPE, LASER, SLAM_WARN, DASH_WARN]
+		order = [LASER, SLAM_WARN, DASH_WARN, SWIPE, LASER, DASH_WARN]
 	var m: int = order[attack_i % order.size()]
 	_set_mode(m)
 	match m:
@@ -1095,13 +1256,14 @@ func _set_mode_keep_lane(m: int) -> void:
 func _crash() -> void:
 	_stun_len = 1.3 if _dash_hit else 3.2
 	open_hits = 0
+	_window = max_hp / 3.0 / OPENINGS * (0.5 if _dash_hit else 1.02)
 	_set_mode(STUNNED)
 	_do("stagger", "cower")
 	Juice.shake(0.6)
 	U.burst(global_position + dash_dir * 1.2, "land")
 	U.burst(global_position + dash_dir * 1.2 + Vector3.UP * 3.0, "ricochet")
 	U.sfx_at("land_hard", global_position, 3.0, 0.6)
-	U.sfx_at("board_clang", global_position, 0.0, 0.6)
+	U.sfx_at("break_metal", global_position + dash_dir * 1.2, 2.0, 0.8)
 	if not _dash_hit:
 		G.toast.emit("HE IS OPEN", "good")
 
@@ -1140,7 +1302,7 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 		var combat := _combat()
 		if d < 3.3 and absf(dy) < 1.2 and not (combat and (combat.call("try_matador", self) or combat.call("try_parry", self))):
 			U.sfx_at("punch_heavy", U.player_pos())
-			U.hurt(12.0 if _punch == 3 else 9.0, global_position, "melee", TITLE_NAME)
+			_hurt(10.0 if _punch == 3 else 7.5, global_position, "melee")
 	if mode_t > PUNCH_AT[2] + 0.9:
 		_set_mode(IDLE)
 
@@ -1161,7 +1323,7 @@ func _shockwave(delta: float, p: Vector3, to: Vector3) -> void:
 		_slam_hit = true
 		if p.y - center.y < 0.45:
 			_shove(Vector3(to.x, 0, to.z).normalized() * 8.0 + Vector3.UP * 5.0, "slam")
-			U.hurt(15.0, global_position, "heavy", TITLE_NAME)
+			_hurt(13.0, global_position, "heavy")
 		else:
 			U.strike("Matador", 300)
 			G.toast.emit("MATADOR", "good")
@@ -1195,11 +1357,23 @@ func _shove(vel: Vector3, reason: String) -> void:
 		G.player.call("force_bail", reason)
 
 
+var _humming := false
+
+
+## The blades hum while they turn. Every way out of the sweep switches it off: the next move, a new phase, his
+## end, a restart or a cleared fight.
+func _beam_sound(on: bool) -> void:
+	if on != _humming:
+		_humming = on
+		U.loop("beam", 0.7 if on else 0.0)
+
+
 ## Two blades turning about him. Low ones are jumped, high ones ducked.
 func _laser_sweep(delta: float, p: Vector3) -> void:
 	_beam_cool -= delta
 	var warm := 0.9
 	var on := mode_t > warm
+	_beam_sound(on)
 	if on:
 		sweep += delta * 1.5
 	pose_move(0.0, delta)
@@ -1218,7 +1392,7 @@ func _laser_sweep(delta: float, p: Vector3) -> void:
 		var fwd := Vector2(dir.x, dir.z)
 		if rel.dot(fwd) > 0.8 and absf(rel.cross(fwd)) < 0.35 and not (sweep_high and _ducking()):
 			_beam_cool = 1.0
-			U.hurt(13.0, global_position, "heavy", TITLE_NAME)
+			_hurt(11.0, global_position, "heavy")
 	if mode_t > warm + 2.8:
 		_set_mode(IDLE)
 
@@ -1262,7 +1436,7 @@ func _limo_step(delta: float, p: Vector3) -> void:
 	if not _limo_hit and absf(rel.dot(limo_dir)) < 3.3 and absf(rel.dot(Vector3(-limo_dir.z, 0, limo_dir.x))) < 1.5 and rel.y < 1.5:
 		_limo_hit = true
 		_shove(limo_dir * 12.0 + Vector3.UP * 6.0, "limo")
-		U.hurt(18.0, limo.global_position, "heavy", TITLE_NAME)
+		_hurt(15.0, limo.global_position, "heavy")
 	if travel > ARENA * 2.0 + 18.0:
 		_end_limo()
 
@@ -1296,24 +1470,49 @@ func _end_limo() -> void:
 
 # --- after-images --------------------------------------------------------------
 
-func _make_ghosts() -> void:
-	if not "skeleton" in vis:
-		return
+## One set of three for the whole session, made behind the loading screen: putting three new bodies into the
+## scene cost a frame of 76 ms at the start of the last phase, though building them takes one.
+static var _ghost_set: Array[Node3D] = []
+
+
+static func stock_ghosts(home: Node) -> Array[Node3D]:
+	if _ghost_set.size() == 3 and _ghost_set.all(func(g: Variant) -> bool: return is_instance_valid(g) and not (g as Node).is_queued_for_deletion()):
+		return _ghost_set
+	_ghost_set.clear()
 	for i in 3:
 		var g := U.humanoid("boss")
 		if not "skeleton" in g:
 			g.free()
-			return
+			_ghost_set.clear()
+			break
 		g.top_level = true
 		g.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		add_child(g)
+		home.add_child(g)
 		g.process_mode = Node.PROCESS_MODE_DISABLED
 		var mat := U.glow(Color(U.GOLD, 0.2 - i * 0.05), 1.0, true)
 		for m: Node in g.find_children("*", "MeshInstance3D", true, false):
 			(m as MeshInstance3D).material_override = mat
 		g.visible = false
-		_ghosts.append(g)
+		_ghost_set.append(g)
+	return _ghost_set
+
+
+func _make_ghosts() -> void:
+	if not "skeleton" in vis:
+		return
+	_ghosts.assign(stock_ghosts(crowd if crowd and is_instance_valid(crowd) else get_parent()))
+	_trail.clear()
+	for g in _ghosts:
+		g.scale = Vector3.ONE * SIZE
 		_trail.append(vis.global_transform)
+
+
+## Back on their shelf for the next fight.
+func _drop_ghosts() -> void:
+	for g: Variant in _ghosts:
+		if is_instance_valid(g):
+			(g as Node3D).visible = false
+	_ghosts.clear()
 
 
 func _step_ghosts(delta: float) -> void:
@@ -1363,18 +1562,26 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		if boosted:
 			G.toast.emit("RAMP STRIKE", "good")
 			U.strike("Ramp Strike", 400, "air")
-	var open := mode == STUNNED or boosted
-	if phase == 3 and source == "bash" and over and hp <= max_hp / 6.0:
+	var open := mode == STUNNED or boosted and _clock >= _ramp_ready
+	if open and mode != STUNNED:
+		_ramp_ready = _clock + RAMP_REST
+	if phase == 3 and source == "bash" and over and open and hp <= max_hp / 6.0:
 		damage = hp
 		_finish = true
 	elif not open:
-		damage *= 0.25
+		damage *= 0.08 # guarded: a scratch
 		U.burst(focus_point(), "ricochet")
 		U.sfx_at("shield_clang", global_position, -4.0, 1.3)
 		if source == "bash" and mode == IDLE:
 			_do("block_a", "block")
 	else:
-		open_hits += 1
+		if mode == STUNNED:
+			damage = minf(damage, _window * (1.2 if over else 1.0))
+			_window -= damage
+			if source == "bash": # a coin in passing does not use up his opening
+				open_hits += 1
+			if _window <= 1.0:
+				open_hits = 3
 		_do("hit_front", "hit")
 		Juice.hitstop(0.09)
 	if phase == 3 and source == "bash" and not _finish and damage >= hp and not over and not _warned_finish and is_instance_valid(G.player) and "overclock" in G.player:
@@ -1407,6 +1614,22 @@ func _throne_hit(damage: float, source: String, boosted: bool) -> void:
 	G.toast.emit("RAMP STRIKE", "good")
 	U.strike("Ramp Strike", 400, "air")
 	Juice.hitstop(0.12)
+	if not _rocked:
+		# the first one rocks the throne and he limps over to the other ramp; the second brings it down
+		_rocked = true
+		_apply((hp - _bound(1)) * 0.5)
+		_shimmer = 0.0
+		_do("stagger", "cower")
+		var far_ := _ramp
+		for q: Vector3 in arena.kickers:
+			if q.distance_squared_to(_ramp) > far_.distance_squared_to(_ramp):
+				far_ = q
+		_ramp = far_
+		_ramp_t = 12.0
+		_attack_t = 0.8
+		U.sfx_at("break_metal", global_position, 0.0, 0.8)
+		G.toast.emit("ONE MORE: THE OTHER RAMP", "good")
+		return
 	_apply(hp - _bound(1))
 
 
@@ -1416,14 +1639,16 @@ func _apply(damage: float) -> void:
 	# one phase at a time: no blow carries over a boundary
 	if phase < 3:
 		damage = minf(damage, hp - _bound(phase))
-	Fx.number(focus_point() + Vector3.UP * 1.0, str(roundi(minf(damage, hp))), U.GOLD, 1.1)
+	Fx.number(focus_point() + Vector3.UP * 1.0, minf(damage, hp), U.GOLD, 1.0, get_instance_id())
 	Fx.impact(focus_point() - global_basis.z * 0.5, global_basis.z, U.GOLD, 0.8)
 	hp = maxf(0.0, hp - damage)
 	U.sfx_at("coin_hit", global_position)
 	U.burst(focus_point(), "ricochet")
 	if phase == 1 and hp <= _bound(1) + 0.01:
+		_breather()
 		_knock_down()
 	elif phase == 2 and hp <= _bound(2) + 0.01:
+		_breather()
 		_enter_phase3()
 	_emit_hp()
 	if hp <= 0.0:
@@ -1441,7 +1666,8 @@ func _v_sign(dir: Vector3) -> void:
 	v.rotation.y = atan2(-dir.x, -dir.z)
 	var mesh := U.box(Vector3(0.45, 4.4, 0.25))
 	for x: float in [-1.0, 1.0]:
-		var bar := U.mesh_node(mesh, U.glow(U.GOLD, 2.4), v, Vector3(x * 1.05, 0, 0))
+		var bar := U.mesh_node(mesh, _metal(Color("c8962a"), 0.28), v, Vector3(x * 1.05, 0, 0))
+		var tube := U.mesh_node(U.box(Vector3(0.16, 4.0, 0.3)), U.glow(U.GOLD, 1.6), bar)
 		bar.rotation.z = -x * 0.48
 		var t := bar.create_tween()
 		t.tween_interval(0.42)
@@ -1452,6 +1678,7 @@ func _v_sign(dir: Vector3) -> void:
 		t.tween_property(bar, "position", bar.position + Vector3(x * 3.0, -3.0, randf_range(-1, 1)), 0.5)
 		t.parallel().tween_property(bar, "rotation", Vector3(randf_range(-3, 3), 0, -x * 3.0), 0.5)
 		t.tween_property(bar, "transparency", 1.0, 0.3)
+		t.parallel().tween_property(tube, "transparency", 1.0, 0.3)
 	var gone := v.create_tween()
 	gone.tween_interval(2.5)
 	gone.tween_callback(v.queue_free)
@@ -1473,15 +1700,14 @@ func _on_death(_source: String) -> void:
 	U.loop("throne_loop", 0.0)
 	for n: Node3D in [_shield_fx, _stun_star, _halo, _mark, _gauntlet, _glow_disc]:
 		n.visible = false
-	for g in _ghosts:
-		g.queue_free()
-	_ghosts.clear()
+	_drop_ghosts()
 	_bar.visible = false
 	if arena:
 		arena.queue_free()
 		arena = null
 	G.boss_hp.emit(TITLE, -1.0)
-	G.add_money(2000)
+	if not G.missions_done.has("m8"): # his purse is won once: a replay pays what missions.gd says and no more
+		G.add_money(2000)
 	U.burst(focus_point(), "coin")
 	U.sfx("crowd_cheer")
 	Juice.shake(0.8)
@@ -1491,6 +1717,8 @@ func _on_death(_source: String) -> void:
 
 ## Cleared or freed mid-fight: the boss bar and the throne's drone must go with him.
 func _exit_tree() -> void:
+	_beam_sound(false)
+	_drop_ghosts()
 	if not alive:
 		return
 	# a restart puts the next Voss in place before this one is gone: the bar, the drone and the music are his

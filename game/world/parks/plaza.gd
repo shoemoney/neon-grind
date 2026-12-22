@@ -229,8 +229,8 @@ static func _edges(k: Kit) -> void:
 		# the street side is a bank too, so a rider coming off the pavement pops over instead of stopping dead.
 		# It stays a wall behind the two spray spots.
 		for seg: Array in [[-16.25, 7.5], [0.0, 15.0], [16.25, 7.5]]:
-			k.ramp(Vector3(s * 48.0, Y, seg[0]), s * PI / 2, seg[1], Kit.bank_profile(1.15, 1.8), "ramp_ply", "concrete_dark")
-			k.joins.append({"foot": Vector3(s * 48.0, Y, seg[0]), "dir": Vector3(-s, 0, 0)})
+			k.ramp(Vector3(s * 49.0, Y, seg[0]), s * PI / 2, seg[1], Kit.bank_profile(2.15, 1.8), "ramp_ply", "concrete_dark")
+			k.joins.append({"foot": Vector3(s * 49.0, Y, seg[0]), "dir": Vector3(-s, 0, 0)})
 		for z: float in [-10.0, 10.0]:
 			k.box(Vector3(s * 47.425, Y + 0.9, z), Vector3(1.15, 1.8, 5.0), 0.0, "ramp_ply")
 		for z: float in [-15.0, 0.0, 15.0]:
@@ -256,7 +256,6 @@ static func _street(k: Kit) -> void:
 
 
 static func _dress(k: Kit) -> void:
-	k.logo(Vector3(-0.5, Y + 0.012, 13), Vector3.UP, Vector3(0, 0, -1), 7.0)
 	for s: float in [-1.0, 1.0]:
 		k.mast(Vector3(s * 47.3, Y, -28), 9.0, Vector3(s * 20, 0, -20), WHITE, 2.4)
 		k.mast(Vector3(s * 34, 1.8, 47.3), 8.0, Vector3(s * 12, 0, 20), BLUE if s < 0 else WHITE, 2.4)

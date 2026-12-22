@@ -7,6 +7,7 @@ extends SceneTree
 
 class MockSkater extends Node3D:
 	signal ollied(power: float)
+	signal landed(impact: float)
 	var state := 0
 	var velocity := Vector3(0, 0, -6)
 	var speed := 6.0
@@ -35,8 +36,13 @@ class MockSkater extends Node3D:
 	var skitch_target: Node3D = null
 	var slide_angle := 0.0
 	var _skitch_tail := 2.3
+	var rail: Rail = null
+	var _rail_d := 0.0
+	var _rail_speed := 0.0
+	var grind_dir := 1.0
 
 	func reset() -> void:
+		rail = null
 		state = 0
 		velocity = Vector3(0, 0, -6)
 		up_normal = Vector3.UP
@@ -108,6 +114,8 @@ func _run() -> void:
 			sheet = await _npc()
 		"strip":
 			sheet = await _strips()
+		"grabs":
+			sheet = await _grab_sheet()
 		"motion":
 			sheet = await _motion()
 		"chars":
@@ -317,6 +325,37 @@ const POSES: Array = [
 	["payday", {"state": 2, "grind_kind": "payday"}, 90.0], ["manual", {"state": 3, "manual_kind": "manual"}], ["nose manual", {"state": 3, "manual_kind": "nose"}],
 	["ride", {}], ["ride switch", {"switch_stance": true}], ["crouch", {"crouch": 1.0}],
 ]
+
+
+## GRABSHEET: every grab at eight headings from the real chase distance, plus tipped over as on a ramp.
+func _grab_sheet() -> Image:
+	var mock := MockSkater.new()
+	mock.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	root.add_child(mock)
+	var images: Array[Image] = []
+	_camera.fov = 36.0
+	for grab: String in ["melon", "indy", "method", "nosegrab", "tailgrab"]:
+		for view in 10:
+			var rider := RiderVisual.new()
+			root.add_child(rider)
+			rider.setup(mock)
+			rider.set_process(false)
+			_camera.position = Vector3(0, 2.5, 3.2)
+			_camera.look_at(Vector3(0, 1.75 if view < 6 else 0.9, 0))
+			mock.reset()
+			mock.position = Vector3(0, 0.9, 0)
+			mock.basis = Basis(Vector3.UP, TAU * view / 6.0) if view < 6 else Basis(Vector3.UP, TAU * (view - 6) / 4.0) * Basis(Vector3.RIGHT, 1.9)
+			mock.up_normal = mock.basis.y
+			for n in 20:
+				rider.step(1.0 / 60.0)
+			mock.state = 1
+			mock.grab_kind = grab
+			for n in 40:
+				rider.step(1.0 / 60.0)
+			_label.text = "%s %d" % [grab, view * 60 if view < 6 else view]
+			images.append(await _capture(300))
+			rider.free()
+	return _grid(images, 10)
 
 
 func _strips() -> Image:

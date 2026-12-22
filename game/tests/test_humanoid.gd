@@ -25,6 +25,26 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+## A gesture is over when it is over: everybody goes back to an idle of their own. Only Voss, who has
+## a throne to stand by, goes on to his loop.
+func _test_gestures_end(h: Humanoid, kind: String, how: String) -> void:
+	for action: String in ["point", "laugh", "talk", "wave", "taunt", "drink"]:
+		h.revive()
+		h.play_action(action)
+		check(h.current_action() == action, "%s, %s: %s did not start" % [kind, how, action])
+		var lent := ""
+		for n in 300:
+			h.locomotion(0.0, 1.0 / 60.0)
+			h.advance(1.0 / 60.0)
+			if h.current_action().begins_with("voss_"):
+				lent = h.current_action()
+		if kind == "boss" and action in ["point", "laugh"]:
+			check(h.current_action() == "voss_idle", "Voss, %s: \"%s\" after %s, not his own idle" % [how, h.current_action(), action])
+		else:
+			check(lent == "" and h.current_action() == "", "%s, %s: still in \"%s\" 5 s after %s" % [kind, how, h.current_action(), action])
+	h.revive()
+
+
 ## Stands in for Mocap: only the ids it is given exist.
 class FakeClip:
 	extends RefCounted
@@ -85,6 +105,10 @@ func _run() -> void:
 	_test_motion()
 	_test_fit()
 	_test_braid()
+	_test_brolly()
+	_test_street()
+	_test_hero_hands()
+	_test_phone()
 	await _test_detail()
 	await _test_rider()
 	check(ran >= 11, "rider states did not all run (%d)" % ran)
@@ -155,7 +179,8 @@ func _test_kind(kind: String) -> void:
 			check(h.downed and h.bone_position("head").y < 0.45, "%s: did not stay down (head %.2f)" % [kind, h.bone_position("head").y])
 		elif not Poses.ACTIONS[action].get("loop", false) and not Poses.ACTIONS[action].get("hold", false):
 			_step(h, 2.0)
-			var after: String = Poses.ACTIONS[action].get("then", "")
+			var own: Dictionary = Poses.ACTIONS.get("voss_" + action, {}) if kind == "boss" else {}
+			var after: String = own.get("then", Poses.ACTIONS[action].get("then", ""))
 			var looping: bool = after != "" and Poses.ACTIONS[after].get("loop", false)
 			check(h.current_action() == (after if looping else ""), "%s: %s never ended" % [kind, action])
 
@@ -186,6 +211,19 @@ func _test_kind(kind: String) -> void:
 				both = maxf(both, minf(out[0], out[1]))
 			check(worst < 46.0 and both < 36.0, "%s: %s arms spread (%.0f, both %.0f)" % [kind, action, worst, both])
 		h.set_pose("", 0.0)
+
+	_test_gestures_end(h, kind, "without clips")
+	h.set_jaw(1.0) # only Voss has a hinge; on the others this must be harmless
+	if kind == "boss":
+		var i := h.skeleton.find_bone("jaw")
+		check(i >= 0, "Voss has no jaw bone")
+		var chin := h.skeleton.get_bone_global_rest(i).affine_inverse() * Vector3(0, 1.69, -0.14)
+		var open := h.skeleton.get_bone_global_pose(i) * chin
+		h.set_jaw(0.0)
+		var shut := h.skeleton.get_bone_global_pose(i) * chin
+		check(shut.y - open.y > 0.015 and shut.distance_to(open) < 0.05, "his chin moves %s when he opens his mouth" % (open - shut))
+		for part: String in ["Worn_gauntlet", "Worn_mouth"]:
+			check(h.find_child(part, true, false) != null, "Voss: no " + part)
 
 	h.revive()
 	h.play_action("not_a_real_action")
@@ -295,6 +333,7 @@ func _test_mocap() -> void:
 			h.play_action(action)
 			_step(h, 0.5)
 			_finite(h, "mocap " + action)
+		_test_gestures_end(h, kind, "with clips")
 		h.revive()
 		h.play_action("fall")
 		_step(h, 4.0)
@@ -351,7 +390,8 @@ func _test_variety() -> void:
 			for slot: Array in [["top", 0], ["legs", 1], ["hair", 2]]:
 				check(int(look[slot[0]]) < (Outfit.WARDROBE[kind][slot[1]] as Array).size(), "%s: no such %s" % [kind, slot[0]])
 			if not last.is_empty():
-				check(look.top != last.top and absf(float(look.tall) - float(last.tall)) > 0.01, "%s: %d looks like his neighbour" % [kind, id])
+				var tops: int = (Outfit.WARDROBE[kind][0] as Array).size()
+				check((look.top != last.top or tops == 1) and absf(float(look.tall) - float(last.tall)) > 0.01, "%s: %d looks like his neighbour" % [kind, id])
 			last = look
 			seen["%d/%d/%d/%s" % [look.top, look.legs, look.hair, look.worn]] = true
 			low = minf(low, look.tall)
@@ -363,7 +403,7 @@ func _test_variety() -> void:
 		check(h._mesh.get_instance_shader_parameter("top_tint") != null, kind + ": clothes not coloured")
 		check(h._curls[0] >= 0 and h._curls[3] >= 0, kind + ": hands cannot close")
 		h.free()
-	for pair: Array in [["brawler", "spikes"], ["thug", "spikes"], ["gunner", "rifle"], ["brute", "stacks"], ["enforcer", "radio"], ["boss", "mantle"]]:
+	for pair: Array in [["brawler", "chain"], ["rider", "batons"], ["rider", "lamp"], ["thug", "spikes"], ["gunner", "rifle"], ["brute", "stacks"], ["enforcer", "radio"], ["boss", "mantle"]]:
 		var h := _person(pair[0])
 		check(h._worn.any(func(m: MeshInstance3D) -> bool: return m.name.contains(pair[1])), "%s: no %s" % pair)
 		h.free()
@@ -481,7 +521,7 @@ func _test_fit() -> void:
 					var hair: PackedByteArray = surface[2]
 					for worn in h._worn:
 						var title := str(worn.name).trim_prefix("Worn_")
-						if not worn.has_meta("class_shape") and title != item:
+						if (not worn.has_meta("class_shape") and title != item) or worn.get_parent() is Brolly:
 							continue
 						var touch: PackedVector3Array = worn.mesh.get_meta("touch")
 						var posed := _posed(h, worn, touch)
@@ -521,6 +561,46 @@ func _test_fit() -> void:
 				h.free()
 
 
+## The umbrella stands over the head of whoever holds it, in the hand, walking or watching; it is gone when
+## he is knocked down.
+func _test_brolly() -> void:
+	for kind: String in ["ped", "ped9", "ped11", "ped12"]:
+		var h := _person(kind, _wearer(kind, "umbrella", true))
+		check(h._brolly != null, kind + ": no umbrella")
+		if h._brolly == null:
+			h.free()
+			continue
+		for act: Array in [["", 0.0], ["", 1.4], ["film", 0.0], ["crossed", 0.0]]:
+			h.play_action(act[0])
+			_step(h, 0.8, act[1])
+			h._brolly.aim(1.0)
+			var head := h.global_transform * (h.bone_position("head") + Vector3(0, 0.12, 0))
+			var pole := h._brolly.body().global_transform
+			var top := pole * Vector3(0, Brolly.SHAFT, 0)
+			var aside := Vector2(top.x - head.x, top.z - head.z).length()
+			check(aside < 0.3, "%s %s: umbrella %.2f m to the side" % [kind, act[0], aside])
+			check(top.y - 0.21 > head.y, "%s %s: umbrella %.2f m over the head" % [kind, act[0], top.y - head.y])
+			var hand := h.global_transform * (h.bone_position("hand.L"))
+			check(hand.distance_to(pole.origin) < 0.13, "%s %s: handle %.2f m from the wrist" % [kind, act[0], hand.distance_to(pole.origin)])
+		h.play_action("fall")
+		_step(h, 1.0)
+		check(not h._brolly.visible, kind + ": keeps his umbrella on the ground")
+		h.free()
+
+
+## Everyone in the street cast has a sculpt of their own, and no two share it.
+func _test_street() -> void:
+	check(Humanoid.STREET.size() >= 12, "only %d people on the street" % Humanoid.STREET.size())
+	var bodies := {}
+	for kind in Humanoid.STREET:
+		check(ResourceLoader.exists("res://assets/models/%s.glb" % kind), kind + ": no model")
+		var h := _person(kind)
+		check(h.model_kind == kind, kind + " borrows a body")
+		bodies[h._mesh.mesh] = true
+		h.free()
+	check(bodies.size() == Humanoid.STREET.size(), "two people share one sculpt")
+
+
 ## The sniper's braid lies down her back when she ducks into a punch; it must not lever up like a hump.
 func _test_braid() -> void:
 	var h := _person("gunner", 1)
@@ -538,6 +618,61 @@ func _test_braid() -> void:
 				worst = maxf(worst, rad_to_deg(lies.angle_to(h.skeleton.get_bone_global_pose(bone).basis.y)))
 	check(worst > 0.5 and worst < 12.0, "braid swings %.0f degrees off her back" % worst)
 	h.free()
+
+
+## Ten fingers: at rest they hang open, a full grip brings every tip in to the palm, one hand at a time.
+func _test_hero_hands() -> void:
+	var h := _person("hero")
+	_step(h, 0.3)
+	HeroBody.dress(h)
+	check(HeroBody.prepare_hands(h.skeleton), "hero.glb has no fingers")
+	var reach := func(side: String, finger: String) -> float:
+		var bone := h.skeleton.find_bone("hand_%s_b.%s" % [finger, side])
+		var tip := h.skeleton.get_bone_global_pose(bone) * Vector3(0, 0.045, 0)
+		return tip.distance_to(h.skeleton.get_bone_global_pose(h.skeleton.find_bone("hand." + side)).origin)
+	var open := {}
+	HeroBody.pose_hands(h.skeleton, 0.0, 0.0)
+	for side: String in ["L", "R"]:
+		for finger in HeroBody.FINGERS:
+			open[side + finger] = reach.call(side, finger)
+	HeroBody.pose_hands(h.skeleton, 0.0, 1.0)
+	for finger in HeroBody.FINGERS:
+		if finger != "thumb":
+			check(reach.call("R", finger) < open["R" + finger] * 0.62, "right %s stays out of the fist (%.2f of open)" % [finger, reach.call("R", finger) / open["R" + finger]])
+		check(absf(reach.call("L", finger) - open["L" + finger]) < 0.002, "left %s moved with the right hand" % finger)
+	var last := 9.0
+	for n in 21:
+		HeroBody.pose_hands(h.skeleton, n / 20.0, 0.0)
+		var now: float = reach.call("L", "middle")
+		check(now <= last + 0.001 and (n == 0 or last - now < 0.03), "the grip jumps at %.2f" % (n / 20.0))
+		last = now
+	h.free()
+	check(not HeroBody.prepare_hands(null), "no skeleton, no hands")
+
+
+## A phone is dark, in the hand, clear of the face, and turns its screen to the one who holds it.
+func _test_phone() -> void:
+	check(Humanoid._outline_shader().code.contains("fog_disabled"), "the role outline takes fog: a pale shape far away")
+	for act: String in ["film", "idle_phone"]:
+		for kind: String in ["ped", "ped2", "ped3", "ped4"]:
+			var h := _person(kind, 2)
+			_step(h, 0.3)
+			var p := Phone.give(h)
+			h.play_action(act)
+			_step(h, 1.2)
+			p.force_update_transform()
+			p.global_transform = h.skeleton.global_transform * h.skeleton.get_bone_global_pose(h.skeleton.find_bone("hand.R"))
+			p.aim()
+			var at := p._slab.global_position
+			var face := h.global_transform * h.bone_position("head") + Vector3.UP * 0.06 - h.global_basis.z.normalized() * 0.09
+			check(at.distance_to(face) > 0.2, "%s %s: phone %.2f m from the face" % [kind, act, at.distance_to(face)])
+			check(p._slab.global_basis.z.normalized().dot((face - at).normalized()) > 0.8, "%s %s: he cannot see the screen" % [kind, act])
+			if act == "film":
+				var aside := absf((h.global_transform.affine_inverse() * at).x)
+				check(aside > 0.12, "%s films from in front of his face (%.2f m aside)" % [kind, aside])
+			h.play_action("")
+			check(h.current_action() == "", "%s will not put the phone away" % kind)
+			h.free()
 
 
 func _elbow(h: Humanoid, side: String) -> float:

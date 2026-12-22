@@ -6,6 +6,18 @@ var _fails := 0
 ## Milliseconds. Shared CI runners are several times slower than a player's machine.
 var BUDGET := 20000 if OS.has_environment("CI") else 6000
 
+## How much slower than a free desktop core this process runs right now: a build limit in wall time says nothing on a box
+## that is busy with ten other suites.
+const YARDSTICK := 30.0 ## ms for the loop below on a free core
+func _slowdown() -> float:
+	var t := Time.get_ticks_usec()
+	var x := 0.0
+	for i in 1000000:
+		x += sin(float(i))
+	var ms := (Time.get_ticks_usec() - t) / 1000.0
+	print("  yardstick %.0f ms" % ms)
+	return clampf(ms / YARDSTICK, 1.0, 5.0) if absf(x) < 1e9 else 1.0
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -17,21 +29,139 @@ func _check(ok: bool, what: String) -> void:
 func _hit(space: PhysicsDirectSpaceState3D, a: Vector3, b: Vector3) -> Dictionary:
 	return space.intersect_ray(PhysicsRayQueryParameters3D.create(a, b, 1))
 
+## Statements in the vertex() of a spatial shader that size things by the screen without asking first whether the camera
+## is a real lens. SDFGI and shadow maps draw with flat cameras: there such a sum can grow a mesh without end.
+func _screen_sums(code: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var comment := RegEx.create_from_string("(?s)//[^\\n]*|/\\*.*?\\*/")
+	for part: String in code.split("shader_type spatial").slice(1):
+		var text := comment.sub(part.get_slice("\"\"\"", 0), "", true)
+		var at := text.find("void vertex()")
+		if at < 0:
+			continue
+		var from := text.find("{", at)
+		var depth := 0
+		var to := from
+		while to < text.length():
+			depth += int(text[to] == "{") - int(text[to] == "}")
+			if depth == 0:
+				break
+			to += 1
+		for line: String in text.substr(from, to - from).split(";"):
+			if line.contains("VIEWPORT_SIZE") and not line.contains("PROJECTION_MATRIX[3][3]"):
+				out.append(line.strip_edges())
+	return out
+
+func _sources(dir: String, out: PackedStringArray) -> void:
+	for f in DirAccess.get_files_at(dir):
+		if f.get_extension() in ["gd", "gdshader", "gdshaderinc", "tres", "tscn"]:
+			out.append(dir.path_join(f))
+	for d in DirAccess.get_directories_at(dir):
+		if not d.begins_with(".") and d not in ["tests", "build"]:
+			_sources(dir.path_join(d), out)
+
+func _check_shaders() -> void:
+	var files: PackedStringArray = []
+	_sources("res://", files)
+	var spatial := 0
+	var bad: PackedStringArray = []
+	for path in files:
+		var code := FileAccess.get_file_as_string(path)
+		spatial += code.count("shader_type spatial")
+		for line in _screen_sums(code):
+			bad.append(path.get_file() + ": " + line)
+	_check(spatial > 20 and bad.is_empty(), "no vertex() sizes by the screen without a lens check: %d spatial shaders %s" % [spatial, str(bad)])
+	var trap := "shader_type spatial;\nvoid vertex() { if (true) { VERTEX *= 2.0; }\n\tfloat px = 1.0 / VIEWPORT_SIZE.y; // PROJECTION_MATRIX[3][3]\n}\nvoid fragment() { ALBEDO.r = VIEWPORT_SIZE.x; }"
+	_check(_screen_sums(trap).size() == 1 and _screen_sums(trap.replace("1.0 / V", "PROJECTION_MATRIX[3][3] < 0.5 ? 1.0 / V")).is_empty(), "and the check itself finds a bad one and passes a good one")
+
 func _run() -> void:
+	_check_shaders()
 	var City_: GDScript = load("res://world/city.gd")
 	var Blocks: GDScript = load("res://world/city_blocks.gd")
 	# CityBlocks alone: the parks may cover sidewalks with their own ramps
 	var city: Node3D = City_.new()
 	root.add_child(city)
+	var slow := _slowdown()
 	var t0 := Time.get_ticks_msec()
 	var blocks: Node3D = Blocks.new()
 	city.add_child(blocks)
 	blocks.call("build", city)
 	var ms := Time.get_ticks_msec() - t0
-	_check(ms < BUDGET, "CityBlocks build %d ms < %d" % [ms, BUDGET])
+	var limit := int(BUDGET * maxf(slow, _slowdown()))
+	_check(ms < limit, "CityBlocks build %d ms < %d" % [ms, limit])
 	for i in 4:
 		await physics_frame
 	var space := city.get_world_3d().direct_space_state
+
+	# the skyline: each district has forms and a window language of its own, all of them built
+	var massing: GDScript = load("res://world/city_massing.gd")
+	var seen: Dictionary = {}
+	var shared := 0
+	for zone: String in massing.KINDS:
+		for form: String in massing.KINDS[zone]:
+			if seen.has(form) and seen[form] != zone:
+				shared += 1
+			seen[form] = zone
+	_check(shared == 0 and seen.size() >= 14, "%d building forms, none shared between districts" % seen.size())
+	var raised: Dictionary = blocks.massing.raised
+	var missing: Array[String] = []
+	for zone: String in massing.KINDS:
+		for form: String in massing.KINDS[zone]:
+			if not raised.has(form):
+				missing.append(form)
+	_check(missing.is_empty(), "every form stands somewhere: %s, missing %s" % [str(raised), str(missing)])
+	# the canyon stands behind the ridden roofs, not on them
+	var roof_body := BoxShape3D.new()
+	roof_body.size = Vector3(1.0, 1.4, 1.0)
+	var rq := PhysicsShapeQueryParameters3D.new()
+	rq.shape = roof_body
+	rq.collision_mask = 1
+	var roof_hits: Array[Vector3] = []
+	for sx: float in [-1.0, 1.0]:
+		for rx in range(11, 42, 2):
+			for rz in range(76, 157, 2):
+				var at := Vector3(sx * rx, 6.95, -float(rz))
+				rq.transform = Transform3D(Basis.IDENTITY, at)
+				if not space.intersect_shape(rq, 1).is_empty():
+					roof_hits.append(at)
+	_check(roof_hits.is_empty(), "Neon Row roofs clear for riding %s" % str(roof_hits.slice(0, 5)))
+	var walls := 0
+	for wz: float in [-110.0, -130.0, -150.0]:
+		for sx: float in [-1.0, 1.0]:
+			if not _hit(space, Vector3(sx * 30.0, 20.0, wz), Vector3(sx * 60.0, 20.0, wz)).is_empty():
+				walls += 1
+	_check(walls == 6, "tall blocks behind both roofs (%d of 6 rays)" % walls)
+
+	# pigeons: sit until the rider comes, fly, and settle once he has gone
+	var life: Node = blocks.life
+	var flocks: Array = life.get("flocks")
+	_check(flocks.size() >= 12, "%d flocks" % flocks.size())
+	var home: Vector3 = flocks[0].home
+	life.call("rider_at", home + Vector3(0, 0, 40), Vector3(0, 0, -11))
+	life.call("_process", 0.02)
+	var sat: bool = float(flocks[0].t) < 0.0
+	life.call("rider_at", home + Vector3(0, 0, 8), Vector3(0, 0, -11))
+	life.call("_process", 0.02)
+	for i in 60:
+		life.call("rider_at", home + Vector3(0, 0, 8 - i), Vector3(0, 0, -11))
+		life.call("_process", 0.02)
+	var up: float = float(flocks[0].t)
+	for i in 300:
+		life.call("rider_at", home + Vector3(0, 0, -60), Vector3(0, 0, -11))
+		life.call("_process", 0.05)
+	_check(sat and up > 1.0 and float(flocks[0].t) < 0.0, "pigeons fly up ahead of the rider (%.1f s in the air) and come back" % up)
+	var wake: PackedVector4Array = (blocks.signs.material("steam") as ShaderMaterial).get_shader_parameter("wake")
+	_check(wake.size() == 10 and wake[0].w > 0.5, "steam, litter, cloth and puddles know where the rider is")
+
+	# additive surfaces must ignore fog: it is added to them as light, and far lamp cones turned into pale tents
+	var signs_gd: GDScript = load("res://world/signs.gd")
+	var foggy: Array[String] = []
+	for id: String in signs_gd.get_script_constant_map():
+		if id.begins_with("SHADER_"):
+			var code := str(signs_gd.get_script_constant_map()[id])
+			if code.contains("blend_add") and not code.contains("fog_disabled"):
+				foggy.append(id)
+	_check(foggy.is_empty(), "no additive city shader takes fog %s" % str(foggy))
 
 	var samples := 0
 	var holes: Array[Vector2] = []
@@ -124,6 +254,72 @@ func _run() -> void:
 					if not space.intersect_shape(q3, 1).is_empty():
 						lane_hit += 1
 	_check(lane_n > 1200 and lane_hit < lane_n * 0.05, "pavement riding lane clear: %d of %d boxes blocked (< 5%%)" % [lane_hit, lane_n])
+
+	# the road from kerb to kerb inside the traffic ring, and the places riders come up off it
+	body.size = Vector3(0.8, 0.9, 0.8)
+	var road_n := 0
+	var road_hit: Array[Vector3] = []
+	for c: float in [-60.0, 60.0]:
+		for ns: bool in [true, false]:
+			var t := -66.0
+			while t <= 66.0:
+				for off: float in [-6.6, -5.2, -3.9, -2.6, -1.3, 0.0, 1.3, 2.6, 3.9, 5.2, 6.6]:
+					var p := Vector3(c + off, 0.65, t) if ns else Vector3(t, 0.65, c + off)
+					if not Blocks.is_road(p.x, p.z):
+						continue
+					road_n += 1
+					q3.transform = Transform3D(Basis.IDENTITY, p)
+					if not space.intersect_shape(q3, 1).is_empty():
+						road_hit.append(p)
+				t += 0.8
+	_check(road_n > 5000 and road_hit.is_empty(), "road clear kerb to kerb: %d boxes, %d blocked %s" % [road_n, road_hit.size(), str(road_hit.slice(0, 8))])
+	var kerb_hit: Array[Vector3] = []
+	for spot: Vector3 in Blocks.KERB_CLEAR:
+		for along: float in [-0.8, 0.0, 0.8]:
+			for over in 9:
+				var p := Vector3(spot.x + along, 0.65, spot.z - 1.2 + over * 0.4)
+				q3.transform = Transform3D(Basis.IDENTITY, p)
+				if not space.intersect_shape(q3, 1).is_empty():
+					kerb_hit.append(p)
+	_check(kerb_hit.is_empty(), "no city object where riders come up off the road %s" % str(kerb_hit.slice(0, 4)))
+
+	# the Cut's promenade over both roads, from pavement to pavement: four kerbs, all open to a rider
+	var cross_n := 0
+	var cross_hit: Array[Vector3] = []
+	for side: float in [-60.0, 60.0]:
+		var pz := -11.0
+		while pz <= 11.0:
+			var px := -108.4
+			while px <= -103.6:
+				var p := Vector3(px, 0.66, side + pz)
+				cross_n += 1
+				q3.transform = Transform3D(Basis.IDENTITY, p)
+				if not space.intersect_shape(q3, 1).is_empty():
+					cross_hit.append(p)
+				px += 0.4
+			pz += 0.4
+	_check(cross_n > 1000 and cross_hit.is_empty(), "the Cut's four road crossings clear: %d boxes, %d blocked %s" % [cross_n, cross_hit.size(), str(cross_hit.slice(0, 6))])
+
+	# a rider sliding along a park wall into the end of a tag wall is turned out, not stopped square
+	var square := 0
+	var ends := 0
+	for t: Array in Blocks.TAGS:
+		if not t[3] or (t[0] as Vector3).x == -108.0:
+			continue
+		var n: Vector3 = t[1]
+		var along := Vector3.UP.cross(n)
+		for s: float in [-1.0, 1.0]:
+			var from: Vector3 = t[0] - n * 0.55 + along * s * 5.5
+			var hit := _hit(space, from, from - along * s * 4.0)
+			if not hit.is_empty():
+				ends += 1
+				square += 1 if absf((hit.normal as Vector3).dot(along)) > 0.9 else 0
+	_check(ends >= 12 and square == 0, "ends of tag walls turn a rider out: %d met, %d square" % [ends, square])
+
+	# his mark belongs on the plaza statue and the south landmark: shops, lamps and screens carry the city's own names
+	var skins: Array = (blocks.get("signs") as Object).get("_mats").keys()
+	var branded := skins.filter(func(id: String) -> bool: return id.contains("ad_skate") or id.begins_with("logo:"))
+	_check(skins.has("logofar") and branded.is_empty(), "his emblem only on the landmark, not on street signs %s" % str(branded))
 
 	# nothing over head height within reach of a rider on the Crosstown cable
 	var high: PackedVector3Array = blocks.get("tall")
@@ -228,14 +424,31 @@ func _run() -> void:
 	await physics_frame
 	var full: Node3D = City_.new()
 	root.add_child(full)
+	slow = _slowdown()
 	t0 = Time.get_ticks_msec()
 	full.call("build")
 	ms = Time.get_ticks_msec() - t0
-	_check(ms < BUDGET, "full City.build() %d ms < %d (parks script %s)" % [ms, BUDGET, "present" if ResourceLoader.exists("res://world/skate_parks.gd") else "absent"])
+	limit = int(BUDGET * maxf(slow, _slowdown()))
+	_check(ms < limit, "full City.build() %d ms < %d (parks script %s)" % [ms, limit, "present" if ResourceLoader.exists("res://world/skate_parks.gd") else "absent"])
 	var all: Array = full.get("tag_spots")
 	full.call("set_tag", all.size() - 1, "shoe")
 	var quads: int = (full.get_node("CityBlocks").get("_tag_nodes") as Array).size()
 	_check(quads == all.size(), "set_tag covers every spot: %d quads for %d spots" % [quads, all.size()])
+	# Voss's towers go quiet behind him while he fights, and come back
+	var own: Node = full.get_node("CityBlocks")
+	var glow := (own.get("signs") as Object).call("_part_material", "glow") as ShaderMaterial
+	var levels: Array[float] = []
+	for step: Array in [["FLOOD  12 m", 0.5], ["BARON VOSS  //  THE THRONE", 1.0], ["BARON VOSS", -1.0]]:
+		root.get_node("G").emit_signal("boss_hp", step[0], step[1])
+		for i in 8:
+			own.call("_process", 0.25)
+		var now: Variant = glow.get_shader_parameter("hush")
+		levels.append(0.0 if now == null else float(now))
+	var told := 0
+	for id: String in ["vface", "vbeam", "vland"]:
+		told += 1 if ((own.get("signs") as Object).call("material", id) as ShaderMaterial).get_shader_parameter("hush") != null else 0
+	_check(told == 3, "windows, trim and landmark columns all listen (%d of 3)" % told)
+	_check(levels[0] == 0.0 and levels[1] > 0.5 and levels[2] == 0.0, "the towers behind the arena dim for Voss alone and come back %s" % str(levels))
 	var fades := 0
 	for node: Node in full.find_children("*", "MeshInstance3D", true, false):
 		var statue := node as MeshInstance3D

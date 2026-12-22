@@ -90,12 +90,15 @@ func _mash() -> Dictionary:
 
 
 func _run() -> void:
+	root.child_entered_tree.connect(func(n: Node) -> void: # look/ asks the current scene for the hero, from the first frame
+		if n.has_signal("ready") and n.scene_file_path == "res://main.tscn":
+			set_deferred("current_scene", n))
 	var t0 := Time.get_ticks_msec()
 	if not await boot():
 		quit(1)
 		return
 	_say("--- load %.1f s, rehearsal %s" % [(Time.get_ticks_msec() - t0) / 1000.0, OS.get_environment("NG_REHEARSE")])
-	current_scene = main
+	_say("stages (progress:clock) %s, playable at %.1f" % [", ".join(load("res://core/rehearsal.gd").times), Time.get_ticks_msec() / 1000.0])
 	node_added.connect(_note)
 	var marks: Dictionary = city.get("marks")
 	var menus: Node = main.get("menus")

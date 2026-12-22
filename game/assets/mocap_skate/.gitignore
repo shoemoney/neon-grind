@@ -1,0 +1,7 @@
+*.res
+index.json
+*.fbx
+*.bvh
+*.iMotion*
+*.npz
+*.png

@@ -8,7 +8,10 @@ extends RefCounted
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
 const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "plaza_tile", "brick", "ramp_ply", "ply_dark", "graphite", "graphite_dark",
-		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite", "yard_concrete", "scrap"]
+		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite", "yard_concrete", "scrap", "prop"]
+## Small stuff, drawn only from inside or beside its own district: metres from the camera to the district's middle.
+const FINE: Array = ["chrome", "wax", "tint_v"]
+const FINE_RANGE := 130.0
 ## Flat colours merged into one material per district: alpha = self-light.
 const NEONS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": Color("ff2e88"), "neon_amber": Color("ffb020"),
 		"neon_teal": Color("19ffd0"), "neon_red": Color("ff2430"), "neon_white": Color("e6f0ff")}
@@ -17,19 +20,23 @@ const PAINTS: Dictionary = {"paint_white": Color(0.75, 0.78, 0.85, 0.25), "paint
 		"cloth": Color(0.14, 0.2, 0.36, 0.12), "banner": Color(0.3, 0.01, 0.05, 0.35), "brass": Color(0.55, 0.42, 0.2, 0.16),
 		"leaf": Color(0.08, 0.55, 0.4, 0.8), "grass": Color(0.2, 0.75, 0.55, 0.7), "lamp": Color(1.0, 0.85, 0.6, 2.2),
 		"plant": Color(0.04, 0.22, 0.1, 0.0), "foliage": Color(0.13, 0.42, 0.24, 0.1), "foliage_lit": Color(0.3, 0.58, 0.3, 0.14), "hazard_flat": Color(0.9, 0.65, 0.05, 0.1),
-		"ember": Color(1.0, 0.1, 0.02, 1.1), "star_gold": Color(1.0, 0.72, 0.24, 0.7), "ivory": Color(0.66, 0.6, 0.5, 0.03), "ivory_dark": Color(0.4, 0.33, 0.25, 0.02)}
+		"ember": Color(1.0, 0.1, 0.02, 1.1), "ply_a": Color(0.6, 0.45, 0.29, 0.03), "ply_b": Color(0.27, 0.18, 0.11, 0.01), "lumber": Color(0.4, 0.3, 0.2, 0.02), "lumber_new": Color(0.56, 0.43, 0.28, 0.03),
+		"inside": Color(0.11, 0.075, 0.05, 0.05), "under": Color(0.34, 0.23, 0.14, 0.16), "inner": Color(0.3, 0.21, 0.13, 0.07), "inner_lit": Color(0.62, 0.4, 0.2, 0.42), "rubble": Color(0.33, 0.33, 0.35, 0.01), "cone": Color(0.95, 0.27, 0.05, 0.25), "star_gold": Color(1.0, 0.72, 0.24, 0.7), "ivory": Color(0.66, 0.6, 0.5, 0.03), "ivory_dark": Color(0.4, 0.33, 0.25, 0.02)}
 const WASHES: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.15), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
 		"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
-const WOOD_CHUNKS: Array = ["Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den"]
+const WOOD_CHUNKS: Array = ["Mega", "Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den", "PortablePlaza", "PortableHeights", "PortableYard"]
 ## A material used for a handful of triangles in a district borrows a neighbour's: one draw call each.
 const BORROW: Dictionary = {
-	"Plaza": {"container_blue": "graphite_dark", "container_rust": "graphite_dark"},
+	"Plaza": {"ply_dark": "ramp_ply", "container_blue": "graphite_dark", "container_rust": "graphite_dark"},
 	"Cut": {"container_blue": "graphite", "curb": "granite"},
-	"Yard": {"graphite_dark": "graphite", "terrazzo": "yard_poured", "plaza_tile": "yard_poured", "poured": "yard_poured", "concrete": "yard_concrete"},
+	"Yard": {"graphite_dark": "graphite", "terrazzo": "yard_poured", "plaza_tile": "yard_poured", "poured": "yard_poured", "concrete": "yard_concrete", "ad:ad_noodle": "ad:ad_energy", "ad:ad_chrome": "ad:ad_skate"},
 	"Heights": {"asphalt": "concrete_dark", "granite": "terrazzo"},
 	"HQ": {"graphite_dark": "graphite", "container_blue": "graphite", "hazard": "hazard_flat", "asphalt": "concrete_dark", "paver": "brick_floor", "plaza_tile": "poured", "terrazzo": "poured"},
-	"Street": {"granite": "concrete"}, "Roof": {"graphite": "ramp_steel"}}
+	"Street": {"granite": "concrete"}, "Roof": {"graphite": "ramp_steel", "graphite_dark": "ramp_steel"}}
+## The bought props, converted by tools/parks_props.py. Licensed: the folder is empty in the public repo.
+const PROPS := "res://assets/props_skate/"
 const Dress := preload("res://world/parks/dress.gd")
+const BuildUp := preload("res://world/parks/build_up.gd")
 
 var root: Node3D
 var city: Node3D
@@ -37,6 +44,8 @@ var rail_count := 0
 var light_count := 0
 var joins: Array[Dictionary] = [] ## {foot, dir} where a ramp meets its floor
 var transitions: Array[Dictionary] = [] ## {foot, dir, run} curved quarters, for tests
+var ghost := false ## build collision, rails and joins but draw nothing: a bought prop stands there
+var props: Resource ## geometry of the bought props by name, or null
 
 var _chunk: Node3D
 var _batch: Dictionary = {}
@@ -54,6 +63,8 @@ func _init(root_node: Node3D, city_node: Node3D) -> void:
 		var s: GDScript = load("res://look/look.gd") as GDScript
 		if s != null and s.can_instantiate():
 			_look = s
+	if ResourceLoader.exists(PROPS + "pieces.res") and OS.get_environment("NOPROPS") == "": # NOPROPS=1 shows the public build
+		props = load(PROPS + "pieces.res")
 
 
 # ---------------------------------------------------------------- batching
@@ -148,6 +159,9 @@ func flush() -> void:
 		mi.mesh = mesh
 		if not id in SHADOW_CASTERS:
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# bolts, screws, scuffs and stains are under a pixel from the next district over
+		if (id in FINE or id.begins_with("px:")) and id != "px:voss" and key.get_slice("|", 0) in ["Plaza", "Yard", "Heights", "HQ"]:
+			mi.visibility_range_end = FINE_RANGE
 		root.add_child(mi)
 	_pending = {}
 
@@ -175,6 +189,10 @@ func material(id: String) -> Material:
 		m = _art(id)
 	elif id == "pool":
 		m = _pool()
+	elif id == "prop":
+		m = _surface("prop", {})
+		for t: String in ["albedo", "normal", "orm"]:
+			(m as ShaderMaterial).set_shader_parameter(t + "_tex", load(PROPS + t + ".res"))
 	elif _accent(id) != null:
 		m = _accent(id)
 	elif _look != null and id != "plant":
@@ -270,6 +288,8 @@ func _painted(name: String) -> Material:
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	m.roughness = 0.04 if name == "puddle" else 0.8
 	m.render_priority = -2 if name in ["patch", "stain", "silt"] else -1
+	if name in ["cracks", "scuff", "stain", "tyre"]: # all but black: lighting them costs a pass over the whole floor and shows nothing
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if name.begins_with("mural"):
 		m.emission_enabled = true
 		m.emission_texture = m.albedo_texture
@@ -283,6 +303,7 @@ func _pool() -> Material:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.disable_fog = true # fog on an additive surface is added light
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var g := Gradient.new()
 	g.set_color(0, Color(1.0, 0.82, 0.55, 0.3))
@@ -365,7 +386,7 @@ func tri(mat: String, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vecto
 		var u := ub
 		ub = uc
 		uc = u
-	if mat != "":
+	if mat != "" and not ghost:
 		var d: Dictionary = _b(mat)
 		# Packed arrays are values: write back through the dictionary.
 		d.v.append_array(PackedVector3Array([a, b, c]))
@@ -373,6 +394,25 @@ func tri(mat: String, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vecto
 		d.uv.append_array(PackedVector2Array([ua, ub, uc]))
 	if collide:
 		_col.append_array(PackedVector3Array([a, b, c]))
+
+
+## Adds a bought prop to the batch: drawn only, never collision. Its own frame: metres, y up, riding along +X.
+## Everything above 0.3 m comes down by `lower`, which shortens legs and leaves tubes round.
+func prop(name: String, at: Transform3D, lower: float = 0.0) -> void:
+	var src: Dictionary = props.get_meta(name)
+	var v: PackedVector3Array = (src.v as PackedVector3Array).duplicate()
+	if lower != 0.0:
+		for i in v.size():
+			if v[i].y > 0.3:
+				v[i].y -= lower
+	var nb := at.basis.inverse().transposed()
+	var n: PackedVector3Array = (src.n as PackedVector3Array).duplicate()
+	for i in n.size():
+		n[i] = (nb * n[i]).normalized()
+	var d: Dictionary = _b("prop")
+	d.v.append_array(at * v)
+	d.n.append_array(n)
+	d.uv.append_array(src.uv)
 
 
 func quad(mat: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, collide: bool = true) -> void:
@@ -422,9 +462,18 @@ func sweep(path: PackedVector3Array, outs: PackedVector3Array, profile: PackedVe
 
 ## Straight ramp of any profile with side skirts and end caps down to origin.y.
 func ramp(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array, mat: String, skirt: String = "concrete_dark", trim: String = "", collide: bool = true) -> void:
+	var kind := "cast"
+	var framed := skirt != ""
+	if mat == "ramp_ply" and String(_chunk.name) in WOOD_CHUNKS:
+		kind = "timber"
+		if skirt != "":
+			skirt = "" # open framing: BuildUp fills in what you see behind the studs
+	elif mat in ["ramp_ply", "ramp_steel", "graphite"]:
+		kind = "steel"
 	var f := fwd(yaw)
 	var r := side(yaw)
 	var hw := width * 0.5
+	var cap := "ply_dark" if kind == "timber" and framed else skirt
 	sweep(PackedVector3Array([origin - r * hw, origin + r * hw]), PackedVector3Array([f, f]), profile, mat, collide)
 	for sgn: float in [-1.0, 1.0]:
 		var base := origin + r * hw * sgn
@@ -433,14 +482,20 @@ func ramp(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array
 			var q := profile[i + 1]
 			quad(skirt, base + f * p.x + Vector3.UP * p.y, base + f * q.x + Vector3.UP * q.y, base + f * q.x, base + f * p.x, r * sgn, collide)
 			if trim != "":
-				var o := r * sgn * 0.012
-				var lo := Vector3.DOWN * 0.028
-				quad(trim, base + o + f * p.x + Vector3.UP * p.y, base + o + f * q.x + Vector3.UP * q.y, base + o + f * q.x + Vector3.UP * maxf(0.0, q.y + lo.y), base + o + f * p.x + Vector3.UP * maxf(0.0, p.y + lo.y), r * sgn, false)
+				# a light strip tucked under the nosing, not a glowing outline
+				var o := r * sgn * 0.022
+				quad(trim, base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.085), base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.085), base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.105), base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.105), r * sgn, false)
 	for e: int in [0, profile.size() - 1]:
 		var pt := profile[e]
 		if pt.y > 0.001:
 			var c := origin + f * pt.x
-			quad(skirt, c - r * hw + Vector3.UP * pt.y, c + r * hw + Vector3.UP * pt.y, c + r * hw, c - r * hw, f if e > 0 else -f, collide)
+			quad(cap, c - r * hw + Vector3.UP * pt.y, c + r * hw + Vector3.UP * pt.y, c + r * hw, c - r * hw, f if e > 0 else -f, collide)
+	BuildUp.dress(self, origin, yaw, width, profile, kind, framed)
+
+
+## Whether this district can afford an extra blended surface: the Cut, the roofs and the street keep theirs down.
+func surface_free(_what: String) -> bool:
+	return _region(String(_chunk.name)) in ["Plaza", "Yard", "Heights", "HQ"]
 
 
 # ---------------------------------------------------------------- profiles
@@ -538,6 +593,7 @@ func coping(lip: PackedVector3Array, outs: PackedVector3Array, closed: bool = fa
 	tube(under, 0.012, neon, closed, 4)
 	_coping_blocks(lip, outs, closed)
 	tube(vis, TUBE_R, "rail_metal", closed)
+	BuildUp.coping_wear(self, vis, closed, TUBE_R)
 	register(pts, kind, closed)
 
 
@@ -910,7 +966,10 @@ func round_rail(pts: PackedVector3Array, floor_y: float, neon: String = "neon_bl
 	register(pts, kind)
 	for e: int in [0, pts.size() - 1]:
 		var out := (pts[e] - pts[1 if e == 0 else pts.size() - 2]).normalized()
-		tube(PackedVector3Array([vis[e], vis[e] + out * 0.1]), TUBE_R * 1.15, neon)
+		# the end is bent down so nothing catches a leg, with a lit cap
+		var bent := vis[e] + out * 0.2 + Vector3.DOWN * 0.1
+		tube(PackedVector3Array([vis[e], vis[e] + out * 0.09 + Vector3.DOWN * 0.012, bent]), TUBE_R, "rail_metal")
+		tube(PackedVector3Array([bent, bent + (out * 0.05 + Vector3.DOWN * 0.05)]), TUBE_R * 1.12, neon)
 	var total := 0.0
 	for i in pts.size() - 1:
 		total += pts[i].distance_to(pts[i + 1])
@@ -1393,17 +1452,6 @@ func cylinder(base: Vector3, radius: float, height: float, mat: String, collide:
 		cs.shape = shape
 		cs.position = base + Vector3.UP * height * 0.5
 		_body.add_child(cs)
-
-
-## Flat disc facing -Z, for lamps and holes.
-func cylinder_z(at: Vector3, radius: float, depth: float, mat: String) -> void:
-	for i in 16:
-		var a := TAU * i / 16.0
-		var b := TAU * (i + 1) / 16.0
-		var p := at + Vector3(cos(a) * radius, sin(a) * radius, -depth)
-		var q := at + Vector3(cos(b) * radius, sin(b) * radius, -depth)
-		tri(mat, at + Vector3(0, 0, -depth), p, q, Vector3.FORWARD, Vector3.FORWARD, Vector3.FORWARD, false)
-		quad(mat, p, q, q + Vector3(0, 0, depth), p + Vector3(0, 0, depth), (p + q - at * 2.0 + Vector3(0, 0, depth * 2.0)).normalized(), false)
 
 
 func planter(at: Vector3, size: Vector2, neon: String = "neon_blue", grind: bool = true) -> void:

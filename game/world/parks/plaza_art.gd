@@ -1,6 +1,7 @@
 ## Diamond Plaza skateable art: wave benches, lit planters, stepped pads, mirror pool, wallride
 ## sculpture, bollards, food cart and a brass inlay that leads the eye down each line.
 const Kit := preload("res://world/skate_kit.gd")
+const Ground := preload("res://world/parks/ground.gd")
 const Y := 0.15
 
 
@@ -15,33 +16,29 @@ static func build(k: Kit) -> void:
 	k.commit()
 
 
-static func _line(k: Kit, a: Vector2, b: Vector2, w: float = 0.07, mat: String = "brass", lift: float = 0.007) -> void:
-	k.ribbon(PackedVector3Array([Vector3(a.x, Y + lift, a.y), Vector3(b.x, Y + lift, b.y)]), w, mat)
-
-
 ## The logo's diamond, repeated, plus thin brass lines along the lines you can skate.
 static func _inlay(k: Kit) -> void:
 	for d: float in [7.0, 9.6, 15.0]:
 		# squashed pentagon-diamond from the logo: flat shoulders, point to the south
 		var p: Array = [Vector2(-d * 0.62, -d * 0.72), Vector2(d * 0.62, -d * 0.72), Vector2(d, -d * 0.12), Vector2(0, d), Vector2(-d, -d * 0.12)]
 		for i in 5:
-			_line(k, p[i], p[(i + 1) % 5], 0.09 if d < 12.0 else 0.14, "brass", 0.006 + d * 0.0001)
+			Ground._stripe(k, p[i], p[(i + 1) % 5], 0.09 if d < 12.0 else 0.14, "brass", 0.006 + d * 0.0001)
 	# spawn line chevrons, then spokes toward the bowl, pads and corners
 	for i in 6:
 		var z := 37.0 - i * 2.1
 		for s: float in [-1.0, 1.0]:
-			_line(k, Vector2(s * 2.6, z + 0.9), Vector2(0, z), 0.1)
+			Ground._stripe(k, Vector2(s * 2.6, z + 0.9), Vector2(0, z), 0.1, "brass", 0.007)
 	for x: float in [-2.6, 2.6]:
-		_line(k, Vector2(x, 25.0), Vector2(x, 17.0))
+		Ground._stripe(k, Vector2(x, 25.0), Vector2(x, 17.0), 0.07, "brass", 0.007)
 	for s: float in [-1.0, 1.0]:
-		_line(k, Vector2(s * 9.3, 9.3), Vector2(s * 17.0, 17.0))
-		_line(k, Vector2(s * 9.6, -9.0), Vector2(s * 15.5, -19.0))
+		Ground._stripe(k, Vector2(s * 9.3, 9.3), Vector2(s * 17.0, 17.0), 0.07, "brass", 0.007)
+		Ground._stripe(k, Vector2(s * 9.6, -9.0), Vector2(s * 15.5, -19.0), 0.07, "brass", 0.007)
 		# cross walks and the joint between stone and pavers
 		for z: float in [-13.0, -9.8, 14.0, 17.2]:
-			_line(k, Vector2(s * 13.0, z), Vector2(s * (44.0 if z < 0 or s < 0 else 17.8), z), 0.05)
-		_line(k, Vector2(s * 13.0, -48), Vector2(s * 13.0, 42.6), 0.05)
-	_line(k, Vector2(-14, -41), Vector2(-24, -44))
-	_line(k, Vector2(14, -41), Vector2(24, -44))
+			Ground._stripe(k, Vector2(s * 13.0, z), Vector2(s * (44.0 if z < 0 or s < 0 else 17.8), z), 0.05, "brass", 0.007)
+		Ground._stripe(k, Vector2(s * 13.0, -48), Vector2(s * 13.0, 42.6), 0.05, "brass", 0.007)
+	Ground._stripe(k, Vector2(-14, -41), Vector2(-24, -44), 0.07, "brass", 0.007)
+	Ground._stripe(k, Vector2(14, -41), Vector2(24, -44), 0.07, "brass", 0.007)
 
 
 ## Sinuous granite benches either side of the statue, both edges grindable.

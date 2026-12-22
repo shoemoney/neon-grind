@@ -35,7 +35,7 @@ func brutal(k: MeshKit, rect: Rect2, y0: float, y1: float, faces: Array[Vector3]
 			var u := -width * 0.5 + (i + 0.5) * bw
 			if i == blind:
 				b._p(f, u, y0 + h * 0.5 + 2.0, 0.9, bw - 0.3, h + 4.0, 1.8, _w("concrete", tone.lightened(0.08)))
-				b._g(f, u, y0 + h * 0.5, 1.83, 0.14, h * 0.86, 0.05, Color("2effd0"), 1.4)
+				b._g(f, u, y0 + h * 0.5, 1.96, 0.2, h * 0.86, 0.2, Color("2effd0"), 1.2) # well proud of the wall, or the two fight for depth from afar
 				if first:
 					k.add_box("hazard", b._at(f, u, y0 + 6.0, 1.84), Vector3(bw - 0.9, 0.5, 0.04))
 					var keep := b.signs.kit
@@ -180,8 +180,13 @@ func refinery(k: MeshKit, rect: Rect2, y0: float, y1: float, faces: Array[Vector
 					0, 1:
 						# tin room
 						var out := rng.randf_range(1.6, 3.6)
-						b._p(f, u, mid - 0.4, out * 0.5, bw - 0.7, top - y - 1.2, out, _w(["iron", "oldiron", "sheet"][rng.randi() % 3], Color(["8a4a30", "6a6a62", "a8622a", "5a3a34"][rng.randi() % 4])))
-						b._win(f, u, mid, out + 0.04, bw * 0.5, 1.5, b._lamp_tint(), 0.9 if rng.randf() < 0.55 else 0.0)
+						var room: Array[PackedVector3Array] = []
+						for v: float in [y + 0.2, top - 1.0]:
+							var ring := PackedVector3Array()
+							for c: Vector2 in [Vector2(-0.5, 0), Vector2(0.5, 0), Vector2(0.5, 1), Vector2(-0.5, 1)]:
+								ring.append(f * Vector3(u + c.x * (bw - 0.7), v, c.y * out))
+							room.append(ring)
+						k.add_shell("w:3:%s:0.60" % ["8a4a30", "6a6a62", "a8622a", "5a3a34"][rng.randi() % 4], room, Vector2(2.9, 3.4), true, float(rng.randi() % 300))
 						b._p(f, u, mid + 0.95, out + 0.25, bw * 0.6, 0.08, 0.55, Color("3a2a22"))
 					2:
 						# pressure tank standing on its deck

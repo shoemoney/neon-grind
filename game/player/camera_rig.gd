@@ -5,25 +5,31 @@ extends Node3D
 
 enum Mode {CHASE, ORBIT, CINEMATIC}
 
-const DIST := 3.3
+const DIST := 3.0
 const HEIGHT := 1.3
 const LOOK_HEIGHT := 1.5 ## over the shoulders, so the rider stands on the lower third
-const SPEED_HEIGHT := 1.05 ## the lens gets low when it is flying
+const SPEED_HEIGHT := 0.95 ## the lens gets low when it is flying
 const FEET_FLOOR := 0.62 ## grounded feet never lower than this (1 = bottom edge): the combo text lives there
 const HANDHELD := 0.05 ## noise gain: about 3 cm of drift at speed
 const CUT_POINTS := 8000
 const CUT_TIME := 0.7
 const CUT_EVERY := 20.0
 const HERO_HEIGHT := 1.75
-const MIN_HERO := 0.36 ## smallest share of screen height a standing rider may take on the ground
-const AIR_BACK := 0.4 ## metres the lens steps back per metre of air
+const MIN_HERO := 0.42 ## share of screen height for a standing rider when cruising (he rides crouched: about 0.8 of this)
+const MIN_HERO_FAST := 0.39 ## and flat out: a step back, so speed opens the picture
+const AIR_BACK := 0.3 ## metres the lens steps back per metre of air
 const AIR_BACK_MAX := 1.8
-const MIN_AIR_HERO := 0.31 ## in any air or gap shot (a tucked rider is about 0.8 of this)
-const MIN_TRICK_HERO := 0.4 ## and once a grab or flip starts
+const MIN_AIR_HERO := 0.36 ## in any air or gap shot (a tucked rider is about 0.8 of this)
+const MIN_FLIP_HERO := 0.5 ## and once a flip starts: he is at full stretch, with the board hanging under him
+const MIN_GRAB_HERO := 0.78 ## tucked up in a grab he takes half of that
 const OVER_FLOOR := 0.95 ## the lens never sits lower than this over the ground, ramp or box under it
+const VERT_OFF := 3.35 ## metres the lens hangs out from the wall over a vert air
 const VERT_PITCH := 0.75 ## radians, 43 degrees
 const PROP_CLEAR := 1.3 ## and keeps this far from set pieces, or their edge cuts the frame
-const SURGE := 0.03 ## metres of reach per m/s2: pulled away by boost, caught up under braking
+const ROLL_LEAN := 0.03 ## radians the picture leans with him in any turn
+const ROLL_CARVE := 0.085 ## and by the load of a hard one, about 6 degrees flat out
+const ROUGH := {"asphalt": 1.0, "grit": 1.5, "wood": 0.55, "metal": 0.45, "concrete": 0.4, "ramp": 0.3} ## how much road comes up through the lens
+const SURGE := 0.045 ## metres of reach per m/s2: pulled away by boost, caught up under braking
 const GRIND_SIDE := 0.5 ## radians the camera swings to the side on a rail
 const FOV := 63.0 ## standing still
 const FOV_CRUISE := 71.0 ## at 9 m/s
@@ -41,10 +47,13 @@ const BOSS_HEIGHT := 1.7
 const BOSS_HEADROOM := 0.115 ## his health bar covers the top twelfth
 const FRAME_FOV_MAX := 88.0
 const FEET_AT := 0.66 ## rider's feet this far below centre (1 = bottom edge)
+const COVER_SOON := 0.4 ## seconds: somebody he is about to pass is looked over before he is in the way
+const COVER_UP := 0.8 ## metres, enough to see over a hat
 const HERO_MIN := 3.4 ## in a fight the lens never comes closer than this
 const ATTACKER_CONE := 0.66 ## the nearest attacker stays this close to the view direction
 const GRIND_LOW := 1.0 ## first second of a grind: low and close
-const GRIND_CLOSE := 2.8
+const GRIND_CLOSE := 1.75
+const GRIND_REACH := 1.8 ## and the rest of it
 const MOMENT_POINTS := 10000
 const MOMENT_TIME := 0.8
 const MOMENT_SLOW := 0.6
@@ -58,6 +67,19 @@ const HEIGHT_TIME := 0.16
 const HEIGHT_TIME_DOWN := 0.09 ## falling: stay with him, or the landing drops off the frame
 const YAW_TIME := 0.22
 const YAW_TIME_AIR := 0.75
+const VIEW_YAW: Array[float] = [0.0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2]
+const VIEW_UP: Array[float] = [0.0, 0.3, 0.6]
+const VIEWS := 21
+const VIEWS_PER_FRAME := 3 ## the whole fan is looked at again every seven frames
+const VIEW_AHEAD := 0.55 ## seconds: a side has to be clear where he is going, not just where he is
+const NEAR_FACE := 4.0
+const WALL_OFF := 3.35 ## metres the lens keeps off a wall he rides along
+const WALL_BACK := 4.1 ## and off one he goes straight up
+const WALL_TRAIL := 3.0
+const WALL_FOV := 54.0 ## he has to be kept at arm's length here, so the lens comes closer instead
+const SIDE_ROOM := 1.9
+const SWOOP := 24.0 ## m/s at most that the lens moves round him
+const SPIN := 6.5 ## and rad/s that it turns
 const RECENTRE_AFTER := 1.2
 const RECENTRE_TIME := 0.4 ## the swing home eases in as well as out, and waits while he stands still
 const MOUSE_RATE := 0.0032
@@ -89,6 +111,7 @@ var _side_sign := 1.0
 var _was_grind := false
 var _dip := 0.0
 var _air_back := 0.0
+var _trick_share := MIN_FLIP_HERO
 var _tight := 0.0 ## 1 while a grab or flip is on in the air
 var _lift := 0.0
 var _reach := DIST ## how far back the shot wants to be right now
@@ -123,16 +146,26 @@ var _boss_w := 0.0
 var _edge_up := 0.0
 var _fight_back := 1.0 ## how much further off a close fight is filmed
 var _bias := 0.0 ## yaw toward the fight
-var _open := 0.0 ## yaw away from a wall at the rider's back
-var _open_goal := 0.0
-var _slide := 0.0 ## metres sideways round a prop
-var _slide_goal := 0.0
-var _check_t := 0.0
+var _view_cost := PackedFloat32Array()
+var _view_next := 0
+var _view_pick := 0
+var _view_off := Vector2.ZERO ## yaw and rise that clear the shot
+var _view_vel := Vector2.ZERO
+var _wall_w := 0.0 ## riding a wall or a transition: filmed from out in the open, along it
+var _wall_n := Vector3.BACK
+var _wall_side := 1.0
+var _wall_along := 0.0
+var _wall_lat := 0.0 ## m/s along the wall
+var _shove := 0.0
+var _hang := 0.0 ## 1 in a held grab at the top of a vert air
+var _snug := 0.0 ## 1 on a rail with nobody about
+var _arm := Vector3.ZERO ## last picture's lens, from his shoulders
+var _look_q := Quaternion.IDENTITY
+var _swoop_from_here := true
+var _chin := 0.0
+var _crown := Vector3.UP ## the way his head points, as drawn
 var _props: Array[AABB] = [] ## visual bounds of big set pieces whose colliders are smaller or absent
 var _props_city: Node
-var _over := 0.0 ## height gained to see him over a crest or a deck edge
-var _over_goal := 0.0
-var _prop_reach := 0.0 ## fallback when stepping sideways cannot clear a prop: come in front of it
 var _grind_t := 9.0
 var _moment := 0.0 ## real seconds left of the hero moment
 var _moment_sign := 1.0
@@ -181,16 +214,14 @@ func _on_banked(total: int, _line: String) -> void:
 		return
 	_moment = MOMENT_TIME
 	_moment_sign = -1.0 if player.get("switch_stance") else 1.0
-	Juice.set_slow(MOMENT_SLOW)
+	Juice.set_slow(MOMENT_SLOW, "moment")
 
 
 func _end_moment() -> void:
 	if _moment <= 0.0:
 		return
 	_moment = 0.0
-	var player: Node3D = target if target else G.player
-	var clocked: bool = player != null and is_instance_valid(player) and player.get("overclock") == true
-	Juice.set_slow(0.45 if clocked else 1.0)
+	Juice.set_slow(1.0, "moment") # Overclock or a finisher keep theirs
 
 ## Follow `skater` and snap instead of flying whenever it teleports.
 func setup(skater: Node3D) -> void:
@@ -292,12 +323,18 @@ func _scan_fight(hero: Vector3) -> void:
 	var to_hero := hero + Vector3.UP - eye
 	var depth := to_hero.length()
 	var near: Array[Vector3] = []
+	var going: Vector3 = target.get("velocity") * COVER_SOON if target != null and "velocity" in target else Vector3.ZERO
 	for actor: Variant in _threats():
 		if not is_instance_valid(actor):
 			continue
 		var a := actor as Node3D
-		if a != null and (a.global_position + Vector3.UP).distance_to(eye) < 1.7 and a != target:
-			_cover_goal = 1.0 # a body against the lens, standing or not: rise over it
+		if a != null and a != target and _cover_goal < 1.0:
+			# a body against the lens or on the line from it to him, now or in a moment: rise over it
+			for ahead: Vector3 in [Vector3.ZERO, going]:
+				var rel := a.global_position + Vector3.UP - eye - ahead
+				var along := rel.dot(to_hero) / maxf(depth, 0.01)
+				if rel.length() < 1.7 or (along > 0.0 and along < depth - 0.7 and (rel - to_hero * (along / depth)).length() < 0.7):
+					_cover_goal = 1.0
 		if a == null or ("alive" in a and not a.get("alive")) or ("hp" in a and float(a.get("hp")) <= 0.0):
 			continue
 		var kind := String(a.get("kind")) if "kind" in a else ""
@@ -346,50 +383,155 @@ func _fight_yaw(hero: Vector3, steer: float) -> float:
 	return goal if _clearance(head, Vector3(sin(turned), 0.25, cos(turned)) * FIGHT_DIST) > 0.8 else 0.0
 
 
-## With a wall at the rider's back, look for the open side instead of pressing into it.
-func _open_side(head: Vector3, height: float) -> float:
-	var best := 0.0
-	# a box low enough to look over is not a wall
-	var feet := head.y - 1.1
-	head.y += 0.25
-	var behind := head + Vector3(sin(_yaw), 0.0, cos(_yaw)) * DIST
-	var over := clampf(_floor_y(behind) + OVER_FLOOR - feet, height, height + 2.0)
-	var room := _clearance(head, Vector3(sin(_yaw), (over - 1.35) / DIST, cos(_yaw)) * DIST)
-	if room > 0.6:
-		return 0.0
-	for offset: float in [0.7, -0.7, 1.4, -1.4]:
-		var yaw := _yaw + offset
-		var clear := _clearance(head, Vector3(sin(yaw), (height - 1.1) / DIST, cos(yaw)) * DIST)
-		if clear > room + 0.2:
-			room = clear
-			best = offset
-	return best
-
-
-## A prop between lens and rider: how far to step sideways to see past it (0 = no need or no use).
-func _around_prop(cam: Vector3, chest: Vector3, right: Vector3) -> float:
-	var world := get_world_3d()
-	_prop_reach = 0.0
-	_over_goal = 0.0
+## Twenty-one places the lens could stand, a few judged each frame. The cheapest wins: no wall in the way
+## now or in a moment, the rider in the clear, no surface filling the picture, and no more of a swing
+## than that takes. Moving the camera comes before cutting holes in the world.
+func _pick_view(pos: Vector3, vel: Vector3, yaw: float, dt: float) -> void:
 	_find_props()
-	if world == null or (_sees(world, cam, chest) and not _near_prop(cam)):
+	var ahead := pos + Vector3(vel.x, 0.0, vel.z) * VIEW_AHEAD
+	for i in VIEWS_PER_FRAME:
+		_view_cost[_view_next] = _judge_view(_view_next, pos, ahead, yaw)
+		_view_next = (_view_next + 1) % VIEWS
+	var best := _view_pick
+	for i in VIEWS:
+		if _view_cost[i] < _view_cost[best] - (0.0 if best != _view_pick else 0.18):
+			best = i
+	_view_pick = best
+	var goal := Vector2(VIEW_YAW[best % 7], VIEW_UP[best / 7]) * (1.0 - _wall_w)
+	var x := _damp(_view_off.x, goal.x, _view_vel.x, 0.25, dt)
+	var y := _damp(_view_off.y, goal.y, _view_vel.y, 0.3, dt)
+	_view_off = Vector2(x.x, y.x)
+	_view_vel = Vector2(x.y, y.y)
+
+
+func _judge_view(i: int, pos: Vector3, ahead: Vector3, yaw: float) -> float:
+	var world := get_world_3d()
+	if world == null:
 		return 0.0
-	# Dropping over a crest: look down over the edge.
-	for up: float in [0.8, 1.6, 2.4]:
-		var at := cam + Vector3.UP * up
-		if _sees(world, at, chest) and not _near_prop(at) and _clearance(chest, at - chest) > 0.95:
-			_over_goal = up
-			return 0.0
-	for offset: float in [1.2, -1.2, 2.4, -2.4, 3.6, -3.6]:
-		var at := cam + right * offset
-		if _sees(world, at, chest) and not _near_prop(at) and _clearance(chest, at - chest) > 0.95:
-			return offset
-	# No way round: only then move in front of it (colliders are handled by the sweep).
-	for box in _props:
-		var hit: Variant = box.intersects_segment(chest, cam)
-		if hit != null:
-			_prop_reach = maxf(1.6, chest.distance_to(hit) - 0.3)
-	return 0.0
+	var turn := VIEW_YAW[i % 7]
+	var up := VIEW_UP[i / 7]
+	var cost := 0.4 * absf(turn) + 0.65 * up
+	var back := Vector3(sin(yaw + turn), 0.0, cos(yaw + turn))
+	var chest := pos + Vector3.UP * 1.35
+	var arm := back * _reach * cos(up) + Vector3.UP * (_reach * sin(up) - 0.05)
+	var eye := chest + arm
+	var floor_y := _floor_y(eye)
+	if floor_y + OVER_FLOOR > eye.y: # it will be lifted over this: judge it from there
+		arm.y += minf(floor_y + OVER_FLOOR - eye.y, 2.0)
+	var free := _clearance(chest, arm)
+	eye = chest + arm * free
+	if free < 0.98:
+		cost += 0.5 + 1.6 * (1.0 - free)
+	if _near_prop(eye):
+		cost += 0.8
+	for h: float in [0.25, 1.5]:
+		if not _sees(world, eye, pos + Vector3.UP * h):
+			cost += 0.6
+	# where he will be in a moment, and whether something low (a pipe, a ledge) will cover his legs there
+	if not _sees(world, eye + ahead - pos, ahead + Vector3.UP * 0.25):
+		cost += 0.45
+	var next := _clearance(ahead + Vector3.UP * 1.35, arm)
+	if next < 0.98:
+		cost += 0.3 + 0.8 * (1.0 - next)
+	# a coarse look through the lens for one face close by
+	var basis := Basis.looking_at(Vector3(-back.x, -0.12 - 0.7 * up, -back.z), Vector3.UP)
+	var t := tan(deg_to_rad(camera.fov) * 0.5)
+	var soon := eye + (ahead - pos) * 0.8 * next # judged a little further on: the swing takes time
+	var faces := {}
+	var most := 0
+	for x: float in [-0.8, -0.27, 0.27, 0.8]:
+		for y: float in [-0.5, 0.1, 0.7]:
+			_probe.from = soon
+			_probe.to = soon + (basis * Vector3(x * t * 1.777, y * t, -1.0)).normalized() * NEAR_FACE
+			var hit := world.direct_space_state.intersect_ray(_probe)
+			if hit.is_empty() or (hit.normal as Vector3).y > 0.8:
+				continue
+			var id := hash([hit.collider_id, hit.shape])
+			faces[id] = int(faces.get(id, 0)) + 1
+			most = maxi(most, faces[id])
+	return cost + 2.4 * maxf(0.0, most / 12.0 - 0.17)
+
+
+## Is he on a wall, a transition or right beside the one he just popped off? Which way does it face?
+func _wall_shot(player: Node3D, pos: Vector3, vel: Vector3, state: int, vert: bool, dt: float) -> void:
+	var n: Vector3 = player.get("up_normal") if "up_normal" in player else Vector3.UP
+	var want := 0.0
+	if state == 4:
+		want = 1.0
+	elif state == 0 or state == 3:
+		want = smoothstep(0.93, 0.75, n.y)
+		if want < 0.99:
+			# about to go up one
+			var soon := pos + vel * 0.48
+			_probe.from = pos + Vector3.UP * 0.5
+			_probe.to = soon + Vector3.UP * 0.5
+			var hit := get_world_3d().direct_space_state.intersect_ray(_probe)
+			if hit.is_empty():
+				_probe.from = soon + Vector3.UP * 0.5
+				_probe.to = soon + Vector3.DOWN * 1.0
+				hit = get_world_3d().direct_space_state.intersect_ray(_probe)
+			if not hit.is_empty() and absf((hit.normal as Vector3).y) < 0.85 and (hit.normal as Vector3).dot(vel) < -0.4 * vel.length():
+				n = hit.normal
+				want = maxf(want, 0.85)
+	elif state == 1 and not vert and _wall_w <= 0.3:
+		# dropping onto one
+		_probe.from = pos + Vector3.UP * 0.5
+		_probe.to = _probe.from + vel * 0.35
+		var hit := get_world_3d().direct_space_state.intersect_ray(_probe)
+		if not hit.is_empty() and absf((hit.normal as Vector3).y) < 0.75:
+			n = hit.normal
+			want = 0.85
+	elif (state == 1 or state == 6) and _wall_w > 0.3 and not vert:
+		# popped off it, or lying at its foot: hold the shot while it is still beside him
+		_probe.from = pos + Vector3.UP * 0.5
+		_probe.to = _probe.from - _wall_n * 2.4
+		want = 0.0 if get_world_3d().direct_space_state.intersect_ray(_probe).is_empty() else 1.0
+		n = _wall_n
+	if vert:
+		n = player.get("vert_normal")
+		want = 1.0
+	elif state == 0 and vel.y < 0.0:
+		# rolling down and out of it: what matters is ahead of him, not along it
+		var out := Vector3(n.x, 0.0, n.z).normalized().dot(vel) / maxf(Vector2(vel.x, vel.z).length(), 1.0)
+		want *= 1.0 - smoothstep(0.6, 0.85, out)
+	if _boss != null or _hostile_near:
+		want = 0.0
+	var flat := Vector3(n.x, 0.0, n.z)
+	if want > 0.0 and flat.length_squared() > 0.01:
+		flat = flat.normalized()
+		_wall_n = flat if _wall_w < 0.05 else _wall_n.lerp(flat, 1.0 - exp(-10.0 * dt)).normalized()
+		var lat := vel.dot(Vector3.UP.cross(_wall_n))
+		if absf(lat) > 1.5:
+			_wall_side = signf(lat)
+		_wall_lat = lerpf(_wall_lat, absf(lat), 1.0 - exp(-6.0 * dt))
+		_wall_along = lerpf(_wall_along, clampf(absf(lat) / maxf(vel.length(), 4.0) * 1.3, 0.0, 1.0), 1.0 - exp(-4.0 * dt))
+	_wall_w = move_toward(_wall_w, want, dt * (5.0 if want > _wall_w else 2.5))
+
+
+## Metres to move right (or left, negative) so the lens keeps SIDE_ROOM from walls beside it, now and
+## a moment further on. In a narrow lane that is the middle.
+func _elbow_room(eye: Vector3, right: Vector3, vel: Vector3) -> float:
+	var room := [SIDE_ROOM, SIDE_ROOM]
+	for i in 2:
+		for later: float in [0.0, 0.2, 0.4]:
+			_probe.from = eye + vel * later
+			_probe.to = _probe.from + right * (SIDE_ROOM if i == 0 else -SIDE_ROOM)
+			var hit := get_world_3d().direct_space_state.intersect_ray(_probe)
+			if not hit.is_empty():
+				room[i] = minf(room[i], _probe.from.distance_to(hit.position))
+	return clampf((float(room[0]) - float(room[1])) * 0.8, -1.2, 1.2)
+
+
+## Out from the wall and behind him, looking along it with the ground and the skyline in the picture.
+func _wall_eye(pos: Vector3, _back: Vector3) -> Transform3D:
+	var along := Vector3.UP.cross(_wall_n) * _wall_side
+	var slant := maxf(_wall_along, 0.65) # even going straight up it is seen from an angle, never face on
+	var foot := _ground_y(pos + _wall_n * 2.5 + Vector3.UP * 0.5)
+	var high := clampf(pos.y - foot, 0.0, 5.0)
+	var eye := pos + _wall_n * lerpf(WALL_BACK, WALL_OFF, _wall_along) - along * WALL_TRAIL * slant
+	eye.y = pos.y + 1.2 - minf(0.4 * high, 1.6)
+	var aim := pos + Vector3.UP * 1.0 + along * 1.3 * slant
+	return Transform3D(Basis.looking_at(aim - eye, Vector3.UP), eye)
 
 
 ## The statue, plus anything that joins the "occluders" group. Gathered once per city.
@@ -430,7 +572,7 @@ func _sees(world: World3D, from: Vector3, to: Vector3) -> bool:
 
 ## A small knee-bend on touchdown, sized by the impact.
 func _on_landed(impact: float) -> void:
-	_dip_vel -= clampf(impact * 0.24, 0.2, 2.8)
+	_dip_vel -= clampf(impact * 0.3, 0.3, 3.6)
 
 
 ## Title orbit around the skater.
@@ -543,12 +685,18 @@ func _chase(player: Node3D, dt: float) -> void:
 		_fight = 0.0
 		_cover = 0.0
 		_bias = 0.0
-		_open = 0.0
-		_open_goal = 0.0
-		_slide = 0.0
-		_slide_goal = 0.0
-		_over = 0.0
-		_over_goal = 0.0
+		_view_cost.resize(VIEWS)
+		_view_cost.fill(0.0)
+		_view_pick = 0
+		_view_off = Vector2.ZERO
+		_view_vel = Vector2.ZERO
+		_wall_w = 0.0
+		_wall_lat = 0.0
+		_shove = 0.0
+		_hang = 0.0
+		_snug = 0.0
+		_swoop_from_here = true
+		_chin = 0.0
 		_boss_w = 0.0
 		_grind_t = 9.0
 		_keep_yaw = 0.0
@@ -559,9 +707,14 @@ func _chase(player: Node3D, dt: float) -> void:
 		_scan_t = 0.0
 
 	# Lead by the spring's own lag so speed never pushes the rider away from the lens.
-	var lead := pos + flat * POS_TIME
+	var pace: float = player.get("air_pace") if "air_pace" in player else 1.0
+	var lead := pos + flat * POS_TIME * pace
 	var px := _damp(_pivot.x, lead.x, _pivot_vel.x, POS_TIME, dt)
-	var py := _damp(_pivot.y, pos.y, _pivot_vel.y, HEIGHT_TIME_DOWN if vel.y < -1.0 else HEIGHT_TIME, dt)
+	# Falling, the lens comes down with him and sinks a hand's width past: trailing half a metre behind
+	# and settling after he has landed is what made every ollie float.
+	if air and vel.y < 0.0:
+		lead.y += vel.y * HEIGHT_TIME_DOWN * pace * 0.85
+	var py := _damp(_pivot.y, lead.y, _pivot_vel.y, HEIGHT_TIME_DOWN if vel.y < -1.0 else HEIGHT_TIME, dt)
 	var pz := _damp(_pivot.z, lead.z, _pivot_vel.z, POS_TIME, dt)
 	_pivot = Vector3(px.x, py.x, pz.x)
 	_pivot_vel = Vector3(px.y, py.y, pz.y)
@@ -610,6 +763,7 @@ func _chase(player: Node3D, dt: float) -> void:
 	# no close-up with company: the fight and the boss need the wide view
 	if _hostile_near or _boss != null:
 		drama = 0.0
+	_snug = lerpf(_snug, 1.0 if grind and not _hostile_near and _boss == null else 0.0, 1.0 - exp(-3.5 * dt))
 	_side = lerpf(_side, GRIND_SIDE * _side_sign if grind else 0.0, 1.0 - exp(-3.5 * dt))
 
 	_scan_t -= dt
@@ -638,15 +792,11 @@ func _chase(player: Node3D, dt: float) -> void:
 
 	var steer: float = player.get("lean") if "lean" in player else 0.0
 	_bias = lerpf(_bias, _fight_yaw(pos, steer if absf(steer) > 0.2 and not grind else 0.0), 1.0 - exp(-2.0 * dt))
-	_check_t -= dt
-	if _check_t <= 0.0:
-		_check_t = 0.1
-		_open_goal = _open_side(head, HEIGHT) if not vert else 0.0
-	_open = lerpf(_open, _open_goal, 1.0 - exp(-3.0 * dt))
 	_boss_w = lerpf(_boss_w, 1.0 if _boss != null else 0.0, 1.0 - exp(-2.5 * dt))
-	var swing := _side + action * ACTION_YAW * _action_sign + _wide * 0.85 + _bias + _open + moment * MOMENT_YAW * _moment_sign
+	var swing := _side + action * ACTION_YAW * _action_sign + _wide * 0.85 + _bias + moment * MOMENT_YAW * _moment_sign
 
-	var yaw := _yaw + _orbit_yaw + swing
+	_pick_view(pos, vel, _yaw + _orbit_yaw + swing, dt)
+	var yaw := _yaw + _orbit_yaw + swing + _view_off.x
 	var back := Vector3(sin(yaw), 0.0, cos(yaw))
 	var right := Vector3(cos(yaw), 0.0, -sin(yaw))
 	var lean: float = player.get("lean") if "lean" in player else 0.0
@@ -663,50 +813,55 @@ func _chase(player: Node3D, dt: float) -> void:
 	fov += FOV_PER_FLOW * level
 	if player.get("boosting"):
 		fov += 4.0
+	if state == 1 and str(player.get("grab_kind")) != "":
+		fov = minf(fov, 72.0) # a longer lens for the pose, not one in his face
 	_fov = clampf(lerpf(_fov, fov + Juice.fov_kick, 1.0 - exp(-7.0 * dt)), 40.0, 110.0)
 	camera.fov = _fov
 
 	# Dolly in as the lens widens: speed reads in the background, the rider keeps their size.
 	var zoom := clampf(float(G.settings.get("camera_distance", 1.0)), 0.6, 1.6)
-	var reach := minf(DIST, HERO_HEIGHT / (2.0 * MIN_HERO * tan(deg_to_rad(camera.fov) * 0.5)))
+	var reach := minf(DIST, HERO_HEIGHT / (2.0 * lerpf(MIN_HERO, MIN_HERO_FAST, smoothstep(9.0, 15.0, spd)) * tan(deg_to_rad(camera.fov) * 0.5)))
 
 	# Air opens the shot, acceleration stretches it, brakes squash it.
 	var height_now: float = maxf(0.0, pos.y - _ground_y(pos)) if air and not vert else 0.0
-	_air_back = lerpf(_air_back, clampf((height_now - 0.5) * AIR_BACK, 0.0, AIR_BACK_MAX), 1.0 - exp(-(4.0 if air else 6.0) * dt))
+	_air_back = lerpf(_air_back, clampf((height_now - 0.5) * AIR_BACK, 0.0, AIR_BACK_MAX), 1.0 - exp(-(4.0 if air else 11.0) * dt))
 	var pull := clampf((flat.length() - _last_spd) / maxf(dt, 0.001), -14.0, 12.0)
 	_last_spd = flat.length()
 	_surge = lerpf(_surge, pull * SURGE if state == 0 else 0.0, 1.0 - exp(-7.0 * dt))
 	reach += _air_back + _surge
 	reach = lerpf(reach, FIGHT_DIST, _fight)
+	reach = lerpf(reach, minf(reach, GRIND_REACH), _snug)
 	reach = lerpf(reach, minf(reach, GRIND_CLOSE), drama)
 	reach = lerpf(reach, 3.0, moment)
 	var trick := state == 1 and (str(player.get("grab_kind")) != "" or str(player.get("flip_kind")) != "")
 	_tight = lerpf(_tight, 1.0 if trick else 0.0, 1.0 - exp(-(7.0 if trick else 2.5) * dt))
-	var share := lerpf(MIN_AIR_HERO, MIN_TRICK_HERO, _tight)
+	_trick_share = lerpf(_trick_share, MIN_GRAB_HERO if str(player.get("grab_kind")) != "" else MIN_FLIP_HERO, 1.0 - exp(-6.0 * dt))
+	var share := lerpf(MIN_AIR_HERO, _trick_share, _tight)
 	reach = minf(reach + WIDE_BACK * _wide, maxf(HERO_HEIGHT / (2.0 * share * tan(deg_to_rad(camera.fov) * 0.5)), FIGHT_DIST * _fight)) * zoom
 
+	# rolling down, the slope lifts the lens as far as it is back: half the reach is the same distance
+	reach *= 1.0 - 0.35 * _chin
 	_reach = reach
 
-	_dip_vel += (-140.0 * _dip - 17.0 * _dip_vel) * dt
+	_dip_vel += (-230.0 * _dip - 21.0 * _dip_vel) * dt
 	_dip += _dip_vel * dt
 
 	var base := lerpf(lerpf(HEIGHT, SPEED_HEIGHT, smoothstep(10.0, 16.0, spd)), GRIND_LOW, drama)
-	var height := base + _orbit_pitch * 3.0 + FIGHT_UP * _fight + 0.8 * _cover + 0.4 * _wide + 0.25 * _air_back - 0.25 * action - 0.25 * moment
-	var want_pos := _pivot + back * reach + Vector3.UP * (height + _dip)
+	var height := base + _orbit_pitch * 3.0 + FIGHT_UP * _fight + COVER_UP * _cover * (1.0 - _boss_w) + 0.4 * _wide + 0.25 * _air_back - 0.25 * action - 0.25 * moment
+	var want_pos := _pivot + back * reach * cos(_view_off.y) + Vector3.UP * (height + _dip + reach * sin(_view_off.y))
 	var look := _pivot + Vector3.UP * (LOOK_HEIGHT + _dip * 0.6 - (HEIGHT - base) - moment * 0.6) - back * 1.2 + right * _lead
 
-	# Slide round big props rather than zooming through them.
-	if _check_t > 0.099:
-		_slide_goal = _around_prop(want_pos, pos + Vector3.UP, right) if not vert else 0.0
-		if vert:
-			_over_goal = 0.0
-	_slide = lerpf(_slide, _slide_goal, 1.0 - exp(-5.0 * dt))
-	want_pos += right * _slide
-	_over = lerpf(_over, _over_goal, 1.0 - exp(-6.0 * dt))
-	want_pos.y += _over
-	if _prop_reach > 0.0 and _slide_goal == 0.0:
-		var chest := pos + Vector3.UP
-		want_pos = chest + (want_pos - chest).limit_length(_prop_reach)
+	_wall_shot(player, pos, vel, state, vert, dt)
+	if _wall_w > 0.01:
+		var w := smoothstep(0.0, 1.0, _wall_w)
+		var shot := _wall_eye(pos, back)
+		want_pos = want_pos.lerp(shot.origin, w)
+		look = look.lerp(shot.origin - shot.basis.z * 4.0, w)
+		camera.fov = lerpf(camera.fov, minf(camera.fov, lerpf(WALL_FOV - 6.0, WALL_FOV, _wall_along)), w * smoothstep(2.7, 3.5, _arm.dot(_wall_n))) # zooms once it is out there
+
+	# A wall right beside the lens fills half the picture: drift off it.
+	_shove = lerpf(_shove, _elbow_room(want_pos, right, vel) * (1.0 - _wall_w), 1.0 - exp(-12.0 * dt))
+	want_pos += right * _shove
 
 	# Something low behind him: look over it, before pulling in front of it is considered.
 	if not vert:
@@ -715,14 +870,15 @@ func _chase(player: Node3D, dt: float) -> void:
 
 	# Wall avoidance: sweep a ball from the rider's chest to the camera, never past what it hits.
 	head.y = pos.y + 1.35 # over his shoulder: from the chest every kerb-high box would block it
+	head = head.lerp(pos + _wall_n * 0.8 + Vector3.UP * 0.6, smoothstep(0.0, 0.5, _wall_w)) # on a wall his shoulder is out, not up
 	var full := want_pos - head
 	var length := full.length()
 	var allowed := maxf(0.3, length * _clearance(head, full))
-	_dist = allowed if allowed < _dist else lerpf(_dist, allowed, 1.0 - exp(-4.0 * dt))
+	_dist = allowed if allowed < _dist else lerpf(_dist, allowed, 1.0 - exp(-lerpf(4.0, 16.0, _wall_w) * dt))
 	var used := minf(_dist, length)
 	want_pos = head + full / maxf(length, 0.001) * used
 	# Squeezed against a wall: ride up over the rider instead of into their back.
-	var squeeze := clampf((2.2 - used) / 1.6, 0.0, 1.0)
+	var squeeze := clampf((1.6 - used) / 1.0, 0.0, 1.0)
 	if squeeze > 0.0:
 		var up_room := _clearance(want_pos, Vector3.UP * 1.3)
 		want_pos.y += 1.3 * up_room * squeeze
@@ -735,8 +891,10 @@ func _chase(player: Node3D, dt: float) -> void:
 	var sway := right * _noise.get_noise_2d(_time * 1.6, 61.0) * held + Vector3.UP * _noise.get_noise_2d(_time * 2.1, 83.0) * held
 	sway.y += sin(_time * 9.2) * 0.006 * k
 	var surface: String = player.get("surface_kind") if "surface_kind" in player else ""
-	if surface == "asphalt" or surface == "grit":
-		sway.y += _noise.get_noise_2d(_time * 60.0, 5.0) * 0.022 * k
+	if grounded:
+		# nothing at walking pace, a tremble at a cruise, a rattle flat out
+		var rattle := float(ROUGH.get(surface, 0.4)) * pow(clampf(spd / 14.0, 0.0, 1.15), 1.8) * float(G.settings.get("shake", 1.0))
+		sway += (Vector3.UP * _noise.get_noise_2d(_time * 60.0, 5.0) + right * 0.5 * _noise.get_noise_2d(_time * 47.0, 23.0)) * 0.055 * rattle
 	want_pos += sway
 	look += sway * 0.5
 
@@ -760,6 +918,11 @@ func _chase(player: Node3D, dt: float) -> void:
 	if _lift > 0.01:
 		want_pos.y += _lift * _clearance(want_pos, Vector3.UP * _lift)
 
+	# Nothing above may end behind something solid: come back in front of it.
+	var open := (pos + Vector3.UP * 1.2).lerp(pos + _wall_n * 0.8 + Vector3.UP * 0.6, smoothstep(0.0, 0.5, _wall_w))
+	if _lost(want_pos, pos):
+		want_pos = _reachable(open, want_pos)
+
 	# Vert air: hang out over the pipe, face the deck and the skyline behind it, and hold rider and lip
 	# in one picture. Never steeper than VERT_PITCH: straight down there is no horizon to land by.
 	if vert:
@@ -769,26 +932,66 @@ func _chase(player: Node3D, dt: float) -> void:
 	# a top-down vert view would lose the boss
 	_vert_w = move_toward(_vert_w, 1.0 if vert and _boss == null else 0.0, dt * (2.6 if vert else 2.0))
 	if _vert_w > 0.0:
-		var w := smoothstep(0.0, 1.0, _vert_w)
+		# slanting along the wall he is still going somewhere: the wall shot shows where
+		var w := smoothstep(0.0, 1.0, _vert_w) * (1.0 - smoothstep(4.5, 7.0, _wall_lat) * _wall_w)
 		var above := clampf(pos.y - _vert_point.y, 0.0, 12.0)
 		var side := Vector3.UP.cross(_vert_normal)
 		var lip := _vert_point + side * (pos - _vert_point).dot(side)
-		var chest := pos + Vector3.UP * 0.4
-		var eye := _reachable(chest, pos + _vert_normal * (3.4 + 0.26 * above) + Vector3.UP * (1.3 - 0.28 * above))
-		var points: Array[Vector3] = [pos + _vert_normal * 0.9 + Vector3.UP * 0.9]
-		var fit := _fit(eye, -_vert_normal, lip, points, camera.fov, 0.05)
+		var chest := pos + Vector3.UP * 0.4 + _vert_normal * 0.6
+		# His body points out at the lens up there, so it stands off by a body length more than on the flat.
+		# Hanging with a hand on the board it moves in half a metre and lets a high lip go, but never the ramp.
+		_hang = lerpf(_hang, _tight if above > 1.2 and vel.y > -3.5 else 0.0, 1.0 - exp(-7.0 * dt))
+		var eye := _reachable(chest, pos + _vert_normal * (VERT_OFF - 0.55 * _hang) + Vector3.UP * (1.3 - 0.2 * minf(above, 4.0)))
+		lip = lip.lerp(pos + Vector3.DOWN * minf(above + 0.3, 1.5), _hang)
+		var points: Array[Vector3] = [pos + _vert_normal * 0.9 + Vector3.UP * 0.9, pos + _vert_normal * 1.4 + Vector3.DOWN * 0.35]
+		var fit := _fit(eye, -_vert_normal, lip, points, minf(camera.fov, WALL_FOV), 0.05)
 		want_pos = want_pos.lerp(eye, w)
 		basis = basis.slerp(_aim(eye, -_vert_normal, maxf(float(fit.pitch), -VERT_PITCH)).basis, w)
 		camera.fov = lerpf(camera.fov, fit.fov, w)
 
+	# Dropping in: chin up, so the picture is the run ahead and the skyline, not the planks under him.
+	_chin = lerpf(_chin, smoothstep(0.25, 0.5, -vel.y / maxf(spd, 3.0)) if state == 0 and not _hostile_near else 0.0, 1.0 - exp(-5.0 * dt))
+	if _chin > 0.01 and _boss_w < 0.01:
+		var short := -deg_to_rad(camera.fov) * 0.4 - asin(clampf(-basis.z.y, -1.0, 1.0))
+		basis *= Basis(Vector3.RIGHT, maxf(short, 0.0) * _chin * (1.0 - _wall_w))
+
+	# Whatever chose this spot, the lens travels there: round him, quickly, but never as a cut.
+	if _swoop_from_here:
+		_swoop_from_here = false
+	else:
+		var hub := pos + Vector3.UP * 1.2
+		var here := want_pos - hub
+		var far := here.distance_to(_arm)
+		var step := (4.0 + 12.0 * far) * dt
+		if far > step and far > 0.02:
+			var k2 := minf(step, SWOOP * dt) / far
+			var dir := _arm.normalized().slerp(here.normalized(), k2) if _arm.normalized().dot(here.normalized()) > -0.99 else here.normalized()
+			var on_way := hub + dir * lerpf(_arm.length(), here.length(), k2)
+			# in the open and seeing him, it may take its time; otherwise straight in front of what is there
+			want_pos = on_way if _stands(on_way, hub) else _reachable(open, on_way)
+		var off := _look_q.angle_to(basis.get_rotation_quaternion())
+		var spin := minf((1.0 + 10.0 * off) * dt, SPIN * dt)
+		if off > spin:
+			basis = Basis(_look_q.slerp(basis.get_rotation_quaternion(), spin / off))
+	_arm = want_pos - pos - Vector3.UP * 1.2
+	_look_q = basis.get_rotation_quaternion()
+
 	if _moment <= 0.0:
 		# (also through the vert fade: a hard fall off a wall outruns the springs)
-		basis = _keep_rider(want_pos, basis, pos + Vector3.UP * 0.9, lerpf(0.62, 0.85, _vert_w))
+		basis = _keep_rider(want_pos, basis, pos + Vector3.UP * 0.9, lerpf(0.62, 0.8, _vert_w))
+		# all of him, however fast he is dropping: board and crown inside the frame
+		var body: Vector3 = player.global_basis.y if state != 6 else Vector3.UP
+		basis = _keep_rider(want_pos, basis, pos, 0.86)
+		# touching down off a wall his body comes upright a moment after his board; tucked, he hangs lower still
+		_crown = body if _vert_w < 0.01 else _crown.lerp(body, 1.0 - exp(-7.0 * dt))
+		basis = _keep_rider(want_pos, basis, pos + _crown * 1.65, lerpf(0.92, 0.7, _vert_w))
+		basis = _keep_rider(want_pos, basis, pos + body * 1.65, 0.92)
 		var clear := state != 6 and _vert_w < 0.01 and _boss == null and not _hostile_near
 		_text_tilt = lerpf(_text_tilt, _text_overlap(want_pos, basis, pos) if clear else 0.0, 1.0 - exp(-12.0 * dt))
 		basis *= Basis(Vector3.RIGHT, -_text_tilt)
 
-	_roll = lerpf(_roll, -lean * 0.055, 1.0 - exp(-6.0 * dt))
+	var bank: float = clampf(float(player.get("carve_g")) / 2.4, -1.0, 1.0) if "carve_g" in player and state == 0 else 0.0
+	_roll = lerpf(_roll, -lean * ROLL_LEAN - bank * absf(bank) * ROLL_CARVE, 1.0 - exp(-6.0 * dt))
 	var shake := Juice.trauma * Juice.trauma
 	var t := _time * 28.0
 	basis = basis * Basis.from_euler(Vector3(
@@ -929,13 +1132,14 @@ func _boss_frame(pos: Vector3, dt: float) -> Transform3D:
 	var chest := pos + Vector3.UP
 	# step back only when the widest lens cannot hold them both from here
 	var want_dist := BOSS_DIST
+	var high := BOSS_HEIGHT + COVER_UP * _cover # his guards get between them
 	for d: float in [BOSS_DIST, 6.4, 7.8, 9.4]:
 		want_dist = d
-		var eye := _reachable(chest, _over_floor(pos - ahead * d + Vector3.UP * BOSS_HEIGHT))
+		var eye := _reachable(chest, _over_floor(pos - ahead * d + Vector3.UP * high))
 		if _fit(eye, ahead, pos, points, BOSS_FOV, BOSS_HEADROOM).ok:
 			break
 	_boss_dist = lerpf(_boss_dist, want_dist, 1.0 - exp(-6.0 * dt))
-	var eye := _reachable(chest, _over_floor(pos - ahead * _boss_dist + Vector3.UP * BOSS_HEIGHT))
+	var eye := _reachable(chest, _over_floor(pos - ahead * _boss_dist + Vector3.UP * high))
 	eye = _over_edge(eye, pos, dt)
 	if eye.distance_to(chest) < HERO_MIN:
 		eye = _make_room(chest, eye, ahead)
@@ -956,11 +1160,29 @@ func _over_edge(eye: Vector3, pos: Vector3, dt: float) -> Vector3:
 	var world := get_world_3d()
 	if world != null:
 		for up: float in [0.0, 0.5, 1.0, 1.6]:
+			var at := eye + Vector3.UP * up
+			if not _sees(world, at, pos + Vector3.UP * 1.2):
+				break # up through the edge of a deck he is under: worse than hidden shins
 			need = up
-			if _sees(world, eye + Vector3.UP * up, pos + Vector3.UP * 0.45):
+			if _sees(world, at, pos + Vector3.UP * 0.45):
 				break
 	_edge_up = lerpf(_edge_up, need, 1.0 - exp(-7.0 * dt))
 	return eye + Vector3.UP * _edge_up * _clearance(eye, Vector3.UP * maxf(_edge_up, 0.01))
+
+
+## Room for the lens here, with a clear line to him?
+func _stands(eye: Vector3, hub: Vector3) -> bool:
+	var world := get_world_3d()
+	if world == null or not _sees(world, eye, hub):
+		return false
+	_sweep.transform = Transform3D(Basis.IDENTITY, eye)
+	_sweep.motion = Vector3.ZERO
+	return world.direct_space_state.intersect_shape(_sweep, 1).is_empty()
+
+
+func _lost(eye: Vector3, pos: Vector3) -> bool:
+	var world := get_world_3d()
+	return world != null and not _sees(world, eye, pos + Vector3.UP * 1.2) and not _sees(world, eye, pos + Vector3.UP * 0.7)
 
 
 ## A spot at least HERO_MIN from the rider when something is at their back: higher, or round
@@ -969,7 +1191,7 @@ func _make_room(chest: Vector3, eye: Vector3, ahead: Vector3) -> Vector3:
 	var best := eye
 	var room := eye.distance_to(chest)
 	# Never from overhead: a rider seen from above is a dot, and tilting to him cuts the other one's head off.
-	for turn_up: Vector2 in [Vector2(0, 0.4), Vector2(0, 0.65), Vector2(0.6, 0.45), Vector2(-0.6, 0.45), Vector2(1.2, 0.45), Vector2(-1.2, 0.45), Vector2(0, 0.85)]:
+	for turn_up: Vector2 in [Vector2(0, 0.4), Vector2(0, 0.65), Vector2(0.6, 0.45), Vector2(-0.6, 0.45), Vector2(1.2, 0.45), Vector2(-1.2, 0.45), Vector2(1.5, 0.4), Vector2(-1.5, 0.4), Vector2(0, 0.85)]:
 		var behind := (-ahead).rotated(Vector3.UP, turn_up.x)
 		var at := chest + (behind * cos(turn_up.y) + Vector3.UP * sin(turn_up.y)) * (HERO_MIN + 0.05)
 		var got := _reachable(chest, _over_floor(at))

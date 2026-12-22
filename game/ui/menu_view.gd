@@ -5,8 +5,10 @@ const Kit := preload("res://ui/ui_kit.gd")
 const MapView := preload("res://ui/map_view.gd")
 const HeroStage := preload("res://ui/hero_stage.gd")
 const LOGO: Texture2D = preload("res://assets/tex/ui/logo.png")
-const FADE_WAIT := 0.025 ## the old page is mostly gone before the new one shows: never two titles at once
-const FADE_IN := 0.08
+## A page change is a cross-fade of four frames: the old page is down to a third when the new one passes a half,
+## so no frame is empty and no two titles compete.
+const FADE_WAIT := 0.0
+const FADE_IN := 0.067
 const FADE_OUT := 0.05
 const PRESS_TIME := 0.07
 const ROW_TIME := 0.13
@@ -36,10 +38,14 @@ var _fx := Control.new() ## press flash, shutter
 var _t := 0.0 ## since the rows were laid out
 var _page_t := 1.0 ## since the page changed
 var _ghost_t := 1.0
+var _first := 0 ## first row in view of a list that scrolls
+var _lead := 0.0 ## rows wait this long: the old ones leave first when the page itself stays
 var _dir := 1.0 ## 1 going deeper, -1 coming back
 var _blur_a := 0.0
 var _shade := Vector4.ZERO ## left gradient: x0, x1, alpha 0, alpha 1
 var _hero_a := 0.0
+var _mark_a := 0.0 ## the wordmark of the two title pages: one logo that glides, not two that cross-fade
+var _mark_k := 0.0 ## 0 where "press any key" has it (and where the intro leaves it), 1 above the title menu
 var _map_a := 0.0
 var _hl := Rect2() ## the highlight, gliding to the chosen row
 var _hl_set := false
@@ -85,7 +91,23 @@ func _ready() -> void:
 func opened(from: String = "", back: bool = false) -> void:
 	_t = 0.0
 	_hl_set = _hl_set and from == menus.page
-	if from != menus.page:
+	_lead = 0.0
+	if from == "" and menus.page in ["title_press", "title"]:
+		_mark_k = 1.0 if menus.page == "title" else 0.0
+		_mark_a = 1.0
+	# A tab, or a mission beside its map: the page stays and only the part that changes is swapped.
+	var pair: bool = from in ["map", "mission"] and menus.page in ["map", "mission"]
+	if pair or from != "" and from == menus.page:
+		_dir = -1.0 if back else 1.0
+		_swap(_changing(from))
+		if menus.page == "shop":
+			_ghost_t = 1.0 # full cards over full cards: a clean cut, and the new ones rise into place
+		_page_t = 1.0
+		_lead = FADE_WAIT
+		_hl_set = false
+		_val.clear()
+		_on.clear()
+	elif from != menus.page:
 		_dir = -1.0 if back else 1.0
 		_swap()
 		_val.clear()
@@ -105,17 +127,31 @@ func finish() -> void:
 	_blur_a = 0.0
 	_hero_a = 0.0
 	_map_a = 0.0
+	_mark_a = 0.0
 	_ghost_t = 1.0
 	visible = false
 
 
-func _swap() -> void:
+## The part of the screen a tab or a mission swaps out; the rest of the page never flickers.
+func _changing(from: String) -> Rect2:
+	if menus.page == "shop":
+		return Rect2(0, 172, size.x - 520.0, size.y - 172 - 84.0)
+	var left := 0.0 if menus.page == "settings" else _map_rect().end.x + 24.0
+	var top := 186.0 if menus.page == "mission" else 258.0
+	return Rect2(left, top, size.x - left, size.y - top - 84.0)
+
+
+func _swap(part: Rect2 = Rect2()) -> void:
 	var old := _ui
 	_ui = _ghost
 	_ui.visible = true
 	rects.clear()
 	_ghost = old
 	move_child(_ui, _ghost.get_index())
+	for c: Control in [_ui, _ghost]:
+		var clip: bool = c == _ghost and part.has_area()
+		RenderingServer.canvas_item_set_custom_rect(c.get_canvas_item(), true, part if clip else Rect2(Vector2.ZERO, size))
+		RenderingServer.canvas_item_set_clip(c.get_canvas_item(), clip)
 	_page_t = 0.0
 	_ghost_t = 0.0
 
@@ -132,9 +168,9 @@ func shutter() -> void:
 
 
 ## One short line of feedback above the key hints.
-func note(s: String) -> void:
+func note(s: String, seconds: float = 3.0) -> void:
 	_note = s
-	_note_t = 3.0
+	_note_t = seconds
 
 
 func bought(id: String) -> void:
@@ -208,8 +244,15 @@ func _ease(dt: float) -> void:
 	if from_title and page in ["settings", "howto", "binds", "setup"]:
 		want = Vector4(0.66, 0.88, 0.92, 0.86)
 	_shade = _shade.lerp(want, 1.0 - exp(-18.0 * dt))
-	_hero_a = move_toward(_hero_a, 1.0 if page in ["confirm_new", "results", "shop"] else 0.0, dt * 9.0)
-	_map_a = move_toward(_map_a, 1.0 if page == "map" else 0.0, dt * 9.0)
+	var marked := page in ["title_press", "title"]
+	_mark_a = move_toward(_mark_a, 1.0 if marked else 0.0, dt / (FADE_IN if marked else FADE_OUT))
+	if marked:
+		var to := 1.0 if page == "title" else 0.0
+		_mark_k = Kit.glide(_mark_k, to, 24.0, dt) if Kit.motion > 0.0 else to
+	# They leave with the old page and come with the new one.
+	var arrive := dt * 9.0 if _page_t > FADE_WAIT else 0.0
+	_hero_a = move_toward(_hero_a, 1.0, arrive) if page in ["results", "shop"] else move_toward(_hero_a, 0.0, dt / FADE_OUT)
+	_map_a = move_toward(_map_a, 1.0, arrive) if page in ["map", "mission"] else move_toward(_map_a, 0.0, dt / FADE_OUT)
 	var sel: int = menus.sel
 	if sel < mini(rects.size(), menus.items.size()) and rects[sel].size.x > 0.0:
 		var deep := 1.0 if menus.items[sel].kind in ["slider", "toggle", "choice", "bind"] else 0.0
@@ -237,7 +280,9 @@ func _hold() -> float:
 
 ## Row entrance, 0..1. Rows come in one after another from the side the page came from.
 func _row_in(i: int) -> float:
-	return Kit.ease_out((_t - _hold() - minf(i * ROW_LAG, LAG_MAX)) / ROW_TIME)
+	# The chosen row comes first: its words are never behind its bar.
+	var lag := 0.0 if i == menus.sel else minf(maxi(0, i - _first) * ROW_LAG, LAG_MAX)
+	return Kit.ease_out((_t - _hold() - _lead - lag) / ROW_TIME)
 
 
 func _row_x(i: int) -> float:
@@ -247,6 +292,11 @@ func _row_x(i: int) -> float:
 func _draw_fx() -> void:
 	if _press_t < PRESS_TIME:
 		var k := _press_t / PRESS_TIME
+		# Gone with the page it was on.
+		if _ghost_t <= _press_t + 0.001:
+			k = maxf(k, _ghost_t / FADE_OUT)
+			if k >= 1.0:
+				return
 		_fx.draw_colored_polygon(Kit.panel_points(_press_r.grow(12.0 * Kit.ease_out(k) * Kit.motion), 16), Color(1, 1, 1, 0.5 * Kit.flash * (1.0 - k)))
 	if _shutter > 0.0:
 		_fx.draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.7 * _shutter * Kit.flash))
@@ -256,13 +306,12 @@ func _draw_fx() -> void:
 func _place_extras() -> void:
 	map.visible = _map_a > 0.0
 	map.modulate.a = _map_a
-	if menus.page == "map":
+	if menus.page in ["map", "mission"]:
 		var mr := _map_rect()
 		map.position = mr.position
 		map.size = mr.size
 	var at := Rect2()
 	match menus.page:
-		"confirm_new": at = Rect2(size.x - 720, 130, 560, 900)
 		"results": at = Rect2(size.x - 700, 130, 560, 900)
 		"shop": at = Rect2(size.x - 510, 190, 440, 840)
 	hero.visible = _hero_a > 0.0
@@ -270,26 +319,38 @@ func _place_extras() -> void:
 	if at.size.x > 0.0:
 		hero.position = at.position + Vector2(30.0 * (1.0 - _hero_a) * Kit.motion, 0)
 		hero.size = at.size
-		hero.tint = _tint()
+		var look := _look()
+		hero.tint = look[0]
+		hero.board = look[1]
+		# the chosen board or print is tried on; everything else as he wears it
+		hero.deck = menus.Goods.worn("board")
+		hero.jacket = menus.Goods.worn("jacket")
+		hero.pose = ""
+		var chosen: Dictionary = menus.items[menus.sel] if menus.page == "shop" and menus.sel < menus.items.size() else {}
+		if chosen.get("kind", "") == "good" and chosen.row.kind != "hq":
+			hero.pose = chosen.row.kind
+			hero.set("deck" if chosen.row.kind == "board" else "jacket", chosen.row.id)
 
 
-## The highlighted swatch previews live; otherwise the glow being worn.
-func _tint() -> Color:
+## [jacket, board]. The highlighted swatch previews live; otherwise the look being worn.
+func _look() -> Array[Color]:
 	if menus.page == "shop" and menus.sel < menus.items.size() and menus.items[menus.sel].kind == "tint":
-		return menus.items[menus.sel].row.color
+		return [menus.items[menus.sel].row.suit, menus.items[menus.sel].row.color]
 	var m := get_tree().get_first_node_in_group("missions")
 	if m and m.has_method("list_tints"):
 		for row: Dictionary in m.call("list_tints"):
 			if row.get("current", false):
-				return Color(row.color)
-	return Kit.BLUE
+				return [Color(row.get("suit", row.color)), Color(row.color)]
+	return [Kit.BLUE, Kit.BLUE]
 
 
 func _redraw() -> void:
 	_place_extras()
 	_blur.visible = _blur_a > 0.0
-	(_blur.material as ShaderMaterial).set_shader_parameter("amount", Kit.ease_out(_blur_a))
-	_ui.modulate.a = Kit.ease_out((_page_t - FADE_WAIT) / FADE_IN)
+	# In fast, out fast: the street is back while the last page is still going.
+	var going: bool = menus.page == "" or menus.page == "photo"
+	(_blur.material as ShaderMaterial).set_shader_parameter("amount", pow(_blur_a, 3.0) if going else Kit.ease_out(_blur_a))
+	_ui.modulate.a = smoothstep(0.0, 1.0, (_page_t - FADE_WAIT) / FADE_IN)
 	_ui.position.x = 0.0
 	var out := clampf(_ghost_t / FADE_OUT, 0.0, 1.0)
 	_ghost.visible = out < 1.0
@@ -314,6 +375,8 @@ func _draw_backdrop() -> void:
 		_gradient(0.0, w * _shade.x, _shade.z, _shade.w)
 		_gradient(w * _shade.x, w * _shade.y, _shade.w, 0.0)
 		_art.draw_rect(Rect2(0, h - 90, w, 90), Color(0, 0.008, 0.025, 0.45 * _shade.z))
+	if _mark_a > 0.0:
+		_wordmark(120, lerpf(h * 0.5 - 300.0, 66.0, _mark_k), lerpf(1.0, 0.82, _mark_k), _mark_a)
 
 
 func _gradient(x0: float, x1: float, a0: float, a1: float) -> void:
@@ -326,6 +389,8 @@ func _draw_page() -> void:
 	rects.resize(menus.items.size())
 	_back_rect = Rect2()
 	_tab_rects.clear()
+	if menus.page != "map":
+		_first = 0
 	if menus.page == "":
 		return
 	if _hl_set and not menus.page in ["shop", "title_press", "photo"]:
@@ -344,6 +409,7 @@ func _draw_page() -> void:
 		"howto": _page_howto()
 		"map": _page_map()
 		"mission": _page_mission()
+		"shop" when menus.shop_tab == 1: _page_style()
 		"shop": _page_shop()
 		"results": _page_results()
 		"down": _page_down()
@@ -355,6 +421,7 @@ func _page_setup() -> void:
 	_header("BEFORE YOU ROLL", "Set it up once. All of this is in Settings too.")
 	_button(0, Rect2(120, 220, 640, 76), 36)
 	_value_rows(1, 326.0, 76.0, 1000.0)
+	_about(Rect2(1190, 220, size.x - 1190 - 120, 0))
 	_footer([["nav", "MOVE"], ["adjust", "CHANGE"], ["accept", "SELECT"]])
 
 
@@ -365,19 +432,15 @@ func _page_photo() -> void:
 		_highlight()
 	Kit.text(_ui, Vector2(56, 74), "PHOTO MODE", 34, Kit.WHITE, Kit.NUM)
 	if p.saved_t > 0.0:
-		Kit.text(_ui, Vector2(56, 112), "Saved to " + ProjectSettings.globalize_path(p.last_file), 20, Kit.BLUE, Kit.BODY)
-	_button(0, Rect2(size.x - 560, size.y - 88, 300, 58), 28, false)
+		Kit.text(_ui, Vector2(56, 112), "Saved: photos/" + p.last_file.get_file(), 20, Kit.BLUE, Kit.BODY)
+	_button(0, Rect2(size.x - 760, size.y - 88, 500, 58), 28)
 	_button(1, Rect2(size.x - 230, size.y - 88, 170, 58), 28, false)
-	var pad: bool = Kit.using_pad
 	var x := 56.0
-	if pad:
-		x += Kit.glyph(_ui, Vector2(x, size.y - 59), "look", 34) + 10.0
-	x += Kit.text(_ui, Vector2(x, size.y - 51), "ORBIT" if pad else "WASD / DRAG  ORBIT", 22, Kit.DIM, Kit.BODY) + 34.0
-	if pad:
-		x += Kit.token(_ui, Vector2(x, size.y - 59), "LT", 34) + 6.0
-		x += Kit.token(_ui, Vector2(x, size.y - 59), "RT", 34) + 10.0
-	x += Kit.text(_ui, Vector2(x, size.y - 51), "ZOOM" if pad else "Q E / WHEEL  ZOOM", 22, Kit.DIM, Kit.BODY)
-	_footer([["accept", "SAVE"]], "EXIT", x + 34.0)
+	var y := size.y - 59.0
+	for set: Array in ([["LS", "ORBIT"], ["LT RT", "ZOOM"]] if Kit.using_pad else [[Kit.keys_at([KEY_W, KEY_A, KEY_S, KEY_D]), "ORBIT"], [Kit.keys_at([KEY_Q, KEY_E]), "ZOOM"]]):
+		x += Kit.token(_ui, Vector2(x, y), set[0], 34) + 10.0
+		x += Kit.text(_ui, Vector2(x, y + 8), set[1], 22, Kit.DIM, Kit.BODY) + 34.0
+	_footer([["accept", "SAVE"]], "EXIT", x)
 
 
 # ---------------------------------------------------------------- shared parts
@@ -386,13 +449,13 @@ func _header(title: String, sub: String = "") -> void:
 	Kit.text(_ui, Vector2(120, 132), title, 66, Kit.WHITE, Kit.NUM)
 	_ui.draw_colored_polygon(Kit.bar_points(Rect2(122, 152, maxf(1.0, 110 * Kit.ease_out(_page_t / 0.18)), 8)), Kit.BLUE)
 	if not sub.is_empty():
-		Kit.text(_ui, Vector2(256, 166), sub, 24, Kit.DIM, Kit.BODY)
+		Kit.text(_ui, Vector2(256, 168), sub, 26, Kit.DIM, Kit.BODY)
 
 
 ## The one bar every list shares. It glides, so the eye never loses it.
 func _highlight() -> void:
 	var r := Rect2(_hl.position + Vector2(14.0 * (1.0 - _hl_deep), 0), _hl.size)
-	var a := _row_in(0) if _hold() > 0.0 else 1.0
+	var a := _row_in(menus.sel)
 	_ui.draw_colored_polygon(Kit.panel_points(r, 16), Color(Kit.BLUE.lerp(Kit.BLUE_DEEP, _hl_deep), a))
 	_ui.draw_colored_polygon(Kit.bar_points(Rect2(_hl.position.x - 8, _hl.position.y, 8, _hl.size.y)), Color(Kit.WHITE, a))
 
@@ -438,6 +501,9 @@ func _button(i: int, r: Rect2, fs: int = 34, tag: bool = true) -> void:
 	var alpha := _row_in(i)
 	if under < 0.5:
 		_ui.draw_colored_polygon(Kit.panel_points(Rect2(r.position + Vector2(dx, 0), r.size), 16), Color(Kit.GLASS_SOFT, Kit.GLASS_SOFT.a * alpha * (1.0 - under)))
+	if tag and it.get("recommended", false):
+		# The label leaves room for the tag at every text size.
+		fs = Kit.fit(it.label, fs, r.size.x - Kit.text_size("RECOMMENDED", 20, Kit.NUM).x - 96.0, Kit.NUM)
 	var ink := Kit.WHITE.lerp(Kit.INK, under) if it.enabled else Color(1, 1, 1, 0.4)
 	var x := r.position.x + 30 + dx + 14.0 * under
 	var base := r.get_center().y + Kit.fs(fs) * 0.35
@@ -448,14 +514,13 @@ func _button(i: int, r: Rect2, fs: int = 34, tag: bool = true) -> void:
 	Kit.text(_ui, Vector2(x, base), it.label, fs, Color(ink, ink.a * alpha), Kit.NUM, 0, 0.7 * (1.0 - under))
 	if tag and it.get("recommended", false):
 		var w := Kit.text_size("RECOMMENDED", 20, Kit.NUM).x + 24
-		_tag("RECOMMENDED", Rect2(r.end.x - w - 18 + 14.0 * under + dx, (r.position.y + 10.0) if has_note else r.get_center().y - 15, w, 30), under)
+		_tag("RECOMMENDED", Rect2(r.end.x - w - 18 + 14.0 * under + dx, (r.position.y + 10.0) if has_note else r.get_center().y - 15, w, 30), under, alpha)
 
 
-func _tag(label: String, t: Rect2, under: float) -> void:
-	if _hold() > 0.0 and _row_in(0) < 0.5:
-		return
-	_ui.draw_colored_polygon(Kit.bar_points(t), Color(Kit.BLUE, 0.22).lerp(Color(0.01, 0.03, 0.08, 0.9), under))
-	Kit.text(_ui, Vector2(t.get_center().x + 3, t.get_center().y + Kit.fs(20) * 0.35), label, 20, Color("7fd4ff").lerp(Kit.WHITE, under), Kit.NUM, 1, 0.0)
+func _tag(label: String, t: Rect2, under: float, a: float) -> void:
+	var fill := Color(Kit.BLUE, 0.22).lerp(Color(0.01, 0.03, 0.08, 0.9), under)
+	_ui.draw_colored_polygon(Kit.bar_points(t), Color(fill, fill.a * a))
+	Kit.text(_ui, Vector2(t.get_center().x + 3, t.get_center().y + Kit.fs(20) * 0.35), label, 20, Color(Kit.SKY.lerp(Kit.WHITE, under), a), Kit.NUM, 1, 0.0)
 
 
 func _list(from: int, pos: Vector2, w: float, h: float, gap: float, fs: int) -> void:
@@ -463,28 +528,26 @@ func _list(from: int, pos: Vector2, w: float, h: float, gap: float, fs: int) -> 
 		_button(i, Rect2(pos + Vector2(0, (i - from) * (h + gap)), Vector2(w, h)), fs)
 
 
-func _wordmark(x: float, y: float, k: float) -> void:
-	_ui.draw_texture_rect(LOGO, Rect2(x, y, 190 * k, 190 * k), false)
+func _wordmark(x: float, y: float, k: float, a: float) -> void:
+	_art.draw_texture_rect(LOGO, Rect2(x, y, 190 * k, 190 * k), false, Color(1, 1, 1, a))
 	var fs := int(98 * k)
-	Kit.text(_ui, Vector2(x, y + 190 * k + fs), "SHOEMONEY", fs, Kit.WHITE, Kit.WORDMARK)
+	Kit.text(_art, Vector2(x, y + 190 * k + fs), "SHOEMONEY", fs, Color(Kit.WHITE, a), Kit.WORDMARK)
 	var by := y + 190 * k + fs * 1.98
 	var w := Kit.text_size("SHOEMONEY", fs, Kit.WORDMARK).x
 	var sub_fs := int(fs * w / Kit.text_size("NEON GRIND", fs, Kit.WORDMARK).x)
-	Kit.text(_ui, Vector2(x, by), "NEON GRIND", sub_fs, Kit.BLUE, Kit.WORDMARK)
-	_ui.draw_colored_polygon(Kit.bar_points(Rect2(x + 2, by + 22 * k, w, 6)), Kit.BLUE)
+	Kit.text(_art, Vector2(x, by), "NEON GRIND", sub_fs, Color(Kit.BLUE, a), Kit.WORDMARK)
+	_art.draw_colored_polygon(Kit.bar_points(Rect2(x + 2, by + 22 * k, w, 6)), Color(Kit.BLUE, a))
 
 
 # ---------------------------------------------------------------- pages
 
 func _page_press() -> void:
-	_wordmark(120, size.y * 0.5 - 300, 1.0)
 	var r := Rect2(120, size.y * 0.5 + 220, 420, 64)
 	rects[0] = r
-	Kit.text(_ui, Vector2(120, r.position.y + 42), "PRESS ANY KEY", 38, Color(Kit.WHITE, 0.8 + 0.2 * sin(_time * 4.0) * Kit.flash), Kit.NUM)
+	Kit.text(_ui, Vector2(120, r.position.y + 42), "PRESS ANY BUTTON" if Kit.using_pad else "PRESS ANY KEY", 38, Color(Kit.WHITE, 0.8 + 0.2 * sin(_time * 4.0) * Kit.flash), Kit.NUM)
 
 
 func _page_title() -> void:
-	_wordmark(120, 66, 0.82)
 	var n: int = menus.items.size()
 	var tall := 34.0 if menus.items[0].has("note") else 0.0
 	var y := size.y - 116.0 - n * 74.0 - tall
@@ -502,22 +565,56 @@ func _page_dialog(title: String, body: String, ask: String = "Are you sure?") ->
 		Kit.text(_ui, Vector2(120, y), l, 30, Kit.WHITE, Kit.BODY)
 		y += Kit.fs(30) * 1.4
 	_list(0, Vector2(120, y + 30), 640, 66, 14, 30)
+	if menus.page == "confirm_title" and G.state != "title":
+		_pause_side(Rect2(size.x - 120.0 - 700.0, 224, 700, 0))
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]])
 
 
 func _page_pause() -> void:
 	_header("PAUSED", G.city.call("district_at", G.player.global_position).to_upper() if G.city and is_instance_valid(G.player) and G.city.has_method("district_at") else "")
 	_list(0, Vector2(120, 224), 580, 62, minf(14.0, (size.y - 330.0) / 8.0 - 62.0), 30)
-	var x := size.x - 120.0 - 460.0
-	Kit.panel(_ui, Rect2(x, 232, 460, 330))
-	_ui.draw_texture_rect(LOGO, Rect2(x + 310, 252, 120, 120), false)
-	var rows := [["CASH", Kit.money_str(G.money)], ["BEST COMBO", Kit.num_str(G.best_combo)], ["TOTAL SCORE", Kit.num_str(G.total_score)]]
-	var y := 292.0
-	for row: Array in rows:
-		Kit.text(_ui, Vector2(x + 36, y), row[0], 20, Kit.BLUE, Kit.NUM)
-		Kit.text(_ui, Vector2(x + 36, y + 48), row[1], 48, Kit.WHITE, Kit.NUM)
-		y += 92.0
+	_pause_side(Rect2(size.x - 120.0 - 700.0, 224, 700, 0))
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]], "RESUME")
+
+
+## Where the game stands: money and records, what comes next, and the turf.
+func _pause_side(at: Rect2) -> void:
+	var a := _row_in(1)
+	var x := at.position.x - _row_x(1) * 0.6
+	var w := at.size.x
+	var glass := Color(Kit.GLASS, Kit.GLASS.a * a)
+	var y := at.position.y
+	Kit.panel(_ui, Rect2(x, y, w, 128), glass, Color(Kit.BLUE, a))
+	var rows := [["CASH", Kit.money_str(G.money)], ["BEST COMBO", Kit.num_str(G.best_combo)], ["TOTAL SCORE", Kit.num_str(G.total_score)]]
+	for i in 3:
+		var cx := x + 32.0 + i * (w - 40.0) / 3.0
+		Kit.text(_ui, Vector2(cx, y + 42), rows[i][0], 20, Color(Kit.BLUE, a), Kit.NUM)
+		Kit.text(_ui, Vector2(cx, y + 94), rows[i][1], Kit.fit(rows[i][1], 44, (w - 40.0) / 3.0 - 24.0, Kit.NUM), Color(Kit.WHITE, a), Kit.NUM)
+	y += 146.0
+	var next: Dictionary = menus.next_mission()
+	var lines := Kit.wrap(str(next.get("blurb", "The city is yours. Jobs, lines and medals are still out there.")), w - 64.0, 26)
+	var nh := 124.0 + lines.size() * Kit.fs(26) * 1.35
+	Kit.panel(_ui, Rect2(x, y, w, nh), glass, Color(Kit.BLUE, a))
+	var on: bool = not next.is_empty() and Kit.supplied(menus._missions(), "active") == str(next.id)
+	Kit.text(_ui, Vector2(x + 32, y + 42), "NOW PLAYING" if on else "NEXT MISSION", 20, Color(Kit.BLUE, a), Kit.NUM)
+	if not next.is_empty():
+		Kit.text(_ui, Vector2(x + w - 32, y + 42), "PAYS " + Kit.money_str(int(next.get("reward", 0))), 24, Color(Kit.WHITE, a), Kit.NUM, 2)
+	var name := str(next.get("title", "Street Legend")).to_upper()
+	Kit.text(_ui, Vector2(x + 32, y + 92), name, Kit.fit(name, 40, w - 64.0, Kit.NUM), Color(Kit.WHITE, a), Kit.NUM)
+	for i in lines.size():
+		Kit.text(_ui, Vector2(x + 32, y + 100 + Kit.fs(26) + i * Kit.fs(26) * 1.35), lines[i], 26, Color(Kit.WHITE, 0.9 * a), Kit.BODY)
+	y += nh + 18.0
+	var step := maxf(42.0, Kit.fs(24) + 14.0)
+	Kit.panel(_ui, Rect2(x, y, w, 66 + G.turf.size() * step), glass, Color(Kit.BLUE, a))
+	Kit.text(_ui, Vector2(x + 32, y + 42), "TURF", 20, Color(Kit.BLUE, a), Kit.NUM)
+	Kit.text(_ui, Vector2(x + w - 32, y + 42), "%d%% YOURS" % roundi(_turf_total() * 100.0), 24, Color(Kit.WHITE, a), Kit.NUM, 2)
+	var ty := y + 82.0
+	for d: String in G.turf:
+		var share := clampf(float(G.turf[d]), 0.0, 1.0)
+		Kit.text(_ui, Vector2(x + 32, ty), d.to_upper(), 24, Color(Kit.WHITE, a), Kit.NUM)
+		Kit.bar(_ui, Rect2(x + 320, ty - 14, w - 320 - 120, 12), share, Color(Kit.BLUE, a), Color(Kit.MAGENTA, 0.45 * a))
+		Kit.text(_ui, Vector2(x + w - 32, ty), "%d%%" % roundi(share * 100.0), 24, Color(Kit.WHITE, a), Kit.NUM, 2)
+		ty += step
 
 
 func _track(r: Rect2) -> Rect2:
@@ -527,7 +624,8 @@ func _track(r: Rect2) -> Rect2:
 func _page_settings() -> void:
 	_header("SETTINGS", "Changes apply at once and are saved.")
 	_tabs(menus.TABS, Vector2(120, 206))
-	_value_rows(0, 290.0, minf(70.0, (size.y - 420.0) / menus.items.size()), 1100.0)
+	_value_rows(0, 290.0, minf(70.0, (size.y - 420.0) / menus.items.size()), 1050.0)
+	_about(Rect2(1230, 290, size.x - 1230 - 120, 0))
 	_footer([["nav", "MOVE"], ["adjust", "CHANGE"], ["accept", "SELECT"]])
 
 
@@ -554,9 +652,13 @@ func _value_rows(from: int, top: float, step: float, w: float) -> void:
 		if it.kind == "slider":
 			var f: float = _val.get(it.id, inverse_lerp(it.min, it.max, float(v)))
 			var tr := _track(r)
-			Kit.bar(_ui, tr, f, Kit.BLUE.lerp(Kit.WHITE, under), Color(1, 1, 1, 0.16))
+			Kit.bar(_ui, tr, f, Color(Kit.BLUE.lerp(Kit.WHITE, under), alpha), Color(1, 1, 1, 0.16 * alpha))
+			var hint: Variant = menus.suggested(it.id)
+			if hint != null:
+				var hx := tr.position.x + tr.size.x * inverse_lerp(it.min, it.max, float(hint))
+				_ui.draw_rect(Rect2(hx - 1.5, tr.end.y + 4.0, 3, 7), Color(Kit.SKY.lerp(Kit.WHITE, under), alpha))
 			var knob := Vector2(tr.position.x + tr.size.x * f + 1.5, cy)
-			_ui.draw_colored_polygon(Kit.bar_points(Rect2(knob - Vector2(6, 14 + 3 * under), Vector2(10, 28 + 6 * under))), Kit.WHITE)
+			_ui.draw_colored_polygon(Kit.bar_points(Rect2(knob - Vector2(6, 14 + 3 * under), Vector2(10, 28 + 6 * under))), Color(Kit.WHITE, alpha))
 			Kit.digits(_ui, Vector2(r.end.x - 30, ty), "%d%%" % roundi(float(v) * 100.0), fs, ink, 2)
 			continue
 		var opts: Array = it.get("opts", ["OFF", "ON"])
@@ -565,10 +667,80 @@ func _value_rows(from: int, top: float, step: float, w: float) -> void:
 		Kit.text(_ui, Vector2(mid, ty), opts[at], fs, ink if it.kind == "choice" or at > 0 else Color(Kit.DIM.lerp(Kit.WHITE, under), alpha), Kit.NUM, 1)
 		for side: float in [-1.0, 1.0]:
 			var tip := Vector2(mid + side * (184.0 + 4.0 * under), cy)
-			_ui.draw_colored_polygon(PackedVector2Array([tip + Vector2(side * 11, 0), tip + Vector2(-side * 5, -11), tip + Vector2(-side * 5, 11)]), Kit.DIM.lerp(Kit.WHITE, under))
+			_ui.draw_colored_polygon(PackedVector2Array([tip + Vector2(side * 11, 0), tip + Vector2(-side * 5, -11), tip + Vector2(-side * 5, 11)]), Color(Kit.DIM.lerp(Kit.WHITE, under), alpha))
 		for o in opts.size():
 			var dw := minf(26.0, 150.0 / opts.size())
-			_ui.draw_rect(Rect2(mid - opts.size() * dw * 0.5 + o * dw + 2, r.end.y - 6, dw - 4, 3), Color(Kit.WHITE if o == at else Color(1, 1, 1, 0.22), alpha))
+			_ui.draw_rect(Rect2(mid - opts.size() * dw * 0.5 + o * dw + 2, r.end.y - 6, dw - 4, 3), Color(Kit.WHITE, alpha) if o == at else Color(Kit.SKY if o == int(menus.suggested(it.id)) else Kit.WHITE, (0.75 if o == int(menus.suggested(it.id)) else 0.25) * alpha))
+
+
+## What the chosen row does, what we suggest, and a sample of it where words are not enough.
+func _about(r: Rect2) -> void:
+	var it: Dictionary = menus.items[menus.sel]
+	var id: String = it.id
+	var a := _row_in(0)
+	var lines := Kit.wrap(str(menus.ABOUT.get(id, "")), r.size.x - 64.0, 26)
+	var hint: Variant = menus.suggested(id) if it.kind in ["slider", "toggle", "choice"] else null
+	var step := Kit.fs(26) * 1.35
+	var sample := 0.0
+	if id.begins_with("subtitle"):
+		sample = 190.0
+	elif id == "colour_cues":
+		sample = 70.0 + 4.0 * 46.0
+	elif id == "pad_icons":
+		sample = 90.0
+	r.size.y = 92.0 + lines.size() * step + (0.0 if hint == null else 76.0) + sample
+	Kit.panel(_ui, r, Color(Kit.GLASS, Kit.GLASS.a * a), Color(Kit.BLUE, a))
+	var x := r.position.x + 32.0
+	var y := r.position.y + 52.0
+	Kit.text(_ui, Vector2(x, y), it.label, Kit.fit(it.label, 28, r.size.x - 64.0, Kit.NUM), Color(Kit.BLUE, a), Kit.NUM)
+	y += Kit.fs(26) + 16.0
+	for l in lines:
+		Kit.text(_ui, Vector2(x, y), l, 26, Color(Kit.WHITE, a), Kit.BODY)
+		y += step
+	if hint != null:
+		y += 14.0
+		var name := "%d%%" % roundi(float(hint) * 100.0) if it.kind == "slider" else str((it.get("opts", ["OFF", "ON"]) as Array)[int(hint)])
+		var w := Kit.text_size("RECOMMENDED", 20, Kit.NUM).x + 28.0
+		var tag := Rect2(x, y - 24.0, w, 32)
+		_ui.draw_colored_polygon(Kit.bar_points(tag), Color(Kit.BLUE, 0.24 * a))
+		Kit.text(_ui, Vector2(tag.get_center().x + 3, tag.get_center().y + Kit.fs(20) * 0.35), "RECOMMENDED", 20, Color(Kit.SKY, a), Kit.NUM, 1, 0.0)
+		var nw := Kit.text(_ui, Vector2(tag.end.x + 16, y), name, 26, Color(Kit.WHITE, a), Kit.NUM)
+		if is_equal_approx(float(G.settings.get(id, 0)), float(hint)):
+			Kit.check_mark(_ui, Vector2(tag.end.x + 38 + nw, y - 9), 10.0, Color(Kit.SKY, a))
+		y += 44.0
+	if id.begins_with("subtitle"):
+		_sample_speech(Rect2(x, y, r.size.x - 64.0, 160.0), a)
+	elif id == "colour_cues":
+		y += 20.0
+		for row: Array in [["RAZORBACKS", Kit.faction_color("RAZORBACK")], ["NOVA", Kit.faction_color("NOVA")], ["VOSS", Kit.CRIMSON], ["DAMAGE", Kit.BAD]]:
+			_ui.draw_colored_polygon(Kit.bar_points(Rect2(x, y - 20, 92, 26)), Color(row[1], a))
+			Kit.text(_ui, Vector2(x + 116, y), row[0], 24, Color(Kit.WHITE, a), Kit.NUM)
+			y += 46.0
+	elif id == "pad_icons":
+		var was := Kit.using_pad
+		Kit.using_pad = true
+		for action: String in ["ollie", "flip", "grab", "grind", "boost"]:
+			x += Kit.glyph(_ui, Vector2(x, y + 24), action, 52, Color(Kit.WHITE, a)) + 18.0
+		Kit.using_pad = was
+
+
+## A spoken line as it will look in play, over something light and something dark.
+func _sample_speech(r: Rect2, a: float) -> void:
+	for i in 6:
+		_ui.draw_rect(Rect2(r.position.x + i * r.size.x / 6.0, r.position.y, r.size.x / 6.0, r.size.y), Color(Color("31455f") if i % 2 == 0 else Color("0c1522"), a))
+	if not G.settings.get("subtitles", true):
+		Kit.text(_ui, r.get_center() + Vector2(0, 8), "NO SUBTITLES", 22, Color(Kit.DIM, a), Kit.NUM, 1)
+		return
+	var fs: int = [28, 34, 42][clampi(int(G.settings.get("subtitle_size", 0)), 0, 2)]
+	var back: float = [0.8, 0.96, 0.0][clampi(int(G.settings.get("subtitle_back", 0)), 0, 2)]
+	var said := "Skate it off."
+	fs = Kit.fit(said, fs, r.size.x - 60.0, Kit.BODY)
+	var w := maxf(Kit.text_size(said, fs, Kit.BODY).x, 120.0) + 40.0
+	var plate := Rect2(r.get_center() - Vector2(w * 0.5, 54), Vector2(w, 108))
+	if back > 0.0:
+		_ui.draw_colored_polygon(Kit.panel_points(plate, 14), Color(0.0, 0.008, 0.02, back * a))
+	Kit.text(_ui, plate.position + Vector2(20, 34), "DELLA", 22, Color(Kit.faction_color("DELLA"), a), Kit.NUM)
+	Kit.text(_ui, plate.position + Vector2(20, 44 + Kit.fs(fs)), said, fs, Color(Kit.WHITE, a), Kit.BODY)
 
 
 ## Two columns of live bindings. Left and right pick the column, accept waits for a press.
@@ -623,6 +795,16 @@ func _page_binds() -> void:
 	_button(n - 1, Rect2(570, by, 200, 54), 26, false)
 	if menus.bind_note != "":
 		Kit.text(_ui, Vector2(810, by + 36), menus.bind_note, 24, Kit.WHITE, Kit.BODY)
+	var help := Rect2(1290, top - 24, size.x - 1290 - 120, 0)
+	var said: PackedStringArray = []
+	for s: String in ["Pick a move and press the new key or button.", "If another move has it, the two trade places.", "Not sure? The default layout is recommended. RESET TO DEFAULT brings it back."]:
+		said.append_array(Kit.wrap(s, help.size.x - 64.0, 24))
+		said.append("")
+	help.size.y = 78.0 + (said.size() - 1) * Kit.fs(24) * 1.25
+	Kit.panel(_ui, help)
+	Kit.text(_ui, help.position + Vector2(32, 46), "HOW IT WORKS", 24, Kit.BLUE, Kit.NUM)
+	for i in said.size():
+		Kit.text(_ui, help.position + Vector2(32, 90 + i * Kit.fs(24) * 1.25), said[i], 24, Kit.WHITE, Kit.BODY)
 	if menus.listening != "":
 		_back_rect = Rect2()
 		Kit.text(_ui, Vector2(120, size.y - 40), "Press the new %s. %s cancels." % ["button" if menus.bind_pad else "key or mouse button", "Start" if menus.bind_pad else "Esc"], 24, Kit.WHITE, Kit.BODY)
@@ -631,7 +813,7 @@ func _page_binds() -> void:
 
 
 func _arrow(c: Vector2, dir: float) -> void:
-	_ui.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 9 * dir), c + Vector2(11, -7 * dir), c + Vector2(-11, -7 * dir)]), Kit.WHITE)
+	_ui.draw_colored_polygon(PackedVector2Array([c + Vector2(0, 9 * dir), c + Vector2(11, -7 * dir), c + Vector2(-11, -7 * dir)]), Color(Kit.WHITE, _row_in(0)))
 
 
 func _page_howto() -> void:
@@ -643,22 +825,22 @@ func _page_howto() -> void:
 		["GRAB, hold in the air", [["grab", "Melon"], ["grab", "Indy", "→"], ["grab", "Nosegrab", "↑"], ["grab", "Tailgrab", "↓"], ["grab", "Method", "←"]]]],
 	]
 	var gap := 40.0
-	var cw := minf(700.0, (size.x - 240.0 - gap) * 0.5)
+	var cw := minf(900.0, (size.x - 240.0 - gap) * 0.5)
 	for c in 2:
 		var x := 120.0 + c * (cw + gap)
 		var y := 216.0
 		for block: Array in cols[c]:
 			var rows: Array = block[1]
-			Kit.panel(_ui, Rect2(x, y, cw, 62 + rows.size() * 43.0), Kit.GLASS)
+			Kit.panel(_ui, Rect2(x, y, cw, 64 + rows.size() * 47.0), Kit.GLASS)
 			Kit.text(_ui, Vector2(x + 30, y + 40), block[0], 24, Kit.BLUE, Kit.NUM)
 			var ry := y + 76.0
 			for row: Array in rows:
 				Kit.glyph(_ui, Vector2(x + 30, ry), row[0], 32)
 				if row.size() > 2:
 					_arrow_way(Vector2(x + 110, ry), row[2])
-				Kit.text(_ui, Vector2(x + 140, ry + 8), row[1], 23, Kit.WHITE, Kit.BODY)
-				ry += 43.0
-			y += 62 + rows.size() * 43.0 + 20.0
+				Kit.text(_ui, Vector2(x + 150, ry + 9), row[1], 26, Kit.WHITE, Kit.BODY)
+				ry += 47.0
+			y += 64 + rows.size() * 47.0 + 20.0
 	_button(0, Rect2(size.x - 120 - 300, size.y - 80, 300, 56), 28, false)
 	_footer([["accept", "CLOSE"]])
 
@@ -675,12 +857,13 @@ func _map_rect() -> Rect2:
 	return Rect2(120, 192, side, side)
 
 
-func _page_map() -> void:
+## The left half of the map and mission pages. Returns the column to the right of it: x and width.
+func _map_side() -> Vector2:
 	_header("MAP & MISSIONS", "Turf %d%% yours" % roundi(_turf_total() * 100.0))
 	var rep: Dictionary = menus.reputation()
 	if not rep.is_empty():
 		var rx := size.x - 120.0
-		Kit.text(_ui, Vector2(rx, 108), "REPUTATION" if str(rep.title).is_empty() else str(rep.title).to_upper(), 18, Kit.BLUE, Kit.NUM, 2)
+		Kit.text(_ui, Vector2(rx, 104), "REPUTATION" if str(rep.title).is_empty() else str(rep.title).to_upper(), 22, Kit.BLUE, Kit.NUM, 2)
 		Kit.text(_ui, Vector2(rx, 150), "LEVEL %d" % rep.level, 44, Kit.WHITE, Kit.NUM, 2)
 		if rep.progress >= 0.0:
 			Kit.bar(_ui, Rect2(rx - 224, 162, 220, 9), rep.progress, Kit.BLUE, Color(1, 1, 1, 0.14))
@@ -688,63 +871,123 @@ func _page_map() -> void:
 	Kit.outline(_ui, Kit.panel_points(mr.grow(12), 30), Color(Kit.BLUE, 0.7), 2.0)
 	map.rows = menus.mission_rows
 	map.kind = ["!", "J", "L"][maxi(0, ["MISSIONS", "JOBS", "LINES"].find(menus.map_tabs[menus.map_tab]))]
-	map.chosen = str(menus.items[menus.sel].get("row", {}).get("id", ""))
 	var lx := mr.end.x + 70.0
-	var lw := minf(720.0, size.x - lx - 100.0)
+	return Vector2(lx, minf(760.0, size.x - lx - 120.0))
+
+
+func _page_map() -> void:
+	var col := _map_side()
+	var lx := col.x
+	var lw := col.y
+	map.chosen = str(menus.items[menus.sel].get("row", {}).get("id", ""))
 	var n: int = menus.items.size()
 	var top := 196.0
 	if menus.map_tabs.size() > 1:
 		_tabs(menus.map_tabs, Vector2(lx, 196))
 		top = 262.0
-	# Long lists scroll so the two fixed rows and the blurb always fit.
+	# Long lists scroll so the two fixed rows and the card always fit.
 	var fixed := 2
 	var rows := n - fixed
-	var step := 58.0
-	var fit := maxi(1, int((size.y - top - 250.0) / step) - fixed)
+	var step := 56.0
+	var card := _card_height()
+	var fit := maxi(1, int((size.y - top - 104.0 - card) / step) - fixed)
 	var first := clampi(menus.sel - int(fit / 2), 0, maxi(0, rows - fit))
-	var chosen: Dictionary = {}
+	_first = first
 	var line := 0
 	for i in n:
 		var it: Dictionary = menus.items[i]
 		if i < rows and (i < first or i >= first + fit):
 			rects[i] = Rect2()
 			continue
-		var r := Rect2(lx, top + line * step, lw, step - 8)
+		var r := Rect2(lx, top + line * step, lw, step - 7)
 		line += 1
-		_button(i, r, 26, false)
 		if it.kind != "mission":
+			_button(i, r, 26, false)
 			continue
 		var row: Dictionary = it.row
-		var state := "DONE" if row.get("done", false) else (Kit.money_str(int(row.get("reward", 0))) if row.get("unlocked", true) else "LOCKED")
+		var under := _covered(r)
+		var open: bool = row.get("unlocked", true)
+		var pay := int(row.get("reward", 0))
+		var state := Kit.money_str(pay) if pay > 0 else ""
 		if row.get("active", false):
 			state = "ACTIVE"
-		var under := _covered(r)
-		if it.get("recommended", false):
-			state = "NEXT  ·  " + state
-		Kit.text(_ui, Vector2(r.end.x - 24 + 14.0 * under + _row_x(i), r.get_center().y + 8), state, 24, Color((Kit.BLUE if row.get("unlocked", true) else Kit.DIM).lerp(Kit.INK, under), _row_in(i)), Kit.NUM, 2, 0.0)
-		if menus.sel == i:
-			chosen = row
-	if not chosen.is_empty():
-		var y := top + line * step + 36
-		if not chosen.get("unlocked", true):
-			var gate: String = menus.unlocked_by(chosen)
-			if not gate.is_empty():
-				Kit.text(_ui, Vector2(lx + 20, y), "Finish \"%s\" to unlock" % gate, 24, Kit.BLUE, Kit.NUM)
-				y += 36.0
-		var lines := Kit.wrap(str(chosen.get("blurb", "")), lw - 40, 25)
-		for l in lines:
-			Kit.text(_ui, Vector2(lx + 20, y), l, 25, Kit.WHITE, Kit.BODY)
-			y += Kit.fs(25) * 1.35
-	elif menus.mission_rows.is_empty():
-		Kit.text(_ui, Vector2(lx + 20, top + line * step + 36), "Nothing posted yet.", 25, Kit.DIM, Kit.BODY)
+		elif row.get("done", false):
+			state = "DONE"
+		elif it.get("recommended", false):
+			state = ("NEXT" if menus.map_tab == 0 else "TRY THIS") + ("  ·  " + state if not state.is_empty() else "")
+		# A long name shrinks before it meets what stands on the right.
+		_button(i, r, Kit.fit(it.label, 26, lw - 110.0 - Kit.text_size(state, 24, Kit.NUM).x - (0.0 if open else 34.0), Kit.NUM), false)
+		var ink := (Kit.SKY if open else Kit.DIM).lerp(Kit.INK, under)
+		var ex := r.end.x - 24 + 14.0 * under + _row_x(i)
+		if not open:
+			_lock(Vector2(ex - 9, r.get_center().y), 9.0, Color(ink, _row_in(i)))
+			ex -= 34.0
+		Kit.text(_ui, Vector2(ex, r.get_center().y + 8), state, 24, Color(ink, _row_in(i)), Kit.NUM, 2, 0.0)
+	_card(Rect2(lx, top + line * step + 10, lw, card))
 	if first > 0:
-		_arrow(Vector2(lx + lw + 36, top + 24), -1.0)
+		_arrow(Vector2(lx + lw + 28, top + 24), -1.0)
 	if first + fit < rows:
-		_arrow(Vector2(lx + lw + 36, top + (fit - 1) * step + 24), 1.0)
+		_arrow(Vector2(lx + lw + 28, top + (fit - 1) * step + 24), 1.0)
 	var hints := [["nav", "MOVE"], ["accept", "CHOOSE"]]
 	if menus.map_tabs.size() > 1:
 		hints.append(["tabs", "SWITCH LIST"])
 	_footer(hints)
+
+
+func _card_height() -> float:
+	return 96.0 + Kit.fs(25) * 1.35 * 2.0 + Kit.fs(24)
+
+
+## What the chosen row is, what it pays and what opens it. Locked rows get the same card as open ones.
+func _card(r: Rect2) -> void:
+	var it: Dictionary = menus.items[menus.sel]
+	var row: Dictionary = it.get("row", {})
+	var a := _row_in(3)
+	Kit.panel(_ui, r, Color(Kit.GLASS, Kit.GLASS.a * a), Color(Kit.BLUE, a))
+	var x := r.position.x + 28.0
+	var w := r.size.x - 56.0
+	var y := r.position.y + 48.0
+	if row.is_empty():
+		var said := "Takes the marker off the street and the small map." if it.id == "clear_waypoint" else "Back to where you were."
+		if menus.mission_rows.is_empty():
+			said = "Nothing posted yet. " + said
+		Kit.text(_ui, Vector2(x, y), it.label, 28, Color(Kit.BLUE, a), Kit.NUM)
+		Kit.text(_ui, Vector2(x, y + Kit.fs(25) + 16.0), said, Kit.fit(said, 25, w, Kit.BODY), Color(Kit.WHITE, a), Kit.BODY)
+		return
+	var pay := _pay_line(row)
+	var pw := Kit.text(_ui, Vector2(r.end.x - 28, y), pay, 28, Color(Kit.WHITE, a), Kit.NUM, 2)
+	Kit.text(_ui, Vector2(x, y), row.title, Kit.fit(row.title, 32, w - pw - 24.0, Kit.NUM), Color(Kit.BLUE, a), Kit.NUM)
+	var locked: bool = not row.get("unlocked", true)
+	var lines := Kit.wrap(str(row.get("blurb", "")), w, 25)
+	y += 12.0
+	for i in mini(lines.size(), 2 if locked else 3):
+		y += Kit.fs(25) * 1.35
+		Kit.text(_ui, Vector2(x, y), lines[i], 25, Color(Kit.WHITE, a), Kit.BODY)
+	if locked:
+		_unlock_line(Vector2(x, r.end.y - 20.0), row, w, a)
+
+
+func _pay_line(row: Dictionary) -> String:
+	var pay := int(row.get("reward", 0))
+	if row.get("done", false) and pay <= 0:
+		return "DONE"
+	return "" if pay <= 0 else ("PAID " if row.get("done", false) and menus.map_tab == 0 else "PAYS ") + Kit.money_str(pay)
+
+
+## Lock mark and the way to open it.
+func _unlock_line(at: Vector2, row: Dictionary, w: float, a: float) -> void:
+	var gate: String = menus.unlocked_by(row)
+	var away: int = menus.steps_to(row)
+	var said := "Locked for now" if gate.is_empty() else "Unlocks after \"%s\"" % gate
+	if away > 1:
+		said += "  ·  %d missions away" % away
+	_lock(at + Vector2(10, -9), 10.0, Color(Kit.SKY, a))
+	Kit.text(_ui, at + Vector2(34, 0), said, Kit.fit(said, 24, w - 34.0, Kit.NUM), Color(Kit.SKY, a), Kit.NUM)
+
+
+func _lock(c: Vector2, s: float, col: Color) -> void:
+	_ui.draw_rect(Rect2(c.x - s * 0.85, c.y - s * 0.1, s * 1.7, s * 1.2), col)
+	_ui.draw_arc(c + Vector2(0, -s * 0.1), s * 0.58, PI, TAU, 14, col, maxf(2.0, s * 0.28), true)
 
 
 func _turf_total() -> float:
@@ -754,32 +997,151 @@ func _turf_total() -> float:
 	return sum / maxf(1.0, G.turf.size())
 
 
+## One mission or job, beside the map it is on.
 func _page_mission() -> void:
+	var col := _map_side()
+	var x := col.x
+	var w := col.y
 	var row: Dictionary = menus.map_pick
-	_header(str(row.get("title", "")).to_upper(), "")
-	var y := 250.0
-	for l in Kit.wrap(str(row.get("blurb", "")), 680, 30):
-		Kit.text(_ui, Vector2(120, y), l, 30, Kit.WHITE, Kit.BODY)
-		y += 42.0
-	var note := "Reward " + Kit.money_str(int(row.get("reward", 0)))
-	if not row.get("unlocked", true):
-		note = "LOCKED: finish \"%s\" first." % menus.unlocked_by(row)
-		if str(menus.unlocked_by(row)).is_empty():
-			note = "LOCKED"
-	Kit.text(_ui, Vector2(120, y + 16), note, 30, Kit.BLUE, Kit.NUM)
-	_list(0, Vector2(120, y + 60), 640, 66, 14, 30)
+	map.chosen = str(row.get("id", ""))
+	var a := _row_in(0)
+	x -= _row_x(0)
+	var locked: bool = not row.get("unlocked", true)
+	var tag: String = "LOCKED" if locked else ("DONE" if row.get("done", false) else ["MISSION", "JOB", "LINE"][clampi(menus.map_tab, 0, 2)])
+	var tw := Kit.text_size(tag, 22, Kit.NUM).x + 32.0
+	_ui.draw_colored_polygon(Kit.bar_points(Rect2(x, 204, tw, 36)), Color(Kit.BLUE, 0.24 * a))
+	Kit.text(_ui, Vector2(x + tw * 0.5 + 3, 222 + Kit.fs(22) * 0.35), tag, 22, Color(Kit.SKY, a), Kit.NUM, 1, 0.0)
+	var name := str(row.get("title", "")).to_upper()
+	Kit.text(_ui, Vector2(x, 306), name, Kit.fit(name, 60, w, Kit.NUM), Color(Kit.WHITE, a), Kit.NUM)
+	var y := 330.0
+	for l in Kit.wrap(str(row.get("blurb", "")), w, 28):
+		y += Kit.fs(28) * 1.35
+		Kit.text(_ui, Vector2(x, y), l, 28, Color(Kit.WHITE, a), Kit.BODY)
+	y += 34.0
+	var pay := int(row.get("reward", 0))
+	if pay > 0:
+		Kit.text(_ui, Vector2(x, y + 20), "PAID" if row.get("done", false) and menus.map_tab == 0 else "PAYS", 22, Color(Kit.BLUE, a), Kit.NUM)
+		Kit.text(_ui, Vector2(x, y + 84), Kit.money_str(pay), 64, Color(Kit.WHITE, a), Kit.NUM)
+	if row.has("medals"):
+		var mx := x + (300.0 if pay > 0 else 0.0)
+		Kit.text(_ui, Vector2(mx, y + 20), "MEDALS", 22, Color(Kit.BLUE, a), Kit.NUM)
+		for i in 3:
+			var box := Rect2(mx + i * 76.0, y + 34, 60, 51)
+			var won := i < int(row.medals)
+			_ui.draw_colored_polygon(Kit.diamond_points(box), Color(Kit.SKY if won else Kit.GLASS, a))
+			Kit.outline(_ui, Kit.diamond_points(box), Color(Kit.WHITE, (1.0 if won else 0.4) * a), 2.0)
+			if won:
+				Kit.check_mark(_ui, box.get_center() - Vector2(0, 3), 11.0, Color(Kit.INK, a))
+	if pay > 0 or row.has("medals"):
+		y += 104.0
+	if locked:
+		y += 34.0
+		_unlock_line(Vector2(x, y), row, w, a)
+	_list(0, Vector2(col.x, maxf(y + 34.0, 640.0)), minf(w, 660.0), 66, 14, 30)
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]])
+
+
+## Boards in two rows of four, then the prints and HQ. Things he owns are worn and taken off here.
+func _page_style() -> void:
+	_header("SHOE HQ SHOP", "")
+	_tabs(menus.SHOP_TABS, Vector2(720, 96))
+	Kit.text(_ui, Vector2(size.x - 120, 132), Kit.money_str(G.money), 60, Kit.WHITE, Kit.NUM, 2)
+	Kit.text(_ui, Vector2(size.x - 120, 164), "YOUR CASH", 20, Kit.BLUE, Kit.NUM, 2)
+	_ui.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS # the art is four times the size of its card
+	var gap := 18.0
+	var wide := size.x - 240.0 - 440.0
+	var ch := minf(232.0, (size.y - 196.0 - 160.0) / 3.0 - gap)
+	for line in menus.STYLE_ROWS.size():
+		var from: int = menus.STYLE_ROWS[line][0]
+		var n: int = int(menus.STYLE_ROWS[line][1]) - from
+		var cw := (wide - gap * (n - 1)) / n
+		for k in n:
+			_style_card(from + k, Rect2(120 + k * (cw + gap), 196 + line * (ch + gap), cw, ch))
+	var last: int = menus.items.size() - 1
+	if _hl_set and menus.sel == last:
+		_highlight()
+	_button(last, Rect2(120, 196 + 3 * (ch + gap) + 6, 240, 54), 28, false)
+	var row: Dictionary = menus.items[menus.sel].get("row", {})
+	var act := "SELECT"
+	if not row.is_empty():
+		var built: bool = row.kind == "hq" and row.price < 0
+		var said := ("%s. " % row.name if row.kind == "hq" else "") + str(row.desc)
+		if built:
+			said = "Shoe HQ is finished: lights, front yard and trophy wall."
+		Kit.text(_ui, Vector2(390, 196 + 3 * (ch + gap) + 42), said, Kit.fit(said, 26, wide - 270.0, Kit.BODY), Kit.WHITE, Kit.BODY)
+		act = ("BUY" if row.can_buy else "NEED %s MORE" % Kit.money_str(row.price - G.money)) if row.price >= 0 else ("" if built else ("TAKE OFF" if row.worn else "WEAR"))
+		if row.kind != "hq":
+			# What the man on the right is showing: his, or only tried on.
+			var tried := "WEARING IT" if row.worn else ("YOURS, NOT WORN" if row.owned else "TRYING IT ON")
+			Kit.text(_ui, Vector2(size.x - 290.0, 222), tried, 24, Color(Kit.SKY if row.worn else Kit.WHITE, _row_in(0)), Kit.NUM, 1)
+	_footer([["nav", "MOVE"], ["accept", act], ["tabs", "UPGRADES / STYLE"]].filter(func(h: Array) -> bool: return h[1] != ""))
+
+
+## A name that never leaves its card: smaller type first, then squeezed.
+func _card_name(at: Vector2, s: String, width: float, col: Color, font: Font = Kit.NUM) -> void:
+	var fs := Kit.fit(s, 26, width, font)
+	var k := minf(1.0, width / maxf(1.0, Kit.text_size(s, fs, font).x))
+	_ui.draw_set_transform(at, 0.0, Vector2(k, lerpf(1.0, k, 0.5)))
+	Kit.text(_ui, Vector2.ZERO, s, fs, col, font)
+	_ui.draw_set_transform(Vector2.ZERO)
+
+
+func _style_card(i: int, r: Rect2) -> void:
+	var it: Dictionary = menus.items[i]
+	var row: Dictionary = it.row
+	rects[i] = r
+	var on: float = _on.get(it.id, 0.0)
+	r.position += Vector2(sin(_time * 50.0) * 8.0 * _deny * Kit.motion if menus.sel == i else 0.0, (1.0 - _row_in(i)) * 26.0 * Kit.motion)
+	Kit.panel(_ui, r, Kit.GLASS.lerp(Color(0.0, 0.2, 0.36, 0.94), on), row.color if row.owned else Kit.BLUE, 20)
+	if _flash > 0.0 and row.id == _flash_id:
+		_ui.draw_colored_polygon(Kit.panel_points(r, 20), Color(1, 1, 1, _flash * 0.5 * Kit.flash))
+	var box := Rect2(r.position + Vector2(16, 58), Vector2(r.size.x - 32, r.size.y - 112))
+	if row.texture:
+		var pic: Vector2 = row.texture.get_size()
+		var k := minf(box.size.x / pic.x, box.size.y / pic.y)
+		# Out of reach is dim, so what he can pay for stands out.
+		var light := 1.0 if row.owned or row.can_buy or menus.sel == i else 0.5
+		_ui.draw_texture_rect(row.texture, Rect2(box.get_center() - pic * k * 0.5, pic * k), false, Color(light, light, light))
+	elif row.has("stages"):
+		# the house, with a light on for every stage that stands
+		for s in row.stages:
+			var bar := Rect2(box.position + Vector2(s * box.size.x / row.stages, box.size.y * (0.52 - 0.22 * s)), Vector2(box.size.x / row.stages - 8, box.size.y * (0.4 + 0.22 * s)))
+			_ui.draw_colored_polygon(Kit.bar_points(bar), Kit.BLUE if s < row.stage else Color(1, 1, 1, 0.14))
+	_card_name(r.position + Vector2(18, 40), "SHOE HQ" if row.kind == "hq" else str(row.name).to_upper(), r.size.x - 36.0, Kit.WHITE)
+	var status := "ALL BUILT" if row.kind == "hq" else ("WORN" if row.worn else "OWNED")
+	var ink := Kit.SKY if row.worn or row.kind == "hq" else Kit.DIM
+	if row.price >= 0:
+		status = Kit.money_str(row.price)
+		ink = Kit.WHITE if row.can_buy else Kit.DIM
+	if menus.sel == i:
+		ink = Kit.BAD.lerp(ink, 1.0 - _deny)
+	var x := r.position.x + 18.0
+	if row.worn:
+		Kit.check_mark(_ui, Vector2(x + 10, r.end.y - 28), 10.0, Kit.SKY)
+		Kit.outline(_ui, Kit.panel_points(r, 20), Kit.SKY, 2.5)
+		x += 32.0
+	Kit.text(_ui, Vector2(x, r.end.y - 18), status, Kit.fit(status, 28, r.end.x - x - 14.0, Kit.NUM), ink, Kit.NUM)
+	if menus.sel == i:
+		Kit.outline(_ui, Kit.panel_points(r.grow(3), 21), Kit.WHITE, 4.0)
+	if it.get("recommended", false):
+		var words := "TRY THIS" if row.can_buy else "NEXT"
+		var w := Kit.text_size(words, 20, Kit.NUM).x + 24
+		var tag := Rect2(r.end.x - w - 14, r.position.y - 27, w, 32) # on the rim: clear of the name and the price at every text size
+		_ui.draw_colored_polygon(Kit.bar_points(tag), Kit.WHITE)
+		Kit.text(_ui, Vector2(tag.get_center().x + 3, tag.get_center().y + 7), words, 20, Kit.INK, Kit.NUM, 1, 0.0)
 
 
 func _page_shop() -> void:
 	_header("SHOE HQ SHOP", "")
+	_tabs(menus.SHOP_TABS, Vector2(720, 96))
 	var cash := Kit.money_str(G.money)
 	Kit.text(_ui, Vector2(size.x - 120, 132), cash, 60, Kit.WHITE, Kit.NUM, 2)
 	Kit.text(_ui, Vector2(size.x - 120, 164), "YOUR CASH", 20, Kit.BLUE, Kit.NUM, 2)
 	var gap := 28.0
 	var cw := (size.x - 240.0 - 440.0 - gap * 2.0) / 3.0
 	var tints: int = menus.tint_rows.size()
-	var ch := minf(320.0, (size.y - (470.0 if tints > 0 else 390.0)) * 0.5)
+	var lines := ceili(float(tints) / menus.GLOW_COLS)
+	var ch := minf(272.0, (size.y - (468.0 + 50.0 * lines if tints > 0 else 390.0)) * 0.5)
 	var n: int = menus.shop_rows.size()
 	for i in n:
 		var it: Dictionary = menus.items[i]
@@ -795,7 +1157,7 @@ func _page_shop() -> void:
 			_ui.draw_colored_polygon(Kit.panel_points(rr, 26), Color(1, 1, 1, _flash * 0.5 * Kit.flash))
 		var x := rr.position.x + 34
 		Kit.text(_ui, Vector2(x, rr.position.y + 52), str(row.name).to_upper(), Kit.fit(str(row.name).to_upper(), 32, cw - 60.0, Kit.NUM), Kit.WHITE, Kit.NUM)
-		Kit.text(_ui, Vector2(x, rr.position.y + 92), str(row.get("desc", row.get("blurb", ""))), Kit.fit(str(row.get("desc", row.get("blurb", ""))), 23, cw - 56.0, Kit.BODY), Kit.DIM, Kit.BODY)
+		_card_name(Vector2(x, rr.position.y + 92), str(row.get("desc", row.get("blurb", ""))), cw - 60.0, Color(Kit.WHITE, 0.88), Kit.BODY)
 		var top: int = row.max
 		var pw := minf(60.0, (cw - 90.0 - Kit.text_size("LV 5/5", 22, Kit.NUM).x) / top - 8.0)
 		for p in top:
@@ -808,25 +1170,38 @@ func _page_shop() -> void:
 			Kit.text(_ui, Vector2(x, foot), Kit.money_str(row.price), 42, Kit.WHITE if row.can_buy else Kit.DIM, Kit.NUM)
 			status = "BUY" if row.can_buy else ("SHOP OFFLINE" if not row.online else "NEED " + Kit.money_str(row.price - G.money))
 			col = Kit.WHITE if row.can_buy else Kit.DIM
-		Kit.text(_ui, Vector2(rr.end.x - 34, foot), status, 26, Kit.BAD.lerp(col, 1.0 - _deny) if menus.sel == i else col, Kit.NUM, 2)
+		var ink := Kit.BAD.lerp(col, 1.0 - _deny) if menus.sel == i else col
+		if row.price >= 0 and row.can_buy:
+			var bw := Kit.text_size(status, 26, Kit.NUM).x + 48.0
+			var chip := Rect2(rr.end.x - 30 - bw, foot - 34, bw, 46)
+			_ui.draw_colored_polygon(Kit.bar_points(chip), Color(Kit.BLUE, 0.26).lerp(Kit.WHITE, on))
+			Kit.text(_ui, Vector2(chip.get_center().x + 3, chip.get_center().y + Kit.fs(26) * 0.35), status, 26, Kit.SKY.lerp(Kit.INK, on), Kit.NUM, 1, 0.0)
+		else:
+			Kit.text(_ui, Vector2(rr.end.x - 34, foot), status, 26, ink, Kit.NUM, 2)
 	var below := 206 + 2 * (ch + gap)
 	if tints > 0:
-		Kit.text(_ui, Vector2(120, below + 34), "BOARD GLOW", 24, Kit.BLUE, Kit.NUM)
-		var space := minf(58.0, (size.x - 860.0) / tints)
+		Kit.text(_ui, Vector2(120, below + 34), "YOUR LOOK", 24, Kit.BLUE, Kit.NUM)
+		var space := minf(66.0, (size.x - 860.0) / menus.GLOW_COLS)
 		for i in tints:
 			var at: int = n + i
 			var row: Dictionary = menus.items[at].row
-			var r := Rect2(140 + Kit.text_size("BOARD GLOW", 24, Kit.NUM).x + i * space, below, space - 10, 50)
+			var r := Rect2(140 + Kit.text_size("YOUR LOOK", 24, Kit.NUM).x + (i % menus.GLOW_COLS) * space, below + int(i / menus.GLOW_COLS) * 50.0, space - 10, 42)
 			rects[at] = r
 			var box := r.grow(5.0 if menus.sel == at else 0.0)
-			_ui.draw_colored_polygon(Kit.bar_points(box), row.color if row.unlocked else Color(row.color, 0.16))
+			_ui.draw_colored_polygon(Kit.bar_points(box), row.color if row.unlocked else Color(Color(row.color).darkened(0.72), 0.95))
+			if row.suit != row.color:
+				# A look of two colours: board below, jacket above.
+				var top := Rect2(box.position + Vector2(box.size.y * 0.5 * Kit.SLANT, 0), Vector2(box.size.x, box.size.y * 0.5))
+				_ui.draw_colored_polygon(Kit.bar_points(top), row.suit if row.unlocked else Color(Color(row.suit).darkened(0.72), 0.95))
+			if not row.unlocked:
+				_lock(r.get_center(), 8.0, Color(row.color, 0.85))
 			if menus.sel == at:
 				Kit.outline(_ui, Kit.bar_points(box.grow(4.0)), Kit.WHITE, 3.0)
 			if row.current:
 				_ui.draw_polyline(PackedVector2Array([r.get_center() + Vector2(-9, 0), r.get_center() + Vector2(-2, 8), r.get_center() + Vector2(12, -9)]), Color(0.01, 0.03, 0.08), 5.0, true)
-		if menus.sel >= n and menus.sel < n + tints and not menus.items[menus.sel].row.unlocked:
-			Kit.text(_ui, Vector2(400, below + 108), "Finish street jobs to unlock this glow", 24, Kit.DIM, Kit.BODY)
-		below += 74.0
+		below += 50.0 * (lines - 1)
+		Kit.text(_ui, Vector2(120, below + 80), _glow_line(n, tints), 24, Kit.WHITE if menus.sel >= n and menus.sel < n + tints else Kit.DIM, Kit.BODY)
+		below += 112.0
 	if _hl_set and menus.sel == menus.items.size() - 1:
 		_highlight()
 	_button(menus.items.size() - 1, Rect2(120, below, 240, 54), 28)
@@ -837,10 +1212,31 @@ func _page_shop() -> void:
 		if menus.items[i].get("recommended", false):
 			var w := Kit.text_size("RECOMMENDED", 20, Kit.NUM).x + 28
 			var r: Rect2 = rects[i]
-			var tag := Rect2(r.end.x - w - 34, r.position.y - 18 + (1.0 - _row_in(i)) * 26.0 * Kit.motion, w, 34)
+			var tag := Rect2(r.end.x - w - 34, r.position.y - 24 + (1.0 - _row_in(i)) * 26.0 * Kit.motion, w, 34)
 			_ui.draw_colored_polygon(Kit.bar_points(tag), Kit.WHITE)
 			Kit.text(_ui, Vector2(tag.get_center().x + 3, tag.get_center().y + 7), "RECOMMENDED", 20, Color(0.0, 0.14, 0.28), Kit.NUM, 1, 0.0)
-	_footer([["nav", "MOVE"], ["accept", "BUY"]])
+	var kind: String = menus.items[menus.sel].kind
+	_footer([["nav", "MOVE"], ["accept", "BUY" if kind == "upgrade" else ("WEAR" if kind == "tint" else "SELECT")], ["tabs", "UPGRADES / STYLE"]])
+
+
+## "Landlord: " for a look with a name of its own.
+func _look_name(row: Dictionary) -> String:
+	return "" if str(row.name).is_empty() or str(row.name).begins_with("Glow ") else str(row.name) + ": "
+
+
+## What the chosen glow needs, or what the row is for.
+func _glow_line(from: int, count: int) -> String:
+	if menus.sel < from or menus.sel >= from + count:
+		return "The colours of your board and jacket. Street jobs and big moments unlock more."
+	var row: Dictionary = menus.items[menus.sel].row
+	if row.current:
+		return "%sYou are wearing this one." % _look_name(row)
+	if row.unlocked:
+		return "%sYours. Pick it to wear it." % _look_name(row)
+	if not str(row.how).is_empty() and not str(row.how).begins_with("reach"):
+		return "%sTo earn it, %s." % [_look_name(row), row.how]
+	var rep: Dictionary = menus.reputation()
+	return "Unlocks at level %d. You are level %d: street jobs take you up." % [row.index, int(rep.get("level", 0))]
 
 
 func _page_results() -> void:
@@ -848,8 +1244,11 @@ func _page_results() -> void:
 	var ok: bool = d.get("success", false)
 	Kit.text(_ui, Vector2(120, 150), _result_title(str(d.get("id", "")), ok), 76, Kit.WHITE, Kit.NUM)
 	_ui.draw_colored_polygon(Kit.bar_points(Rect2(122, 172, maxf(1.0, 620 * Kit.ease_out(_page_t / 0.18)), 8)), Kit.BLUE if ok else Kit.BAD)
-	Kit.text(_ui, Vector2(120, 228), str(d.get("title", "")).to_upper(), 34, Kit.DIM, Kit.NUM)
+	Kit.text(_ui, Vector2(120, 228), str(d.get("title", "")).trim_prefix("Score Attack: ").to_upper(), 34, Kit.SKY, Kit.NUM)
 	var id := str(d.get("id", ""))
+	if d.has("score"):
+		_page_score(d)
+		return
 	if not ok:
 		var why := str(d.get("reason", ""))
 		Kit.text(_ui, Vector2(120, 320), "WHAT WENT WRONG", 24, Kit.BAD, Kit.NUM)
@@ -857,7 +1256,9 @@ func _page_results() -> void:
 		for l in Kit.wrap(why if not why.is_empty() else "It slipped away this time.", 860, 42, Kit.BOLD):
 			Kit.text(_ui, Vector2(120, wy), l, 42, Kit.WHITE, Kit.BOLD)
 			wy += 52.0
-		_list(0, Vector2(120, maxf(470.0, wy + 30.0)), 580, 68, 16, 32)
+		var ly := maxf(470.0, wy + 30.0)
+		_list(0, Vector2(120, ly), 580, 68, 16, 32)
+		_choice_line(Vector2(120, ly + 210.0))
 		_footer([["nav", "MOVE"], ["accept", "SELECT"]], "CONTINUE")
 		return
 	Kit.text(_ui, Vector2(120, 320), "REWARD", 24, Kit.BLUE, Kit.NUM)
@@ -865,26 +1266,70 @@ func _page_results() -> void:
 	Kit.text(_ui, Vector2(120, 430), Kit.money_str(roundi(float(d.get("reward", 0)) * (1.0 - pow(1.0 - count, 3.0)))), 112, Kit.WHITE, Kit.NUM)
 	if id.begins_with("job_") or id.begins_with("score:"):
 		_list(0, Vector2(120, 520), 580, 68, 16, 32)
+		_choice_line(Vector2(120, 730))
 		_footer([["nav", "MOVE"], ["accept", "SELECT"]], "CONTINUE")
 		return
-	var medals := [["CLEARED", ok], ["NEVER SLAMMED", ok and not d.get("slammed", false)], ["10,000 COMBO", ok and int(d.get("combo", 0)) >= menus.BIG_COMBO]]
+	_medals(_mission_medals(id, d))
+	Kit.text(_ui, Vector2(120, 684), "BEST COMBO THIS RUN", 22, Kit.BLUE, Kit.NUM)
+	Kit.text(_ui, Vector2(150 + Kit.text_size("BEST COMBO THIS RUN", 22, Kit.NUM).x, 686), Kit.num_str(int(d.get("combo", 0))), 30, Kit.WHITE, Kit.NUM)
+	_list(0, Vector2(120, 728), 580, 68, 16, 32)
+	var next: Dictionary = menus.next_mission()
+	if not next.is_empty():
+		var nx := Kit.text(_ui, Vector2(120, 942), "NEXT UP", 22, Kit.BLUE, Kit.NUM)
+		Kit.text(_ui, Vector2(150 + nx, 943), "%s  ·  pays %s" % [next.title, Kit.money_str(int(next.get("reward", 0)))], 26, Kit.WHITE, Kit.BODY)
+	_footer([["nav", "MOVE"], ["accept", "SELECT"]], "CONTINUE")
+
+
+## The three marks of a mission. Missions knows their words and what is won; without it, what this run shows.
+func _mission_medals(id: String, d: Dictionary) -> Array:
+	var m: Node = menus._missions()
+	var words: Array = Array(m.call("medal_labels", id)) if m and m.has_method("medal_labels") else ["CLEARED", "NEVER SLAMMED", "10,000 COMBO"]
+	var won: Array = m.call("medals_of", id) if m and m.has_method("medals_of") else [true, not d.get("slammed", false), int(d.get("combo", 0)) >= menus.BIG_COMBO]
+	return range(3).map(func(i: int) -> Array: return [words[i], won[i]])
+
+
+## Bronze, silver and gold as [words, won]; the won ones land one after another.
+func _medals(medals: Array) -> void:
 	var tones := [Color("c98a5a"), Color("cfd9e6"), Kit.GOLD]
 	for i in 3:
 		var won: bool = medals[i][1]
 		var pop := clampf((_page_t - 0.35 - i * 0.16) / 0.14, 0.0, 1.0)
-		var c := Vector2(200 + i * 230.0, 545)
+		var c := Vector2(200 + i * 230.0, 528)
 		var s := 130.0
 		var box := Rect2(c - Vector2(s, s * 0.85) * 0.5, Vector2(s, s * 0.85))
 		_ui.draw_colored_polygon(Kit.diamond_points(box), Kit.GLASS)
-		Kit.outline(_ui, Kit.diamond_points(box), Color(1, 1, 1, 0.22), 3.0)
+		Kit.outline(_ui, Kit.diamond_points(box), Color(1, 1, 1, 0.45), 3.0)
 		if won and pop > 0.0:
 			var big := box.grow((1.0 - pop) * 40.0)
 			_ui.draw_colored_polygon(Kit.diamond_points(big), Color(tones[i], pop))
 			Kit.outline(_ui, Kit.diamond_points(big), Color(Kit.WHITE, pop), 3.0)
 			_ui.draw_polyline(PackedVector2Array([c + Vector2(-24, -4), c + Vector2(-6, 14), c + Vector2(28, -22)]), Color(0.02, 0.04, 0.09, pop), 10.0, true)
-		Kit.text(_ui, c + Vector2(0, 92), medals[i][0], 20, Kit.WHITE if won else Color(1, 1, 1, 0.35), Kit.NUM, 1)
-	_list(0, Vector2(120, 700), 580, 68, 16, 32)
+		Kit.text(_ui, c + Vector2(0, 92), medals[i][0], 20, Kit.WHITE if won else Kit.DIM, Kit.NUM, 1)
+
+
+## Two minutes in one district: the score, the three marks it is measured by, and the best so far.
+func _page_score(d: Dictionary) -> void:
+	var score := int(d.score)
+	var steps: Array = d.steps
+	Kit.text(_ui, Vector2(120, 320), "YOUR SCORE", 24, Kit.BLUE, Kit.NUM)
+	var count := Kit.ease_out((_page_t - 0.1) / 0.8)
+	var w := Kit.digits(_ui, Vector2(120, 430), Kit.num_str(roundi(score * count)), 112, Kit.WHITE)
+	if int(d.get("reward", 0)) > 0:
+		Kit.text(_ui, Vector2(160 + w, 430), "+" + Kit.money_str(int(d.reward)), 44, Kit.SKY, Kit.NUM)
+	_medals(steps.map(func(need: int) -> Array: return [Kit.num_str(need), score >= need]))
+	var next := steps.filter(func(need: int) -> bool: return score < need)
+	var said := "Every medal is yours." if next.is_empty() else "%s to go for %s." % [Kit.num_str(int(next[0]) - score), ["bronze", "silver", "gold"][3 - next.size()]]
+	var x := 120.0 + Kit.text(_ui, Vector2(120, 684), "BEST HERE", 22, Kit.BLUE, Kit.NUM) + 24.0
+	x += Kit.text(_ui, Vector2(x, 686), Kit.num_str(maxi(score, int(d.get("best", 0)))), 30, Kit.WHITE, Kit.NUM) + 40.0
+	Kit.text(_ui, Vector2(x, 685), said, 26, Kit.WHITE, Kit.BODY)
+	_list(0, Vector2(120, 728), 580, 68, 16, 32)
+	_choice_line(Vector2(120, 938))
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]], "CONTINUE")
+
+
+## What the chosen button does, in a sentence.
+func _choice_line(at: Vector2, align: int = 0) -> void:
+	Kit.text(_ui, at, str(menus.ABOUT.get(menus.selected_id(), "")), 26, Color(Kit.DIM, _row_in(1)), Kit.BODY, align)
 
 
 func _result_title(id: String, ok: bool) -> String:
@@ -904,6 +1349,7 @@ func _page_down() -> void:
 	_ui.draw_colored_polygon(Kit.bar_points(Rect2(cx - 320, size.y * 0.36 + 90, 640, 10)), Kit.BLUE)
 	Kit.text(_ui, Vector2(cx, size.y * 0.36 + 156), _down_line(), 32, Kit.WHITE, Kit.BODY, 1)
 	_list(0, Vector2(cx - 280, size.y * 0.62), 560, 70, 18, 34)
+	_choice_line(Vector2(cx, size.y * 0.62 + 206.0), 1)
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]], "GET UP", cx, 1)
 
 
