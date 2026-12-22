@@ -1,0 +1,54 @@
+shader_type canvas_item;
+// One full screen pass: radial speed blur, chromatic aberration, overclock, damage, vignette, grain.
+uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
+uniform float speed = 0.0;
+uniform float overclock = 0.0;
+uniform float damage = 0.0;
+uniform float chase = 0.0;
+uniform float vignette = 0.55;
+uniform float grain = 0.035;
+
+float luma(vec3 c) { return dot(c, vec3(0.299, 0.587, 0.114)); }
+
+void fragment() {
+	vec2 uv = SCREEN_UV;
+	vec2 dir = uv - 0.5;
+	float r2 = dot(dir, dir);
+	float ca = 0.0016 + speed * speed * 0.006 + overclock * 0.006 + damage * 0.012;
+	vec2 off = dir * ca * (0.3 + r2 * 3.0);
+	vec3 col = vec3(texture(screen_tex, uv - off).r, texture(screen_tex, uv).g, texture(screen_tex, uv + off).b);
+	float blur = max(speed - 0.35, 0.0) * 0.09 + overclock * 0.012;
+	if (blur > 0.001) {
+		float mask = smoothstep(0.03, 0.3, r2);
+		if (mask > 0.0) {
+			vec3 acc = col;
+			float jit = fract(sin(dot(FRAGCOORD.xy, vec2(12.9898, 78.233))) * 43758.5453);
+			for (int i = 0; i < 6; i++) {
+				acc += texture(screen_tex, uv - dir * blur * (float(i) + jit) / 6.0).rgb;
+			}
+			col = mix(col, acc / 7.0, mask);
+		}
+	}
+	if (overclock > 0.001) {
+		float l = luma(col);
+		vec2 px = SCREEN_PIXEL_SIZE * 1.5;
+		float gx = luma(texture(screen_tex, uv + vec2(px.x, 0.0)).rgb) - luma(texture(screen_tex, uv - vec2(px.x, 0.0)).rgb);
+		float gy = luma(texture(screen_tex, uv + vec2(0.0, px.y)).rgb) - luma(texture(screen_tex, uv - vec2(0.0, px.y)).rgb);
+		float edge = smoothstep(0.05, 0.35, abs(gx) + abs(gy));
+		vec3 grade = mix(vec3(l), col, 0.18) * vec3(0.68, 0.86, 1.12);
+		grade = mix(grade, col, smoothstep(0.3, 0.6, col.b - col.r)); // hero blue survives
+		grade += vec3(0.1, 0.75, 1.0) * edge * 0.42;
+		float pulse = 0.5 + 0.5 * sin(TIME * 6.0 - length(dir) * 14.0);
+		grade += vec3(0.0, 0.12, 0.3) * pulse * smoothstep(0.08, 0.45, r2);
+		col = mix(col, grade, overclock);
+	}
+	// cool shadows, warm-neutral highlights
+	float l2 = luma(col);
+	col += vec3(-0.002, 0.0, 0.006) * (1.0 - smoothstep(0.0, 0.3, l2));
+	col *= 1.0 - smoothstep(0.1, 0.62, r2) * vignette;
+	col = mix(col, vec3(1.0, 0.45, 0.1) * (l2 + 0.25), chase * smoothstep(0.18, 0.5, r2) * (0.18 + 0.12 * sin(TIME * 4.0)));
+	col = mix(col, vec3(0.75, 0.02, 0.02), damage * smoothstep(0.04, 0.45, r2) * 0.85 + damage * 0.08);
+	float n = fract(sin(dot(FRAGCOORD.xy + fract(TIME * 13.0) * 97.0, vec2(12.9898, 78.233))) * 43758.5453);
+	col += (n - 0.5) * grain * (1.0 - l2 * 0.6);
+	COLOR = vec4(col, 1.0);
+}

@@ -1,0 +1,282 @@
+[
+ {
+  "id": "m1_intro",
+  "speaker": "DELLA",
+  "text": "Welcome home, sugar. Your legs still work, or should I call somebody?"
+ },
+ {
+  "id": "m1_push",
+  "speaker": "DELLA",
+  "text": "Start simple. Push. Yes, I know you know how."
+ },
+ {
+  "id": "m1_ollie",
+  "speaker": "DELLA",
+  "text": "Now pop an ollie. Show the pigeons who's boss."
+ },
+ {
+  "id": "m1_flip",
+  "speaker": "DELLA",
+  "text": "Flip that board like it owes you money."
+ },
+ {
+  "id": "m1_grind",
+  "speaker": "DELLA",
+  "text": "Lock onto that long rail and ride it, hotshot."
+ },
+ {
+  "id": "m1_manual",
+  "speaker": "DELLA",
+  "text": "Manual keeps your combo breathing. Balance, baby, balance."
+ },
+ {
+  "id": "m1_bank",
+  "speaker": "DELLA",
+  "text": "Stack two thousand points and land it clean. Then we talk."
+ },
+ {
+  "id": "m1_done",
+  "speaker": "SHOEMONEY",
+  "text": "Still got it. Never lost it. Might've rented it out."
+ },
+ {
+  "id": "m2_intro",
+  "speaker": "DELLA",
+  "text": "Razorbacks painted your whole block. Go redecorate."
+ },
+ {
+  "id": "m2_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Much better. Magenta was never their color."
+ },
+ {
+  "id": "m2_thug",
+  "speaker": "RAZORBACK",
+  "text": "Hey! That's our wall, chrome dome!"
+ },
+ {
+  "id": "m3_intro",
+  "speaker": "DELLA",
+  "text": "Their courier route runs down The Cut. Beat the clock."
+ },
+ {
+  "id": "m3_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Fastest thing in that drain since the last flood."
+ },
+ {
+  "id": "m4_intro",
+  "speaker": "DELLA",
+  "text": "Voss stashes cash up on The Loop. Sky tax is due."
+ },
+ {
+  "id": "m4_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Collected. I'll send him a receipt. Never."
+ },
+ {
+  "id": "m5_intro",
+  "speaker": "DELLA",
+  "text": "Repo time. Smash their crates and flatten anybody who complains."
+ },
+ {
+  "id": "m5_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Eight complaints, zero survivors of the argument."
+ },
+ {
+  "id": "m6_intro",
+  "speaker": "DELLA",
+  "text": "That limo's carrying a data drive. Grab hold and don't let go."
+ },
+ {
+  "id": "m6_drive",
+  "speaker": "SHOEMONEY",
+  "text": "Got the drive. Nice ride. Terrible driver."
+ },
+ {
+  "id": "m6_outro",
+  "speaker": "DELLA",
+  "text": "Nova lost you. Somebody buy that man a taco."
+ },
+ {
+  "id": "m7_intro",
+  "speaker": "DELLA",
+  "text": "Get the drive up to Heights. Ninety seconds. Don't eat pavement."
+ },
+ {
+  "id": "m7_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Delivered. Slightly bruised. Me, not the drive."
+ },
+ {
+  "id": "m8_intro",
+  "speaker": "VOSS",
+  "text": "Mister Money. You skate into my tower on a toy?"
+ },
+ {
+  "id": "m8_reply",
+  "speaker": "SHOEMONEY",
+  "text": "It's not a toy. It's a very small hostile takeover."
+ },
+ {
+  "id": "m8_outro",
+  "speaker": "SHOEMONEY",
+  "text": "Your turf, your tower, your gold jaw. Repossessed."
+ },
+ {
+  "id": "m8_free",
+  "speaker": "DELLA",
+  "text": "You own the streets, sugar. Now try not to break them."
+ },
+ {
+  "id": "taunt_1",
+  "speaker": "VOSS",
+  "text": "Skate faster. I'd hate to bore my own bodyguards."
+ },
+ {
+  "id": "taunt_2",
+  "speaker": "VOSS",
+  "text": "Every board breaks, Mister Money. So do kneecaps."
+ },
+ {
+  "id": "taunt_3",
+  "speaker": "VOSS",
+  "text": "I bought this city. I kept the receipt."
+ },
+ {
+  "id": "taunt_4",
+  "speaker": "VOSS",
+  "text": "Enough! Nobody dents the jaw!"
+ },
+ {
+  "id": "combo_1",
+  "speaker": "SHOEMONEY",
+  "text": "Tell me somebody recorded that."
+ },
+ {
+  "id": "combo_2",
+  "speaker": "DELLA",
+  "text": "Sweet mercy, that combo had its own zip code."
+ },
+ {
+  "id": "combo_3",
+  "speaker": "SHOEMONEY",
+  "text": "That's not a trick. That's a business model."
+ },
+ {
+  "id": "bail_1",
+  "speaker": "SHOEMONEY",
+  "text": "Meant to do that. Floor inspection."
+ },
+ {
+  "id": "bail_2",
+  "speaker": "DELLA",
+  "text": "Ouch. Walk it off, then skate it off."
+ },
+ {
+  "id": "bail_3",
+  "speaker": "RAZORBACK",
+  "text": "Ha! Eat it, baldy!"
+ },
+ {
+  "id": "hp_low_1",
+  "speaker": "DELLA",
+  "text": "You're running on fumes, sugar. Back off and breathe."
+ },
+ {
+  "id": "hp_low_2",
+  "speaker": "SHOEMONEY",
+  "text": "I'm fine. My spleen's just being dramatic."
+ },
+ {
+  "id": "heat_1",
+  "speaker": "NOVA",
+  "text": "Attention. Suspicious wheels detected. Units responding."
+ },
+ {
+  "id": "heat_2",
+  "speaker": "NOVA",
+  "text": "Suspect is skating. Please stop skating. Thank you."
+ },
+ {
+  "id": "heat_3",
+  "speaker": "NOVA",
+  "text": "Drones deployed. Resistance will be itemized and billed."
+ },
+ {
+  "id": "heat_off",
+  "speaker": "NOVA",
+  "text": "Suspect lost. Filing a very disappointed report."
+ },
+ {
+  "id": "near_1",
+  "speaker": "SHOEMONEY",
+  "text": "Close. Buy me dinner first."
+ },
+ {
+  "id": "near_2",
+  "speaker": "SHOEMONEY",
+  "text": "Watch the piping, pal."
+ },
+ {
+  "id": "tag_1",
+  "speaker": "SHOEMONEY",
+  "text": "Signed, sealed, sprayed."
+ },
+ {
+  "id": "tag_2",
+  "speaker": "DELLA",
+  "text": "One more wall that finally has some taste."
+ },
+ {
+  "id": "idle_1",
+  "speaker": "DELLA",
+  "text": "You gonna skate or pose for a statue you already have?"
+ },
+ {
+  "id": "idle_2",
+  "speaker": "SHOEMONEY",
+  "text": "Just waiting for the rain to get better at its job."
+ },
+ {
+  "id": "thug_1",
+  "speaker": "RAZORBACK",
+  "text": "Boss says break the board first!"
+ },
+ {
+  "id": "thug_2",
+  "speaker": "RAZORBACK",
+  "text": "You're on the wrong street, wheels!"
+ },
+ {
+  "id": "retry",
+  "speaker": "DELLA",
+  "text": "Again, sugar. The pavement's not going anywhere."
+ },
+ {
+  "id": "fail",
+  "speaker": "DELLA",
+  "text": "That one got away. Shake it off."
+ },
+ {
+  "id": "turf_won",
+  "speaker": "DELLA",
+  "text": "That whole district's yours now. Cash is rolling in."
+ },
+ {
+  "id": "medal",
+  "speaker": "DELLA",
+  "text": "Look at you, collecting shiny things."
+ },
+ {
+  "id": "logo_found",
+  "speaker": "SHOEMONEY",
+  "text": "Found one of mine. Handsome little diamond."
+ },
+ {
+  "id": "gap",
+  "speaker": "SHOEMONEY",
+  "text": "Mind the gap. I never do."
+ }
+]

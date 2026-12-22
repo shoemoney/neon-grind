@@ -1,0 +1,280 @@
+extends SceneTree
+## Contact sheet of rider poses. tools/shot.sh res://tests/shot_rider.gd out.png [MODE=sheet|face|chars|motion] [YAW=deg] [ONLY=a,b]
+
+
+class MockSkater extends Node3D:
+	signal ollied(power: float)
+	var state := 0
+	var velocity := Vector3(0, 0, -6)
+	var speed := 6.0
+	var up_normal := Vector3.UP
+	var heading := Vector3.FORWARD
+	var air_time := 0.0
+	var air_height := 0.0
+	var switch_stance := false
+	var crouch := 0.0
+	var lean := 0.0
+	var balance := 0.0
+	var flip_t := 0.0
+	var flip_kind := ""
+	var flip_axis := Vector3.BACK
+	var spin_deg := 0.0
+	var grab_kind := ""
+	var grind_kind := ""
+	var push_phase := 0.0
+	var bail_t := 0.0
+	var attacking_t := 0.0
+	var skitch_target: Node3D = null
+
+	func reset() -> void:
+		state = 0
+		velocity = Vector3(0, 0, -6)
+		up_normal = Vector3.UP
+		switch_stance = false
+		crouch = 0.0
+		lean = 0.0
+		balance = 0.0
+		flip_t = 0.0
+		flip_kind = ""
+		grab_kind = ""
+		grind_kind = ""
+		push_phase = 0.0
+		attacking_t = 0.0
+
+
+# label, vars, options
+const SHOTS: Array = [
+	["ride", {}, {}],
+	["crouch", {"crouch": 1.0}, {}],
+	["carve", {"lean": 1.0}, {}],
+	["push plant", {"push_phase": 0.3}, {}],
+	["push swing", {"push_phase": 0.82}, {}],
+	["pop", {"state": 1, "crouch": 0.2}, {"ollie": 5}],
+	["air", {"state": 1}, {"y": 0.7}],
+	["kickflip", {"state": 1, "flip_kind": "kickflip", "flip_t": 0.38}, {"y": 0.7}],
+	["indy", {"state": 1, "grab_kind": "indy"}, {"y": 0.7}],
+	["melon", {"state": 1, "grab_kind": "melon"}, {"y": 0.7}],
+	["nosegrab", {"state": 1, "grab_kind": "nosegrab"}, {"y": 0.7}],
+	["method", {"state": 1, "grab_kind": "method"}, {"y": 0.7}],
+	["50-50", {"state": 2, "grind_kind": "50-50", "balance": 0.4}, {"y": 0.3}],
+	["boardslide", {"state": 2, "grind_kind": "boardslide"}, {"y": 0.3, "turn": 90.0}],
+	["nosegrind", {"state": 2, "grind_kind": "nosegrind"}, {"y": 0.3}],
+	["manual", {"state": 3}, {}],
+	["wallride", {"state": 4, "up_normal": Vector3(0.94, 0.34, 0)}, {"y": 0.6}],
+	["skitch", {"state": 5}, {}],
+	["bash", {"attacking_t": 0.52}, {}],
+	["bail", {"state": 6}, {"frames": 22}],
+	["switch", {"switch_stance": true}, {}],
+]
+
+var _camera: Camera3D
+var _label: Label
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	_build_studio()
+	var mode := OS.get_environment("MODE")
+	var sheet: Image
+	match mode:
+		"face":
+			sheet = await _face()
+		"motion":
+			sheet = await _motion()
+		"chars":
+			sheet = await _chars()
+		_:
+			sheet = await _sheet()
+	sheet.save_png(OS.get_environment("SHOT"))
+	quit()
+
+
+func _build_studio() -> void:
+	var world := WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color(0.17, 0.19, 0.24)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color(0.55, 0.6, 0.72)
+	env.ambient_light_energy = 0.45
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	env.glow_enabled = true
+	env.glow_intensity = 0.3
+	world.environment = env
+	root.add_child(world)
+	# key, fill, rim
+	for light: Array in [[Vector3(-38, 55, 0), 1.0, Color(1.0, 0.95, 0.9)], [Vector3(-12, 130, 0), 0.4, Color(0.7, 0.8, 1.0)], [Vector3(-25, -120, 0), 0.9, Color(0.5, 0.75, 1.0)]]:
+		var sun := DirectionalLight3D.new()
+		sun.rotation_degrees = light[0]
+		sun.light_energy = light[1]
+		sun.light_color = light[2]
+		root.add_child(sun)
+	var key: DirectionalLight3D = root.get_child(root.get_child_count() - 3)
+	key.shadow_enabled = true
+	key.directional_shadow_max_distance = 12.0
+	key.shadow_bias = 0.03
+	var floor_mesh := MeshInstance3D.new()
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(30, 30)
+	var mat := StandardMaterial3D.new()
+	mat.albedo_color = Color(0.22, 0.23, 0.27)
+	mat.roughness = 0.8
+	plane.material = mat
+	floor_mesh.mesh = plane
+	root.add_child(floor_mesh)
+	_camera = Camera3D.new()
+	_camera.fov = 30.0
+	root.add_child(_camera)
+	_camera.make_current()
+	_label = Label.new()
+	_label.position = Vector2(16, 8)
+	_label.add_theme_font_size_override("font_size", 40)
+	root.add_child(_label)
+
+
+func _look(target: Vector3, yaw: float, pitch: float, dist: float) -> void:
+	var dir := Vector3(sin(deg_to_rad(yaw)) * cos(deg_to_rad(pitch)), sin(deg_to_rad(pitch)), -cos(deg_to_rad(yaw)) * cos(deg_to_rad(pitch)))
+	_camera.position = target + dir * dist
+	_camera.look_at(target)
+
+
+func _capture(cell: int) -> Image:
+	for n in 4:
+		await process_frame
+	await RenderingServer.frame_post_draw
+	var img := root.get_texture().get_image()
+	var side := mini(img.get_width(), img.get_height())
+	img = img.get_region(Rect2i((img.get_width() - side) / 2, (img.get_height() - side) / 2, side, side))
+	img.resize(cell, cell, Image.INTERPOLATE_LANCZOS)
+	img.convert(Image.FORMAT_RGB8)
+	return img
+
+
+func _grid(images: Array[Image], columns: int) -> Image:
+	var w := images[0].get_width()
+	var h := images[0].get_height()
+	var sheet := Image.create(w * columns, h * ceili(images.size() / float(columns)), false, Image.FORMAT_RGB8)
+	for i in images.size():
+		sheet.blit_rect(images[i], Rect2i(0, 0, w, h), Vector2i(i % columns * w, i / columns * h))
+	return sheet
+
+
+func _pose(rider: RiderVisual, mock: MockSkater, vars: Dictionary, options: Dictionary) -> void:
+	mock.reset()
+	mock.position.y = options.get("y", 0.0)
+	mock.rotation_degrees.y = options.get("turn", 0.0)
+	# settle in a plain stance first, then enter the pose
+	for n in 30:
+		rider.step(1.0 / 60.0)
+	for key: String in vars:
+		mock.set(key, vars[key])
+	if options.has("ollie"):
+		mock.ollied.emit(1.0)
+		for n in int(options.ollie):
+			rider.step(1.0 / 60.0)
+		return
+	for n in int(options.get("frames", 75)):
+		rider.step(1.0 / 60.0)
+
+
+func _sheet() -> Image:
+	var mock := MockSkater.new()
+	mock.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	root.add_child(mock)
+	var only := OS.get_environment("ONLY")
+	var yaw := float(OS.get_environment("YAW")) if OS.has_environment("YAW") else 62.0
+	var images: Array[Image] = []
+	for shot: Array in SHOTS:
+		if only != "" and not String(shot[0]) in only.split(","):
+			continue
+		var rider := RiderVisual.new()
+		root.add_child(rider)
+		rider.setup(mock)
+		rider.set_process(false)
+		_pose(rider, mock, shot[1], shot[2])
+		_label.text = shot[0]
+		var height: float = shot[2].get("y", 0.0)
+		_look(Vector3(0, 0.85 + height * 0.9, 0), yaw, 9.0, 4.3)
+		images.append(await _capture(int(OS.get_environment("CELL")) if OS.has_environment("CELL") else 400))
+		rider.free()
+	return _grid(images, mini(5, images.size()))
+
+
+func _face() -> Image:
+	var h := Humanoid.create("hero")
+	root.add_child(h)
+	h.set_process(false)
+	for n in 60:
+		h.advance(1.0 / 60.0)
+	var images: Array[Image] = []
+	for view: Array in [[0.0, 1.69, 0.85, "face"], [32.0, 1.69, 0.85, "three-quarter"], [0.0, 0.95, 4.0, "body"], [0.0, 1.32, 1.3, "chest"]]:
+		_label.text = view[3]
+		_look(Vector3(0, view[1], 0), view[0], 3.0, view[2])
+		images.append(await _capture(800))
+	return _grid(images, 4)
+
+
+## Sequences: a hard landing, then a bail and the get-up.
+func _motion() -> Image:
+	var mock := MockSkater.new()
+	mock.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	root.add_child(mock)
+	var rider := RiderVisual.new()
+	root.add_child(rider)
+	rider.setup(mock)
+	rider.set_process(false)
+	var images: Array[Image] = []
+	mock.state = 1
+	mock.velocity = Vector3(0, -7, -6)
+	for n in 60:
+		rider.step(1.0 / 60.0)
+	mock.state = 0
+	mock.velocity = Vector3(0, 0, -6)
+	var frame := 0
+	for at: int in [2, 6, 11, 18, 40]:
+		while frame < at:
+			rider.step(1.0 / 60.0)
+			frame += 1
+		_label.text = "land +%.2fs" % (at / 60.0)
+		_look(Vector3(0, 0.85, 0), 80.0, 6.0, 4.3)
+		images.append(await _capture(400))
+	mock.state = 6
+	frame = 0
+	for at: int in [8, 24, 40, 75, 82, 90, 100, 130]:
+		while frame < at:
+			if frame == 78:
+				mock.state = 0
+			rider.step(1.0 / 60.0)
+			frame += 1
+		_label.text = "bail +%.2fs" % (at / 60.0)
+		_look(Vector3(0, 0.85, 0), 62.0, 14.0, 5.0)
+		images.append(await _capture(400))
+	return _grid(images, 5)
+
+
+## Every character: walking, running, an action, and a deep crouch / arms-up stress pose.
+func _chars() -> Image:
+	var images: Array[Image] = []
+	var only := OS.get_environment("ONLY")
+	for kind: String in ["hero", "thug", "boss", "enforcer", "ped", "ped2"]:
+		if only != "" and not kind in only.split(","):
+			continue
+		var h := Humanoid.create(kind)
+		root.add_child(h)
+		h.set_process(false)
+		for test: Array in [["walk", 1.4, 41], ["run", 5.0, 37], ["punch", 0.0, 17], ["taunt", 0.0, 55], ["cower", 0.0, 60], ["shoot", 0.0, 20], ["idle_phone", 0.0, 60], ["fall", 0.0, 80]]:
+			h.revive()
+			if test[1] == 0.0:
+				h.play_action(test[0])
+			for n in int(test[2]):
+				h.locomotion(test[1], 1.0 / 60.0)
+				h.advance(1.0 / 60.0)
+			h.locomotion(0.0, 0.0)
+			_label.text = "%s %s" % [kind, test[0]]
+			_look(Vector3(0, 0.9, 0), 55.0, 9.0, 4.4)
+			images.append(await _capture(360))
+		h.free()
+	return _grid(images, 8)

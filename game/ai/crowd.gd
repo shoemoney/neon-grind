@@ -1,0 +1,250 @@
+class_name Crowd
+extends Node3D
+## Owns every NPC: peds, gangsters, cops, drones and the boss. Spreads AI ticks over frames.
+
+signal actor_downed(actor: Node3D)
+signal boss_defeated
+
+const U := preload("ai_util.gd")
+const PedT := preload("ped.gd")
+const GangsterT := preload("gangster.gd")
+const DroneT := preload("drone.gd")
+const BossT := preload("boss.gd")
+const THINK_SLICES := 12 ## every actor thinks 10 times a second
+const MAX_ATTACKERS := 2
+
+var actors: Array = []
+var music_lock := false
+var auto_populate := true
+var ambient_gangs := true
+var ped_count := 26
+var _cursor := 0
+var _tokens: Array = []
+var _bumps := 0
+var _bump_t := 0.0
+var _pop_t := 0.0
+var _gang_cool := 0.0
+
+
+func _ready() -> void:
+	add_to_group("crowd")
+	G.combo_banked.connect(_on_combo)
+
+
+func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
+	var a: Actor
+	match kind:
+		"ped", "ped2":
+			a = PedT.new()
+		"drone":
+			a = DroneT.new()
+			a.set("heavy", opts.get("heavy", false))
+		"boss":
+			a = BossT.new()
+			a.set("center", opts.get("center", pos))
+			(a as BossT).boss_defeated.connect(boss_defeated.emit)
+		_:
+			a = GangsterT.new()
+			a.set("guard", opts.get("guard", false))
+			a.set("guard_radius", opts.get("radius", 14.0))
+			a.set("shield", opts.get("shield", false))
+			if opts.has("gunner"):
+				a.set("gunner", opts.gunner)
+	a.kind = kind
+	a.tag = opts.get("tag", "")
+	if kind == "enforcer":
+		a.hp = 55.0
+	a.hp = opts.get("hp", a.hp)
+	a.max_hp = a.hp
+	a.crowd = self
+	a.position = pos
+	add_child(a)
+	a.reset_physics_interpolation()
+	actors.append(a)
+	return a
+
+
+func spawn_wave(kind: String, count_: int, center: Vector3, radius: float, tag: String) -> Array:
+	var out: Array = []
+	var a0 := randf() * TAU
+	for i in count_:
+		var a := a0 + TAU * i / count_
+		var p := center + Vector3(cos(a), 0, sin(a)) * radius * randf_range(0.7, 1.0)
+		p.y = center.y + 0.1
+		out.append(spawn(kind, p, {"tag": tag}))
+		U.burst(p, "spray")
+	return out
+
+
+## Living actors with this tag ("" = all).
+func count(tag: String = "") -> int:
+	var n := 0
+	for a: Actor in actors:
+		if a.alive and (tag == "" or a.tag == tag):
+			n += 1
+	return n
+
+
+func counts() -> Dictionary:
+	var out: Dictionary = {}
+	for a: Actor in actors:
+		out[a.tag] = int(out.get(a.tag, 0)) + 1
+	return out
+
+
+func clear(tag: String) -> void:
+	for i in range(actors.size() - 1, -1, -1):
+		var a: Actor = actors[i]
+		if tag == "" or a.tag == tag:
+			release_token(a)
+			actors.remove_at(i)
+			a.queue_free()
+
+
+func request_token(a: Node) -> bool:
+	for i in range(_tokens.size() - 1, -1, -1):
+		if not is_instance_valid(_tokens[i]):
+			_tokens.remove_at(i)
+	if a in _tokens:
+		return true
+	if _tokens.size() >= MAX_ATTACKERS:
+		return false
+	_tokens.append(a)
+	return true
+
+
+func release_token(a: Node) -> void:
+	_tokens.erase(a)
+
+
+func separation(who: Actor) -> Vector3:
+	var push := Vector3.ZERO
+	for a: Actor in actors:
+		if a != who and a.alive and a.hostile:
+			var d := who.global_position - a.global_position
+			d.y = 0.0
+			var l2 := d.length_squared()
+			if l2 < 1.4 and l2 > 0.001:
+				push += d / l2
+	return push.limit_length(3.0)
+
+
+func enemy_shot(from: Vector3, to: Vector3, damage: float, speed: float, color: Color) -> void:
+	var combat := get_tree().get_first_node_in_group("combat")
+	if combat:
+		combat.call("fire_enemy", from, to, damage, speed, color)
+
+
+func notify_down(a: Actor, source: String) -> void:
+	actors.erase(a)
+	release_token(a)
+	G.enemy_downed.emit(a.kind, a.global_position)
+	actor_downed.emit(a)
+	var combat := get_tree().get_first_node_in_group("combat")
+	if combat:
+		combat.call("on_actor_down", a, source)
+
+
+## Quiet removal of a unit left far behind.
+func notify_gone(a: Actor) -> void:
+	actors.erase(a)
+	release_token(a)
+	a.queue_free()
+
+
+func notify_bump(_ped: Actor) -> void:
+	_bumps += 1
+	_bump_t = 6.0
+	if _bumps >= 3:
+		G.add_heat(0.25)
+		_bumps = 0
+
+
+func _on_combo(total: int, _line: String) -> void:
+	for a: Actor in actors.duplicate():
+		if a.kind == "boss":
+			a.call("on_combo", total)
+		elif total >= 3000 and a is PedT and a.global_position.distance_to(U.player_pos()) < 20.0:
+			(a as PedT).cheer()
+
+
+func _physics_process(delta: float) -> void:
+	var n := actors.size()
+	if n == 0:
+		return
+	for a: Actor in actors:
+		a.think_accum += delta
+	for i in ceili(float(n) / THINK_SLICES):
+		_cursor = (_cursor + 1) % n
+		var a: Actor = actors[_cursor]
+		if a.alive:
+			a.think(a.think_accum)
+			a.think_accum = 0.0
+
+
+func _process(delta: float) -> void:
+	_bump_t -= delta
+	if _bump_t < 0.0:
+		_bumps = 0
+	_gang_cool -= delta
+	_pop_t -= delta
+	if _pop_t > 0.0 or G.city == null:
+		return
+	_pop_t = 0.5
+	if auto_populate:
+		_keep_peds()
+	if ambient_gangs:
+		_keep_gang()
+
+
+func _walk_point(walks: Array, min_d: float, max_d: float) -> Dictionary:
+	var p := U.player_pos()
+	for i in 8:
+		var w: Rail = walks.pick_random()
+		var d := randf() * w.length
+		var at := w.sample(d)
+		var dp := at.distance_to(p) if is_instance_valid(G.player) else min_d
+		if dp >= min_d and dp <= max_d:
+			return {"walk": w, "dist": d, "pos": at}
+	return {}
+
+
+func _keep_peds() -> void:
+	var walks_v: Variant = G.city.get("walks")
+	if not walks_v is Array or (walks_v as Array).is_empty():
+		return
+	var walks: Array = walks_v
+	var have := 0
+	var p := U.player_pos()
+	for a: Actor in actors:
+		if a is PedT:
+			have += 1
+			if is_instance_valid(G.player) and a.global_position.distance_to(p) > 90.0:
+				var s := _walk_point(walks, 45.0, 80.0)
+				if not s.is_empty():
+					var ped := a as PedT
+					ped.walk = s.walk
+					ped.dist = s.dist
+					U.place(ped, s.pos)
+	for i in mini(ped_count - have, 4):
+		var s := _walk_point(walks, 6.0, 90.0)
+		if s.is_empty():
+			return
+		var ped := spawn("ped" if randf() < 0.5 else "ped2", s.pos, {"tag": "civ"}) as PedT
+		ped.walk = s.walk
+		ped.dist = s.dist
+		ped.walk_dir = 1.0 if randf() < 0.5 else -1.0
+
+
+## A crew of Razorbacks holds their yard when the player is not there to see them appear.
+func _keep_gang() -> void:
+	var marks_v: Variant = G.city.get("marks")
+	if not marks_v is Dictionary or not (marks_v as Dictionary).has("yard") or _gang_cool > 0.0:
+		return
+	var yard: Vector3 = marks_v.yard
+	var d := yard.distance_to(U.player_pos())
+	if d < 110.0 and d > 30.0 and count("ambient") == 0 and G.state == "play":
+		_gang_cool = 45.0
+		for i in 5:
+			var off := Vector3(randf_range(-7, 7), 0.2, randf_range(-7, 7))
+			spawn("thug", yard + off, {"tag": "ambient", "guard": true, "radius": 16.0})

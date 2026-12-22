@@ -1,0 +1,70 @@
+shader_type spatial;
+render_mode blend_mix, cull_back, diffuse_burley, specular_schlick_ggx;
+#include "common.gdshaderinc"
+uniform sampler2D agg_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform float puddle_amount = 0.8;
+uniform float rain = 1.0;
+#include "vert.gdshaderinc"
+
+// Expanding rings from raindrops: one drop per grid cell at a random phase.
+vec2 ripple(vec2 p, float t, float seed) {
+	vec2 c = floor(p);
+	vec3 h = hash32(c + seed);
+	vec2 d = fract(p) - 0.5 - (h.xy - 0.5) * 0.5;
+	float ph = fract(t * (0.9 + h.z * 0.5) + h.z * 7.0);
+	float r = length(d);
+	float x = (r - ph * 0.45) * 38.0;
+	float w = sin(x) * exp(-x * x * 0.12) * (1.0 - ph) * (1.0 - ph);
+	return d / max(r, 0.02) * w;
+}
+
+void fragment() {
+	vec3 n = normalize(wnrm);
+	vec2 uv; vec3 t; vec3 b;
+	dom_axis(wpos, n, uv, t, b);
+	float dist = length(wpos - CAMERA_POSITION_WORLD);
+	vec4 big = texture(noise_tex, uv * 0.021);
+	vec4 mid = texture(noise_tex, uv * 0.093 + 0.37);
+	vec4 agg = texture(agg_tex, uv * 0.55);
+	float flatness = smoothstep(0.85, 0.99, n.y);
+	// gutters and random low spots hold water
+	float level = big.r * 0.72 + mid.g * 0.28;
+	float puddle = smoothstep(0.0, 0.07, level - (0.74 - puddle_amount * 0.3)) * flatness;
+	float damp = smoothstep(-0.16, 0.02, level - (0.74 - puddle_amount * 0.3)) * flatness;
+	// patched tarmac
+	float patch_m = step(0.66, texture(noise_tex, floor(uv / 3.7) * 0.131 + 0.5).g) * step(0.5, mid.r);
+	vec3 col = vec3(0.032, 0.033, 0.038) * (0.65 + agg.b * 0.9) * (0.8 + mid.g * 0.4);
+	col += vec3(0.05) * step(0.86, mid.b) * agg.b;
+	col *= 1.0 - patch_m * 0.45;
+	// cracks and tar seams
+	float crack = smoothstep(0.15, 0.7, texture(noise_tex, uv * 0.11).a);
+	float wob = (mid.r - 0.5) * 0.9 + (texture(noise_tex, uv * 0.6).g - 0.5) * 0.12;
+	float sx = (fract((uv.x + wob) / 7.3 + 0.21) - 0.5) * 7.3;
+	float sy = (fract((uv.y + wob) / 11.9) - 0.5) * 11.9;
+	float seam = max(aa_line(sx, 0.022, fwidth(uv.x)), aa_line(sy, 0.022, fwidth(uv.y)) * step(0.5, big.g));
+	col *= 1.0 - crack * 0.7;
+	col = mix(col, vec3(0.008), seam);
+	col = mix(col, col * 0.45, damp);
+
+	float fade = 1.0 - smoothstep(14.0, 55.0, dist);
+	vec2 nx = (agg.rg * 2.0 - 1.0) * 0.55 * fade;
+	nx *= (1.0 - puddle) * (1.0 - seam * 0.8);
+	if (rain > 0.0 && dist < 34.0 && damp > 0.0) {
+		float k = (1.0 - smoothstep(16.0, 34.0, dist)) * rain;
+		vec2 r = ripple(uv * 2.6, TIME, 0.0) + ripple(uv * 2.6 + 0.5, TIME * 1.13, 19.0) + ripple(uv * 1.7 + 0.25, TIME * 0.87, 41.0);
+		nx += r * k * (puddle * 0.32 + damp * 0.05);
+	}
+	// slow standing-water wobble
+	nx += (texture(soft_tex, uv * 0.13).rg - 0.5) * 0.035 * puddle;
+	// long thin swells smear reflections into streaks
+	nx += (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.09 * damp;
+
+	// standing water mirrors the neon far more than real water would: that is the look
+	ALBEDO = mix(mix(col, vec3(0.22, 0.25, 0.34), damp * 0.6), vec3(0.62, 0.68, 0.85), puddle);
+	float rough = mix(0.5 - agg.b * 0.2, 0.19 + agg.b * 0.14, damp);
+	rough = mix(rough, 0.17, seam * 0.7);
+	ROUGHNESS = mix(rough, 0.025, puddle);
+	SPECULAR = mix(0.4, 0.6, damp);
+	METALLIC = max(puddle * 0.92, damp * 0.6);
+	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
+}

@@ -1,0 +1,342 @@
+class_name Signs
+extends RefCounted
+## Materials, lettering and signage. Everything is emitted into a MeshKit so signs batch by material.
+
+const LOOK := "res://look/look.gd"
+const ADS := "res://assets/tex/ads/"
+const LOGO := "res://assets/tex/logo.png"
+const LOGO_NEON := "res://assets/tex/ads/logo_neon.png"
+const FONT_BIG := "res://assets/fonts/BlackOpsOne-Regular.ttf"
+const FONT := "res://assets/fonts/ChakraPetch-Bold.ttf"
+const BLUE := Color("19b5ff")
+const MAGENTA := Color("ff2e88")
+const AMBER := Color("ffb020")
+const TEAL := Color("2effd0")
+const RED := Color("ff3040")
+const WHITE := Color("eaf4ff")
+const NEONS: Array[Color] = [BLUE, MAGENTA, AMBER, TEAL, RED, WHITE]
+const NEON_IDS: PackedStringArray = ["neon_blue", "neon_magenta", "neon_amber", "neon_teal", "neon_red", "neon_white"]
+
+const SHADER_WINDOW := """
+shader_type spatial;
+render_mode unshaded;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
+void fragment() {
+	vec3 tint = pow(COLOR.rgb, vec3(2.2));
+	float u = wp.x + wp.z;
+	float y = wp.y - 0.15;
+	float bay = floor(u / 3.1);
+	float kind = h(vec2(bay, 3.0));
+	// deep room: ceiling strip lights fall off towards the floor, darker at the bay edges
+	float edge = 1.0 - pow(abs(fract(u / 3.1) - 0.5) * 2.0, 3.0) * 0.7;
+	vec3 col = tint * (0.035 + 0.3 * smoothstep(0.2, 3.1, y)) * edge;
+	col += mix(tint, vec3(1.0), 0.6) * step(2.72, y) * step(y, 2.82) * step(0.18, fract(u / 1.55)) * 1.1;
+	if (kind < 0.45) {
+		// shelves of stock
+		float row = floor(y / 0.52);
+		vec2 cell = vec2(floor(u / 0.17), row);
+		float f = fract(u / 0.17);
+		float top = 0.3 + 0.55 * h(cell + 7.0);
+		float item = step(0.25, h(cell)) * step(fract(y / 0.52), top) * step(y, 2.1) * smoothstep(0.08, 0.2, f) * smoothstep(0.92, 0.8, f);
+		vec3 goods = mix(tint, 0.5 + 0.5 * cos(6.28 * (h(cell + 2.0) + vec3(0.0, 0.33, 0.67))), 0.45);
+		col = mix(col, goods * (0.08 + 0.22 * fract(y / 0.52)), item);
+		float shelf = step(0.9, fract(y / 0.52)) * step(y, 2.2);
+		col = mix(col, tint * 0.02, shelf);
+		col += tint * step(0.86, fract(y / 0.52)) * step(fract(y / 0.52), 0.9) * step(y, 2.2) * 0.5;
+	} else if (kind < 0.75) {
+		// counter with diners silhouetted against the back wall
+		float seat = floor(u / 0.85);
+		float x = (fract(u / 0.85) - 0.5) * 0.85 + (h(vec2(seat, 8.0)) - 0.5) * 0.2;
+		float here = step(0.4, h(vec2(seat, 4.0)));
+		float head = step(length(vec2(x, y - 1.62)), 0.13);
+		float body = step(abs(x), 0.24 - max(0.0, y - 1.3) * 0.7) * step(y, 1.46);
+		col = mix(col, vec3(0.004, 0.005, 0.01), max(head, body) * here);
+		col = mix(col, tint * 0.03, step(y, 1.05));
+		col += tint * step(1.05, y) * step(y, 1.09) * 0.9;
+	} else {
+		// slatted blinds
+		col = tint * (0.04 + 0.2 * smoothstep(0.25, 0.75, fract(y / 0.11))) * (0.4 + 0.6 * smoothstep(0.0, 2.8, y)) * edge;
+	}
+	// glass: a slanted sheen
+	col += vec3(0.05, 0.08, 0.14) * smoothstep(0.86, 1.0, fract((u + y * 0.7) / 2.3));
+	ALBEDO = col;
+}
+"""
+
+const SHADER_GLOW := """
+shader_type spatial;
+render_mode unshaded;
+void fragment() { ALBEDO = pow(COLOR.rgb, vec3(2.2)) * COLOR.a * 4.0; }
+"""
+
+const SHADER_POOL := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+uniform bool cone = false;
+void fragment() {
+	vec3 tint = pow(COLOR.rgb, vec3(2.2));
+	float power = COLOR.a;
+	float a;
+	if (cone) {
+		a = (1.0 - UV.y) * (1.0 - UV.y);
+		a *= pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 1.5);
+		a *= 1.0 - smoothstep(30.0, 60.0, length(VERTEX));
+	} else {
+		a = max(0.0, 1.0 - length(UV - 0.5) * 2.0);
+		a *= a;
+	}
+	ALBEDO = tint * power * a;
+}
+"""
+
+const SHADER_BEACON := """
+shader_type spatial;
+render_mode unshaded;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	float phase = fract(TIME * 0.6 + floor(wp.x / 3.0) * 0.137 + floor(wp.z / 3.0) * 0.291);
+	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * (phase < 0.25 ? 6.0 : 0.15);
+}
+"""
+
+const SHADER_STREAM := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+void fragment() {
+	float x = UV.x * 9.0 - TIME * 0.35;
+	float car = smoothstep(0.55, 1.0, fract(x)) * step(0.4, fract(sin(floor(x) * 91.7) * 4375.5));
+	float core = pow(max(0.0, 1.0 - abs(UV.y - 0.5) * 2.0), 3.0);
+	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * car * core * 2.6;
+}
+"""
+
+const SHADER_SKYLINE := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, fog_disabled;
+float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void fragment() {
+	float x = UV.x * 16.0;
+	float col = floor(x);
+	float top = 0.25 + 0.7 * h(vec2(col, 1.0)) * h(vec2(col, 2.0) + 0.3) + 0.05;
+	float up = 1.0 - UV.y;
+	if (up > top || fract(x) < 0.04) { discard; }
+	vec2 w = vec2(x * 7.0, up * 70.0);
+	float lit = step(0.83, h(floor(w) + col)) * step(0.3, fract(w.x)) * step(0.35, fract(w.y));
+	vec3 wc = mix(vec3(0.1, 0.45, 0.8), vec3(0.8, 0.35, 0.5), step(0.6, h(vec2(col, 5.0))));
+	vec3 base = mix(vec3(0.035, 0.03, 0.075), vec3(0.012, 0.016, 0.035), up);
+	float crown = step(top - 0.006, up) * step(0.6, h(vec2(col, 9.0)));
+	ALBEDO = base + wc * lit * 0.55 + wc * crown * 1.5;
+}
+"""
+
+const SHADER_HOLO := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+varying vec3 wp;
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	vec4 t = texture(tex, UV);
+	float scan = 0.6 + 0.4 * step(0.45, fract(wp.y * 3.2 - TIME * 1.7));
+	float flick = 0.9 + 0.1 * sin(TIME * 23.0) * sin(TIME * 7.3);
+	ALBEDO = t.rgb * t.a * scan * flick * 1.25;
+}
+"""
+
+var kit: MeshKit
+var _mats: Dictionary = {}
+var _text: Dictionary = {}
+var _fonts: Dictionary = {}
+var _look: GDScript
+var _shaders: Dictionary = {}
+
+func _init() -> void:
+	if ResourceLoader.exists(LOOK):
+		var s: GDScript = load(LOOK)
+		if s != null and s.can_instantiate():
+			_look = s
+
+func _shader(code: String) -> Shader:
+	if not _shaders.has(code):
+		var s := Shader.new()
+		s.code = code
+		_shaders[code] = s
+	return _shaders[code]
+
+func _shaded(code: String, params: Dictionary) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = _shader(code)
+	for k: String in params:
+		m.set_shader_parameter(k, params[k])
+	return m
+
+func _std(color: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = color
+	m.roughness = rough
+	m.metallic = metal
+	return m
+
+func tex(path: String) -> Texture2D:
+	return load(path) if ResourceLoader.exists(path) else null
+
+## Folds tinted ids into shared vertex-coloured batches.
+func remap(id: String) -> Array:
+	var a := id.split(":")
+	match a[0]:
+		"c":
+			return ["vc", Color(a[1])]
+		"g":
+			return ["vg", Color(Color(a[1]), float(a[2]) / 4.0)]
+		"win":
+			return ["vwin", Color(a[1])]
+		"pool", "cone":
+			return ["v" + a[0], Color(Color(a[1]), float(a[2]))]
+		"beacon", "stream":
+			return ["v" + a[0], Color(a[1])]
+	return [id, Color.WHITE]
+
+func is_flat(id: String) -> bool:
+	return id.begins_with("neon") or id.begins_with("logo") or id.begins_with("p:") or id in ["vg", "vwin", "vpool", "vcone", "vbeacon", "vstream", "skyline"]
+
+## ids: Look ids, "p:<ad>" poster, "logo:<energy>", "skyline" and the batches remap() produces.
+## Callers may also pass "c:<hex>" matte, "g:<hex>:<energy>" glow, "win:<hex>", "pool:<hex>:<power>",
+## "cone:<hex>:<power>", "beacon:<hex>", "stream:<hex>".
+func material(id: String) -> Material:
+	if _mats.has(id):
+		return _mats[id]
+	var a := id.split(":")
+	var m: Material
+	match a[0]:
+		"p":
+			var t := tex(ADS + a[1] + ".png")
+			if _look != null and t != null:
+				m = _look.call("poster", t, 1.15)
+			else:
+				var s := _std(Color.WHITE)
+				s.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+				s.albedo_texture = t
+				m = s
+		"vc":
+			var v := _std(Color.WHITE, 0.7, 0.1)
+			v.vertex_color_use_as_albedo = true
+			v.vertex_color_is_srgb = true
+			m = v
+		"vg":
+			m = _shaded(SHADER_GLOW, {})
+		"logo":
+			var s := _std(Color.WHITE)
+			s.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+			s.albedo_color = Color(1, 1, 1) * float(a[1])
+			s.albedo_texture = tex(LOGO if float(a[1]) < 0.5 else LOGO_NEON)
+			s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			s.alpha_scissor_threshold = 0.5
+			m = s
+		"vwin":
+			m = _shaded(SHADER_WINDOW, {})
+		"vpool", "vcone":
+			m = _shaded(SHADER_POOL, {"cone": a[0] == "vcone"})
+		"vbeacon":
+			m = _shaded(SHADER_BEACON, {})
+		"vstream":
+			m = _shaded(SHADER_STREAM, {})
+		"skyline":
+			m = _shaded(SHADER_SKYLINE, {})
+		_:
+			var i := NEON_IDS.find(id)
+			if i >= 0:
+				if _look != null:
+					m = _look.call("neon", NEONS[i], 3.2)
+				else:
+					var g := _std(NEONS[i])
+					g.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+					m = g
+			elif _look != null:
+				m = _look.call("mat", id)
+			else:
+				m = _std(Color(0.15, 0.15, 0.18))
+	_mats[id] = m
+	return m
+
+func holo_material() -> ShaderMaterial:
+	return _shaded(SHADER_HOLO, {"tex": tex(LOGO_NEON)})
+
+func _text_arrays(text: String, font_path: String) -> Array:
+	var key := font_path + "|" + text
+	if not _text.has(key):
+		if not _fonts.has(font_path):
+			_fonts[font_path] = load(font_path)
+		var tm := TextMesh.new()
+		tm.font = _fonts[font_path]
+		tm.text = text
+		tm.font_size = 48
+		tm.pixel_size = 0.02
+		tm.depth = 0.0
+		tm.curve_step = 6.0
+		tm.line_spacing = -6.0
+		var arr := tm.get_mesh_arrays()
+		var lo := Vector3(INF, INF, 0)
+		var hi := Vector3(-INF, -INF, 0)
+		for v: Vector3 in (arr[Mesh.ARRAY_VERTEX] as PackedVector3Array):
+			lo = lo.min(v)
+			hi = hi.max(v)
+		_text[key] = [arr, lo, hi]
+	return _text[key]
+
+## Lettering centred on frame.origin, facing frame.basis.z. height = glyph block height, shrunk to max_w.
+func text(frame: Transform3D, s: String, height: float, mat: String, max_w := 1000.0, font_path := FONT) -> float:
+	var t := _text_arrays(s, font_path)
+	var lo: Vector3 = t[1]
+	var hi: Vector3 = t[2]
+	var k := minf(height / maxf(0.01, hi.y - lo.y), max_w / maxf(0.01, hi.x - lo.x))
+	var mid := (lo + hi) * 0.5
+	kit.add_arrays(mat, t[0], frame * Transform3D(Basis.from_scale(Vector3(k, k, k)), Vector3(-mid.x * k, -mid.y * k, 0.0)))
+	return (hi.x - lo.x) * k
+
+## Textured rectangle centred on frame.origin facing frame.basis.z.
+func panel(frame: Transform3D, size: Vector2, mat: String) -> void:
+	var x := frame.basis.x * size.x * 0.5
+	var y := frame.basis.y * size.y * 0.5
+	var o := frame.origin
+	kit.add_quad(mat, o - x - y, o + x - y, o + x + y, o - x + y)
+
+## Rectangle outline of glowing tube.
+func neon_frame(frame: Transform3D, size: Vector2, mat: String, thick := 0.07) -> void:
+	for s: float in [-1.0, 1.0]:
+		kit.add_box(mat, frame * Transform3D(Basis.IDENTITY, Vector3(0, s * size.y * 0.5, 0)), Vector3(size.x + thick, thick, thick))
+		kit.add_box(mat, frame * Transform3D(Basis.IDENTITY, Vector3(s * size.x * 0.5, 0, 0)), Vector3(thick, size.y, thick))
+
+## Framed LCD poster with a housing. width in metres, height from the image.
+func poster(frame: Transform3D, ad: String, width: float, rim := "neon_blue") -> float:
+	var t := tex(ADS + ad + ".png")
+	var aspect := float(t.get_height()) / t.get_width() if t != null else 0.56
+	var size := Vector2(width, width * aspect)
+	kit.add_box("metal_dark", frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.12)), Vector3(size.x + 0.3, size.y + 0.3, 0.22), 0.05)
+	panel(frame, size, "p:" + ad)
+	if rim != "":
+		neon_frame(frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.02)), size + Vector2(0.14, 0.14), rim, 0.05)
+	return size.y
+
+## Lettered sign box with a neon rim.
+func board(frame: Transform3D, s: String, size: Vector2, neon_id: String, font_path := FONT) -> void:
+	kit.add_box("metal_dark", frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, -0.09)), Vector3(size.x, size.y, 0.16), 0.04)
+	text(frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.005)), s, size.y * 0.62, neon_id, size.x * 0.86, font_path)
+	neon_frame(frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, 0.0)), size - Vector2(0.14, 0.14), neon_id, 0.035)
+
+## Vertical sign sticking out of a wall. frame sits on the wall, basis.z = wall normal.
+func blade(frame: Transform3D, word: String, neon_id: String, letter := 0.55) -> void:
+	var h := word.length() * letter * 1.08 + 0.4
+	var w := letter * 1.5
+	var out := w * 0.5 + 0.3
+	kit.add_box("metal_dark", frame * Transform3D(Basis.IDENTITY, Vector3(0, 0, out)), Vector3(0.18, h, w), 0.04)
+	for y: float in [h * 0.35, -h * 0.35]:
+		kit.add_box("metal_dark", frame * Transform3D(Basis.IDENTITY, Vector3(0, y, 0.16)), Vector3(0.06, 0.06, 0.34))
+	for side: float in [-1.0, 1.0]:
+		var face := frame * Transform3D(Basis(Vector3.UP, side * PI * 0.5), Vector3(side * 0.1, 0, out))
+		for i in word.length():
+			if word[i] != " ":
+				text(face * Transform3D(Basis.IDENTITY, Vector3(0, h * 0.5 - 0.2 - (i + 0.5) * letter * 1.08, 0)), word[i], letter * 0.82, neon_id, w * 0.8)
+		neon_frame(face, Vector2(w - 0.08, h - 0.08), neon_id, 0.04)

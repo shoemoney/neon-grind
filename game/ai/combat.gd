@@ -1,0 +1,500 @@
+class_name Combat
+extends Node
+## Board-bash, coin blaster, enemy tracers, heat and the Nova police response.
+
+const U := preload("ai_util.gd")
+const DroneT := preload("drone.gd")
+const CarT := preload("car.gd")
+const BASH_RADIUS := 2.4
+const COIN_SPEED := 45.0
+const RANGE := 30.0
+## per heat level: enforcers, drones, cruisers, gunships
+const RESPONSE := [[0, 0, 0, 0], [2, 0, 0, 0], [2, 1, 0, 0], [2, 1, 2, 0], [4, 2, 2, 0], [4, 2, 2, 1]]
+
+var aim_target: Node3D
+var ammo := 12
+var max_ammo := 12
+var crowd: Node3D
+var traffic: Node3D
+var unseen_t := 0.0
+var police_enabled := true
+var _player: Node3D
+var _coins: Array = []
+var _tracers: Array = []
+var _recharge := 0.0
+var _spawn_t := 0.0
+var _scan_t := 0.0
+var _heat_music := false
+var _cop_car_cool := 0.0
+var _hurt: Dictionary = {}
+
+
+func _ready() -> void:
+	add_to_group("combat")
+	G.player_down.connect(_on_player_down)
+	for i in 24:
+		_coins.append(_bolt(_coin_visual(), true))
+	for i in 32:
+		_tracers.append(_bolt(_tracer_visual(), false))
+
+
+func _coin_visual() -> Node3D:
+	var root := Node3D.new()
+	var disc := CylinderMesh.new()
+	disc.top_radius = 0.19
+	disc.bottom_radius = 0.19
+	disc.height = 0.05
+	disc.radial_segments = 14
+	disc.rings = 0
+	U.mesh_node(disc, U.glow(U.GOLD, 2.2), root).rotation.x = PI * 0.5
+	var l := Label3D.new()
+	l.text = "$"
+	l.font_size = 64
+	l.pixel_size = 0.005
+	l.modulate = Color(0.1, 0.05, 0.0)
+	l.outline_size = 0
+	l.position.z = 0.04
+	l.double_sided = true
+	root.add_child(l)
+	U.mesh_node(U.box(Vector3(0.09, 0.09, 0.7)), U.glow(Color(U.BLUE, 0.5), 2.0, true), root, Vector3(0, 0, 0.5))
+	return root
+
+
+func _tracer_visual() -> Node3D:
+	var root := Node3D.new()
+	U.mesh_node(U.sphere(0.11), U.glow(Color.WHITE, 3.0), root)
+	U.mesh_node(U.box(Vector3(0.09, 0.09, 1.1)), U.glow(Color(U.MAGENTA, 0.8), 2.5, true), root, Vector3(0, 0, 0.6))
+	return root
+
+
+func _bolt(vis: Node3D, coin: bool) -> Dictionary:
+	vis.visible = false
+	vis.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_INHERIT
+	add_child(vis)
+	return {"node": vis, "vel": Vector3.ZERO, "life": 0.0, "damage": 0.0, "coin": coin, "target": null}
+
+
+func _free_bolt(pool: Array) -> Dictionary:
+	for b: Dictionary in pool:
+		if b.life <= 0.0:
+			return b
+	return {}
+
+
+func _launch(b: Dictionary, from: Vector3, dir: Vector3, speed: float, damage: float, life: float) -> void:
+	var n: Node3D = b.node
+	b.vel = dir * speed
+	b.damage = damage
+	b.life = life
+	n.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP if absf(dir.y) < 0.99 else Vector3.RIGHT), from)
+	n.reset_physics_interpolation()
+	n.visible = true
+
+
+func fire_enemy(from: Vector3, to: Vector3, damage: float, speed: float, color: Color) -> void:
+	var b := _free_bolt(_tracers)
+	if b.is_empty() or from.distance_to(to) < 0.1:
+		return
+	((b.node as Node3D).get_child(1) as MeshInstance3D).material_override = U.glow(Color(color, 0.8), 2.5, true)
+	_launch(b, from, (to - from).normalized(), speed, damage, 1.6)
+	U.sfx_at("gunshot", from, -4.0)
+
+
+func _bind() -> void:
+	if crowd == null or not is_instance_valid(crowd):
+		crowd = get_tree().get_first_node_in_group("crowd")
+	if traffic == null or not is_instance_valid(traffic):
+		traffic = get_tree().get_first_node_in_group("traffic")
+	if G.player != _player and is_instance_valid(G.player):
+		_player = G.player
+		if _player.has_signal("attacked"):
+			_player.connect("attacked", do_bash)
+		if _player.has_signal("blasted"):
+			_player.connect("blasted", do_blast)
+
+
+func _heading() -> Vector3:
+	var h: Variant = _player.get("heading") if _player else null
+	var v: Vector3 = h if h is Vector3 else (-_player.global_basis.z if _player else Vector3.FORWARD)
+	v.y = 0.0
+	return v.normalized() if v.length_squared() > 0.001 else Vector3.FORWARD
+
+
+## Living NPCs plus cars, as coin / bash candidates.
+func _actors() -> Array:
+	return crowd.get("actors") if crowd else []
+
+
+func do_bash() -> void:
+	_bind()
+	if _player == null:
+		return
+	var p := U.player_pos()
+	var fwd := _heading()
+	var v := U.player_vel()
+	var speed := Vector2(v.x, v.z).length()
+	var state := U.player_state()
+	var airborne := state == 1
+	U.sfx_at("bash", p)
+	var hit := 0
+	for a: Actor in _actors().duplicate():
+		if not a.alive or a is DroneT and not airborne and a.global_position.y - p.y > 1.6:
+			continue
+		if a.kind == "ped" or a.kind == "ped2":
+			continue
+		var rel := a.global_position - p
+		var dy := rel.y
+		rel.y = 0.0
+		var d := rel.length() - a.radius
+		# drones hang high: an air bash reaches further up
+		if d > BASH_RADIUS or dy > (3.2 if airborne else 1.8) or dy < -2.0:
+			continue
+		var dir := rel.normalized() if rel.length() > 0.05 else fwd
+		# front arc, widened by 25 degrees of magnetism
+		if d > 0.6 and fwd.angle_to(dir) > deg_to_rad(75.0 + 25.0):
+			continue
+		var power := 9.0 + speed * 1.1
+		var damage := 100.0 if speed > 9.0 else 22.0 + speed * 1.5
+		var impulse := (dir + fwd).normalized() * power + Vector3.UP * (4.0 + speed * 0.25)
+		var was_drone := a is DroneT
+		a.take_hit(damage, impulse, "bash")
+		if state == 2:
+			U.trick("Drive-by", 750)
+		elif state == 4:
+			U.trick("Wall Slam", 900)
+		elif airborne:
+			U.trick("Board to Death", 1000 if not was_drone else 1500)
+		else:
+			U.trick("Bash", 300)
+		hit += 1
+	if traffic:
+		for c: CarT in traffic.get("cars"):
+			var local := c.global_transform.affine_inverse() * (p + fwd)
+			if absf(local.x) < c.size.x * 0.5 + 1.0 and absf(local.z) < c.half_length() + 1.0 and local.y < c.size.y + 0.5:
+				c.take_hit(20.0, fwd * (9.0 + speed), "bash")
+				hit += 1
+	if hit > 0:
+		Juice.hitstop(0.07)
+		Juice.shake(0.35)
+		Juice.kick_fov(3.0)
+		Juice.rumble(0.4, 0.8, 0.12)
+
+
+func do_blast() -> void:
+	_bind()
+	if _player == null:
+		return
+	if ammo <= 0:
+		U.sfx("ui_back", -6.0)
+		return
+	_pick_target()
+	var from := U.player_pos() + Vector3.UP * 1.25 + _heading() * 0.5
+	var dir := _heading()
+	if is_instance_valid(aim_target):
+		var at: Vector3 = _aim_point(aim_target)
+		var tv: Variant = aim_target.get("velocity")
+		if tv is Vector3:
+			at += (tv as Vector3) * (from.distance_to(at) / COIN_SPEED)
+		dir = (at - from).normalized()
+	elif G.camera:
+		var f := -G.camera.global_basis.z
+		f.y = clampf(f.y, -0.1, 0.4)
+		dir = f.normalized()
+	ammo -= 1
+	var shots := 3 if G.upgrade("blaster") >= 2 else 1
+	for i in shots:
+		var b := _free_bolt(_coins)
+		if b.is_empty():
+			break
+		var spread := 0.0 if shots == 1 else (i - 1) * 0.09
+		_launch(b, from, dir.rotated(Vector3.UP, spread), COIN_SPEED, 14.0, RANGE / COIN_SPEED * 1.2)
+		b.target = aim_target
+	U.sfx_at("coin_shot", from)
+	Juice.shake(0.06)
+
+
+func _aim_point(n: Node3D) -> Vector3:
+	if n.has_method("aim_point"):
+		return n.call("aim_point")
+	return n.global_position + Vector3.UP * 0.8
+
+
+## Soft auto aim: inside a 25 degree cone and 30 m, the one nearest the screen centre.
+func _pick_target() -> void:
+	aim_target = null
+	if _player == null:
+		return
+	var p := U.player_pos() + Vector3.UP * 1.25
+	var fwd := _heading()
+	if G.camera:
+		fwd = -G.camera.global_basis.z
+	var flat := Vector3(fwd.x, 0, fwd.z).normalized()
+	var best := deg_to_rad(25.0)
+	for a: Actor in _actors():
+		if not a.alive or not a.hostile:
+			continue
+		var to := a.aim_point() - p
+		if to.length() > RANGE:
+			continue
+		var ang := flat.angle_to(Vector3(to.x, 0, to.z))
+		if ang < best:
+			best = ang
+			aim_target = a
+	if aim_target == null and traffic:
+		best = deg_to_rad(10.0)
+		for c: CarT in traffic.get("cars"):
+			var to := c.global_position - p
+			var ang := flat.angle_to(Vector3(to.x, 0, to.z))
+			if not c.wreck and to.length() < RANGE and ang < best:
+				best = ang
+				aim_target = c
+
+
+func _physics_process(delta: float) -> void:
+	_bind()
+	for b: Dictionary in _coins:
+		if b.life > 0.0:
+			_step_coin(b, delta)
+	for b: Dictionary in _tracers:
+		if b.life > 0.0:
+			_step_tracer(b, delta)
+
+
+func _end(b: Dictionary) -> void:
+	b.life = 0.0
+	b.target = null
+	(b.node as Node3D).visible = false
+
+
+func _wall(a: Vector3, z: Vector3) -> Dictionary:
+	var n: Node3D = _coins[0].node
+	var q := PhysicsRayQueryParameters3D.create(a, z, 1)
+	return n.get_world_3d().direct_space_state.intersect_ray(q)
+
+
+func _step_coin(b: Dictionary, delta: float) -> void:
+	var n: Node3D = b.node
+	var a := n.global_position
+	b.life -= delta
+	var vel: Vector3 = b.vel
+	var t: Variant = b.target
+	if is_instance_valid(t) and (t as Node3D).get("alive") != false:
+		var want: Vector3 = (_aim_point(t) - a).normalized()
+		vel = vel.normalized().slerp(want, minf(1.0, 6.0 * delta)) * COIN_SPEED
+		b.vel = vel
+	var z := a + vel * delta
+	for actor: Actor in _actors():
+		if actor.alive and actor.hostile:
+			var c := actor.aim_point()
+			var r := actor.radius + (0.45 if actor.kind != "boss" else 1.1)
+			if Geometry3D.get_closest_point_to_segment(c, a, z).distance_to(c) < r:
+				actor.take_hit(b.damage, vel.normalized() * 8.0, "coin")
+				_end(b)
+				return
+	if traffic:
+		for car: CarT in traffic.get("cars"):
+			if car.global_position.distance_squared_to(z) < 16.0:
+				var local := car.global_transform.affine_inverse() * z
+				if absf(local.x) < car.size.x * 0.5 and absf(local.z) < car.half_length() and local.y > 0.0 and local.y < car.size.y:
+					car.take_hit(b.damage, vel.normalized() * 8.0, "coin")
+					_end(b)
+					return
+	var w := _wall(a, z)
+	if not w.is_empty():
+		U.burst(w.position, "ricochet")
+		_end(b)
+		return
+	n.global_position = z
+	n.rotate_object_local(Vector3.FORWARD, delta * 18.0)
+	if b.life <= 0.0:
+		_end(b)
+
+
+func _step_tracer(b: Dictionary, delta: float) -> void:
+	var n: Node3D = b.node
+	var a := n.global_position
+	b.life -= delta
+	var z: Vector3 = a + (b.vel as Vector3) * delta
+	if is_instance_valid(G.player):
+		var c := U.player_pos() + Vector3.UP * 0.9
+		if Geometry3D.get_closest_point_to_segment(c, a, z).distance_to(c) < 0.55:
+			G.damage_player(b.damage, a - (b.vel as Vector3).normalized())
+			U.burst(c, "hit")
+			_end(b)
+			return
+	if not _wall(a, z).is_empty():
+		_end(b)
+		return
+	n.global_position = z
+	if b.life <= 0.0:
+		_end(b)
+
+
+func on_actor_down(a: Actor, _source: String) -> void:
+	if a.kind == "thug":
+		var witnesses := false
+		for o: Actor in _actors():
+			if (o.kind == "ped" or o.kind == "ped2" or o.kind == "enforcer") and o.global_position.distance_to(a.global_position) < 25.0:
+				witnesses = true
+				break
+		if witnesses and a.tag != "boss_wave":
+			G.add_heat(0.35)
+	elif a.kind == "enforcer" or a.kind == "drone":
+		if not _hurt.has(a.get_instance_id()):
+			G.add_heat(1.0)
+	_hurt.erase(a.get_instance_id())
+
+
+## First blood on anything Nova wears is a full star.
+func _watch_nova() -> void:
+	for a: Actor in _actors():
+		if (a.kind == "enforcer" or a.kind == "drone") and a.hp < a.max_hp and not _hurt.has(a.get_instance_id()):
+			_hurt[a.get_instance_id()] = true
+			unseen_t = 0.0
+			G.add_heat(1.0)
+
+
+func _process(delta: float) -> void:
+	_bind()
+	max_ammo = 12 + 3 * G.upgrade("blaster")
+	_recharge += delta
+	if _recharge >= 0.9:
+		_recharge = 0.0
+		ammo = mini(max_ammo, ammo + 1)
+	ammo = mini(ammo, max_ammo)
+	if aim_target != null and (not is_instance_valid(aim_target) or aim_target.get("alive") == false):
+		aim_target = null
+	_scan_t -= delta
+	if _scan_t <= 0.0:
+		_scan_t = 0.1
+		_pick_target()
+		_watch_nova()
+	police_update(delta)
+
+
+func _police() -> Array:
+	return _actors().filter(func(a: Actor) -> bool: return a.alive and a.tag == "police")
+
+
+## Heat decay, police spawning, sirens and music. Public so tests can step it.
+func police_update(delta: float) -> void:
+	_bind()
+	if crowd == null or not is_instance_valid(G.player):
+		return
+	var p := U.player_pos()
+	var level := int(G.heat)
+	var units := _police()
+	var cruisers: Array = traffic.call("cops") if traffic else []
+	var seen := false
+	var nearest := 999.0
+	var drone_near := 999.0
+	for u: Actor in units:
+		var d := u.global_position.distance_to(p)
+		nearest = minf(nearest, d)
+		if u.kind == "drone":
+			drone_near = minf(drone_near, d)
+		if d < 30.0 and _wall(u.aim_point(), p + Vector3.UP).is_empty():
+			seen = true
+		if d > 90.0:
+			crowd.call("notify_gone", u)
+	for c: CarT in cruisers:
+		var d := c.global_position.distance_to(p)
+		nearest = minf(nearest, d)
+		if d < 25.0:
+			seen = true
+	unseen_t = 0.0 if seen else unseen_t + delta
+	if unseen_t > 8.0 and G.heat > 0.0:
+		G.add_heat(-0.12 * delta)
+	level = int(G.heat)
+	_siren(level, nearest, drone_near)
+	_spawn_t -= delta
+	_cop_car_cool -= delta
+	if level == 0:
+		if G.heat <= 0.0 and (not units.is_empty() or not cruisers.is_empty()):
+			crowd.call("clear", "police")
+			if traffic:
+				traffic.call("dismiss_cops")
+		return
+	if level < 3 and not cruisers.is_empty() and traffic:
+		traffic.call("dismiss_cops")
+	if _spawn_t > 0.0 or not police_enabled:
+		return
+	_spawn_t = 1.5
+	var want: Array = RESPONSE[level]
+	var enforcers := 0
+	var drones := 0
+	var heavies := 0
+	for u: Actor in units:
+		if u.kind == "enforcer":
+			enforcers += 1
+		elif u is DroneT:
+			if (u as DroneT).heavy:
+				heavies += 1
+			else:
+				drones += 1
+	var at := _spawn_point(p)
+	if enforcers < want[0]:
+		crowd.call("spawn", "enforcer", at, {"tag": "police", "shield": level >= 4})
+	elif drones < want[1]:
+		crowd.call("spawn", "drone", at + Vector3.UP * 7.0, {"tag": "police"})
+	elif traffic and cruisers.size() < want[2] and _cop_car_cool <= 0.0:
+		_cop_car_cool = 6.0
+		var road := _road_point(p)
+		traffic.call("spawn_cop", road, p - road)
+	elif heavies < want[3]:
+		crowd.call("spawn", "drone", at + Vector3.UP * 12.0, {"tag": "police", "heavy": true})
+	else:
+		return
+	U.sfx_at("siren_blip", at)
+
+
+## 35 to 60 m away, preferably behind the camera.
+func _spawn_point(p: Vector3) -> Vector3:
+	var cam_f := -G.camera.global_basis.z if G.camera else _heading()
+	var best := p - cam_f * 40.0
+	for i in 16:
+		var a := randf() * TAU
+		var q := p + Vector3(cos(a), 0, sin(a)) * randf_range(35.0, 60.0)
+		q.x = clampf(q.x, -160.0, 160.0)
+		q.z = clampf(q.z, -160.0, 160.0)
+		if (q - p).normalized().dot(cam_f) < 0.3 and q.distance_to(p) > 30.0:
+			best = q
+			break
+	best.y = U.ground_y(_coins[0].node, best + Vector3.UP * 3.0) + 0.1
+	return best
+
+
+func _road_point(p: Vector3) -> Vector3:
+	var v: Variant = G.city.get("lanes") if G.city else null
+	if v is Array and not (v as Array).is_empty():
+		for i in 24:
+			var r: Rail = (v as Array).pick_random()
+			var q := r.sample(randf() * r.length)
+			var d := q.distance_to(p)
+			if d > 35.0 and d < 70.0:
+				return q
+	return _spawn_point(p)
+
+
+func _siren(level: int, nearest: float, drone_near: float) -> void:
+	U.loop("siren", clampf(1.0 - nearest / 60.0, 0.0, 1.0) * 0.7 if level > 0 else 0.0)
+	U.loop("drone_hum", clampf(1.0 - drone_near / 30.0, 0.0, 1.0) * 0.5)
+	if crowd and crowd.get("music_lock"):
+		_heat_music = false
+		return
+	if level >= 2 and not _heat_music:
+		_heat_music = true
+		U.music("chase")
+	elif level == 0 and _heat_music:
+		_heat_music = false
+		U.music("cruise")
+
+
+func _on_player_down() -> void:
+	G.add_heat(-G.heat)
+	if crowd:
+		crowd.call("clear", "police")
+	if traffic:
+		traffic.call("dismiss_cops")
+	for b: Dictionary in _tracers:
+		_end(b)

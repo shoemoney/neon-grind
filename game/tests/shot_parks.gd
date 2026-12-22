@@ -1,0 +1,68 @@
+## tools/shot.sh res://tests/shot_parks.gd <outdir>/park.png [ONLY=plaza,cut] [NOBLOCKS=1]
+## Saves <outdir>/park_<view>.png for every view.
+extends SceneTree
+
+const VIEWS: Dictionary = {
+	"plaza": [Vector3(30, 26, 48), Vector3(-3, 0, -6), 70.0],
+	"plaza_spawn": [Vector3(0, 3.6, 41.5), Vector3(1.5, 0.6, 10), 75.0],
+	"plaza_bowl": [Vector3(14, 7, -6), Vector3(-2, -2, -30), 70.0],
+	"cut": [Vector3(-116, 9, -34), Vector3(-127, -5, 8), 75.0],
+	"cut_floor": [Vector3(-123, -2.6, 122), Vector3(-125, -3.8, 60), 75.0],
+	"yard": [Vector3(78, 22, 70), Vector3(120, 0, 122), 70.0],
+	"yard_pipe": [Vector3(130, 9, 90), Vector3(130, 0, 116), 70.0],
+	"heights": [Vector3(76, 24, -66), Vector3(106, 3, -130), 70.0],
+	"heights_mega": [Vector3(66, 17, -56), Vector3(116, 4, -88), 70.0],
+	"hq": [Vector3(-30, 17, 72), Vector3(5, 0, 126), 70.0],
+	"loop": [Vector3(30, 14, 40), Vector3(64, 5, 0), 75.0],
+	"loop_kicker": [Vector3(42, 4.5, 50), Vector3(58, 3.5, 14), 75.0],
+	"rooftops": [Vector3(0, 24, -58), Vector3(-6, 4, -122), 72.0],
+	"c_statue": [Vector3(3, 3, 14), Vector3(0, 3.2, 0), 60.0],
+	"c_terrace": [Vector3(11, 4.5, 30), Vector3(-2, 1, 43), 65.0],
+	"c_rail": [Vector3(15, 3.5, 24), Vector3(5, 0.8, 8), 65.0],
+	"c_cut": [Vector3(-121, -1.5, -8), Vector3(-121, -3, -50), 75.0],
+	"c_rollin": [Vector3(-133, -1.5, 32), Vector3(-116, -3, 12), 70.0],
+	"c_hq": [Vector3(9, 4, 122), Vector3(0, 4, 145), 70.0],
+	"c_stairs": [Vector3(88, 8, -90), Vector3(100, 3, -116), 65.0],
+	"c_roof": [Vector3(-18, 11, -76), Vector3(-30, 6, -112), 70.0],
+	"c_access": [Vector3(6, 9, -155), Vector3(-9, 2, -120), 70.0],
+}
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func _run() -> void:
+	var city: Node3D = (load("res://world/city.gd") as GDScript).new()
+	root.add_child(city)
+	if OS.has_environment("NOBLOCKS"):
+		var parks: Node3D = (load("res://world/skate_parks.gd") as GDScript).new()
+		city.add_child(parks)
+		parks.call("build", city)
+	else:
+		city.call("build")
+	var look: Node3D = (load("res://look/look.gd") as GDScript).new()
+	root.add_child(look)
+	look.call("set_mood", "play")
+	var cam := Camera3D.new()
+	cam.far = 900.0
+	root.add_child(cam)
+	cam.make_current()
+	var base := OS.get_environment("SHOT").get_basename()
+	var only := OS.get_environment("ONLY").split(",", false)
+	var first := true
+	for name: String in VIEWS:
+		if not only.is_empty() and not only.has(name):
+			continue
+		var v: Array = VIEWS[name]
+		cam.fov = v[2]
+		cam.look_at_from_position(v[0], v[1], Vector3.UP)
+		for i in (90 if first else 25):
+			await process_frame
+		first = false
+		await RenderingServer.frame_post_draw
+		var img := root.get_texture().get_image()
+		img.save_png("%s_%s.png" % [base, name])
+		print(name, " draws ", Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME))
+	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	quit()

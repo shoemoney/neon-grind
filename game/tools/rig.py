@@ -1,0 +1,733 @@
+"""Rig the raw A-pose character meshes into game-ready GLBs.
+
+blender -b --factory-startup --python-exit-code 1 --python tools/rig.py -- [kind ...] \
+    [--src DIR] [--overlay DIR]
+
+Output: assets/models/<kind>.glb facing -Z (Godot), feet at y=0, with the contract skeleton.
+Blender space while working: +Z up, +Y forward, character's left = -X.
+"""
+import colorsys
+import math
+import os
+import sys
+
+import bpy
+import numpy as np
+from mathutils import Matrix, Vector
+from mathutils.bvhtree import BVHTree
+
+GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+SRC = os.environ.get("RIG_SRC", "/tmp/claude-1000/-home-shoemoney--t3-projects-5-6skate/7c1b73ae-3307-468f-b8d8-6946202e6345/scratchpad/gen")
+
+# kind: source file, height (m), triangle budget, texture size, emissive hue range (deg) or None
+CHARS = {
+    "hero": ("hero.glb", 1.80, 60000, 2048, (185, 228)),
+    "thug": ("g_thug.glb", 1.85, 18000, 1024, (295, 348)),
+    "boss": ("g_boss.glb", 1.95, 18000, 1024, None),
+    "enforcer": ("g_enforcer.glb", 1.90, 18000, 1024, (24, 50)),
+    "ped": ("g_ped.glb", 1.68, 18000, 1024, None),
+    "ped2": ("g_ped2.glb", 1.76, 18000, 1024, None),
+}
+
+# Per-character joint overrides, in fractions of height: name -> (x_right, y_forward, z_up).
+# None keeps the detected component. "_r" joints are mirrored to "_l" unless "_l" is given.
+OVERRIDES: dict = {}
+
+SIDES = (("L", -1.0), ("R", 1.0))
+
+
+def import_mesh(path: str, height: float):
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    bpy.ops.import_scene.gltf(filepath=path)
+    meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+    bpy.ops.object.select_all(action="DESELECT")
+    for o in meshes:
+        o.select_set(True)
+    bpy.context.view_layer.objects.active = meshes[0]
+    bpy.ops.object.parent_clear(type="CLEAR_KEEP_TRANSFORM")
+    if len(meshes) > 1:
+        bpy.ops.object.join()
+    obj = bpy.context.view_layer.objects.active
+    for o in list(bpy.data.objects):
+        if o != obj:
+            bpy.data.objects.remove(o)
+    bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)
+    me = obj.data
+    me.transform(Matrix.Rotation(math.pi, 4, "Z"))  # raw meshes face -Y
+    co = coords(me)
+    scale = height / (co[:, 2].max() - co[:, 2].min())
+    me.transform(Matrix.Scale(scale, 4))
+    co = coords(me)
+    zmin = co[:, 2].min()
+    # centre on the head and feet, which are symmetric even when a hand is not
+    head = co[co[:, 2] > zmin + 0.93 * height]
+    cx = (head[:, 0].max() + head[:, 0].min()) * 0.5
+    legs = co[(co[:, 2] > zmin + 0.2 * height) & (co[:, 2] < zmin + 0.4 * height)]
+    cy = (legs[:, 1].max() + legs[:, 1].min()) * 0.5
+    me.transform(Matrix.Translation((-cx, -cy, -zmin)))
+    obj.name = "body"
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_all(action="SELECT")
+    bpy.ops.mesh.remove_doubles(threshold=0.00005)
+    bpy.ops.object.mode_set(mode="OBJECT")
+    if me.has_custom_normals:
+        bpy.ops.mesh.customdata_custom_splitnormals_clear()
+    me.polygons.foreach_set("use_smooth", np.ones(len(me.polygons), dtype=bool))
+    return obj
+
+
+def coords(me) -> np.ndarray:
+    a = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("co", a)
+    return a.reshape(-1, 3)
+
+
+def intervals(xs: np.ndarray, gap: float) -> list:
+    if len(xs) == 0:
+        return []
+    s = np.sort(xs)
+    cut = np.where(np.diff(s) > gap)[0]
+    starts = np.r_[s[0], s[cut + 1]]
+    ends = np.r_[s[cut], s[-1]]
+    return list(zip(starts, ends))
+
+
+def detect_joints(co: np.ndarray, H: float) -> dict:
+    x, y, z = co[:, 0], co[:, 1], co[:, 2]
+
+    def band(level: float, half: float = 0.004) -> np.ndarray:
+        return co[np.abs(z - level * H) < half * H]
+
+    def mid(v: np.ndarray) -> float:
+        return float((v.min() + v.max()) * 0.5) if len(v) else 0.0
+
+    crotch = 0.47
+    for lv in np.arange(0.53, 0.30, -0.004):
+        iv = intervals(band(lv)[:, 0], 0.008 * H)
+        if any(a[1] < 0.03 * H and b[0] > -0.03 * H and b[0] > a[1] for a, b in zip(iv, iv[1:])):
+            crotch = float(lv)
+            break
+    crotch = min(max(crotch, 0.40), 0.50)
+
+    armpit = 0.73
+    for lv in np.arange(0.80, 0.55, -0.004):
+        iv = intervals(band(lv)[:, 0], 0.008 * H)
+        if len(iv) >= 3:
+            armpit = float(lv)
+            break
+    torso_iv = [i for i in intervals(band(armpit)[:, 0], 0.008 * H) if i[0] < 0.0 < i[1]]
+    torso_half = (torso_iv[0][1] - torso_iv[0][0]) * 0.5 if torso_iv else 0.11 * H
+
+    neck_lv, neck_w = 0.855, 9.0
+    for lv in np.arange(0.825, 0.885, 0.004):
+        iv = [i for i in intervals(band(lv)[:, 0], 0.01 * H) if i[0] < 0.0 < i[1]]
+        if iv and iv[0][1] - iv[0][0] < neck_w:
+            neck_w, neck_lv = iv[0][1] - iv[0][0], float(lv)
+
+    j: dict = {}
+    spine_y = lambda lv: mid(band(lv, 0.012)[np.abs(band(lv, 0.012)[:, 0]) < 0.04 * H][:, 1])
+    hips_lv = crotch + 0.055
+    for name, lv, back in (("hips", hips_lv, 0.006), ("spine", hips_lv + 0.075, 0.012),
+                           ("chest", hips_lv + 0.165, 0.016)):
+        j[name] = np.array((0.0, spine_y(lv) - back * H, lv * H))
+    j["neck"] = np.array((0.0, spine_y(neck_lv - 0.02) - 0.01 * H, (neck_lv - 0.018) * H))
+    j["head"] = np.array((0.0, spine_y(neck_lv + 0.015) - 0.008 * H, (neck_lv + 0.022) * H))
+    j["head_end"] = np.array((0.0, j["head"][1], H))
+
+    sh_lv = min(max(armpit + 0.055, 0.785), 0.815)
+    sh_x = min(max(torso_half - 0.028 * H, 0.095 * H), 0.118 * H)
+    for side, sx in SIDES:
+        S = np.array((sx * sh_x, j["chest"][1], sh_lv * H))
+        arm = co[(x * sx > sh_x) & (z > 0.30 * H) & (z < sh_lv * H)]
+        tip = arm[np.argsort(arm[:, 0] * sx)[-40:]].mean(axis=0)
+        axis = tip - S
+        L = np.linalg.norm(axis)
+        axis /= L
+        rel = co - S
+        t = rel @ axis / L
+        perp = np.linalg.norm(rel - np.outer(t * L, axis), axis=1)
+        near = (perp < 0.07 * H) & (x * sx > sh_x * 0.9)
+
+        def section(tc: float):
+            m = near & (np.abs(t - tc) < 0.012)
+            v = co[m]
+            if len(v) < 8:
+                return None
+            c = (v.min(axis=0) + v.max(axis=0)) * 0.5
+            c = c - axis * np.dot(c - (S + axis * tc * L), axis)
+            return c, float(np.percentile(np.linalg.norm(v - c, axis=1), 80))
+
+        best, wrist_t = 9.0, 0.76
+        for tc in np.arange(0.70, 0.81, 0.01):
+            sec = section(float(tc))
+            if sec and sec[1] < best:
+                best, wrist_t = sec[1], float(tc)
+        W = section(wrist_t)
+        W = W[0] if W else S + axis * wrist_t * L
+        E = section(wrist_t * 0.55)
+        E = E[0] if E else S + (W - S) * 0.55
+        key = side.lower()
+        j["shoulder_" + key] = S
+        j["elbow_" + key] = E
+        j["wrist_" + key] = W
+        j["hand_" + key] = W + (tip - W) * 0.85
+
+        def leg(lv: float):
+            v = band(lv, 0.008)
+            iv = intervals(v[:, 0] * sx, 0.008 * H)
+            v = v[(v[:, 0] * sx > 0.004 * H) & (v[:, 0] * sx < 0.16 * H)]
+            return np.array((mid(v[:, 0]), mid(v[:, 1]), lv * H))
+
+        ankle = leg(0.070)
+        knee = leg(0.275)
+        knee[1] += 0.006 * H
+        hip = np.array((sx * 0.055 * H, j["hips"][1], (crotch + 0.038) * H))
+        foot = co[(z < 0.04 * H) & (x * sx > 0)]
+        toe = np.array((mid(foot[:, 0]), foot[:, 1].max(), 0.02 * H))
+        ankle[1] = foot[:, 1].min() + (toe[1] - foot[:, 1].min()) * 0.3
+        j["hip_" + key] = hip
+        j["knee_" + key] = knee
+        j["ankle_" + key] = ankle
+        j["toe_" + key] = toe
+    return j
+
+
+def apply_overrides(kind: str, j: dict, H: float) -> None:
+    ov = dict(OVERRIDES.get(kind, {}))
+    for name in list(ov):
+        if name.endswith("_r") and name[:-2] + "_l" not in ov:
+            v = ov[name]
+            ov[name[:-2] + "_l"] = (None if v[0] is None else -v[0], v[1], v[2])
+    for name, v in ov.items():
+        for i in range(3):
+            if v[i] is not None:
+                j[name][i] = v[i] * H
+
+
+BONES = [
+    ("hips", None, "hips", "spine"), ("spine", "hips", "spine", "chest"), ("chest", "spine", "chest", "neck"),
+    ("neck", "chest", "neck", "head"), ("head", "neck", "head", "head_end"),
+]
+for _s, _ in SIDES:
+    _k = _s.lower()
+    BONES += [
+        ("upper_arm." + _s, "chest", "shoulder_" + _k, "elbow_" + _k),
+        ("forearm." + _s, "upper_arm." + _s, "elbow_" + _k, "wrist_" + _k),
+        ("hand." + _s, "forearm." + _s, "wrist_" + _k, "hand_" + _k),
+        ("thigh." + _s, "hips", "hip_" + _k, "knee_" + _k),
+        ("shin." + _s, "thigh." + _s, "knee_" + _k, "ankle_" + _k),
+        ("foot." + _s, "shin." + _s, "ankle_" + _k, "toe_" + _k),
+    ]
+
+
+def build_armature(j: dict):
+    arm = bpy.data.armatures.new("rig")
+    ao = bpy.data.objects.new("rig", arm)
+    bpy.context.scene.collection.objects.link(ao)
+    bpy.context.view_layer.objects.active = ao
+    bpy.ops.object.mode_set(mode="EDIT")
+    for name, parent, a, b in BONES:
+        bone = arm.edit_bones.new(name)
+        bone.head = Vector(j[a])
+        bone.tail = Vector(j[b])
+        if parent:
+            bone.parent = arm.edit_bones[parent]
+    bpy.ops.object.mode_set(mode="OBJECT")
+    return ao
+
+
+def proxy_weights(obj, ao) -> tuple:
+    """Bone-heat weights on a watertight voxel proxy, sampled back onto the real mesh."""
+    proxy = obj.copy()
+    proxy.data = obj.data.copy()
+    proxy.name = "proxy"
+    bpy.context.scene.collection.objects.link(proxy)
+    bpy.ops.object.select_all(action="DESELECT")
+    proxy.select_set(True)
+    bpy.context.view_layer.objects.active = proxy
+    proxy.data.remesh_voxel_size = 0.011
+    bpy.ops.object.voxel_remesh()
+    mod = proxy.modifiers.new("d", "DECIMATE")
+    mod.ratio = min(1.0, 30000 / max(1, len(proxy.data.polygons) * 2))
+    bpy.ops.object.modifier_apply(modifier=mod.name)
+    ao.select_set(True)
+    bpy.context.view_layer.objects.active = ao
+    bpy.ops.object.parent_set(type="ARMATURE_AUTO")
+
+    names = [b[0] for b in BONES]
+    pme = proxy.data
+    pme.calc_loop_triangles()
+    group_to_bone = {g.index: names.index(g.name) for g in proxy.vertex_groups if g.name in names}
+    PW = np.zeros((len(pme.vertices), len(names)))
+    for v in pme.vertices:
+        for g in v.groups:
+            if g.group in group_to_bone:
+                PW[v.index, group_to_bone[g.group]] = g.weight
+    empty = PW.sum(axis=1) < 1e-6
+    if empty.mean() > 0.02:
+        raise RuntimeError("bone heat failed on %.1f%% of the proxy" % (empty.mean() * 100))
+    pco = coords(pme)
+    if empty.any():
+        ok = np.where(~empty)[0]
+        for i in np.where(empty)[0]:
+            PW[i] = PW[ok[np.argmin(((pco[ok] - pco[i]) ** 2).sum(axis=1))]]
+
+    tris = [tuple(t.vertices) for t in pme.loop_triangles]
+    bvh = BVHTree.FromPolygons([Vector(p) for p in pco], tris)
+    co = coords(obj.data)
+    W = np.zeros((len(co), len(names)))
+    for i, p in enumerate(co):
+        hit, _n, fi, _d = bvh.find_nearest(Vector(p))
+        a, b, c = tris[fi]
+        v0, v1, v2 = pco[b] - pco[a], pco[c] - pco[a], np.array(hit) - pco[a]
+        d00, d01, d11, d20, d21 = v0 @ v0, v0 @ v1, v1 @ v1, v2 @ v0, v2 @ v1
+        den = d00 * d11 - d01 * d01
+        if abs(den) < 1e-14:
+            W[i] = PW[a]
+            continue
+        v = min(max((d11 * d20 - d01 * d21) / den, 0.0), 1.0)
+        w = min(max((d00 * d21 - d01 * d20) / den, 0.0), 1.0 - v)
+        W[i] = PW[a] * (1.0 - v - w) + PW[b] * v + PW[c] * w
+    bpy.data.objects.remove(proxy)
+    return names, W
+
+
+def smoothstep(a: float, b: float, v: np.ndarray) -> np.ndarray:
+    t = np.clip((v - a) / (b - a), 0.0, 1.0)
+    return t * t * (3.0 - 2.0 * t)
+
+
+def clean_weights(obj, names: list, W: np.ndarray, j: dict, H: float) -> np.ndarray:
+    me = obj.data
+    co = coords(me)
+    edges = np.empty(len(me.edges) * 2, dtype=np.int64)
+    me.edges.foreach_get("vertices", edges)
+    edges = edges.reshape(-1, 2)
+    deg = np.bincount(edges.ravel(), minlength=len(co)).astype(float)
+    for _ in range(6):
+        acc = np.zeros_like(W)
+        for k in range(W.shape[1]):
+            acc[:, k] = np.bincount(edges[:, 0], W[edges[:, 1], k], len(co)) + np.bincount(edges[:, 1], W[edges[:, 0], k], len(co))
+        W = np.where(deg[:, None] > 0, 0.5 * W + 0.5 * acc / np.maximum(deg, 1)[:, None], W)
+
+    idx = {n: i for i, n in enumerate(names)}
+    x, z = co[:, 0], co[:, 2]
+
+    def rigid(bone: str, amount: np.ndarray) -> None:
+        W[:] *= (1.0 - amount)[:, None]
+        W[:, idx[bone]] += amount
+
+    for side, sx in SIDES:
+        key = side.lower()
+        own = x * sx > 0
+        # a limb never follows the opposite side
+        other = "R" if side == "L" else "L"
+        for part in ("upper_arm.", "forearm.", "hand.", "thigh.", "shin.", "foot."):
+            W[x * sx > 0.03 * H, idx[part + other]] = 0.0
+        E, Wr = j["elbow_" + key], j["wrist_" + key]
+        d = (Wr - E) / np.linalg.norm(Wr - E)
+        along = (co - Wr) @ d
+        perp = np.linalg.norm((co - Wr) - np.outer(along, d), axis=1)
+        hand = smoothstep(-0.008 * H, 0.012 * H, along) * ((perp < 0.075 * H) & own & (along < 0.16 * H) & (np.abs(x) > 0.14 * H))
+        rigid("hand." + side, hand)
+        ankle = j["ankle_" + key]
+        foot = smoothstep(ankle[2] + 0.02 * H, ankle[2] - 0.012 * H, z) * own
+        rigid("foot." + side, foot)
+
+    head_z = j["head"][2]
+    head = smoothstep(j["neck"][2] + 0.012 * H, head_z + 0.004 * H, z) * (np.abs(x) < 0.1 * H)
+    rigid("head", head)
+
+    # 4 influences, normalised
+    drop = np.argsort(W, axis=1)[:, :-4]
+    np.put_along_axis(W, drop, 0.0, axis=1)
+    W[W < 0.01] = 0.0
+    s = W.sum(axis=1)
+    W[s < 1e-6, idx["hips"]] = 1.0
+    return W / W.sum(axis=1)[:, None]
+
+
+def bind(obj, ao, names: list, W: np.ndarray) -> None:
+    obj.vertex_groups.clear()
+    for i, n in enumerate(names):
+        g = obj.vertex_groups.new(name=n)
+        col = np.round(W[:, i], 3)
+        for val in np.unique(col[col > 0]):
+            g.add(np.where(col == val)[0].tolist(), float(val), "REPLACE")
+    obj.parent = ao
+    m = obj.modifiers.new("arm", "ARMATURE")
+    m.object = ao
+
+
+def tri_count(me) -> int:
+    me.calc_loop_triangles()
+    return len(me.loop_triangles)
+
+
+def decimate(obj, budget: int, neck_z: float) -> None:
+    """Decimate, keeping a large share of the budget on the head so faces stay faithful."""
+    bpy.context.view_layer.objects.active = obj
+    me = obj.data
+    total = tri_count(me)
+    if total <= budget:
+        return
+    co = coords(me)
+
+    def run(select_head: bool, ratio: float) -> None:
+        sel = coords(obj.data)[:, 2] > neck_z
+        if not select_head:
+            sel = ~sel
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="DESELECT")
+        bpy.ops.mesh.select_mode(type="VERT")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        obj.data.vertices.foreach_set("select", sel)
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_mode(type="VERT")
+        bpy.ops.mesh.decimate(ratio=ratio)
+        bpy.ops.object.mode_set(mode="OBJECT")
+
+    head_tris = sum(1 for t in me.loop_triangles if co[t.vertices[0], 2] > neck_z)
+    head_budget = min(head_tris, int(budget * (0.3 if budget > 30000 else 0.18)))
+    run(False, (budget - head_budget) / max(1, total - head_tris))
+    if head_budget < head_tris:
+        run(True, head_budget / head_tris)
+    print("  tris %d -> %d (head %d -> ~%d)" % (total, tri_count(obj.data), head_tris, head_budget))
+
+
+def pixels(img) -> np.ndarray:
+    a = np.empty(img.size[0] * img.size[1] * 4, dtype=np.float32)
+    img.pixels.foreach_get(a)
+    return a.reshape(img.size[1], img.size[0], 4)
+
+
+def uv_mask(me, select: np.ndarray, size: int) -> np.ndarray:
+    """Rasterise the UV triangles of the selected faces."""
+    out = np.zeros((size, size), dtype=bool)
+    uv = np.empty(len(me.loops) * 2, dtype=np.float32)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2) * size
+    me.calc_loop_triangles()
+    for i, t in enumerate(me.loop_triangles):
+        if not select[i]:
+            continue
+        p = uv[list(t.loops)]
+        lo = np.clip(np.floor(p.min(axis=0)).astype(int) - 1, 0, size - 1)
+        hi = np.clip(np.ceil(p.max(axis=0)).astype(int) + 1, 0, size - 1)
+        gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1) + 0.5, np.arange(lo[1], hi[1] + 1) + 0.5)
+        a, b, c = p
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-9:
+            continue
+        w0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
+        w1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
+        inside = (w0 > -0.15) & (w1 > -0.15) & (w0 + w1 < 1.15)
+        out[lo[1]:hi[1] + 1, lo[0]:hi[0] + 1] |= inside
+    return out
+
+
+# The generated albedo smears the hero's face (tone seam, washed eyes) and chest logo, so the sharp
+# front-view concept art is projected back onto those texels. Geometry is never touched.
+# Each region maps landmarks seen on the rigged model to the same landmarks in the concept image:
+#   model (x, z) = ((mx0 - px) * m, z0 - (py - 400) * m), concept px = origin + uv / 2
+RETOUCH = (
+    {"name": "face", "mx0": 376.0, "m": 0.00045, "z0": 1.647, "origin": (696.0, 60.0), "points": (
+        ((311, 306), (320, 345)), ((449, 306), (479, 345)), ((377, 285), (400, 315)), ((377, 402), (400, 455)),
+        ((342, 387), (360, 448)), ((416, 387), (443, 448)), ((316, 466), (335, 533)), ((440, 464), (466, 533)),
+        ((375, 460), (400, 531)), ((377, 585), (400, 668)), ((377, 60), (400, 72)),
+        ((580, 282), (610, 340)), ((170, 282), (190, 340)), ((545, 412), (590, 488)), ((208, 412), (210, 488)),
+        ((235, 465), (248, 520)), ((526, 465), (553, 520)), ((248, 545), (258, 645)), ((511, 545), (543, 645)),
+        ((215, 290), (222, 335)), ((545, 290), (578, 335)), ((215, 180), (213, 215)), ((545, 180), (587, 215)))},
+    {"name": "logo", "mx0": 380.8, "m": 0.0005625, "z0": 1.314, "origin": (696.0, 500.0), "points": (
+        ((388, 150), (403, 108)), ((466, 166), (519, 128)), ((266, 320), (236, 320)), ((345, 496), (335, 535)),
+        ((420, 516), (430, 543)), ((486, 420), (540, 440)), ((372, 325), (378, 345)), ((515, 352), (580, 357)),
+        ((285, 110), (262, 70)), ((480, 110), (540, 70)), ((232, 600), (240, 640)), ((525, 600), (575, 640)))},
+)
+
+
+def tps(src: np.ndarray, dst: np.ndarray):
+    """Thin plate spline taking src points to dst points."""
+    def kernel(a, b):
+        r2 = ((a[:, None, :] - b[None, :, :]) ** 2).sum(axis=2)
+        return r2 * np.log(np.maximum(r2, 1e-12)) * 0.5
+
+    n = len(src)
+    P = np.c_[np.ones(n), src]
+    A = np.zeros((n + 3, n + 3))
+    A[:n, :n] = kernel(src, src) + np.eye(n) * 30.0
+    A[:n, n:] = P
+    A[n:, :n] = P.T
+    coef = np.linalg.solve(A, np.r_[dst, np.zeros((3, 2))])
+
+    def apply(q: np.ndarray) -> np.ndarray:
+        out = np.empty((len(q), 2))
+        for i in range(0, len(q), 20000):
+            c = q[i:i + 20000]
+            out[i:i + 20000] = kernel(c, src) @ coef[:n] + np.c_[np.ones(len(c)), c] @ coef[n:]
+        return out
+
+    return apply
+
+
+def texel_surface(me, faces: np.ndarray, size: int) -> tuple:
+    """Model-space position and normal of every texel covered by the given loop triangles."""
+    uv = np.empty(len(me.loops) * 2, dtype=np.float32)
+    me.uv_layers.active.data.foreach_get("uv", uv)
+    uv = uv.reshape(-1, 2) * size
+    co = coords(me)
+    no = np.empty(len(me.vertices) * 3)
+    me.vertices.foreach_get("normal", no)
+    no = no.reshape(-1, 3)
+    pos = np.zeros((size, size, 3))
+    nrm = np.zeros((size, size, 3))
+    hit = np.zeros((size, size), dtype=bool)
+    for i in faces:
+        t = me.loop_triangles[i]
+        a, b, c = uv[list(t.loops)]
+        den = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(den) < 1e-9:
+            continue
+        lo = np.clip(np.floor(np.minimum(np.minimum(a, b), c)).astype(int) - 1, 0, size - 1)
+        hi = np.clip(np.ceil(np.maximum(np.maximum(a, b), c)).astype(int) + 1, 0, size - 1)
+        gx, gy = np.meshgrid(np.arange(lo[0], hi[0] + 1) + 0.5, np.arange(lo[1], hi[1] + 1) + 0.5)
+        w0 = ((b[1] - c[1]) * (gx - c[0]) + (c[0] - b[0]) * (gy - c[1])) / den
+        w1 = ((c[1] - a[1]) * (gx - c[0]) + (a[0] - c[0]) * (gy - c[1])) / den
+        w = np.stack((w0, w1, 1.0 - w0 - w1), axis=2)
+        inside = w.min(axis=2) > -0.001
+        near = (w.min(axis=2) > -0.6) & ~hit[lo[1]:hi[1] + 1, lo[0]:hi[0] + 1]  # pad past UV seams
+        m = inside | near
+        ids = list(t.vertices)
+        yy, xx = gy[m].astype(int), gx[m].astype(int)
+        pos[yy, xx] = w[m] @ co[ids]
+        nrm[yy, xx] = w[m] @ no[ids]
+        hit[yy, xx] = True
+    return pos, nrm, hit
+
+
+def sample(img: np.ndarray, p: np.ndarray) -> np.ndarray:
+    """Bilinear lookup; p is (x, y) with y down, img is Blender's bottom-up pixel array."""
+    h, w = img.shape[:2]
+    x = np.clip(p[:, 0], 0, w - 1.001)
+    y = np.clip(h - 1 - p[:, 1], 0, h - 1.001)
+    x0, y0 = x.astype(int), y.astype(int)
+    fx, fy = (x - x0)[:, None], (y - y0)[:, None]
+    return (img[y0, x0, :3] * (1 - fx) * (1 - fy) + img[y0, x0 + 1, :3] * fx * (1 - fy)
+            + img[y0 + 1, x0, :3] * (1 - fx) * fy + img[y0 + 1, x0 + 1, :3] * fx * fy)
+
+
+def retouch_hero(obj, base, concept_path: str) -> None:
+    if not os.path.exists(concept_path):
+        print("  retouch skipped, no " + concept_path)
+        return
+    me = obj.data
+    me.calc_loop_triangles()
+    co = coords(me)
+    cen = np.array([co[list(t.vertices)].mean(axis=0) for t in me.loop_triangles])
+    src_img = bpy.data.images.load(concept_path)
+    art = pixels(src_img)
+    px = pixels(base)
+    size = base.size[0]
+    for region in RETOUCH:
+        m, mx0, z0 = region["m"], region["mx0"], region["z0"]
+        model_px = np.array([p[0] for p in region["points"]], dtype=float)
+        art_px = np.array([p[1] for p in region["points"]], dtype=float) * 0.5 + region["origin"]
+        warp = tps(model_px, art_px)
+        face = region["name"] == "face"
+        if face:
+            faces = np.where((cen[:, 2] > 1.47) & (np.abs(cen[:, 0]) < 0.15))[0]
+        else:
+            faces = np.where((np.abs(cen[:, 0]) < 0.12) & (cen[:, 2] > 1.17) & (cen[:, 2] < 1.50) & (cen[:, 1] > 0.0))[0]
+        pos, nrm, hit = texel_surface(me, faces, size)
+        yy, xx = np.where(hit)
+        p, n = pos[yy, xx], nrm[yy, xx]
+        q = np.c_[mx0 - p[:, 0] / m, 400.0 + (z0 - p[:, 2]) / m]
+        col = sample(art, warp(q))
+        weight = smoothstep(0.08, 0.45, n[:, 1])
+        if face:
+            background = smoothstep(0.02, 0.09, np.abs(col - 0.8).max(axis=1))
+            weight *= background * smoothstep(1.49, 1.53, p[:, 2])
+            # tint the skin the projection cannot reach so the sides of the head match
+            old = px[yy, xx, :3]
+            both = (weight > 0.9) & (p[:, 2] > 1.6)
+            gain = np.clip(np.median(col[both], axis=0) / np.maximum(np.median(old[both], axis=0), 0.02), 0.8, 1.3)
+            skin = (old[:, 0] > old[:, 2] * 1.1) & (p[:, 2] > 1.49)
+            px[yy[skin], xx[skin], :3] = np.clip(old[skin] * gain, 0, 1)
+        else:
+            # only the shirt between the jacket's inner piping
+            t = (q[:, 1] - 100.0) / 500.0
+            left, right = 285.0 - 53.0 * t, 480.0 + 45.0 * t
+            weight *= smoothstep(-2.0, 8.0, q[:, 0] - left) * smoothstep(-2.0, 8.0, right - q[:, 0])
+            weight *= smoothstep(115.0, 140.0, q[:, 1]) * (1.0 - smoothstep(560.0, 600.0, q[:, 1]))
+        old = px[yy, xx, :3]
+        px[yy, xx, :3] = old + (col - old) * weight[:, None]
+        print("  retouched %s: %d texels" % (region["name"], int((weight > 0.5).sum())))
+    bpy.data.images.remove(src_img)
+    # the same seam runs through the normal and roughness maps: make bare skin smooth and matte
+    skin_faces = np.where((cen[:, 2] > 1.49) & (np.abs(cen[:, 0]) < 0.15))[0]
+    for node in obj.data.materials[0].node_tree.nodes:
+        if node.type != "TEX_IMAGE" or node.image == base:
+            continue
+        img = node.image
+        _pos, _nrm, hit = texel_surface(me, skin_faces, img.size[0])
+        data = pixels(img)
+        tone = pixels(base)
+        if tone.shape == data.shape:
+            hit &= (tone[:, :, 0] > tone[:, :, 2] * 1.12) & (tone[:, :, 0] > 0.16)  # skin, not collar
+        if "normal" in img.name:
+            data[hit, :3] = (0.5, 0.5, 1.0)
+        elif "rough" in img.name:
+            data[hit, 1] = 0.62
+            data[hit, 2] = 0.0
+        img.pixels.foreach_set(data.ravel())
+        img.pack()
+    base.pixels.foreach_set(px.ravel())
+    base.pack()
+
+
+def textures(obj, kind: str, size: int, hue, H: float, src: str) -> None:
+    mat = obj.data.materials[0]
+    nt = mat.node_tree
+    bsdf = next(n for n in nt.nodes if n.type == "BSDF_PRINCIPLED")
+    base = bsdf.inputs["Base Color"].links[0].from_node.image
+    for n in nt.nodes:
+        if n.type == "TEX_IMAGE":
+            img = n.image
+            if img.size[0] > size:
+                img.scale(size, size)
+            img.file_format = "PNG"
+            img.pack()
+    mat.name = kind
+    if kind == "hero":
+        retouch_hero(obj, base, os.path.join(src, "hero.png"))
+    if hue is None:
+        return
+    px = pixels(base)
+    rgb = px[:, :, :3]
+    mx, mn = rgb.max(axis=2), rgb.min(axis=2)
+    d = np.maximum(mx - mn, 1e-5)
+    r, g, b = rgb[:, :, 0], rgb[:, :, 1], rgb[:, :, 2]
+    h = np.where(mx == r, (g - b) / d % 6, np.where(mx == g, (b - r) / d + 2, (r - g) / d + 4)) * 60.0
+    sat = d / np.maximum(mx, 1e-5)
+    mask = (h >= hue[0]) & (h <= hue[1]) & (sat > 0.55) & (mx > 0.42)
+    # glow belongs on clothing: not on shoes, the face, or the hero's printed chest logo
+    me = obj.data
+    me.calc_loop_triangles()
+    co = coords(me)
+    cen = np.array([co[list(t.vertices)].mean(axis=0) for t in me.loop_triangles])
+    skip = (cen[:, 2] < 0.14 * H) | ((kind != "enforcer") & (cen[:, 2] > 0.88 * H))
+    if kind == "hero":
+        skip |= (np.abs(cen[:, 0]) < 0.072 * H) & (cen[:, 1] > 0.02) & (cen[:, 2] > 0.66 * H) & (cen[:, 2] < 0.81 * H)
+    mask &= ~uv_mask(me, skip, base.size[0])
+    out = np.zeros_like(px)
+    out[:, :, :3] = np.where(mask[:, :, None], rgb / np.maximum(mx, 1e-5)[:, :, None], 0.0)
+    out[:, :, 3] = 1.0
+    emit = bpy.data.images.new(kind + "_emit", base.size[0], base.size[1], alpha=True)
+    emit.pixels.foreach_set(out.ravel())
+    emit.file_format = "PNG"
+    emit.pack()
+    node = nt.nodes.new("ShaderNodeTexImage")
+    node.image = emit
+    nt.links.new(node.outputs["Color"], bsdf.inputs["Emission Color"])
+    bsdf.inputs["Emission Strength"].default_value = 1.6
+    print("  emissive texels: %.2f%%" % (mask.mean() * 100))
+
+
+def write_import(dst: str) -> None:
+    """Keep textures inside the imported scene instead of spraying PNGs next to the GLB."""
+    path = dst + ".import"
+    if os.path.exists(path):
+        return
+    with open(path, "w") as f:
+        f.write('[remap]\n\nimporter="scene"\nimporter_version=1\ntype="PackedScene"\n\n[deps]\n\n[params]\n\n'
+                'gltf/embedded_image_handling=2\nanimation/import=false\n')
+
+
+def overlay(obj, j: dict, H: float, out: str, kind: str) -> None:
+    sc = bpy.context.scene
+    sc.render.engine = "BLENDER_WORKBENCH"
+    sc.display.shading.light = "STUDIO"
+    sc.display.shading.color_type = "TEXTURE"
+    sc.render.resolution_x = sc.render.resolution_y = 900
+    sc.render.film_transparent = False
+    cam = bpy.data.objects.new("c", bpy.data.cameras.new("c"))
+    sc.collection.objects.link(cam)
+    sc.camera = cam
+    cam.data.type = "ORTHO"
+    cam.data.ortho_scale = H * 1.08
+    shots = []
+    for tag, pos, h_axis, h_sign in (("front", (0, 5, H / 2), 0, -1.0), ("side", (5, 0, H / 2), 1, 1.0)):
+        cam.location = pos
+        d = Vector((0, 0, H / 2)) - Vector(pos)
+        cam.rotation_euler = d.to_track_quat("-Z", "Y").to_euler()
+        path = os.path.join(out, "%s_%s.png" % (kind, tag))
+        sc.render.filepath = path
+        bpy.ops.render.render(write_still=True)
+        img = bpy.data.images.load(path)
+        px = pixels(img)
+        S = 900
+        for _n, _p, a, b in BONES:
+            for t in np.linspace(0, 1, 300):
+                p = j[a] * (1 - t) + j[b] * t
+                u = int(S / 2 + h_sign * p[h_axis] / (H * 1.08) * S)
+                v = int(S / 2 + (p[2] - H / 2) / (H * 1.08) * S)
+                r = 5 if t < 0.02 or t > 0.98 else 1
+                px[max(v - r, 0):v + r + 1, max(u - r, 0):u + r + 1] = (1.0, 0.1, 0.1, 1.0) if r == 1 else (0.1, 1.0, 0.1, 1.0)
+        shots.append(px.copy())
+        bpy.data.images.remove(img)
+        os.remove(path)
+    both = np.concatenate(shots, axis=1)
+    res = bpy.data.images.new("ov", both.shape[1], both.shape[0], alpha=True)
+    res.pixels.foreach_set(both.ravel().astype(np.float32))
+    res.filepath_raw = os.path.join(out, kind + "_joints.png")
+    res.file_format = "PNG"
+    res.save()
+
+
+def rig(kind: str, src: str, overlay_dir: str) -> None:
+    fname, H, budget, tex, hue = CHARS[kind]
+    path = os.path.join(src, fname)
+    print("== %s <- %s" % (kind, path))
+    obj = import_mesh(path, H)
+    j = detect_joints(coords(obj.data), H)
+    apply_overrides(kind, j, H)
+    decimate(obj, budget, j["neck"][2])
+    if overlay_dir:
+        overlay(obj, j, H, overlay_dir, kind)
+        for o in list(bpy.data.objects):
+            if o.type == "CAMERA":
+                bpy.data.objects.remove(o)
+    textures(obj, kind, tex, hue, H, src)
+    ao = build_armature(j)
+    names, W = proxy_weights(obj, ao)
+    W = clean_weights(obj, names, W, j, H)
+    bind(obj, ao, names, W)
+    dst = os.path.join(GAME, "assets", "models", kind + ".glb")
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_yup=True, export_animations=False,
+                              export_skins=True, export_image_format="AUTO", export_normals=True)
+    write_import(dst)
+    print("  wrote %s (%.1f MB, %d tris)" % (dst, os.path.getsize(dst) / 1e6, tri_count(obj.data)))
+
+
+def main() -> None:
+    args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    src, ov, kinds = SRC, "", []
+    i = 0
+    while i < len(args):
+        if args[i] == "--src":
+            src = args[i + 1]
+            i += 2
+        elif args[i] == "--overlay":
+            ov = args[i + 1]
+            i += 2
+        else:
+            kinds.append(args[i])
+            i += 1
+    for kind in kinds or list(CHARS):
+        if not os.path.exists(os.path.join(src, CHARS[kind][0])):
+            print("== %s: source missing, skipped" % kind)
+            continue
+        rig(kind, src, ov)
+
+
+main()

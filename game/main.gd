@@ -1,0 +1,171 @@
+extends Node3D
+## Boots the game: builds the world behind a loading screen, then wires title -> play.
+
+const PRESENT := preload("res://assets/tex/logo.png")
+
+var look: Look
+var city: City
+var skater: Skater
+var visual: RiderVisual
+var rig: CameraRig
+var crowd: Crowd
+var traffic: Traffic
+var combat: Combat
+var missions: Missions
+var hud: Hud
+var menus: Menus
+var ready_to_play := false
+
+func _ready() -> void:
+	menus = Menus.new()
+	menus.name = "Menus"
+	add_child(menus)
+	await _step(0.05, "Wiring the neon")
+	look = Look.new()
+	look.name = "Look"
+	add_child(look)
+	await _step(0.2, "Pouring wet asphalt")
+	city = City.new()
+	city.name = "City"
+	add_child(city)
+	G.city = city
+	city.build()
+	await _step(0.65, "Waxing every ledge in Dallas")
+	skater = Skater.new()
+	skater.name = "Skater"
+	add_child(skater)
+	G.player = skater
+	visual = RiderVisual.new()
+	visual.name = "RiderVisual"
+	add_child(visual)
+	visual.setup(skater)
+	if look.has_method("hero_light"):
+		look.hero_light(visual)
+	rig = CameraRig.new()
+	rig.name = "CameraRig"
+	add_child(rig)
+	if rig.has_method("setup"):
+		rig.call("setup", skater)
+	await _step(0.8, "Paying off the Razorbacks. Just kidding")
+	traffic = Traffic.new()
+	traffic.name = "Traffic"
+	add_child(traffic)
+	crowd = Crowd.new()
+	crowd.name = "Crowd"
+	add_child(crowd)
+	combat = Combat.new()
+	combat.name = "Combat"
+	add_child(combat)
+	missions = Missions.new()
+	missions.name = "Missions"
+	add_child(missions)
+	hud = Hud.new()
+	hud.name = "Hud"
+	add_child(hud)
+	await _step(0.95, "Lacing up")
+	menus.start_game.connect(_on_start)
+	menus.resume.connect(func() -> void: G.set_state("play"))
+	menus.restart.connect(_respawn)
+	menus.quit_title.connect(_to_title)
+	G.player_down.connect(_on_player_down)
+	G.overclock_changed.connect(_on_overclock)
+	G.heat_changed.connect(_on_heat)
+	G.hp_changed.connect(_on_hp)
+	skater.teleport(_mark("spawn", Vector3(0, 0.3, 38)), Vector3.FORWARD)
+	for i in 4:
+		await get_tree().process_frame
+	ready_to_play = true
+	menus.show_loading(1.0, "")
+	if OS.has_environment("NG_AUTOSTART"):
+		_on_start(OS.get_environment("NG_AUTOSTART") == "new")
+	else:
+		_to_title()
+
+func _step(p: float, tip: String) -> void:
+	menus.show_loading(p, tip)
+	await get_tree().process_frame
+	await get_tree().process_frame
+
+func _mark(id: String, fallback: Vector3) -> Vector3:
+	return city.marks.get(id, fallback)
+
+func _to_title() -> void:
+	G.set_state("title")
+	skater.set_input_enabled(false)
+	look.set_mood("title")
+	Sfx.music("menu")
+	hud.visible = false
+	rig.reveal(skater, 4.2, 1.5, 0.12)
+	menus.show_title()
+
+func _on_start(new_game: bool) -> void:
+	if new_game:
+		G.reset_progress()
+	G.hp = G.max_hp
+	G.hp_changed.emit(G.hp, G.max_hp)
+	G.set_state("play")
+	hud.visible = true
+	look.set_mood("play")
+	Sfx.music("skate")
+	skater.teleport(_mark("spawn", Vector3(0, 0.3, 38)), Vector3.FORWARD)
+	rig.follow()
+	skater.set_input_enabled(true)
+	if G.missions_done.is_empty():
+		await get_tree().create_timer(0.8).timeout
+		var first: Dictionary = missions.list()[0]
+		if G.state == "play" and missions.active == "":
+			missions.start(str(first["id"]))
+
+func _respawn() -> void:
+	G.hp = G.max_hp
+	G.hp_changed.emit(G.hp, G.max_hp)
+	G.heat = 0.0
+	G.heat_changed.emit(0)
+	crowd.clear("")
+	G.set_state("play")
+	var best := _mark("spawn", Vector3(0, 0.3, 38))
+	for id: String in ["hq", "yard", "heights", "cut", "neon_row"]:
+		var p := _mark(id, best)
+		if p.distance_to(skater.global_position) < best.distance_to(skater.global_position):
+			best = p
+	skater.teleport(best, Vector3.FORWARD)
+	skater.set_input_enabled(true)
+
+func _on_player_down() -> void:
+	skater.force_bail("slammed")
+	Juice.shake(1.0)
+	Juice.set_slow(0.25)
+	await get_tree().create_timer(0.7, true, false, true).timeout
+	Juice.set_slow(1.0)
+	G.add_money(-int(G.money * 0.05))
+	skater.set_input_enabled(false)
+	menus.show_down()
+
+func _on_overclock(on: bool) -> void:
+	look.set_mood("overclock" if on else ("chase" if G.heat >= 2.0 else "play"))
+	Sfx.set_muffled(on)
+
+func _on_heat(level: int) -> void:
+	if not skater.overclock and G.state == "play":
+		look.set_mood("chase" if level >= 2 else "play")
+
+func _on_hp(hp: float, max_hp: float) -> void:
+	if hp < max_hp and hp > 0.0 and look.has_method("flash_damage"):
+		look.call("flash_damage")
+
+func _physics_process(delta: float) -> void:
+	if G.state != "play" or skater == null:
+		return
+	if G.hp > 0.0 and G.hp < G.max_hp and G.heat < 1.0:
+		G.heal(delta * 3.0)
+
+func _process(_delta: float) -> void:
+	if not ready_to_play:
+		return
+	look.set_speed(clampf((skater.speed - 9.0) / 9.0, 0.0, 1.0) if G.state == "play" else 0.0)
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_CLOSE_REQUEST:
+		G.save_game()
+	elif what == NOTIFICATION_APPLICATION_FOCUS_OUT and ready_to_play and G.state == "play" and not OS.has_environment("NG_NOSAVE"):
+		menus.open_pause()

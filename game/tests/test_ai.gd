@@ -1,0 +1,357 @@
+extends SceneTree
+## godot --headless --path game --script res://tests/test_ai.gd
+
+var g: Node
+var juice: Node
+var city: Node3D
+var player: Node3D
+var crowd: Node3D
+var traffic: Node3D
+var combat: Node
+var fails := 0
+var checks := 0
+
+
+func _initialize() -> void:
+	_run.call_deferred()
+
+
+func check(ok: bool, what: String) -> void:
+	checks += 1
+	print(("  ok   " if ok else "  FAIL ") + what)
+	if not ok:
+		fails += 1
+
+
+func wait(seconds: float) -> void:
+	var t := 0.0
+	while t < seconds:
+		await physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second * Engine.time_scale
+
+
+func until(cond: Callable, seconds: float) -> bool:
+	var t := 0.0
+	while t < seconds:
+		if cond.call():
+			return true
+		await physics_frame
+		t += 1.0 / Engine.physics_ticks_per_second * Engine.time_scale
+	return cond.call()
+
+
+func _reset_player(at: Vector3 = Vector3(0, 0, 0)) -> void:
+	player.global_position = at
+	player.velocity = Vector3.ZERO
+	player.state = 0
+	player.heading = Vector3.FORWARD
+	g.hp = g.max_hp
+
+
+func _run() -> void:
+	await process_frame
+	seed(20891)
+	g = root.get_node("G")
+	juice = root.get_node("Juice")
+	juice.process_mode = Node.PROCESS_MODE_DISABLED
+	Engine.time_scale = 2.0
+	g.save_enabled = false
+	g.state = "play"
+	g.heat = 0.0
+	g.money = 0
+	g.upgrades.armor = 0
+	g.upgrades.blaster = 0
+	var stub: GDScript = load("res://tests/ai_stub.gd")
+	city = stub.StubCity.new()
+	root.add_child(city)
+	player = stub.StubPlayer.new()
+	root.add_child(player)
+	g.city = city
+	g.player = player
+	g.camera = null
+	traffic = load("res://ai/traffic.gd").new()
+	traffic.car_count = 0
+	crowd = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	crowd.ambient_gangs = false
+	combat = load("res://ai/combat.gd").new()
+	combat.police_enabled = false
+	root.add_child(traffic)
+	root.add_child(crowd)
+	root.add_child(combat)
+	await wait(0.2)
+
+	await _test_thug()
+	await _test_bash_and_coin()
+	await _test_heat()
+	await _test_police()
+	await _test_traffic()
+	await _test_crowd()
+	await _test_boss()
+
+	print("test_ai: %d checks, %d failed" % [checks, fails])
+	quit(1 if fails > 0 else 0)
+
+
+func _test_thug() -> void:
+	print("thug")
+	_reset_player()
+	var t: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -16), {"tag": "t", "gunner": false})
+	await wait(1.2)
+	var d := t.global_position.distance_to(player.global_position)
+	check(d < 13.0, "chases the player (%.1f m after 1.2 s)" % d)
+	var hurt := await until(func() -> bool: return g.hp < g.max_hp, 8.0)
+	check(hurt and player.hits > 0, "melee attack lands (hp %.0f)" % g.hp)
+	t.take_hit(100.0, Vector3(6, 4, 0), "test")
+	check(not t.alive and crowd.count("t") == 0, "thug dies at 0 hp")
+	_reset_player()
+	var s: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -12), {"tag": "t", "gunner": true})
+	var shot := await until(func() -> bool: return g.hp < g.max_hp, 8.0)
+	check(shot, "pistol burst hits a standing target (hp %.0f)" % g.hp)
+	crowd.clear("t")
+	# a skater crossing the line of fire dodges the slow tracers
+	_reset_player()
+	s = crowd.spawn("thug", Vector3(0, 0.1, -14), {"tag": "t", "gunner": true})
+	var moved := 0.0
+	while moved < 4.0:
+		await physics_frame
+		var dt := Engine.time_scale / Engine.physics_ticks_per_second
+		moved += dt
+		player.velocity = Vector3(11.0 if fmod(moved, 2.0) < 1.0 else -11.0, 0, 0)
+		player.global_position += player.velocity * dt
+	check(g.hp >= g.max_hp - 6.0, "moving across the line dodges (hp %.0f)" % g.hp)
+	check(s.alive, "gunner still standing")
+	crowd.clear("")
+
+
+func _test_bash_and_coin() -> void:
+	print("bash and coin blaster")
+	_reset_player()
+	var t: Node3D = crowd.spawn("thug", Vector3(0.3, 0.1, -2.0), {"tag": "t"})
+	await wait(0.05)
+	var money: int = g.money
+	player.velocity = Vector3(0, 0, -11)
+	player.state = 2
+	player.attacked.emit()
+	check(not t.alive, "bash above 9 m/s one-shots a thug")
+	check(g.money > money, "coins burst out ($%d)" % (g.money - money))
+	check(player.get_node("Tricks").log_.back()[0] == "Drive-by", "grinding bash scores a Drive-by")
+	_reset_player()
+	var slow: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"tag": "t"})
+	await wait(0.05)
+	player.attacked.emit()
+	check(slow.alive and slow.hp < 40.0, "standing bash only hurts (hp %.0f)" % slow.hp)
+	var behind: Node3D = crowd.spawn("thug", Vector3(0, 0.1, 2.2), {"tag": "t"})
+	await wait(0.05)
+	player.attacked.emit()
+	check(behind.hp >= 40.0, "bash is a front arc")
+	crowd.clear("")
+	await wait(0.2)
+	_reset_player()
+	var far: Node3D = crowd.spawn("thug", Vector3(2.5, 0.1, -14), {"tag": "t"})
+	await wait(0.15)
+	var ammo: int = combat.ammo
+	player.blasted.emit()
+	check(combat.aim_target == far, "soft auto aim picks the thug")
+	check(combat.ammo == ammo - 1, "a shot spends a coin")
+	var hit := await until(func() -> bool: return far.hp < 40.0, 1.5)
+	check(hit and absf(far.hp - 26.0) < 0.1, "coin does 14 damage (hp %.0f)" % far.hp)
+	combat.ammo = 0
+	player.blasted.emit()
+	check(combat.ammo == 0, "empty blaster stays empty")
+	await wait(2.0)
+	check(combat.ammo >= 1, "coins recharge (%d/%d)" % [combat.ammo, combat.max_ammo])
+	crowd.clear("")
+
+
+func _test_heat() -> void:
+	print("heat")
+	_reset_player()
+	g.heat = 0.0
+	crowd.spawn("ped", Vector3(5, 0.1, -5), {"tag": "civ"})
+	var t: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -5), {"tag": "t"})
+	await wait(0.1)
+	t.take_hit(100.0, Vector3.FORWARD * 8, "bash")
+	check(absf(g.heat - 0.35) < 0.01, "downing a thug near witnesses adds 0.35 (%.2f)" % g.heat)
+	g.add_heat(1.0)
+	var before: float = g.heat
+	combat.unseen_t = 0.0
+	combat.police_update(5.0)
+	check(is_equal_approx(g.heat, before), "no decay in the first 8 s")
+	combat.police_update(5.0)
+	check(g.heat < before - 0.5, "decays after 8 s unseen (%.2f -> %.2f)" % [before, g.heat])
+	crowd.clear("")
+	g.heat = 0.0
+
+
+func _test_police() -> void:
+	print("police response")
+	_reset_player()
+	g.heat = 0.0
+	combat.police_enabled = true
+	g.add_heat(4.2)
+	for i in 14:
+		combat.unseen_t = 0.0
+		combat.set("_spawn_t", 0.0)
+		combat.set("_cop_car_cool", 0.0)
+		combat.police_update(0.01)
+	var cops := 0
+	var drones := 0
+	var near := 999.0
+	var far := 0.0
+	for a: Node3D in crowd.actors:
+		if a.tag == "police":
+			var d := a.global_position.distance_to(player.global_position)
+			near = minf(near, d)
+			far = maxf(far, d)
+			if a.kind == "drone":
+				drones += 1
+			else:
+				cops += 1
+	check(cops == 4 and drones == 2 and traffic.cops().size() == 2, "heat 4: %d enforcers, %d drones, %d cruisers" % [cops, drones, traffic.cops().size()])
+	check(near > 30.0 and far < 75.0, "spawned %.0f to %.0f m away" % [near, far])
+	var cruiser: Node3D = traffic.cops()[0]
+	var d0: float = cruiser.global_position.distance_to(player.global_position)
+	g.hp = 100000.0
+	await wait(3.0)
+	var d1: float = cruiser.global_position.distance_to(player.global_position)
+	check(d1 < d0 - 10.0, "cruiser hunts the player (%.0f -> %.0f m)" % [d0, d1])
+	var drone: Node3D
+	for a: Node3D in crowd.actors:
+		if a.kind == "drone":
+			drone = a
+	check(await until(func() -> bool: return drone.global_position.distance_to(player.global_position) < 9.0, 9.0), "drone closes in")
+	var money: int = g.money
+	drone.take_hit(100.0, Vector3.UP, "coin")
+	check(not drone.alive, "drone can be shot down")
+	await wait(1.4)
+	check(g.money > money and not is_instance_valid(drone), "drone explodes")
+	g.add_heat(-g.heat)
+	combat.police_update(0.1)
+	await wait(0.1)
+	var left := 0
+	for a: Node3D in crowd.actors:
+		if a.tag == "police":
+			left += 1
+	check(left == 0 and traffic.cops().is_empty(), "police leave when heat is gone")
+	combat.police_enabled = false
+	crowd.clear("")
+	g.hp = g.max_hp
+
+
+func _test_traffic() -> void:
+	print("traffic")
+	_reset_player(Vector3(0, 0, 0))
+	traffic.car_count = 22
+	traffic.populate()
+	check(traffic.cars.size() >= 20, "%d cars on %d lanes" % [traffic.cars.size(), city.lanes.size()])
+	traffic.set_physics_process(false)
+	var min_gap := INF
+	var travelled := 0.0
+	var probe: Node3D = traffic.cars[0]
+	var last := probe.global_position
+	for step in 3600:
+		traffic._physics_process(1.0 / 60.0)
+		travelled += probe.global_position.distance_to(last)
+		last = probe.global_position
+		for i in traffic.cars.size():
+			var a: Node3D = traffic.cars[i]
+			for j in range(i + 1, traffic.cars.size()):
+				var b: Node3D = traffic.cars[j]
+				if a.lane == b.lane:
+					min_gap = minf(min_gap, a.global_position.distance_to(b.global_position) - a.half_length() - b.half_length())
+	check(min_gap > 0.0, "no overlap in 60 simulated s (closest bumpers %.2f m)" % min_gap)
+	check(travelled > 300.0, "traffic keeps flowing (%.0f m)" % travelled)
+	var car: Node3D = traffic.cars[0]
+	var rail: Rail = city.lanes[car.lane]
+	car.speed = 10.0
+	player.global_position = rail.sample(car.dist + 22.0)
+	var launched: int = player.launched
+	for step in 360:
+		traffic._physics_process(1.0 / 60.0)
+	var d := car.global_position.distance_to(player.global_position)
+	check(car.speed < 0.5 and d > car.half_length() + 0.5 and player.launched == launched, "brakes for the player (%.1f m short, %.1f m/s)" % [d - car.half_length(), car.speed])
+	# skating hard into a car throws the skater; clearing the roof does not
+	g.hp = g.max_hp
+	player.global_position = car.global_position + car.forward * (car.half_length() + 0.2)
+	player.velocity = -car.forward * 11.0
+	car.hit_cool = 0.0
+	traffic._physics_process(1.0 / 60.0)
+	check(player.launched == launched + 1 and g.hp == g.max_hp - 15.0, "a fast hit launches and costs 15")
+	player.global_position = car.global_position + Vector3.UP * (car.size.y + 0.1)
+	car.hit_cool = 0.0
+	traffic._physics_process(1.0 / 60.0)
+	check(player.launched == launched + 1, "above the roof is safe")
+	player.global_position = Vector3.ZERO
+	player.velocity = Vector3.ZERO
+	var heat: float = g.heat
+	for i in 5:
+		car.take_hit(14.0, Vector3.RIGHT, "coin")
+	check(car.wreck and g.heat >= heat + 0.99, "five hits blow it up (+1 heat)")
+	traffic.set_physics_process(true)
+	g.heat = 0.0
+	g.hp = g.max_hp
+
+
+func _test_crowd() -> void:
+	print("crowd")
+	_reset_player(Vector3(0, 0, 0))
+	crowd.auto_populate = true
+	await wait(5.0)
+	var peds: int = crowd.count("civ")
+	check(peds >= 20, "%d peds walking the sidewalk loop" % peds)
+	var ped: Node3D = crowd.actors[0]
+	for a: Node3D in crowd.actors:
+		if a.global_position.distance_to(player.global_position) < ped.global_position.distance_to(player.global_position):
+			ped = a
+	var at := ped.global_position
+	await wait(1.0)
+	check(ped.global_position.distance_to(at) > 0.5, "peds walk")
+	player.global_position = ped.global_position + Vector3(3, 0, 0)
+	player.velocity = Vector3(-9, 0, 0)
+	check(await until(func() -> bool: return ped.mode == 1, 0.6), "ped dives away from a fast skater")
+	crowd.auto_populate = false
+	crowd.clear("")
+	player.velocity = Vector3.ZERO
+
+
+func _test_boss() -> void:
+	print("boss")
+	_reset_player(Vector3(0, 0, 6))
+	g.hp = 100000.0
+	var won := [false]
+	crowd.boss_defeated.connect(func() -> void: won[0] = true)
+	var boss: Node3D = crowd.spawn("boss", Vector3.ZERO, {"tag": "mission", "hp": 600.0})
+	await wait(5.0)
+	check(boss.phase == 1 and crowd.count("boss_wave") > 0, "phase 1: throne and %d wave thugs" % crowd.count("boss_wave"))
+	check(boss.global_position.y > 3.5, "phase 1: out of reach on the throne")
+	boss.take_hit(100.0, Vector3.FORWARD, "bash")
+	check(boss.hp == 600.0, "phase 1: bash cannot reach him")
+	boss.take_hit(14.0, Vector3.FORWARD, "coin")
+	check(boss.hp == 586.0, "phase 1: coins chip the shield")
+	g.combo_banked.emit(5200, "test")
+	check(boss.phase == 2 and boss.hp == 400.0, "a 5000 combo breaks the shield -> phase 2")
+	check(crowd.count("boss_wave") == 0, "wave cleared")
+	var seen := {}
+	for i in 900:
+		await physics_frame
+		seen[boss.mode] = true
+	check(seen.has(3) and seen.has(4) and seen.has(5) and seen.has(6) and seen.has(7), "phase 2: slam, shockwave, dash, stun all ran")
+	check(absf(boss.global_position.y) < 0.2, "phase 2: on the ground")
+	await until(func() -> bool: return boss.mode == 7, 8.0)
+	while boss.phase == 2:
+		await until(func() -> bool: return boss.mode == 7, 8.0)
+		boss.take_hit(100.0, Vector3.FORWARD * 5, "bash")
+	check(boss.phase == 3, "stunned bashes -> phase 3 (hp %.0f)" % boss.hp)
+	seen = {}
+	var limo := false
+	for i in 1500:
+		await physics_frame
+		seen[boss.mode] = true
+		limo = limo or boss.limo_p > 1.2
+	check(seen.has(8) and limo, "phase 3: laser sweep and limo ram ran")
+	while boss.alive:
+		await until(func() -> bool: return boss.mode == 7, 8.0)
+		boss.take_hit(100.0, Vector3.FORWARD * 5, "bash")
+	check(won[0], "boss_defeated fires")
+	crowd.clear("")
