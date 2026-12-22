@@ -4,6 +4,7 @@
 
 - Docs: list known issues in 1.0 and correct the build-from-source steps (import twice).
 - Docs: new README, install guide, player guide, making-of and developer guide, with gameplay GIFs.
+- Docs: redesigned pages with downloads at the top, animated headers, clearer install commands and phone-friendly diagrams.
 
 ## 1.0.0 (2026-12-21)
 
