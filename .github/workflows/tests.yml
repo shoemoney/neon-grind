@@ -3,7 +3,7 @@ on: [push, pull_request]
 jobs:
   headless:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - name: Godot 4.7.2

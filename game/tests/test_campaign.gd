@@ -238,7 +238,7 @@ func _run() -> void:
 	crowd = main.get("crowd")
 	Engine.time_scale = SPEED
 	Engine.physics_ticks_per_second = int(120 * SPEED)
-	Engine.max_physics_steps_per_frame = 64
+	Engine.max_physics_steps_per_frame = 4 # logic frames must keep up with physics on slow machines
 	s.set("use_virtual_input", true)
 	# the results screen pauses the game until a button is pressed
 	var menus: Object = main.get("menus")

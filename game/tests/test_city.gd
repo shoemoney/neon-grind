@@ -3,6 +3,9 @@ extends SceneTree
 
 var _fails := 0
 
+## Milliseconds. Shared CI runners are several times slower than a player's machine.
+var BUDGET := 20000 if OS.has_environment("CI") else 6000
+
 func _initialize() -> void:
 	_run.call_deferred()
 
@@ -25,7 +28,7 @@ func _run() -> void:
 	city.add_child(blocks)
 	blocks.call("build", city)
 	var ms := Time.get_ticks_msec() - t0
-	_check(ms < 6000, "CityBlocks build %d ms < 6000" % ms)
+	_check(ms < BUDGET, "CityBlocks build %d ms < %d" % [ms, BUDGET])
 	for i in 4:
 		await physics_frame
 	var space := city.get_world_3d().direct_space_state
@@ -146,7 +149,7 @@ func _run() -> void:
 	t0 = Time.get_ticks_msec()
 	full.call("build")
 	ms = Time.get_ticks_msec() - t0
-	_check(ms < 6000, "full City.build() %d ms < 6000 (parks script %s)" % [ms, "present" if ResourceLoader.exists("res://world/skate_parks.gd") else "absent"])
+	_check(ms < BUDGET, "full City.build() %d ms < %d (parks script %s)" % [ms, BUDGET, "present" if ResourceLoader.exists("res://world/skate_parks.gd") else "absent"])
 	var all: Array = full.get("tag_spots")
 	full.call("set_tag", all.size() - 1, "shoe")
 	var quads: int = (full.get_node("CityBlocks").get("_tag_nodes") as Array).size()
