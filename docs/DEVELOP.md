@@ -9,7 +9,8 @@ GDScript only, Godot 4.7.2, Forward+ renderer, Jolt physics at 120 steps a secon
 ```bash
 git clone https://github.com/shoemoney/neon-grind.git
 cd neon-grind
-godot --headless --path game --import   # first time only, takes a few minutes
+godot --headless --path game --import   # first time only
+godot --headless --path game --import   # again: the first pass cannot load four model images
 godot --path game
 ```
 
