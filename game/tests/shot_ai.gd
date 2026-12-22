@@ -133,6 +133,17 @@ func _fight(stub: GDScript) -> void:
 	flyer.take_hit(100.0, Vector3(7, 7, -5), "bash")
 	player.blasted.emit()
 	await frames(12)
+	if OS.get_environment("CLOSE") == "1":
+		crowd.clear("")
+		combat.set("aim_target", null)
+		await frames(90)
+		g.upgrades.blaster = 2
+		combat.set("ammo", 12)
+		player.heading = Vector3(0.9, 0, -0.45).normalized()
+		g.camera = null
+		player.blasted.emit()
+		_view(Vector3(1.0, 1.9, 2.2), Vector3(2.4, 1.1, -1.4), 55.0)
+		await frames(6)
 
 
 func _boss(stub: GDScript) -> void:

@@ -48,7 +48,8 @@ func _run() -> void:
 
 	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_manual_revert, t_main_api, t_framing, t_combo, t_overclock, t_fuzz]:
 		var before := fails
-		test.call()
+		rig.set_process(false)
+		await test.call()
 		print("%s %s" % ["ok  " if fails == before else "FAIL", test.get_method()])
 		await process_frame
 
@@ -334,12 +335,13 @@ func t_framing() -> void:
 	var cam: Camera3D = rig.get("camera")
 	var smallest := 1.0
 	input({"fwd": 1.0, "boost": 1.0})
-	for i in int(5.0 / DT):
-		s.call("step", DT)
-		s.reset_physics_interpolation()
+	s.set_physics_process(true)
+	for i in 480:
+		await physics_frame
 		rig.call("_process", DT)
 		var depth := (pos() + Vector3.UP * 0.9 - cam.global_position).dot(-cam.global_basis.z)
 		smallest = minf(smallest, 1.75 / (2.0 * depth * tan(deg_to_rad(cam.fov) * 0.5)))
+	s.set_physics_process(false)
 	check(spd() > 14.0, "boosting (%.1f)" % spd())
 	check(smallest >= 0.28, "rider never under 28%% of screen height (%.1f%%)" % (smallest * 100.0))
 

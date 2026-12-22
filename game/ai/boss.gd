@@ -78,7 +78,7 @@ func _ready() -> void:
 	under.top_level = false
 	under.position.y = -0.5
 	_bubble = U.mesh_node(U.sphere(1.7, 24), U.glow(Color(U.GOLD, 0.13), 1.2, true), self, Vector3(0, 1.1, 0))
-	_ring = U.ring(self, U.CRIMSON, 1.0, 0.07)
+	_ring = U.ring(self, U.CRIMSON, 1.0, 0.04, 1.1)
 	_ring.visible = false
 	for i in 2:
 		_lasers.append(U.beam(self, U.CRIMSON, 0.1, 1.8))
@@ -103,6 +103,9 @@ func _taunt() -> void:
 
 
 func _set_mode(m: int) -> void:
+	if mode == STUNNED and m != STUNNED and vis:
+		recover()
+		vis.scale = Vector3.ONE * 1.18
 	mode = m
 	mode_t = 0.0
 	_stun_star.visible = m == STUNNED
@@ -376,7 +379,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 func _apply(damage: float) -> void:
 	hp = maxf(0.0, hp - damage)
 	U.sfx_at("coin_hit", global_position)
-	U.burst(aim_point(), "hit")
+	U.burst(aim_point(), "ricochet")
 	G.boss_hp.emit(TITLE, hp / max_hp)
 	if phase == 1 and hp <= max_hp * 2.0 / 3.0 + 0.01:
 		phase = 2

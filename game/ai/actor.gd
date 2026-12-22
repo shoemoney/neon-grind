@@ -99,7 +99,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		return
 	hp -= damage
 	U.sfx_at("coin_hit" if source == "coin" else "hit", global_position)
-	U.burst(aim_point(), "hit")
+	U.burst(aim_point(), "hit" if source == "bash" else "ricochet")
 	if hp <= 0.0:
 		die(impulse, source)
 	else:

@@ -35,11 +35,11 @@ func _ready() -> void:
 	super()
 	home = global_position
 	var col := U.AMBER if kind == "enforcer" else U.MAGENTA
-	_flash = U.mesh_node(U.sphere(0.16), U.glow(Color(1, 0.95, 0.8), 4.0), self, Vector3(0, 2.15, 0))
+	_flash = U.mesh_node(U.sphere(0.09), U.glow(U.AMBER, 1.6), self, Vector3(0, 2.15, 0))
 	_flash.visible = false
 	_laser = U.beam(self, col, 0.02)
 	if shield:
-		_shield = U.mesh_node(U.box(Vector3(0.75, 1.15, 0.05)), U.glow(Color(U.AMBER, 0.3), 1.4, true), self, Vector3(0, 0.95, -0.55))
+		_shield = U.mesh_node(U.box(Vector3(0.75, 1.15, 0.05)), U.glow(Color(U.AMBER, 0.2), 0.9, true), self, Vector3(0, 0.95, -0.55))
 
 
 func _set_mode(m: int) -> void:

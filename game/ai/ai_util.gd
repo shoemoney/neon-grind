@@ -103,13 +103,13 @@ static func aim_beam(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 
 
 ## Flat ring on the ground (danger zone / shockwave).
-static func ring(parent: Node, color: Color, radius: float, thickness: float = 0.18) -> MeshInstance3D:
+static func ring(parent: Node, color: Color, radius: float, thickness: float = 0.18, energy: float = 2.2) -> MeshInstance3D:
 	var t := TorusMesh.new()
 	t.inner_radius = maxf(0.01, radius - thickness)
 	t.outer_radius = radius
 	t.rings = 48
 	t.ring_segments = 3
-	var mi := mesh_node(t, glow(Color(color, 0.75), 2.2, true), parent)
+	var mi := mesh_node(t, glow(Color(color, 0.75), energy, true), parent)
 	mi.top_level = true
 	mi.scale = Vector3(1, 0.2, 1)
 	return mi

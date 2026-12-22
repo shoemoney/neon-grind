@@ -1,7 +1,7 @@
 # Blender headless: blender -b -noaudio -P tools/cars.py -- <src_dir> [names...]
 # Decimates the generated vehicle meshes, sizes them in metres, puts the nose on Godot -Z,
 # wheels on the ground, and bakes the bright light strips into an emission map.
-import bpy, sys, os, math, mathutils
+import bpy, sys, os, math, mathutils, tempfile
 import numpy as np
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -9,16 +9,28 @@ OUT = os.path.join(HERE, "..", "assets", "models", "cars")
 # name: (length m, max triangles, sits on ground, height squash, glow strength, metallic, roughness).
 # Sources face Blender -Y.
 SPECS = {
-    "car_muscle": (4.6, 15000, True, 1.0, 3.0, 0.55, 0.32),
-    "car_van": (5.6, 15000, True, 0.78, 0.8, 0.35, 0.45),
-    "car_cop": (4.8, 15000, True, 1.0, 3.0, 0.55, 0.32),
+    "car_muscle": (4.6, 15000, True, 1.0, 3.0, 0.4, 0.3),
+    "car_van": (5.6, 15000, True, 0.78, 0.8, 0.4, 0.3),
+    "car_cop": (4.8, 15000, True, 1.0, 3.0, 0.4, 0.3),
     # the limo has no light strips and must stay deep crimson under blue moonlight
-    "car_lux": (6.2, 15000, True, 1.0, 0.0, 0.15, 0.55),
-    "drone": (1.7, 9000, False, 1.0, 3.0, 0.55, 0.32),
+    "car_lux": (6.2, 15000, True, 1.0, 0.0, 0.4, 0.3),
+    "drone": (1.7, 9000, False, 1.0, 3.0, 0.4, 0.3),
 }
 argv = sys.argv[sys.argv.index("--") + 1:]
 src_dir = argv[0]
 names = argv[1:] or list(SPECS)
+
+
+TMP = tempfile.mkdtemp(prefix="ng_cars_")
+
+
+def as_png(img):
+    """Round-trip through a real PNG file so the exporter embeds exactly these pixels (Godot rejects Blender's JPEGs)."""
+    path = os.path.join(TMP, img.name + ".png")
+    img.filepath_raw = path
+    img.file_format = "PNG"
+    img.save()
+    return bpy.data.images.load(path)
 
 
 def emission_from(img):
@@ -30,13 +42,12 @@ def emission_from(img):
     mx = rgb.max(axis=1)
     mn = rgb.min(axis=1)
     sat = (mx - mn) / np.maximum(mx, 1e-4)
-    mask = np.clip((sat - 0.6) * 5.0, 0, 1) * np.clip((mx - 0.42) * 5.0, 0, 1)
+    mask = np.clip((sat - 0.75) * 8.0, 0, 1) * np.clip((mx - 0.55) * 6.0, 0, 1)
     em = np.ones((w * h, 4), dtype=np.float32)
     em[:, :3] = rgb * mask[:, None]
-    out = bpy.data.images.new(img.name + "_em", w, h, alpha=True)
+    out = bpy.data.images.new(name + "_em", w, h, alpha=True)
     out.pixels.foreach_set(em.ravel())
-    out.pack()
-    return out
+    return as_png(out)
 
 
 for name in names:
@@ -92,11 +103,12 @@ for name in names:
                 nt.links.remove(l)
         bsdf.inputs["Metallic"].default_value = metal
         bsdf.inputs["Roughness"].default_value = rough
+        bsdf.inputs["Specular IOR Level"].default_value = 0.5
+        bsdf.inputs["Specular Tint"].default_value = (1.0, 1.0, 1.0, 1.0)
         if base is None:
             continue
         if max(base.size) > 1024:
             base.scale(1024, 1024)
-            base.pack()
         if name == "car_lux":
             # pull the pale trim down to old gold and the paint toward crimson
             px = np.empty(base.size[0] * base.size[1] * 4, dtype=np.float32)
@@ -104,7 +116,9 @@ for name in names:
             px = px.reshape(-1, 4)
             px[:, :3] = np.minimum(px[:, :3], 0.5) * np.array([1.0, 0.72, 0.7], dtype=np.float32)
             base.pixels.foreach_set(px.ravel())
-            base.pack()
+        base.name = name + "_base"
+        base = as_png(base)
+        link[0].from_node.image = base
         if glow <= 0.0:
             continue
         tex = nt.nodes.new("ShaderNodeTexImage")
@@ -113,6 +127,6 @@ for name in names:
         bsdf.inputs["Emission Strength"].default_value = glow
 
     dst = os.path.join(OUT, name + ".glb")
-    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="JPEG", export_jpeg_quality=90, export_yup=True)
+    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_image_format="AUTO", export_yup=True)
     co = np.array([v.co[:] for v in ob.data.vertices])
     print("CAR", name, "tris", sum(len(p.vertices) - 2 for p in ob.data.polygons), "size", (co.max(axis=0) - co.min(axis=0)).round(2), os.path.getsize(dst) // 1024, "KB")

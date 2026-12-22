@@ -53,9 +53,9 @@ func make_visual() -> Node3D:
 	root.add_child(_model)
 	var s := 2.4 if heavy else 1.0
 	_model.scale = Vector3.ONE * s
-	U.mesh_node(U.sphere(0.09), U.glow(Color(1, 0.15, 0.1), 4.0), root, Vector3(0, 0.02, -0.74) * s)
+	U.mesh_node(U.sphere(0.09), U.glow(Color(1, 0.15, 0.1), 2.0), root, Vector3(0, 0.02, -0.74) * s)
 	for x: float in [-0.66, 0.66]:
-		U.mesh_node(U.box(Vector3(0.3, 0.03, 0.1)), U.glow(U.AMBER, 3.0), root, Vector3(x, 0.14, 0.1) * s)
+		U.mesh_node(U.box(Vector3(0.3, 0.03, 0.1)), U.glow(U.AMBER, 1.6), root, Vector3(x, 0.14, 0.1) * s)
 	var cone := CylinderMesh.new()
 	cone.top_radius = 0.12 * s
 	cone.bottom_radius = 1.5 * s
@@ -64,7 +64,7 @@ func make_visual() -> Node3D:
 	cone.rings = 0
 	cone.cap_top = false
 	cone.cap_bottom = false
-	_cone = U.mesh_node(cone, U.glow(Color(1.0, 0.85, 0.55, 0.07), 1.0, true), root, Vector3(0, -hover_h * 0.5, 0))
+	_cone = U.mesh_node(cone, U.glow(Color(1.0, 0.85, 0.55, 0.035), 1.0, true), root, Vector3(0, -hover_h * 0.5, 0))
 	_lamp = SpotLight3D.new()
 	_lamp.light_color = Color(1.0, 0.85, 0.55)
 	_lamp.light_energy = 6.0 if heavy else 3.0
@@ -127,7 +127,7 @@ func step(delta: float) -> void:
 			global_position = global_position.move_toward(dash_to - Vector3.UP * 0.3, 18.0 * delta)
 			if aim_point().distance_to(p + Vector3.UP * 0.9) < 1.5:
 				G.damage_player(10.0, global_position)
-				U.burst(aim_point(), "hit")
+				U.burst(aim_point(), "ricochet")
 				_finish_dash()
 			elif mode_t > 0.9:
 				_finish_dash()
@@ -157,7 +157,7 @@ func die(impulse: Vector3, source: String) -> void:
 	_laser.visible = false
 	_mark.visible = false
 	U.sfx_at("drone_down", global_position)
-	U.burst(aim_point(), "hit")
+	U.burst(aim_point(), "ricochet")
 	if crowd:
 		crowd.call("notify_down", self, source)
 

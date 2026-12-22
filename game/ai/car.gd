@@ -67,8 +67,8 @@ func _ready() -> void:
 	var z := size.z * 0.5
 	var y := 0.62
 	for s: float in [-1.0, 1.0]:
-		U.mesh_node(U.box(Vector3(0.34, 0.08, 0.06)), U.glow(Color(0.85, 0.93, 1.0), 3.5), _lights, Vector3(s * hw, y, -z + 0.03))
-		U.mesh_node(U.box(Vector3(0.42, 0.07, 0.06)), U.glow(TAIL[type], 3.0), _lights, Vector3(s * hw, y + 0.08, z - 0.02))
+		U.mesh_node(U.box(Vector3(0.34, 0.08, 0.06)), U.glow(Color(0.85, 0.93, 1.0), 1.6), _lights, Vector3(s * hw, y, -z + 0.03))
+		U.mesh_node(U.box(Vector3(0.42, 0.07, 0.06)), U.glow(TAIL[type], 1.8), _lights, Vector3(s * hw, y + 0.08, z - 0.02))
 		var cone := MeshInstance3D.new()
 		cone.mesh = _cone()
 		cone.material_override = _cone_mat
@@ -79,7 +79,7 @@ func _ready() -> void:
 	if type == "car_cop":
 		for s: float in [-1.0, 1.0]:
 			var col := Color(1, 0.1, 0.1) if s < 0 else Color(0.1, 0.35, 1.0)
-			_bar.append(U.mesh_node(U.box(Vector3(0.45, 0.12, 0.25)), U.glow(col, 4.0), _lights, Vector3(s * 0.28, size.y + 0.02, 0.1)))
+			_bar.append(U.mesh_node(U.box(Vector3(0.45, 0.12, 0.25)), U.glow(col, 2.5), _lights, Vector3(s * 0.28, size.y + 0.02, 0.1)))
 
 
 func _box(s: Vector3, at: Vector3) -> void:
@@ -137,7 +137,7 @@ static func _cone() -> ArrayMesh:
 	_cone_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_cone_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_cone_mat.vertex_color_use_as_albedo = true
-	_cone_mat.albedo_color = Color(0.55, 0.7, 1.0, 0.07)
+	_cone_mat.albedo_color = Color(0.55, 0.7, 1.0, 0.03)
 	return _cone_mesh
 
 

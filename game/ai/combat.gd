@@ -38,32 +38,38 @@ func _ready() -> void:
 		_tracers.append(_bolt(_tracer_visual(), false))
 
 
+## A small spinning $ coin on a thin blue streak.
 func _coin_visual() -> Node3D:
 	var root := Node3D.new()
+	var coin := Node3D.new()
+	coin.name = "Coin"
+	root.add_child(coin)
 	var disc := CylinderMesh.new()
-	disc.top_radius = 0.19
-	disc.bottom_radius = 0.19
-	disc.height = 0.05
-	disc.radial_segments = 14
+	disc.top_radius = 0.12
+	disc.bottom_radius = 0.12
+	disc.height = 0.03
+	disc.radial_segments = 16
 	disc.rings = 0
-	U.mesh_node(disc, U.glow(U.GOLD, 2.2), root).rotation.x = PI * 0.5
-	var l := Label3D.new()
-	l.text = "$"
-	l.font_size = 64
-	l.pixel_size = 0.005
-	l.modulate = Color(0.1, 0.05, 0.0)
-	l.outline_size = 0
-	l.position.z = 0.04
-	l.double_sided = true
-	root.add_child(l)
-	U.mesh_node(U.box(Vector3(0.09, 0.09, 0.7)), U.glow(Color(U.BLUE, 0.5), 2.0, true), root, Vector3(0, 0, 0.5))
+	U.mesh_node(disc, U.glow(U.GOLD, 0.9), coin).rotation.x = PI * 0.5
+	for side: float in [1.0, -1.0]:
+		var l := Label3D.new()
+		l.text = "$"
+		l.font_size = 64
+		l.pixel_size = 0.0032
+		l.modulate = Color(0.12, 0.06, 0.0)
+		l.outline_size = 0
+		l.double_sided = false
+		l.position.z = 0.017 * side
+		l.rotation.y = 0.0 if side > 0.0 else PI
+		coin.add_child(l)
+	U.mesh_node(U.box(Vector3(0.025, 0.025, 0.9)), U.glow(Color(U.BLUE, 0.55), 1.2, true), root, Vector3(0, 0, 0.6))
 	return root
 
 
 func _tracer_visual() -> Node3D:
 	var root := Node3D.new()
-	U.mesh_node(U.sphere(0.11), U.glow(Color.WHITE, 3.0), root)
-	U.mesh_node(U.box(Vector3(0.09, 0.09, 1.1)), U.glow(Color(U.MAGENTA, 0.8), 2.5, true), root, Vector3(0, 0, 0.6))
+	U.mesh_node(U.sphere(0.06), U.glow(U.MAGENTA, 1.4), root)
+	U.mesh_node(U.box(Vector3(0.035, 0.035, 0.9)), U.glow(Color(U.MAGENTA, 0.6), 1.2, true), root, Vector3(0, 0, 0.5))
 	return root
 
 
@@ -95,7 +101,8 @@ func fire_enemy(from: Vector3, to: Vector3, damage: float, speed: float, color: 
 	var b := _free_bolt(_tracers)
 	if b.is_empty() or from.distance_to(to) < 0.1:
 		return
-	((b.node as Node3D).get_child(1) as MeshInstance3D).material_override = U.glow(Color(color, 0.8), 2.5, true)
+	((b.node as Node3D).get_child(0) as MeshInstance3D).material_override = U.glow(color, 1.4)
+	((b.node as Node3D).get_child(1) as MeshInstance3D).material_override = U.glow(Color(color, 0.6), 1.2, true)
 	_launch(b, from, (to - from).normalized(), speed, damage, 1.6)
 	U.sfx_at("gunshot", from, -4.0)
 
@@ -305,7 +312,7 @@ func _step_coin(b: Dictionary, delta: float) -> void:
 		_end(b)
 		return
 	n.global_position = z
-	n.rotate_object_local(Vector3.FORWARD, delta * 18.0)
+	(n.get_node("Coin") as Node3D).rotate_y(delta * 22.0)
 	if b.life <= 0.0:
 		_end(b)
 
@@ -319,7 +326,7 @@ func _step_tracer(b: Dictionary, delta: float) -> void:
 		var c := U.player_pos() + Vector3.UP * 0.9
 		if Geometry3D.get_closest_point_to_segment(c, a, z).distance_to(c) < 0.55:
 			G.damage_player(b.damage, a - (b.vel as Vector3).normalized())
-			U.burst(c, "hit")
+			U.burst(c, "ricochet")
 			_end(b)
 			return
 	if not _wall(a, z).is_empty():

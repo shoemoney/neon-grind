@@ -616,8 +616,11 @@ def hero_badge() -> tuple:
     ring = spread(alpha, max(6, a.shape[1] // 34)) & ~alpha
     col = np.where(ring[:, :, None], np.array((0.1, 0.71, 1.0)), rgb)
     glow = np.zeros_like(rgb)
-    glow[blue] = rgb[blue] * np.array((0.3, 0.6, 0.75))
-    glow[white] = 0.2
+    # a flat saturated S holds its shape at gameplay size where the logo's gloss washed out
+    col[blue] = (0.01, 0.36, 0.92)
+    glow[blue] = (0.0, 0.3, 0.82)
+    glow[white] = 0.05
+    col[white] *= 0.5
     glow[ring] = (0.07, 0.6, 1.0)
     return col, glow, (alpha | ring).astype(float)
 
@@ -731,8 +734,8 @@ def dress_back(obj, kind: str, j: dict, H: float, base) -> tuple:
             line = np.maximum(line, stripe)
         col += (blue - col) * line[:, None]
         glow = np.maximum(glow, blue * line[:, None] * 0.8)
-        badge, centre, width = hero_badge(), 0.705 * H, 0.158 * H
-        rough_value = 0.4 + (noise3(p, 34.0) - 0.5) * 0.26 + (grain - 0.5) * 0.12
+        badge, centre, width = hero_badge(), 0.708 * H, 0.168 * H
+        rough_value = 0.58 + (noise3(p, 34.0) - 0.5) * 0.3 + (grain - 0.5) * 0.12
     else:
         jacket = np.zeros(len(p), dtype=bool)
         badge, centre, width = boar_badge(), 0.71 * H, 0.14 * H
