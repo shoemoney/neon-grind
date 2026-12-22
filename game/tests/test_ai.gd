@@ -498,7 +498,7 @@ func _test_boss() -> void:
 	player.global_position = Vector3(0, 0, 6)
 	await wait(5.0)
 	check(boss.phase == 1 and crowd.count("boss_wave") > 0, "phase 1: throne and %d wave thugs" % crowd.count("boss_wave"))
-	check(boss.global_position.y > 2.5, "phase 1: out of reach on the throne")
+	check(boss.global_position.y > 1.9, "phase 1: up on the throne (%.1f m; it bobs between 2 and 3.5)" % boss.global_position.y)
 	boss.take_hit(100.0, Vector3.FORWARD, "bash")
 	check(boss.hp == 600.0, "phase 1: bash cannot reach him")
 	boss.take_hit(14.0, Vector3.FORWARD, "coin")
