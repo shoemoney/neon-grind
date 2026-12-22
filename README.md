@@ -60,6 +60,7 @@ Install [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/), t
 git clone https://github.com/shoemoney/neon-grind.git
 cd neon-grind
 godot --headless --path game --import   # first time only
+godot --headless --path game --import   # yes, twice: the second pass finishes four models
 godot --path game
 ```
 

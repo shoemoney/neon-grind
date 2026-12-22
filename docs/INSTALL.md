@@ -2,7 +2,7 @@
 
 # Install
 
-Download the file for your computer from the [Releases page](https://github.com/shoemoney/neon-grind/releases). There is no installer. Nothing gets added to your system.
+Download the file for your computer from the [Releases page](https://github.com/shoemoney/neon-grind/releases). There is no installer. The game only creates [a folder for your save](#your-save-and-photos).
 
 | You have | Download |
 |---|---|

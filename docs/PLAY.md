@@ -23,6 +23,14 @@
 | Map and missions | Tab | Back |
 | Pause | Esc | Start |
 
+### Known issues in 1.0
+
+All of these are being fixed for the next version.
+
+- The mouse does not turn the camera while you skate. The camera follows you by itself. (Photo mode works: hold the left button and drag.)
+- Bash has no gamepad button.
+- Enemies do not show on the minimap.
+
 ## Tricks
 
 **Hold a direction while you press the button** to choose the trick.
