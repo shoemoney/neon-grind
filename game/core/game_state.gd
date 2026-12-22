@@ -29,6 +29,7 @@ signal collected(kind: String, count: int, total: int)
 signal stat_changed
 
 const SAVE_PATH := "user://neon_grind.save"
+const SAVE_VERSION := 2 ## 1.0 saves carry no number; every key they have is still read
 const DISTRICTS: PackedStringArray = ["Diamond Plaza", "The Cut", "Razorback Yard", "Chrome Heights", "Neon Row"]
 
 var player: Node3D ## Skater
@@ -41,6 +42,7 @@ var heat := 0.0 ## 0..5, floor() is the displayed level
 var hp := 100.0
 var max_hp := 100.0
 var special := 0.0
+var last_hit_by := "" ## set by combat, read by the SLAMMED page, cleared when he is up again
 var best_combo := 0
 var total_score := 0
 var missions_done: Dictionary = {}
@@ -103,31 +105,50 @@ func bank(total: int, line: String) -> void:
 	best_combo = maxi(best_combo, total)
 	combo_banked.emit(total, line)
 
+func save_text() -> String:
+	return JSON.stringify({"version": SAVE_VERSION, "money": money, "best_combo": best_combo, "total_score": total_score, "missions_done": missions_done, "upgrades": upgrades, "turf": turf, "collectibles": collectibles, "settings": settings})
+
+## Written beside the old save and swapped in, so a crash or power cut never leaves half a file.
 func save_game() -> void:
 	if not save_enabled:
 		return
-	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
-	if f:
-		f.store_string(JSON.stringify({"money": money, "best_combo": best_combo, "total_score": total_score, "missions_done": missions_done, "upgrades": upgrades, "turf": turf, "collectibles": collectibles, "settings": settings}))
+	var part := SAVE_PATH + ".new"
+	var f := FileAccess.open(part, FileAccess.WRITE)
+	if f == null:
+		return
+	f.store_string(save_text())
+	f.close()
+	if f.get_error() != OK or DirAccess.rename_absolute(part, SAVE_PATH) != OK:
+		push_warning("Could not write the save file")
 
 func load_game() -> void:
 	if OS.has_environment("NG_NOSAVE"):
 		save_enabled = false
 		return
-	if not FileAccess.file_exists(SAVE_PATH):
-		return
-	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE_PATH))
+	if FileAccess.file_exists(SAVE_PATH):
+		apply_save(FileAccess.get_file_as_string(SAVE_PATH))
+
+## Reads any save since 1.0. Unknown or damaged fields keep their defaults. False when it is not a save.
+func apply_save(text: String) -> bool:
+	var data: Variant = JSON.parse_string(text)
 	if not data is Dictionary:
-		return
+		return false
 	var d: Dictionary = data
-	money = int(d.get("money", 0))
-	best_combo = int(d.get("best_combo", 0))
-	total_score = int(d.get("total_score", 0))
-	missions_done = d.get("missions_done", {})
-	collectibles = d.get("collectibles", {})
+	money = _whole(d.get("money"))
+	best_combo = _whole(d.get("best_combo"))
+	total_score = _whole(d.get("total_score"))
+	missions_done = _dict(d.get("missions_done"))
+	collectibles = _dict(d.get("collectibles"))
 	for key: String in ["upgrades", "turf", "settings"]:
 		var target: Dictionary = get(key)
-		target.merge(d.get(key, {}), true)
+		target.merge(_dict(d.get(key)), true)
+	return true
+
+static func _whole(v: Variant) -> int:
+	return maxi(0, int(v)) if v is float or v is int else 0
+
+static func _dict(v: Variant) -> Dictionary:
+	return v if v is Dictionary else {}
 
 func reset_progress() -> void:
 	money = 0

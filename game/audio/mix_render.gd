@@ -1,12 +1,19 @@
 extends SceneTree
 ## Plays a scripted 20 s scene through the Sfx autoload and records Master.
-## Run by `tools/make_sfx.py --mix DIR`. MIX_STEM = full | music | voice, MIX_OUT = wav path.
+## Run by `tools/make_sfx.py --mix DIR`. MIX_STEM = full or a bus name in lower case, MIX_OUT = wav path.
 
 const LENGTH := 20.0
 const STEP := 1.0 / 60.0
 
 var sfx: Node
 var stem := "full"
+
+class FakeSkater extends Node3D:
+	var speed := 0.0
+	var state := 0
+	var surface_kind := "asphalt"
+	var slide_angle := 0.0
+	var up_normal := Vector3.UP
 
 func _initialize() -> void:
 	_run()
@@ -24,33 +31,58 @@ func _run() -> void:
 	AudioServer.add_bus(silent)
 	AudioServer.set_bus_name(silent, "Silent")
 	AudioServer.set_bus_mute(silent, true)
-	var buses: PackedStringArray = ["Music", "Sfx", "Voice", "Ambient", "Ui"]
-	for bus_name in buses:
-		if (stem == "music" and bus_name != "Music") or (stem == "voice" and bus_name != "Voice"):
-			AudioServer.set_bus_send(AudioServer.get_bus_index(bus_name), "Silent")
+	var sends: Dictionary = {}
+	for i in range(silent + 1, AudioServer.bus_count):
+		sends[AudioServer.get_bus_name(i)] = AudioServer.get_bus_send(i)
+	for i in range(silent + 1, AudioServer.bus_count):
+		if stem == "full":
+			break
+		var up := AudioServer.get_bus_name(i)
+		if stem == up.to_lower():
+			AudioServer.set_bus_send(i, "Master")
+			continue
+		while sends.has(up) and stem != up.to_lower():
+			up = sends[up]
+		if stem != up.to_lower():
+			AudioServer.set_bus_send(i, "Silent")
+	sfx.call("music", "menu") # play always comes from the menu, so the track joins past its intro
+	await create_timer(0.3).timeout
+	sfx.call("music", "skate")
+	await create_timer(2.2).timeout
 	record.set_recording_active(true)
 
-	# time, call, arguments
+	var board := FakeSkater.new()
+	root.add_child(board)
+	board.position = Vector3(-60, 0, 20)
+	root.get_node("G").set("player", board)
+	sfx.call("set_intensity", 0.65)
+	# time, call, arguments. "speed" drives the stand-in skater.
 	var script: Array = [
-		[0.0, "music", ["skate"]], [0.0, "set_loop", ["rain", 0.32]], [0.0, "set_loop", ["city", 0.28]],
-		[0.0, "set_surface", ["tile"]], [0.3, "set_loop", ["roll_asphalt", 0.7, 1.0]],
-		[1.5, "play", ["push", -8.0]], [2.2, "play", ["push", -8.0]], [3.0, "play", ["ollie"]], [3.0, "set_loop", ["roll_asphalt", 0.0]],
-		[3.2, "play", ["flip"]], [3.7, "play", ["land"]], [3.7, "set_loop", ["roll_asphalt", 0.8, 1.1]],
-		[4.2, "say", ["m1_intro"]],
-		[7.6, "play", ["ollie"]], [7.6, "set_loop", ["roll_asphalt", 0.0]], [8.0, "play", ["grind_start"]], [8.0, "set_loop", ["grind", 0.9]],
-		[9.4, "set_loop", ["grind", 0.0]], [9.4, "play", ["grind_end"]], [9.8, "play", ["land_hard"]], [9.8, "set_loop", ["roll_asphalt", 0.8, 1.2]],
-		[10.0, "play", ["combo_big"]], [10.0, "sting", ["bank"]], [10.2, "react", ["cheer"]],
-		[11.0, "play", ["punch_light"]], [11.35, "play", ["punch_light"]], [11.8, "play", ["punch_heavy"]], [12.3, "play", ["board_clang"]],
-		[12.8, "play", ["punch_arm"]], [13.3, "play", ["body_container"]], [13.9, "play", ["ko"]], [13.9, "sting", ["ko"]], [14.0, "react", ["whoa"]],
-		[14.8, "say", ["heat_1"]], [15.0, "play", ["gunshot"]], [15.4, "play", ["gunshot"]], [15.8, "play", ["explosion"]],
-		[17.0, "play", ["thunder"]], [17.5, "play", ["money"]], [18.3, "play", ["mission_win"]], [18.3, "sting", ["win"]],
+		[0.0, "set_loop", ["rain", 0.32]], [0.0, "set_loop", ["city", 0.28]],
+		[0.0, "speed", 3.0], [0.1, "set_loop", ["roll_asphalt", 0.5, 0.85]], [0.2, "play", ["push", -8.0]],
+		[0.9, "speed", 5.5], [0.9, "play", ["push", -8.0]], [0.9, "set_loop", ["roll_asphalt", 0.8, 0.95]], [1.6, "speed", 8.0], [1.6, "set_loop", ["wind", 0.3, 1.0]], [1.6, "play", ["push", -8.0]], [1.6, "set_loop", ["roll_asphalt", 0.8, 1.05]],
+		[0.5, "say", ["m1_intro"]],
+		[4.1, "play", ["ollie"]], [4.1, "set_loop", ["roll_asphalt", 0.0, 1.05]], [4.25, "play", ["flip"]], [4.55, "play", ["catch"]], [4.75, "play", ["land"]], [4.75, "set_loop", ["roll_asphalt", 0.8, 1.1]],
+		[5.4, "speed", 10.0], [5.4, "play", ["ollie"]], [5.4, "set_loop", ["roll_asphalt", 0.0, 1.1]], [5.75, "play", ["grind_start"]], [5.75, "set_loop", ["grind", 0.9, 1.1]],
+		[7.3, "set_loop", ["grind", 0.0]], [7.3, "play", ["grind_end"]], [7.65, "play", ["land_hard"]], [7.65, "set_loop", ["roll_asphalt", 0.8, 1.15]],
+		[7.95, "play", ["combo_bank"]], [8.1, "react", ["cheer"]],
+		[8.6, "music", ["boss"]], [8.6, "set_intensity", [1.0]], [8.7, "react", ["gasp"]], [8.8, "speed", 5.0],
+		[10.0, "play", ["laser"]], [10.3, "play", ["laser"]], [10.6, "play", ["laser"]], [10.7, "play", ["whoosh"]], [10.8, "play", ["punch_light"]], [11.1, "play", ["punch_light"]],
+		[11.4, "play", ["explosion"]], [11.5, "play", ["coin_hit"]], [11.7, "play", ["money"]], [11.9, "play", ["punch_heavy"]], [12.0, "play", ["combo_bank"]],
+		[12.3, "play", ["laser"]], [12.5, "play", ["gunshot"]], [12.7, "play", ["gunshot"]], [12.9, "play", ["board_clang"]], [13.1, "play", ["coin_hit"]], [13.3, "play", ["rampage_2"]], [13.6, "play", ["body_container"]],
+		[13.9, "say", ["heat_1"]], [14.2, "play", ["laser"]], [14.5, "play", ["explosion"]], [14.7, "play", ["laser"]], [15.0, "play", ["special_ready"]],
+		[16.2, "play", ["glass"]], [16.6, "play", ["punch_arm"]], [17.0, "play", ["ko"]], [17.0, "sting", ["ko"]], [17.2, "react", ["whoa"]], [17.8, "play", ["thunder"]],
+		[18.0, "music", ["cruise"]], [18.0, "set_intensity", [0.4]],
 	]
 	var start := Time.get_ticks_msec()
 	var next := 0
 	while true:
 		var t := (Time.get_ticks_msec() - start) / 1000.0
 		while next < script.size() and t >= float(script[next][0]):
-			sfx.callv(script[next][1], script[next][2])
+			if script[next][1] == "speed":
+				board.speed = script[next][2]
+			else:
+				sfx.callv(script[next][1], script[next][2])
 			next += 1
 		if t >= LENGTH:
 			break

@@ -28,6 +28,11 @@ var reverse_t := 0.0
 var ignore_t := 0.0
 var horn_cool := 0.0
 var hit_cool := 0.0
+var swerve := 0.0 ## metres right of the lane centre, steering round the skater
+var panic_t := 0.0 ## bashed or shot at: the driver floors it
+var flash_t := 0.0 ## headlight flash
+var near_cool := 0.0
+var owed := 0.0 ## far away: time since the driver last thought
 var body: Node3D
 var _lights: Node3D
 var _bar: Array[MeshInstance3D] = []
@@ -150,6 +155,9 @@ func take_hit(_damage: float, impulse: Vector3, source: String) -> void:
 		return
 	hits += 1
 	_shake = 0.35
+	if source != "player":
+		panic_t = 5.0
+		flash_t = 0.6
 	U.burst(global_position + Vector3.UP * 0.8 - impulse.normalized() * 1.1, "ricochet")
 	U.sfx_at("coin_hit" if source == "coin" else "hit", global_position)
 	if hits == 1:
@@ -169,6 +177,9 @@ func explode() -> void:
 	U.burst(global_position + Vector3.UP, "explosion")
 	U.sfx_at("explosion", global_position)
 	Juice.shake(0.5)
+	var crowd := get_tree().get_first_node_in_group("crowd")
+	if crowd:
+		crowd.call("panic", global_position, 22.0)
 	G.add_heat(1.0)
 	G.add_money(50)
 
@@ -190,6 +201,11 @@ func set_pose(pos: Vector3, fwd: Vector3) -> void:
 func animate(delta: float) -> void:
 	horn_cool -= delta
 	hit_cool -= delta
+	near_cool -= delta
+	panic_t -= delta
+	if flash_t > 0.0:
+		flash_t -= delta
+		_lights.visible = not wreck and (flash_t <= 0.0 or fmod(flash_t, 0.2) < 0.1)
 	_shake = maxf(0.0, _shake - delta)
 	var yaw := atan2(-forward.x, -forward.z)
 	var yaw_rate := wrapf(yaw - _prev_yaw, -PI, PI) / maxf(delta, 0.001)

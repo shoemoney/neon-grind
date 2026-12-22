@@ -1,9 +1,11 @@
-## Breaks up the big floors of HQ, the Yard and Heights: slab joints and tone, repairs, cracks, tyre
+## Breaks up the big floors of HQ, the Yard and Heights: slab tone (the joints are in the paving shader, on the same 4 m grid), repairs, cracks, tyre
 ## marks, drains and painted court and parking lines. All flat, all under 12 mm.
 const Kit := preload("res://world/skate_kit.gd")
 const Y := 0.15
 ## Keep off interiors, the halfpipe flat and the pool.
-const SKIP: Array = [Rect2(102, 136, 24, 20), Rect2(122, 100, 20, 24), Rect2(136, -119, 12, 14)]
+const SKIP: Array = [Rect2(102, 136, 24, 20), Rect2(122, 100, 20, 24), Rect2(136, -119, 12, 14), Rect2(20.5, 91, 21, 23)]
+## Brick and asphalt have their own joints.
+const PLAIN: Array = [Rect2(72, 72, 88, 8.5), Rect2(72, 88, 88, 9), Rect2(141.8, 80, 9, 80), Rect2(74, 97, 14, 46), Rect2(88, 136, 14, 24), Rect2(-48, 72, 96, 7), Rect2(-48, 88, 27, 26), Rect2(72, -92, 88, 16), Rect2(86, -109, 24, 17), Rect2(132, -160, 28, 58)]
 
 
 static func build(k: Kit) -> void:
@@ -16,8 +18,7 @@ static func build(k: Kit) -> void:
 	k.begin("GroundYard")
 	_wear(k, Rect2(72, 72, 88, 88), 202)
 	_bays(k, Vector2(76, 78), 3.0, 5.5, 7)
-	_bays(k, Vector2(143, 134), 3.0, 5.5, 5)
-	_hatch(k, Rect2(104, 128, 20, 5))
+	_hatch(k, Rect2(106, 127, 11, 8))
 	for p: Vector2 in [Vector2(96, 110), Vector2(115, 92), Vector2(148, 92)]:
 		_arrow(k, p, Vector2(1, 0))
 	k.commit()
@@ -54,13 +55,12 @@ static func _wear(k: Kit, area: Rect2, seed_: int) -> void:
 			if _skipped(c):
 				continue
 			var r := rng.randf()
+			if PLAIN.any(func(q: Rect2) -> bool: return q.grow(1.0).has_point(c)):
+				continue
 			if r < 0.42:
 				var tone := "tint_dark" if r < 0.22 else ("tint_light" if r < 0.34 else "tint_warm")
 				var h := slab * 0.5 - 0.02
 				k.quad(tone, Vector3(c.x - h, Y + 0.002, c.y - h), Vector3(c.x + h, Y + 0.002, c.y - h), Vector3(c.x + h, Y + 0.002, c.y + h), Vector3(c.x - h, Y + 0.002, c.y + h), Vector3.UP, false)
-			# expansion joints on two edges of every slab
-			_stripe(k, c + Vector2(-2, -2), c + Vector2(2, -2), 0.035, "wax", 0.004)
-			_stripe(k, c + Vector2(-2, -2), c + Vector2(-2, 2), 0.035, "wax", 0.0042)
 	var count := int(area.get_area() / 55.0)
 	for i in count:
 		var p := area.position + Vector2(rng.randf_range(2.0, area.size.x - 2.0), rng.randf_range(2.0, area.size.y - 2.0))
@@ -69,14 +69,12 @@ static func _wear(k: Kit, area: Rect2, seed_: int) -> void:
 		var at := Vector3(p.x, Y, p.y)
 		var up := Vector3(0, 0, -1).rotated(Vector3.UP, rng.randf() * TAU)
 		match i % 6:
-			0:
+			0 when i % 12 == 0:
 				k.decal("px:patch", at + Vector3(0, 0.005, 0), Vector3.UP, up, rng.randf_range(1.4, 3.6), rng.randf_range(1.2, 3.0))
 			1, 2:
 				k.decal("px:tyre", at + Vector3(0, 0.007 + i * 0.000002, 0), Vector3.UP, up, rng.randf_range(3.5, 6.5), rng.randf_range(0.9, 1.5))
 			3:
 				k.decal("px:cracks", at + Vector3(0, 0.006, 0), Vector3.UP, up, rng.randf_range(2.0, 4.5), rng.randf_range(2.0, 4.5))
-			4:
-				k.decal("px:puddle", at + Vector3(0, 0.0085, 0), Vector3.UP, up, rng.randf_range(1.0, 3.0), rng.randf_range(0.8, 2.2))
 			5:
 				if i % 4 == 1:
 					_drain(k, at)

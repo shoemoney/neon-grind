@@ -1,0 +1,7 @@
+street_props.glb and street_props_*.webp: baked down with tools/street_props.py from Poly Haven models (https://polyhaven.com), licence CC0 1.0.
+covered_car, CoffeeCart_01, korean_public_payphone_01, exterior_aircon_unit, fire_hydrant, trashbag, metal_trash_can, utility_box_01,
+utility_box_02, cardboard_box_01, plastic_crate_02, propane_tank, security_camera_01, old_tyre, industrial_wall_lamp, planter_box_02, barrel_03, Barrel_01,
+wooden_crate_02, old_military_crate, plastic_monobloc_chair_01, metal_stool_01, WetFloorSign_01, standing_chalkboard_01, hand_truck, portable_generator,
+worn_metal_rack, small_lpg_tank, concrete_road_barrier_02, modular_industrial_pipes_01, boombox,
+potted_plant_04.
+bike: our own model, tools/street_bike.py.

@@ -236,6 +236,20 @@ func add_arrays(mat: String, arr: Array, xf: Transform3D) -> void:
 		bt.t.append(Vector2.ZERO)
 		bt.c.append(bt.cur)
 
+func box_count() -> int:
+	return _boxes.size()
+
+## Takes back the collider boxes added since box_count() was `from`, as bounds in `frame`.
+func take_boxes(from: int, frame: Transform3D) -> AABB:
+	var out := AABB()
+	var inv := frame.affine_inverse()
+	for i in range(from, _boxes.size()):
+		var size: Vector3 = _boxes[i][1]
+		var part := inv * (_boxes[i][0] as Transform3D) * AABB(-size * 0.5, size)
+		out = part if i == from else out.merge(part)
+	_boxes.resize(from)
+	return out
+
 func add_collider_box(xf: Transform3D, size: Vector3) -> void:
 	_boxes.append([xf, size])
 

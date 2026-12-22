@@ -8,5 +8,5 @@ void fragment() {
 	float r = length(UV - 0.5) * 2.0;
 	float ring = smoothstep(thickness, 0.0, abs(r - 0.2 - life * 0.7));
 	ALBEDO = COLOR.rgb;
-	ALPHA = ring * COLOR.a * strength;
+	ALPHA = ring * COLOR.a * COLOR.a * strength * smoothstep(0.6, 2.2, -VERTEX.z);
 }

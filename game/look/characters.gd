@@ -6,6 +6,10 @@ extends Node
 const NPC_LAYER := 1 << 11 ## set on NPC meshes within reach of the fill light
 const FILL_RANGE := 15.0
 const BLOBS := 10
+const GLOW_CAP := 0.85 ## luminance an unshaded actor material may reach before it burns out to white
+const LAMP_CAP := 1.3
+const PERSON_SHADER := "res://player/character.gdshader" ## everybody but the hero wears it
+const NEAR_FADE := 0.86 ## how far things between the lens and the rider melt away
 
 var _people: Array[Node3D] = []
 var _blobs: Array[Decal] = []
@@ -13,6 +17,9 @@ var _fill: DirectionalLight3D
 var _breath: GPUParticles3D
 var _done_materials: Dictionary = {}
 var _wait := 0.0
+var _fading: Dictionary = {} ## instance id -> [node, meshes, amount]
+var _capped: Dictionary = {}
+var _bodies: Dictionary = {} ## instance id -> meshes of a person near the lens
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
@@ -52,26 +59,140 @@ func _on_node(node: Node) -> void:
 	if script and script.resource_path.ends_with("player/humanoid.gd"):
 		_people.append(node as Node3D)
 		_dress.call_deferred(node)
+	if node is GeometryInstance3D or node is OmniLight3D:
+		_tame.call_deferred(node)
+
+## Glowing parts of enemies and the boss arena keep their hue instead of clipping to white-orange.
+func _tame(found: Variant) -> void: # untyped: it may be freed before the deferred call
+	if not is_instance_valid(found) or not (found as Node).is_inside_tree():
+		return
+	var node := found as Node
+	var light := node as OmniLight3D
+	var mi := node as MeshInstance3D
+	var m := (mi.material_override if mi else null) as StandardMaterial3D
+	if light == null and (m == null or m.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED or _capped.has(m)):
+		return
+	var owned := false
+	var up := node.get_parent()
+	while up and not owned:
+		var s: Script = up.get_script()
+		owned = s != null and s.resource_path.begins_with("res://ai/")
+		up = up.get_parent()
+	if not owned:
+		return
+	if light:
+		light.light_energy = minf(light.light_energy, LAMP_CAP)
+		return
+	_capped[m] = true
+	# added light stacks, so each layer gets a smaller share
+	m.albedo_color = Look.tame(m.albedo_color, GLOW_CAP * (0.5 if m.blend_mode == BaseMaterial3D.BLEND_MODE_ADD else 1.0))
+
+## Anything standing between the lens and the rider: actors, cars and whatever joins "look_fade".
+func _clear_view(cam: Camera3D, delta: float) -> void:
+	var g := get_node_or_null("/root/G")
+	var player: Variant = g.get("player") if g else null
+	if not (player is Node3D and is_instance_valid(player) and (player as Node3D).is_inside_tree()):
+		return
+	var hero: Vector3 = (player as Node3D).global_position + Vector3(0.0, 1.0, 0.0)
+	if _wait >= 0.25: # just refreshed: look for new candidates near the lens
+		var scene := get_tree().current_scene
+		var crowd: Variant = scene.get("crowd") if scene else null
+		var list: Array = get_tree().get_nodes_in_group("vehicles") + get_tree().get_nodes_in_group("look_fade")
+		if crowd is Node and is_instance_valid(crowd):
+			list.append_array(crowd.get("actors"))
+		for n: Variant in list:
+			if is_instance_valid(n) and n is Node3D and n != player and not _fading.has((n as Node3D).get_instance_id()) and (n as Node3D).global_position.distance_to(cam.global_position) < 9.0:
+				var parts := (n as Node3D).find_children("*", "GeometryInstance3D", true, false)
+				if n is GeometryInstance3D:
+					parts.append(n)
+				_fading[(n as Node3D).get_instance_id()] = [n, parts, 0.0]
+	for id: int in _fading.keys():
+		var row: Array = _fading[id]
+		if not is_instance_valid(row[0]) or not (row[0] as Node3D).is_inside_tree():
+			_fading.erase(id)
+			continue
+		var node := row[0] as Node3D
+		var wide: float = node.get_meta("fade_wide", 1.5 if node.is_in_group("vehicles") else 0.6)
+		var lift: float = node.get_meta("fade_lift", 0.9)
+		var want := blocking(cam.global_position, hero, node.global_position + Vector3(0.0, lift, 0.0), wide) * NEAR_FADE
+		var now := move_toward(float(row[2]), want, delta * 6.0)
+		if not is_equal_approx(now, float(row[2])):
+			row[2] = now
+			for m: Variant in row[1]:
+				if not is_instance_valid(m):
+					continue
+				var body := m as MeshInstance3D
+				if body and body.mesh and body.mesh.get_surface_count() > 0 and Look.cuts_away(body.get_active_material(0)):
+					pass # the body dissolves in its own shader
+				else:
+					(m as GeometryInstance3D).transparency = now
+		elif now == 0.0 and node.global_position.distance_to(cam.global_position) > 11.0:
+			_fading.erase(id)
+
+## True where any part of a body centred at `at` may be dissolving (see cut_person in sight.gdshaderinc).
+static func dissolves(eye: Vector3, rider: Vector3, at: Vector3) -> bool:
+	if eye.is_equal_approx(rider):
+		return false
+	if at.distance_to(eye) < 2.7:
+		return true
+	var line := rider - eye
+	var reach := line.length()
+	var along := (at - eye).dot(line / reach)
+	return along > 0.0 and along < reach and (at - eye - line / reach * along).length() < 2.0
+
+## The role outline is a second skin: with the body dissolved it would show as a solid blob.
+func _outline(body: MeshInstance3D, on: bool) -> void:
+	if not on and body.material_overlay != null:
+		body.set_meta("look_outline", body.material_overlay)
+		body.material_overlay = null
+	elif on and body.material_overlay == null and body.has_meta("look_outline"):
+		body.material_overlay = body.get_meta("look_outline")
+		body.remove_meta("look_outline")
+
+## Let the dissolve reach everyone who is not the hero.
+func _open_sight(mi: MeshInstance3D) -> void:
+	for i in mi.mesh.get_surface_count():
+		var m := mi.get_active_material(i) as ShaderMaterial
+		if m and m.shader and m.shader.resource_path == PERSON_SHADER:
+			Look.cut_away_material(m)
+
+## 0..1: how much a body of this half width at `at` hides the rider from the eye.
+static func blocking(eye: Vector3, hero: Vector3, at: Vector3, wide: float) -> float:
+	var line := hero - eye
+	var reach := line.length()
+	if reach < 0.5:
+		return 0.0
+	var along := (at - eye).dot(line / reach)
+	if along < -wide or along > reach - 0.7 - wide * 0.5:
+		return 0.0
+	var off := (at - eye - line / reach * along).length()
+	# the closer to the lens, the more of the frame it fills
+	var room := wide + 0.35 + clampf(1.6 - along, 0.0, 1.6) * 0.7
+	return 1.0 - smoothstep(room, room + 0.6, off)
 
 ## Only the built city is static for global illumination; anything else may move.
-func _dynamic_gi(node: GeometryInstance3D) -> void:
-	if not is_instance_valid(node) or not node.is_inside_tree():
+func _dynamic_gi(found: Variant) -> void:
+	if not is_instance_valid(found) or not (found as Node).is_inside_tree():
 		return
+	var node := found as GeometryInstance3D
 	var g := get_node_or_null("/root/G")
 	var city: Variant = g.get("city") if g else null
 	if city is Node and is_instance_valid(city) and (city as Node).is_ancestor_of(node):
 		return
 	node.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 
-func _dress(person: Node) -> void:
-	if not is_instance_valid(person):
+func _dress(found: Variant) -> void:
+	if not is_instance_valid(found):
 		return
+	var person := found as Node
 	var kind := str(person.get("kind"))
-	for found: Node in person.find_children("*", "MeshInstance3D", true, false):
-		var mi := found as MeshInstance3D
+	for part: Node in person.find_children("*", "MeshInstance3D", true, false):
+		var mi := part as MeshInstance3D
 		mi.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 		if mi.mesh == null:
 			continue
+		if kind != "hero":
+			_open_sight(mi)
 		for i in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(i) as BaseMaterial3D
 			if m == null or _done_materials.has(m) or m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
@@ -109,6 +230,7 @@ func _make_breath() -> GPUParticles3D:
 	fade.set_color(1, Color(1, 1, 1, 0))
 	var ramp := GradientTexture1D.new()
 	ramp.gradient = fade
+	pm.color = Color(0.2, 0.22, 0.26, 0.13) # emit_particle() cannot set it: without this every breath is a solid white ball
 	pm.color_ramp = ramp
 	var q := QuadMesh.new()
 	q.size = Vector2(0.11, 0.11)
@@ -137,7 +259,7 @@ func _exhale(person: Node3D) -> void:
 	var ahead := -person.global_basis.z.normalized()
 	for i in 3:
 		var xf := Transform3D(Basis.IDENTITY, head + ahead * 0.17 + Vector3(0.0, 0.03, 0.0))
-		_breath.emit_particle(xf, ahead * (0.22 + 0.08 * i), Color(0.72, 0.78, 0.9, 0.3), Color.BLACK,
+		_breath.emit_particle(xf, ahead * (0.22 + 0.08 * i), Color(0.2, 0.22, 0.26, 0.13), Color.BLACK,
 			GPUParticles3D.EMIT_FLAG_POSITION | GPUParticles3D.EMIT_FLAG_VELOCITY | GPUParticles3D.EMIT_FLAG_COLOR)
 
 func _process(delta: float) -> void:
@@ -149,12 +271,19 @@ func _process(delta: float) -> void:
 	var refresh := _wait <= 0.0
 	if refresh:
 		_wait = 0.25
+	_clear_view(cam, delta)
 	var eye := cam.global_position
 	var near: Array[Node3D] = []
+	var state := get_node_or_null("/root/G")
+	var player: Variant = state.get("player") if state else null
+	var rider := eye # nobody is between the lens and itself
+	if player is Node3D and is_instance_valid(player) and (player as Node3D).is_inside_tree() and state.get("state") == "play":
+		rider = (player as Node3D).global_position + Vector3(0.0, 0.95, 0.0)
 	for i in range(_people.size() - 1, -1, -1):
 		var p: Variant = _people[i]
 		if not is_instance_valid(p):
 			_people.remove_at(i)
+			_bodies.clear() # refilled within a quarter second
 			continue
 		var person := p as Node3D
 		if not person.is_inside_tree() or not person.is_visible_in_tree():
@@ -163,8 +292,16 @@ func _process(delta: float) -> void:
 		var is_hero := str(person.get("kind")) == "hero"
 		if refresh and not is_hero:
 			var bits := 1 | NPC_LAYER if d < FILL_RANGE else 1
-			for m: Node in person.find_children("*", "MeshInstance3D", true, false):
+			var parts := person.find_children("*", "MeshInstance3D", true, false)
+			_bodies[person.get_instance_id()] = parts
+			for m: Node in parts:
 				(m as MeshInstance3D).layers = bits
+		if not is_hero and d < 9.0 and _bodies.has(person.get_instance_id()):
+			var chest: Vector3 = person.global_transform * (person.call("bone_position", "chest") as Vector3) if person.has_method("bone_position") else person.global_position + Vector3.UP
+			var clear := not dissolves(eye, rider, chest)
+			for m: Variant in _bodies[person.get_instance_id()]:
+				if is_instance_valid(m) and (m as MeshInstance3D).mesh and Look.cuts_away((m as MeshInstance3D).get_active_material(0)):
+					_outline(m, clear)
 		if d < 22.0:
 			if not is_hero:
 				near.append(person)

@@ -3,13 +3,27 @@ extends RefCounted
 ## their own gang colours. Every prop returns its root node so it can be knocked loose.
 
 const U := preload("ai_util.gd")
+const GUARD := preload("shaders/guard.gdshader")
+
+
+static var _metals: Dictionary = {}
+static var _guard_mesh: QuadMesh
+static var _guard_mat: ShaderMaterial
+static var _wake_mesh: QuadMesh
+static var _wake_mat: ParticleProcessMaterial
 
 
 static func _metal(color: Color, rough: float = 0.38) -> StandardMaterial3D:
+	var key := "%s_%s" % [color.to_html(), rough]
+	if _metals.has(key):
+		return _metals[key]
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
 	m.metallic = 0.7
 	m.roughness = rough
+	# decks and fins are open shells: seen from both sides
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	_metals[key] = m
 	return m
 
 
@@ -32,13 +46,20 @@ static func _on_bone(actor: Node3D, vis: Node3D, bone: String, fallback: Vector3
 	return n
 
 
+static var _rods: Dictionary = {}
+
+
 static func _rod(radius: float, length: float, top: float = -1.0) -> CylinderMesh:
+	var key := Vector3(radius, length, top)
+	if _rods.has(key):
+		return _rods[key]
 	var c := CylinderMesh.new()
 	c.top_radius = radius if top < 0.0 else top
 	c.bottom_radius = radius
 	c.height = length
 	c.radial_segments = 10
 	c.rings = 0
+	_rods[key] = c
 	return c
 
 
@@ -106,7 +127,6 @@ static func hoverboard(actor: Node3D, color: Color) -> Node3D:
 	board.position.y = 0.2
 	actor.add_child(board)
 	var shell := _metal(Color("1b1622"), 0.28)
-	shell.cull_mode = BaseMaterial3D.CULL_DISABLED
 	U.mesh_node(_deck(), shell, board)
 	U.mesh_node(U.box(Vector3(0.26, 0.012, 0.8)), _metal(Color("0c0a10"), 0.9), board, Vector3(0, 0.03, 0.02))
 	for x: float in [-0.17, 0.17]:
@@ -132,30 +152,33 @@ static func _wake() -> GPUParticles3D:
 	p.emitting = false
 	p.position = Vector3(0, -0.12, 0.75)
 	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var pm := ParticleProcessMaterial.new()
-	pm.direction = Vector3(0, 0.35, 1)
-	pm.spread = 28.0
-	pm.initial_velocity_min = 0.8
-	pm.initial_velocity_max = 2.6
-	pm.gravity = Vector3(0, -5, 0)
-	pm.scale_min = 0.4
-	pm.scale_max = 1.3
-	var fade := Gradient.new()
-	fade.set_color(0, Color(0.75, 0.82, 1.0, 0.5))
-	fade.set_color(1, Color(0.75, 0.82, 1.0, 0.0))
-	var ramp := GradientTexture1D.new()
-	ramp.gradient = fade
-	pm.color_ramp = ramp
-	p.process_material = pm
-	var q := QuadMesh.new()
-	q.size = Vector2(0.07, 0.07)
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.vertex_color_use_as_albedo = true
-	q.material = m
-	p.draw_pass_1 = q
+	if _wake_mesh == null:
+		var pm := ParticleProcessMaterial.new()
+		pm.direction = Vector3(0, 0.35, 1)
+		pm.spread = 28.0
+		pm.initial_velocity_min = 0.8
+		pm.initial_velocity_max = 2.6
+		pm.gravity = Vector3(0, -5, 0)
+		pm.scale_min = 0.4
+		pm.scale_max = 1.3
+		var fade := Gradient.new()
+		fade.set_color(0, Color(0.75, 0.82, 1.0, 0.5))
+		fade.set_color(1, Color(0.75, 0.82, 1.0, 0.0))
+		var ramp := GradientTexture1D.new()
+		ramp.gradient = fade
+		pm.color_ramp = ramp
+		_wake_mat = pm
+		var q := QuadMesh.new()
+		q.size = Vector2(0.07, 0.07)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
+		m.vertex_color_use_as_albedo = true
+		q.material = m
+		_wake_mesh = q
+	p.process_material = _wake_mat
+	p.draw_pass_1 = _wake_mesh
 	return p
 
 
@@ -174,4 +197,11 @@ static func brute(actor: Node3D, color: Color) -> Node3D:
 	for x: float in [-0.3, 0.3]:
 		U.mesh_node(U.box(Vector3(0.09, 1.3, 0.09)), _metal(Color("454050")), shield, Vector3(x, 0, 0))
 	accent(shield, color, Vector3(0.9, 0.025, 0.08), Vector3(0, 0.58, 0))
+	if _guard_mesh == null:
+		_guard_mesh = QuadMesh.new()
+		_guard_mesh.size = Vector2(1.1, 1.45)
+		_guard_mat = ShaderMaterial.new()
+		_guard_mat.shader = GUARD
+	var mi := U.mesh_node(_guard_mesh, _guard_mat, shield, Vector3(0, 0, -0.12))
+	mi.name = "Guard"
 	return shield

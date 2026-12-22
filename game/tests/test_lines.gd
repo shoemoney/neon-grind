@@ -1,7 +1,7 @@
 extends SceneTree
 ## Signature lines in the REAL City, driven by the real Skater with pad-like inputs, then a snag hunt.
 ## godot --headless --path . --script res://tests/test_lines.gd
-## Env: LINE=name (run one), TRACE=1 (state log), HUNT=seconds per mark (default 300, 0 skips).
+## Env: LINE=name (run one), TRACE=1 (state log), HUNT=seconds per mark (default 300, 0 skips), SEED=n (hunt seed, default 7).
 
 const DT := 1.0 / 120.0
 const GROUND := 0
@@ -49,8 +49,8 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 	var only := OS.get_environment("LINE")
-	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
-			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_contact, l_boss_frame]:
+	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_mega_quarter, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
+			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_contact, l_boss_frame, l_fight_frame]:
 		var name := line.get_method().trim_prefix("l_")
 		if only != "" and only != name:
 			continue
@@ -279,6 +279,63 @@ func l_mega() -> void:
 	play(1.5, drive, func() -> bool: return false)
 	check(spd() > 5.0 and st() != BAIL, "keeps rolling (%.1f)" % spd())
 	no_bails("mega")
+
+
+## The big quarter after the gap, taken at speed while drifting to either side: back on the ramp he
+## left. The lens never looks steeper than about 45 degrees down, and keeps the lip and the horizon.
+func l_mega_quarter() -> void:
+	root.size = Vector2i(1920, 1080)
+	var rig: Node3D = load("res://player/camera_rig.gd").new()
+	root.add_child(rig)
+	rig.call("setup", s)
+	var cam: Camera3D = rig.get("camera")
+	cam.make_current()
+	place(mark("mega_top"), Vector3(-1, 0, 0))
+	play(9.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool: return s.get("vert"))
+	var lip: Vector3 = s.get("_vert_point")
+	var foot := Vector3(lip.x + 8.0, 0.2, lip.z)
+	var airs := 0
+	for drift: float in [-6.0, -3.0, 0.0, 3.0, 6.0]:
+		var dir := Vector3(-14.0, 0, drift)
+		place(foot - Vector3(0, 0, drift * 0.3), dir, dir.length())
+		rig.call("follow")
+		var steepest := 0.0
+		var seen := 0
+		var framed := 0
+		var top := 0.0
+		s.set("virtual_input", {"fwd": 1.0})
+		s.set_physics_process(true)
+		var was_vert := false
+		var held := 0
+		for i in 720:
+			await physics_frame
+			rig.call("_process", DT)
+			if s.get("vert"):
+				was_vert = true
+				held += 1
+				top = maxf(top, pos().y - lip.y)
+				steepest = maxf(steepest, rad_to_deg(asin(clampf(cam.global_basis.z.y, -1.0, 1.0))))
+				if held > 60 and i % 6 == 0:
+					seen += 1
+					var ahead := -Vector3(cam.global_basis.z.x, 0, cam.global_basis.z.z).normalized()
+					var view := cam.get_viewport().get_visible_rect().size
+					var edge := cam.unproject_position(Vector3(lip.x, lip.y, pos().z)).y / view.y
+					var sky := cam.unproject_position(cam.global_position + ahead * 100.0 + Vector3.UP * 4.0).y / view.y
+					var him := cam.unproject_position(pos()).y / view.y
+					framed += 1 if edge < 1.0 and sky > 0.0 and him > 0.0 and him < 1.0 else 0
+			elif was_vert and st() != AIR:
+				break
+		s.set_physics_process(false)
+		if not was_vert:
+			continue
+		airs += 1
+		if trace:
+			print("  drift ", drift, " came down at ", pos().snappedf(0.01), " lip ", lip)
+		check(st() == GROUND and absf(pos().z - lip.z) < 4.6 and pos().y > 0.6, "drift %.0f: back on the big quarter from %.1f m up (state %d %s at %s)" % [drift, top, st(), s.get("bail_reason"), str(pos().snappedf(0.1))])
+		check(steepest < 46.0, "drift %.0f: lens at most %.0f degrees down" % [drift, steepest])
+		check(framed >= seen * 0.95 and seen > 0, "drift %.0f: rider, lip and horizon in %d of %d pictures" % [drift, framed, seen])
+	check(airs >= 4, "%d airs" % airs)
+	rig.free()
 
 
 func l_cut_run() -> void:
@@ -696,12 +753,78 @@ func l_boss_frame() -> void:
 	combat.free()
 
 
+## Within 12 m the rider, head to board, and the head of whoever he fights are both in the picture:
+## Voss from every side, over his arena ramps too, and a brute close enough to swing.
+func l_fight_frame() -> void:
+	root.size = Vector2i(1920, 1080)
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.set("auto_populate", false)
+	root.add_child(crowd)
+	var arena: Vector3 = mark("boss_arena")
+	var rig: Node3D = load("res://player/camera_rig.gd").new()
+	root.add_child(rig)
+	rig.call("setup", s)
+	var cam: Camera3D = rig.get("camera")
+	cam.make_current()
+	var wall := StaticBody3D.new()
+	var face := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(7.0, 4.0, 0.4)
+	face.shape = box
+	wall.add_child(face)
+	root.add_child(wall)
+	for kind: String in ["boss", "brute"]:
+		var foe: Node3D = crowd.call("spawn", "boss" if kind == "boss" else "thug", arena, {"center": arena, "variant": "brute"} if kind == "brute" else {"center": arena})
+		for i in 30:
+			await physics_frame
+		foe.set_physics_process(false)
+		foe.set_process(false)
+		foe.global_position = arena
+		var tall: float = float(foe.get("height")) * (foe.get("vis") as Node3D).scale.y if kind == "boss" else 2.3
+		var total := 0
+		var good := 0
+		var worst: PackedStringArray = []
+		for away: float in ([2.0, 3.5, 6.0, 9.0, 11.5] if kind == "boss" else [1.4, 2.0, 3.0, 5.0]):
+			for turn in range(0, 360, 30):
+				for facing: float in [0.0, 1.6, -1.0]: # at him, riding across, and (-1) a wall at his back
+					var out := Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(turn))
+					place(arena + out * away + Vector3.UP * 0.05, (-out).rotated(Vector3.UP, maxf(facing, 0.0)))
+					wall.global_transform = Transform3D(Basis.looking_at(out), arena + out * (away + 1.4) + Vector3.UP * (2.0 if facing < 0.0 else -60.0))
+					await physics_frame
+					s.reset_physics_interpolation()
+					rig.call("follow")
+					for i in 80:
+						await physics_frame
+						rig.call("_process", 1.0 / 60.0)
+					var view := cam.get_viewport().get_visible_rect()
+					var inside := true
+					for p: Vector3 in [pos() + Vector3.UP * 0.02, pos() + Vector3.UP * 1.75, foe.global_position + Vector3.UP * tall]:
+						inside = inside and not cam.is_position_behind(p) and view.has_point(cam.unproject_position(p))
+					var head := cam.unproject_position(foe.global_position + Vector3.UP * tall).y / view.size.y
+					var hero := absf(cam.unproject_position(pos()).y - cam.unproject_position(pos() + Vector3.UP * 1.75).y) / view.size.y
+					if kind == "boss" and head < 0.085: # his health bar covers the top of the screen
+						inside = false
+					total += 1
+					if inside and hero > 0.14:
+						good += 1
+					elif worst.size() < 5:
+						worst.append("%.1f m, %d deg, facing %.1f: head at %.2f, feet at %.2f, hero %.2f, lens %s" % [away, turn, facing, head, cam.unproject_position(pos()).y / view.size.y, hero, str((cam.global_position - pos()).snappedf(0.1))])
+		print("  %s: rider and head in the picture %d of %d" % [kind, good, total])
+		check(good == total, "%s framing, %d missed: %s" % [kind, total - good, "\n      ".join(worst)])
+		crowd.call("clear", "")
+		for i in 4:
+			await physics_frame
+	wall.free()
+	rig.free()
+	crowd.free()
+
+
 # --- snag hunt ------------------------------------------------------------------
 
 ## Semi-random skating from every mark: steer to random marks, ollie, flip, grind.
 func hunt(seconds: float) -> void:
 	var rng := RandomNumberGenerator.new()
-	rng.seed = 7
+	rng.seed = int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 7
 	var marks: Dictionary = city.get("marks")
 	var names: Array = marks.keys()
 	var total_bails := {}
@@ -770,7 +893,7 @@ func hunt(seconds: float) -> void:
 				total_bails[why] = int(total_bails.get(why, 0)) + 1
 				bail_count += 1
 				if trace:
-					print("  bail ", name, " ", bails[bails.size() - 1])
+					print("  bail ", name, " ", bails[bails.size() - 1], "\n    ", "\n    ".join(trail.slice(-8)))
 				history.clear()
 			if now_spd < 0.6 and st() != BAIL and s.get("_stall") == "":
 				still += DT

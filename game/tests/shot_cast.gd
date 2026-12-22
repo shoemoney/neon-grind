@@ -3,7 +3,7 @@ extends SceneTree
 ## (no Humanoid, so it judges the mesh, the maps and the skin weights alone).
 ## tools/shot.sh res://tests/shot_cast.gd out.png [ONLY=brute,boss] [ROWS=dir]
 
-const KINDS: PackedStringArray = ["brawler", "gunner", "brute", "rider", "ped3", "ped4", "boss"]
+const KINDS: PackedStringArray = ["brawler", "gunner", "brute", "rider", "ped3", "ped4", "boss", "thug", "enforcer", "ped", "ped2"]
 const CELL := Vector2i(420, 600)
 const BONES: PackedStringArray = [
 	"hips", "spine", "chest", "neck", "head",
@@ -28,6 +28,8 @@ func _run() -> void:
 	var kinds := KINDS
 	if OS.get_environment("ONLY") != "":
 		kinds = OS.get_environment("ONLY").split(",")
+	# NECK=1: the collar all the way round, resting and in a crouch with the head turned
+	var necks := OS.get_environment("NECK") != ""
 	var columns := 2 if faces else 7
 	var sheet := Image.create(CELL.x * columns, CELL.y * kinds.size(), false, Image.FORMAT_RGB8)
 	for row in kinds.size():
@@ -49,6 +51,8 @@ func _run() -> void:
 		]
 		if faces:
 			shots = [["face", 0.0], ["face", 40.0]]
+		if necks:
+			shots = [["neck", 20.0], ["neck", 75.0], ["neck", 130.0], ["neck", 180.0], ["neck", -75.0], ["neck_crouch", 50.0], ["neck_crouch", 160.0]]
 		for col in shots.size():
 			_pose(skeleton, shots[col][0])
 			var yaw: float = deg_to_rad(shots[col][1])
@@ -57,6 +61,9 @@ func _run() -> void:
 			if shots[col][0] == "face":
 				aim = Vector3(0, head.y + h * 0.03, 0)
 				span = h * 0.26
+			elif str(shots[col][0]).begins_with("neck"):
+				aim = skeleton.global_transform * skeleton.get_bone_global_pose(skeleton.find_bone("neck")).origin
+				span = h * 0.23
 			elif shots[col][0] == "arms":
 				aim.y = h * 0.62
 				span = h * 1.4
@@ -91,7 +98,7 @@ func _pose(skeleton: Skeleton3D, pose: String) -> void:
 		var s: String = side[0]
 		var x: float = side[1]
 		match pose:
-			"crouch":
+			"crouch", "neck_crouch":
 				want["thigh." + s] = Vector3(x * 0.35, -0.2, -1.0)
 				want["shin." + s] = Vector3(x * 0.05, -0.55, 0.85)
 				want["foot." + s] = null
@@ -99,7 +106,7 @@ func _pose(skeleton: Skeleton3D, pose: String) -> void:
 				want["forearm." + s] = Vector3(x * 0.1, 0.1, -1.0)
 				twist["spine"] = Quaternion(Vector3.RIGHT, -0.35)
 				twist["chest"] = Quaternion(Vector3.RIGHT, -0.55)
-				twist["head"] = Quaternion(Vector3.RIGHT, -0.1)
+				twist["head"] = Quaternion(Vector3.RIGHT, -0.1) if pose == "crouch" else Quaternion(Vector3.UP, 0.6) * Quaternion(Vector3.RIGHT, 0.5)
 				drop = 0.24
 			"arms":
 				want["upper_arm." + s] = Vector3(x * 0.55, 1.0, -0.1)
@@ -113,7 +120,7 @@ func _pose(skeleton: Skeleton3D, pose: String) -> void:
 				twist["chest"] = Quaternion(Vector3.UP, 0.5)
 				twist["head"] = Quaternion(Vector3.UP, 0.1)
 				drop = 0.07
-			"rest", "face":
+			"rest", "face", "neck":
 				pass
 	var delta := {}
 	for i in skeleton.get_bone_count():
@@ -122,6 +129,9 @@ func _pose(skeleton: Skeleton3D, pose: String) -> void:
 		var up: Quaternion = delta[p] if p >= 0 else Quaternion()
 		var rest := skeleton.get_bone_global_rest(i)
 		var q := up
+		if pose == "punch" and bone.begins_with("curl_"):
+			# closed fists
+			q = up * Quaternion(rest.basis.x.normalized(), 1.45)
 		if want.has(bone):
 			if want[bone] == null:
 				q = Quaternion()
@@ -166,4 +176,5 @@ func _build_studio() -> void:
 		_view.add_child(sun)
 	_camera = Camera3D.new()
 	_camera.fov = 24.0
+	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_view.add_child(_camera)

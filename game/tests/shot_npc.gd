@@ -39,6 +39,7 @@ func _scene() -> void:
 		tile.position = Vector3(0, -0.05, (i - 60) * 0.5)
 		root.add_child(tile)
 	_camera = Camera3D.new()
+	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	root.add_child(_camera)
 	_camera.current = true
 	_label = Label.new()
@@ -64,15 +65,15 @@ func _tick(h: Humanoid, speed: float) -> void:
 	h.advance(STEP)
 
 
-func _capture(width: int) -> Image:
+func _capture(width: int, tall: int = CELL.y) -> Image:
 	for n in 2:
 		await process_frame
 	await RenderingServer.frame_post_draw
 	var image := root.get_texture().get_image()
 	var full := image.get_size()
-	var w := mini(full.x, int(full.y * float(width) / CELL.y))
+	var w := mini(full.x, int(full.y * float(width) / tall))
 	image = image.get_region(Rect2i((full.x - w) / 2, 0, w, full.y))
-	image.resize(width, CELL.y, Image.INTERPOLATE_BILINEAR)
+	image.resize(width, tall, Image.INTERPOLATE_BILINEAR)
 	return image
 
 
@@ -111,6 +112,63 @@ func _strip(path: String, title: String, kind: String, seed_: int, speed: Callab
 	h.free()
 
 
+func _line_up(path: String, kinds: Array) -> void:
+	var row: Array[Humanoid] = []
+	for i in kinds.size():
+		row.append(_person(kinds[i], 40 + i, Vector3((i - (kinds.size() - 1) * 0.5) * 0.95, 0, 0), PI))
+	var images: Array[Image] = []
+	for back in 2:
+		for h in row:
+			h.rotation.y = PI if back == 0 else 0.0
+			for n in 60:
+				_tick(h, 0.0)
+		_label.text = ""
+		_look(Vector3(0, 1.05, 0) if kinds.size() > 2 else Vector3(0, 1.45, 0), 0.0, 4.0, 7.6, 22.0 if kinds.size() > 2 else 9.0)
+		images.append(await _capture(1600, 900))
+	_sheet(images, 1, path)
+	for h in row:
+		h.free()
+
+
+## Everything a kind can wear, on its biggest and its smallest wearer: standing, in a punch, running and
+## lying, each from the front, the side and the back.
+func _fitting(path: String, kind: String) -> void:
+	var images: Array[Image] = []
+	var done := {}
+	for item: String in (Outfit.WORN[kind] as Array)[0]:
+		if done.has(item) or (item == "" and (Outfit.WORN[kind] as Array)[1].is_empty()):
+			continue
+		done[item] = true
+		for biggest: bool in [true, false]:
+			var id := 0
+			var size := 0.0
+			for n in 400:
+				var look := Outfit.pick(kind, n)
+				if look.worn == item and (size == 0.0 or (float(look.tall) * float(look.wide) > size) == biggest):
+					id = n
+					size = float(look.tall) * float(look.wide)
+			var h := _person(kind, id, Vector3.ZERO)
+			for pose: String in ["stand", "punch", "run", "lie"]:
+				match pose:
+					"punch":
+						h.play_action("punch")
+					"run":
+						h.revive()
+					"lie":
+						h.revive()
+						h.play_action("fall")
+				for n in {"stand": 40, "punch": 13, "run": 70, "lie": 180}[pose]:
+					h.locomotion(5.0 if pose == "run" else 0.0, STEP)
+					h.advance(STEP)
+				var focus := h.global_transform * h.bone_position("chest") if pose == "lie" else Vector3(0, h.height * 0.74, h.bone_position("chest").z)
+				for yaw: float in [180.0, 250.0, 0.0]:
+					_label.text = "%s %s %s" % [kind, item, pose]
+					_look(focus, yaw, 50.0 if pose == "lie" else 8.0, 3.0, 26.0)
+					images.append(await _capture(300, 340))
+			h.free()
+	_sheet(images, 12, path)
+
+
 func _run() -> void:
 	var out := OS.get_environment("SHOT").get_basename()
 	var only := OS.get_environment("ONLY")
@@ -136,6 +194,46 @@ func _run() -> void:
 		_sheet(images, 2, out + "_crowd.png")
 		for h in crowd:
 			h.free()
+	# wardrobe: eight strangers from each sculpt; classes: every enemy, front and back
+	if want.call("wardrobe"):
+		for kind: String in ["ped", "ped2", "ped3", "ped4", "brawler", "gunner", "rider", "brute", "thug", "enforcer"]:
+			await _line_up(out + "_wardrobe_%s.png" % kind, [kind, kind, kind, kind, kind, kind, kind, kind])
+	if want.call("fit"):
+		for kind: String in Outfit.WORN:
+			await _fitting(out + "_fit_%s.png" % kind, kind)
+	# faces of eight strangers, straight on and from the side: hairlines and skin tones
+	if want.call("heads"):
+		for kind: String in ["ped", "ped2", "ped3", "ped4", "brawler", "gunner", "rider", "thug"]:
+			var images: Array[Image] = []
+			for yaw: float in [180.0, 225.0]:
+				for i in 8:
+					var h := _person(kind, 40 + i, Vector3.ZERO)
+					for n in 30:
+						_tick(h, 0.0)
+					_label.text = ""
+					var nose := h.skeleton.get_bone_global_pose(h.skeleton.find_bone("head")).basis.orthonormalized() * h.skeleton.get_bone_global_rest(h.skeleton.find_bone("head")).basis.orthonormalized().inverse() * Vector3.FORWARD
+					_look(h.bone_position("head") + Vector3(0, 0.05, 0), yaw + rad_to_deg(atan2(-nose.x, -nose.z)), 0.0, 1.6, 13.0)
+					images.append(await _capture(240, 300))
+					h.free()
+			_sheet(images, 8, out + "_heads_%s.png" % kind)
+	if want.call("classes"):
+		await _line_up(out + "_classes.png", ["brawler", "gunner", "rider", "brute", "thug", "enforcer", "boss"])
+	if want.call("baron"):
+		await _line_up(out + "_baron.png", ["boss", "boss"])
+	if want.call("turn"):
+		var turning := _person("ped2", 5, Vector3.ZERO)
+		for n in 60:
+			_tick(turning, 0.0)
+		var images: Array[Image] = []
+		for f in 16:
+			for n in 5:
+				turning.rotation.y += deg_to_rad(150.0) * STEP if f < 13 else 0.0
+				_tick(turning, 0.0)
+			_label.text = "turn %.2f" % (f / 12.0)
+			_look(Vector3(0, 0.9, 0), 25.0, 16.0, 4.4)
+			images.append(await _capture(CELL.x))
+		_sheet(images, 8, out + "_turn.png")
+		turning.free()
 	var walk := func(_t: float) -> float: return 1.35
 	var run := func(_t: float) -> float: return 5.0
 	if want.call("walk"):

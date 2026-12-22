@@ -4,6 +4,13 @@ extends SceneTree
 const KINDS: PackedStringArray = ["hero", "thug", "boss", "enforcer", "ped", "ped2"]
 const HEIGHTS: Dictionary = {"hero": 1.80, "thug": 1.85, "boss": 1.95, "enforcer": 1.90, "ped": 1.68, "ped2": 1.76}
 
+## How far (m) a worn item may stand off its body, and sink into it, while standing: [gap, depth].
+## [gap, depth] in metres a worn thing may be off the body; anything not listed gets 4 cm.
+const FIT: Dictionary = {}
+## Extra while moving; anything not listed gets 2 cm because cloth shifts when the arms work. The sculpt has
+## no back below the sniper's braid, and the braid goes forward with her head while the rifle stays put.
+const FIT_MOVING: Dictionary = {"rifle": Vector2(0.045, 0.02)}
+
 var fails := 0
 var ran := 0 ## rider states that completed
 
@@ -74,6 +81,11 @@ func _run() -> void:
 	_test_fake_clips()
 	_use(null)
 	_test_mocap()
+	_test_variety()
+	_test_motion()
+	_test_fit()
+	_test_braid()
+	await _test_detail()
 	await _test_rider()
 	check(ran >= 11, "rider states did not all run (%d)" % ran)
 	print("test_humanoid: %s (%d failures)" % ["OK" if fails == 0 else "FAILED", fails])
@@ -106,7 +118,7 @@ func _test_kind(kind: String) -> void:
 	for bone in Humanoid.BONES:
 		check(h.skeleton.find_bone(bone) >= 0, "%s: missing bone %s" % [kind, bone])
 	# the skinned body; loose straps and props are extra, unskinned meshes
-	var meshes := h.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return (n as MeshInstance3D).skin != null)
+	var meshes := h.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return (n as MeshInstance3D).skin != null and not n.name.begins_with("Worn_"))
 	check(meshes.size() == 1 and (meshes[0] as MeshInstance3D).skin != null, kind + ": mesh is not skinned")
 	var box := (meshes[0] as MeshInstance3D).get_aabb()
 	check(absf(box.size.y - float(HEIGHTS[kind])) < 0.03, "%s: height %.3f" % [kind, box.size.y])
@@ -318,6 +330,356 @@ func _test_mocap() -> void:
 	check(twins == 0, "neighbours move in step")
 	for h in people:
 		h.free()
+
+
+func _person(kind: String, id: int = 0) -> Humanoid:
+	var h := Humanoid.create(kind, id)
+	root.add_child(h)
+	h.set_process(false)
+	return h
+
+
+## Neighbours of one kind differ in clothes and build, and each enemy class carries its own shape.
+func _test_variety() -> void:
+	for kind: String in Outfit.WARDROBE:
+		var seen := {}
+		var last := {}
+		var low := 9.0
+		var high := 0.0
+		for id in 24:
+			var look := Outfit.pick(kind, id)
+			for slot: Array in [["top", 0], ["legs", 1], ["hair", 2]]:
+				check(int(look[slot[0]]) < (Outfit.WARDROBE[kind][slot[1]] as Array).size(), "%s: no such %s" % [kind, slot[0]])
+			if not last.is_empty():
+				check(look.top != last.top and absf(float(look.tall) - float(last.tall)) > 0.01, "%s: %d looks like his neighbour" % [kind, id])
+			last = look
+			seen["%d/%d/%d/%s" % [look.top, look.legs, look.hair, look.worn]] = true
+			low = minf(low, look.tall)
+			high = maxf(high, look.tall)
+		check(seen.size() >= (3 if kind == "enforcer" else 6), "%s: only %d outfits in 24 people" % [kind, seen.size()])
+		check(high - low > 0.05 and low > 0.94 and high < 1.06, "%s: heights %.2f..%.2f" % [kind, low, high])
+		var h := _person(kind)
+		check(h._mesh.mesh.surface_get_material(0) is ShaderMaterial, kind + ": not on the character shader")
+		check(h._mesh.get_instance_shader_parameter("top_tint") != null, kind + ": clothes not coloured")
+		check(h._curls[0] >= 0 and h._curls[3] >= 0, kind + ": hands cannot close")
+		h.free()
+	for pair: Array in [["brawler", "spikes"], ["thug", "spikes"], ["gunner", "rifle"], ["brute", "stacks"], ["enforcer", "radio"], ["boss", "mantle"]]:
+		var h := _person(pair[0])
+		check(h._worn.any(func(m: MeshInstance3D) -> bool: return m.name.contains(pair[1])), "%s: no %s" % pair)
+		h.free()
+	var ped := _person("ped", 3)
+	ped.set_outfit(4)
+	check(ped.outfit.top == Outfit.pick("ped", 4).top, "set_outfit did not change the coat")
+	ped.free()
+
+
+## Somebody of this kind who wears `item` and is as tall (or as short) as they come.
+func _wearer(kind: String, item: String, tallest: bool) -> int:
+	var best := -1
+	var size := 0.0
+	for id in 400:
+		var look := Outfit.pick(kind, id)
+		if look.worn == item and (best < 0 or (float(look.tall) * float(look.wide) > size) == tallest):
+			best = id
+			size = float(look.tall) * float(look.wide)
+	return best
+
+
+## The skinned surface near the worn things, on the CPU: [points, normals] in metres.
+func _surface(h: Humanoid) -> Array:
+	var arrays := h._mesh.mesh.surface_get_arrays(0)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
+	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
+	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
+	var place: Array[Transform3D] = []
+	for i in h._mesh.skin.get_bind_count():
+		var bone := h._mesh.skin.get_bind_bone(i)
+		if bone < 0:
+			bone = h.skeleton.find_bone(h._mesh.skin.get_bind_name(i))
+		place.append(h.skeleton.get_bone_global_pose(bone) * h._mesh.skin.get_bind_pose(i))
+	var per := bones.size() / verts.size()
+	var points := PackedVector3Array()
+	var facing := PackedVector3Array()
+	var hair := PackedByteArray()
+	var locks: Array[bool] = []
+	for i in h._mesh.skin.get_bind_count():
+		var bone := String(h._mesh.skin.get_bind_name(i))
+		locks.append(bone == "head" or (bone.begins_with("swing_") and not bone.contains("coat")))
+	for v in verts.size():
+		if verts[v].y < h.height * 0.52:
+			continue
+		var p := Vector3.ZERO
+		var n := Vector3.ZERO
+		var mane := 0.0
+		for k in per:
+			var w := weights[v * per + k]
+			if w > 0.0:
+				if locks[bones[v * per + k]]:
+					mane += w
+				var xf := place[bones[v * per + k]]
+				p += (xf * verts[v]) * w
+				n += (xf.basis * normals[v]) * w
+		points.append(p * h._build_scale)
+		facing.append(n)
+		hair.append(int(mane > 0.15))
+	return [points, facing, hair]
+
+
+## Where the contact points of a worn thing are in this pose.
+func _posed(h: Humanoid, worn: MeshInstance3D, touch: PackedVector3Array) -> PackedVector3Array:
+	if worn.skin == null:
+		var bone := h.skeleton.find_bone((worn.get_parent() as BoneAttachment3D).bone_name)
+		return h.skeleton.get_bone_global_pose(bone) * worn.transform * touch
+	var out := PackedVector3Array()
+	var grips: Array = worn.mesh.get_meta("grips")
+	for i in touch.size():
+		var p := Vector3.ZERO
+		var total := 0.0
+		for n in worn.skin.get_bind_count():
+			var w: float = grips[i][n]
+			total += w
+			p += (h.skeleton.get_bone_global_pose(h.skeleton.find_bone(worn.skin.get_bind_name(n))) * worn.skin.get_bind_pose(n) * touch[i]) * w
+		out.append(p / total)
+	return out
+
+
+## Nothing worn may float off the body or sink into it: every kind, every item, the biggest and the
+## smallest wearer, standing, in the middle of a punch, running and lying down.
+func _test_fit() -> void:
+	var report := OS.get_environment("FIT") != ""
+	for kind: String in Outfit.WORN:
+		var sizes := Outfit.fit(kind)
+		for key: String in ["face", "eye", "brow", "top", "torso", "arm", "map", "height", "mean"]:
+			check(sizes.has(key), "%s: fit.json has no %s" % [kind, key])
+		check(float(sizes.get("face", 0.0)) > 0.055 and float(sizes.get("face", 0.0)) < float(sizes.eye.w), "%s: face %.3f wide, head %.3f" % [kind, sizes.get("face", 0.0), sizes.eye.w])
+		var items: Array = (Outfit.WORN[kind] as Array)[0].duplicate()
+		var done := {}
+		for item: String in items:
+			if done.has(item):
+				continue
+			done[item] = true
+			for tallest: bool in [true, false]:
+				var id := _wearer(kind, item, tallest) if Outfit.WARDROBE.has(kind) else 0
+				var h := _person(kind, id)
+				_step(h, 0.5)
+				for pose: String in ["standing", "punching", "running", "lying"]:
+					match pose:
+						"punching":
+							h.play_action("punch")
+							_step(h, 0.22)
+						"running":
+							h.revive()
+							_step(h, 1.0, 5.0)
+						"lying":
+							h.revive()
+							h.play_action("fall")
+							_step(h, 3.0)
+					var surface := _surface(h)
+					var points: PackedVector3Array = surface[0]
+					var facing: PackedVector3Array = surface[1]
+					var hair: PackedByteArray = surface[2]
+					for worn in h._worn:
+						var title := str(worn.name).trim_prefix("Worn_")
+						if not worn.has_meta("class_shape") and title != item:
+							continue
+						var touch: PackedVector3Array = worn.mesh.get_meta("touch")
+						var posed := _posed(h, worn, touch)
+						check(touch.size() >= 3, "%s: %s has no contact points" % [kind, title])
+						var gap := 0.0
+						var sunk := 0.0
+						var loose := Vector3.ZERO
+						var deep := Vector3.ZERO
+						for spot in touch.size():
+							var t := touch[spot]
+							var at := posed[spot] * h._build_scale
+							var near := INF
+							var which := 0
+							for i in points.size():
+								var d := at.distance_squared_to(points[i])
+								if d < near:
+									near = d
+									which = i
+							var out := (at - points[which]).dot(facing[which].normalized())
+							# straight out from the skin; a point beside the nearest vertex is not in the air
+							var aside := sqrt(maxf(0.0, near - out * out))
+							var off := maxf(out, aside - 0.025) # flat armour has few vertices
+							if out > 0.0 and off > gap:
+								gap = off
+								loose = t
+							# long hair may fall over a pack, and swing across it when the head turns
+							if -out > sunk and (worn.skin == null or hair[which] == 0):
+								sunk = -out
+								deep = t
+						if report:
+							print("fit %-9s %-7s %-8s %s  gap %4.1f cm  sunk %4.1f cm  at %s, %s" % [kind, title, pose, "big  " if tallest else "small", gap * 100.0, sunk * 100.0, loose.snappedf(0.01), deep.snappedf(0.01)])
+						var limit: Vector2 = FIT.get(title, Vector2(0.04, 0.04))
+						if pose != "standing":
+							limit += FIT_MOVING.get(title, Vector2(0.02, 0.02)) as Vector2
+						check(gap < limit.x, "%s %s, %s: %s hangs %.1f cm off the body" % ["big" if tallest else "small", kind, pose, title, gap * 100.0])
+						check(sunk < limit.y, "%s %s, %s: %s sinks %.1f cm into the body" % ["big" if tallest else "small", kind, pose, title, sunk * 100.0])
+				h.free()
+
+
+## The sniper's braid lies down her back when she ducks into a punch; it must not lever up like a hump.
+func _test_braid() -> void:
+	var h := _person("gunner", 1)
+	_step(h, 0.5)
+	var chest := h.skeleton.find_bone("chest")
+	var worst := 0.0
+	for punch in 3:
+		h.play_action("punch")
+		for n in 30:
+			_step(h, 1.0 / 60.0)
+			var carried := h.skeleton.get_bone_global_pose(chest).basis * h.skeleton.get_bone_global_rest(chest).basis.inverse()
+			for name: String in ["swing_braid", "swing_braid_low"]:
+				var bone := h.skeleton.find_bone(name)
+				var lies := carried * h.skeleton.get_bone_global_rest(bone).basis.y
+				worst = maxf(worst, rad_to_deg(lies.angle_to(h.skeleton.get_bone_global_pose(bone).basis.y)))
+	check(worst > 0.5 and worst < 12.0, "braid swings %.0f degrees off her back" % worst)
+	h.free()
+
+
+func _elbow(h: Humanoid, side: String) -> float:
+	var a := h.bone_position("upper_arm." + side)
+	var b := h.bone_position("forearm." + side)
+	var c := h.bone_position("hand." + side)
+	return rad_to_deg((b - a).angle_to(c - b))
+
+
+func _knee(h: Humanoid, side: String) -> float:
+	var a := h.bone_position("thigh." + side)
+	var b := h.bone_position("shin." + side)
+	return rad_to_deg((b - a).angle_to(h.bone_position("foot." + side) - b))
+
+
+func _test_motion() -> void:
+	for id in 3:
+		# runners: hands swing between hip and chest with the elbows open
+		var h := _person("thug", id)
+		_step(h, 1.5, 5.0)
+		var top := -9.0
+		var low := 9.0
+		var bend := 0.0
+		for n in 60:
+			_step(h, 1.0 / 59.0, 5.0)
+			var y := h.bone_position("hand.R").y / h.bone_position("neck").y
+			top = maxf(top, y)
+			low = minf(low, y)
+			bend += _elbow(h, "R") / 60.0
+		check(top < 0.98 and low < 0.76, "runner %d: hands from %.2f to %.2f of neck height" % [id, low, top])
+		check(bend > 60.0 and bend < 110.0, "runner %d: elbow %.0f" % [id, bend])
+		h.revive()
+		_step(h, 1.5)
+
+		# a jab starts in the feet
+		var hips := h._pos[0]
+		var feet := [h.bone_position("foot.L").z, h.bone_position("foot.R").z]
+		h.play_action("punch")
+		var ahead := 0.0
+		var stride := 0.0
+		var drop := 0.0
+		for n in 36:
+			_step(h, 1.0 / 59.0)
+			ahead = maxf(ahead, hips.z - h._pos[0].z)
+			drop = maxf(drop, hips.y - h._pos[0].y)
+			stride = maxf(stride, maxf(feet[0] - h.bone_position("foot.L").z, feet[1] - h.bone_position("foot.R").z))
+		check(ahead > 0.09 and drop > 0.05, "jab %d: hips move %.2f ahead, %.2f down" % [id, ahead, drop])
+		check(stride > 0.15, "jab %d: no step in (%.2f)" % [id, stride])
+		h.free()
+
+	for id in 4:
+		# knocked out: folds in the air, then lies with nothing raised
+		var h := _person("brawler", id)
+		_step(h, 1.0)
+		h.ragdoll_launch(Vector3(0, 4, 4) if id % 2 == 0 else Vector3(0, 4, -4))
+		var fold := 0.0
+		for n in 240:
+			h.advance(1.0 / 60.0)
+			if h.global_position.y > 0.2:
+				fold = maxf(fold, maxf(_knee(h, "L"), _knee(h, "R")))
+		check(fold > 55.0, "fall %d: flies like a plank (knee %.0f)" % [id, fold])
+		for bone: String in ["hand.L", "hand.R", "forearm.L", "forearm.R", "shin.L", "shin.R"]:
+			check(h.bone_position(bone).y < 0.24, "fall %d: %s held up at %.2f" % [id, bone, h.bone_position(bone).y])
+		check(h.bone_position("hips").y < 0.2 and h.bone_position("chest").y < 0.3, "fall %d: lies in a bridge (hips %.2f, chest %.2f)" % [id, h.bone_position("hips").y, h.bone_position("chest").y])
+		for bone: String in Humanoid.BONES:
+			check(h.bone_position(bone).y > 0.02, "fall %d: %s through the floor (%.2f)" % [id, bone, h.bone_position(bone).y])
+		h.play_action("getup")
+		for n in 180:
+			h.advance(1.0 / 60.0)
+		check(h.bone_position("head").y > 1.3, "fall %d: did not get up" % id)
+		h.free()
+
+	for way: float in [1.0, -1.0]:
+		# turning on the spot: the feet step round and end up under him
+		var h := _person("ped2", 1)
+		_step(h, 1.0)
+		var steps: Array[String] = []
+		h.anim_event.connect(func(n: String) -> void:
+			if n.begins_with("pivot"):
+				steps.append(n))
+		var lift := 0.0
+		for n in 60:
+			h.rotation.y += way * deg_to_rad(150.0) / 60.0
+			_step(h, 1.0 / 59.0)
+			lift = maxf(lift, maxf(h.bone_position("foot.L").y, h.bone_position("foot.R").y) - h.ankle_height())
+		_step(h, 1.0)
+		check(steps.size() >= 3 and steps.has("pivot_l") and steps.has("pivot_r"), "turn: feet did not step %s" % [steps])
+		check(steps.size() > 0 and steps[0] == ("pivot_l" if way > 0.0 else "pivot_r"), "turn: wrong foot first %s" % [steps])
+		check(lift > 0.03, "turn: feet slide round (%.3f)" % lift)
+		for i in 2:
+			var off := absf(angle_difference(h.rotation.y, h._foot_yaw[i]))
+			check(off < 0.55, "turn: foot %d left %.2f rad behind" % [i, off])
+		steps.clear()
+		_step(h, 2.0)
+		check(steps.is_empty(), "standing still, but the feet shuffle")
+		h.free()
+
+
+## Distance buys detail: less mesh, no loose kit, no shadow, fewer updates; the class shape stays.
+func _test_detail() -> void:
+	check(Humanoid.detail_for(5.0) == 0 and Humanoid.detail_for(25.0) == 1 and Humanoid.detail_for(60.0) == 2, "detail steps")
+	var camera := Camera3D.new()
+	root.add_child(camera)
+	camera.current = true
+	var h := Humanoid.create("enforcer", 0)
+	var ped := Humanoid.create("ped2", 0) # wears a backpack
+	for body: Humanoid in [h, ped]:
+		root.add_child(body)
+		body.position.z = -6.0
+	for i in 4:
+		await process_frame
+	check(h.detail == 0 and h._mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_ON, "close: not at full detail")
+	check(ped._worn.size() > 0 and ped._worn[0].visible, "close: backpack hidden")
+	for body: Humanoid in [h, ped]:
+		body.position.z = -50.0
+	for i in 12:
+		await process_frame
+	check(h.detail == 2 and h._mesh.lod_bias < 0.5 and h._mesh.cast_shadow == GeometryInstance3D.SHADOW_CASTING_SETTING_OFF, "far: still at detail %d" % h.detail)
+	check(not ped._worn[0].visible and h._worn[0].visible, "far: wrong kit shown")
+	# one update in four
+	var ticks := 0
+	var clock := h._clock
+	for i in 24:
+		await process_frame
+		if h._clock != clock:
+			ticks += 1
+			clock = h._clock
+	check(ticks >= 4 and ticks <= 8, "far: %d updates in 24 frames" % ticks)
+	h.position.z = -6.0
+	for i in 12:
+		await process_frame
+	check(h.detail == 0 and h._mesh.lod_bias == 1.0, "back near: detail did not return")
+	var lods := 0
+	for kind: String in Outfit.WARDROBE:
+		var scene: Node = (load("res://assets/models/%s.glb" % kind) as PackedScene).instantiate()
+		var mesh := (scene.find_children("*", "MeshInstance3D", true, false)[0] as MeshInstance3D).mesh
+		lods += int(RenderingServer.mesh_get_surface(mesh.get_rid(), 0).get("lods", []).size() >= 2)
+		scene.free()
+	check(lods == Outfit.WARDROBE.size(), "coarser meshes missing (%d kinds have them)" % lods)
+	h.free()
+	ped.free()
+	camera.free()
 
 
 func _test_rider() -> void:

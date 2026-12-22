@@ -24,6 +24,10 @@ static func run(city: Node) -> void:
 					# the plaza sculpture is scenery: keep its highlight under the rider's
 					std.albedo_color = std.albedo_color.darkened(0.3)
 					std.roughness = maxf(std.roughness, 0.42)
+					# and it must not wall off the route when the camera swings past it
+					std.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+					std.distance_fade_min_distance = 2.5
+					std.distance_fade_max_distance = 8.0
 					std.emission_energy_multiplier = minf(std.emission_energy_multiplier, 0.6)
 				if std.emission_enabled and std.emission_energy_multiplier > EMISSION_CAP:
 					std.emission_energy_multiplier = EMISSION_CAP
@@ -150,6 +154,7 @@ static func _spill(city: Node, cells: Dictionary) -> void:
 		l.omni_range = 9.5
 		l.omni_attenuation = 1.1
 		l.light_specular = 0.12
+		l.add_to_group("look_spill") # strongest first: lower tiers hide the tail
 		l.light_volumetric_fog_energy = 0.4
 		l.distance_fade_enabled = true
 		l.distance_fade_begin = 45.0

@@ -6,6 +6,8 @@ const U := preload("ai_util.gd")
 const CarT := preload("car.gd")
 const ACCEL := 4.0
 const BRAKE := 13.0
+const FAR := 60.0 ## beyond this a driver thinks at FAR_STEP and coasts in between
+const FAR_STEP := 1.0 / 30.0
 
 var cars: Array = [] ## all Car nodes, cruisers included
 var car_count := 27
@@ -15,7 +17,10 @@ var _omni: Array[OmniLight3D] = []
 var _light_t := 0.0
 var _near: Array = []
 var _obstacle_t := 0.0
+var _spare: CarT ## a cruiser built and waiting out of sight
+var _spare_t := 1.0
 var _peds: PackedVector3Array = []
+var _on_lane: Array[Vector2] = [] ## per lane: where the skater is along it and how far off its centre
 
 
 func _ready() -> void:
@@ -70,9 +75,33 @@ func _new_car(type: String) -> CarT:
 	return c
 
 
+## A cruiser takes a frame's worth of building, so one always stands ready.
+func _stock_cruiser() -> void:
+	_spare = CarT.new()
+	_spare.setup("car_cop")
+	add_child(_spare)
+	_stow()
+
+
+func _stow() -> void:
+	_spare.visible = false
+	_spare.collision_layer = 0
+	_spare.remove_from_group("vehicles")
+	_spare.global_position = Vector3(0, -300, 0)
+	_spare_t = 2.0
+
+
 func spawn_cop(pos: Vector3, facing: Vector3) -> CarT:
-	var c := _new_car("car_cop")
+	if _spare == null:
+		_stock_cruiser()
+	var c := _spare
+	_spare = null
+	c.visible = true
+	c.collision_layer = 2
+	c.add_to_group("vehicles")
+	cars.append(c)
 	c.chasing = true
+	c.speed = 0.0
 	facing.y = 0.0
 	c.set_pose(pos, facing.normalized())
 	c.reset_physics_interpolation()
@@ -88,16 +117,26 @@ func dismiss_cops() -> void:
 		var c: CarT = cars[i]
 		if c.chasing:
 			cars.remove_at(i)
-			c.queue_free()
+			if _spare == null and not c.wreck and c.hits == 0:
+				c.chasing = false
+				_spare = c
+				_stow()
+			else:
+				c.queue_free()
 
 
 func _physics_process(delta: float) -> void:
 	if _lanes.is_empty():
 		populate()
+	if _spare == null:
+		_spare_t -= delta
+		if _spare_t <= 0.0:
+			_stock_cruiser()
 	_obstacle_t -= delta
 	if _obstacle_t <= 0.0:
 		_obstacle_t = 0.1
 		_scan_peds()
+		_find_on_lanes()
 	var p := U.player_pos()
 	for li in _by_lane.size():
 		var list: Array = _by_lane[li]
@@ -108,7 +147,16 @@ func _physics_process(delta: float) -> void:
 			if list.size() > 1:
 				var lead: CarT = list[(i + 1) % list.size()]
 				gap = fposmod(lead.dist - c.dist, rail.length) - c.half_length() - lead.half_length()
-			_drive(c, rail, gap, p, delta)
+			c.owed += delta
+			if c.owed < FAR_STEP - 0.0005 and _is_far(c, p):
+				# roll on along the nose; the next thought puts him exactly on the lane again
+				if c.speed > 0.0 and not c.wreck:
+					c.global_position += c.forward * c.speed * delta
+				continue
+			_drive(c, rail, gap, p, c.owed)
+			if _is_far(c, p):
+				c.animate(c.owed)
+			c.owed = 0.0
 	for i in range(cars.size() - 1, -1, -1):
 		var c: CarT = cars[i]
 		if c.chasing:
@@ -122,8 +170,13 @@ func _physics_process(delta: float) -> void:
 			# wrecks are cleared once nobody is looking
 			if not c.chasing and c.wreck_t > 8.0 and c.global_position.distance_to(p) > 45.0:
 				c.repair()
-		c.animate(delta)
-		_check_player(c, p, delta)
+		if c.chasing or not _is_far(c, p):
+			c.animate(delta)
+			_check_player(c, p, delta)
+
+
+func _is_far(c: CarT, p: Vector3) -> bool:
+	return absf(c.global_position.x - p.x) > FAR or absf(c.global_position.z - p.z) > FAR
 
 
 func _scan_peds() -> void:
@@ -133,6 +186,17 @@ func _scan_peds() -> void:
 		for a: Node3D in crowd.get("actors"):
 			if a.get("kind") != "drone":
 				_peds.append(a.global_position)
+
+
+## Where the skater stands on each lane, so drivers see him round a bend as well as dead ahead.
+func _find_on_lanes() -> void:
+	_on_lane.resize(_lanes.size())
+	var p := U.player_pos()
+	for i in _lanes.size():
+		var c: Dictionary = (_lanes[i] as Rail).closest(p)
+		var at: Vector3 = c.point
+		var gap: float = c.gap
+		_on_lane[i] = Vector2(c.dist, gap if absf(p.y - at.y) < 2.5 else INF)
 
 
 ## Distance along the car's nose to a point in its path, or INF.
@@ -151,16 +215,27 @@ func _ahead(c: CarT, at: Vector3, reach: float, half_w: float) -> float:
 func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 	if c.wreck:
 		return
-	var desired := c.cruise
+	var desired := c.cruise * (1.6 if c.panic_t > 0.0 else 1.0)
 	if gap < INF:
 		desired = minf(desired, sqrt(2.0 * ACCEL * maxf(0.0, gap - 2.5)))
 	var look := c.speed * c.speed / (2.0 * BRAKE) + c.half_length() + 7.0
 	var a := _ahead(c, p, look + 4.0, 2.0)
+	var spot: Vector2 = _on_lane[c.lane] if c.lane >= 0 and c.lane < _on_lane.size() else Vector2(0, INF)
+	if spot.y < 1.9:
+		var along := fposmod(spot.x - c.dist, rail.length)
+		if along < look + 4.0:
+			a = minf(a, along)
+	var dodge := 0.0
 	if a < INF:
 		desired = minf(desired, maxf(0.0, a - c.half_length() - 2.5) * 1.6)
-		if c.horn_cool <= 0.0 and c.speed > 4.0:
+		# lean out of his way as well as braking
+		var side := (p - c.global_position).dot(Vector3(-c.forward.z, 0, c.forward.x))
+		dodge = -0.9 if side > 0.0 else 0.9
+		if c.horn_cool <= 0.0 and (c.speed > 4.0 or c.stuck_t > 1.2):
 			c.horn_cool = 3.0
+			c.flash_t = 0.6
 			U.sfx_at("horn", c.global_position)
+	c.swerve = move_toward(c.swerve, dodge, minf(c.speed, 4.0) * 0.35 * delta)
 	var cx := c.global_position.x
 	var cz := c.global_position.z
 	for at in _peds:
@@ -200,7 +275,8 @@ func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 	var back := rail.sample(c.dist - c.half_length() * 0.7)
 	var f := front - back
 	f.y = 0.0
-	c.set_pose(rail.sample(c.dist), f.normalized() if f.length_squared() > 0.01 else c.forward)
+	var nose := f.normalized() if f.length_squared() > 0.01 else c.forward
+	c.set_pose(rail.sample(c.dist) + Vector3(-nose.z, 0, nose.x) * c.swerve, nose)
 
 
 func _ray(from: Vector3, dir: Vector3, length: float) -> float:
@@ -267,6 +343,7 @@ func _check_player(c: CarT, p: Vector3, delta: float) -> void:
 		return
 	var local := c.global_transform.affine_inverse() * (p + rel * maxf(delta, 0.03))
 	if absf(local.x) > c.size.x * 0.5 + 0.4 or absf(local.z) > c.half_length() + 0.4:
+		_near_miss(c, local, rel.length())
 		return
 	var away := p - c.global_position
 	away.y = 0.0
@@ -282,10 +359,23 @@ func _check_player(c: CarT, p: Vector3, delta: float) -> void:
 		G.player.call("launch", fling)
 	elif G.player.has_method("force_bail"):
 		G.player.call("force_bail", "car")
-	U.hurt(15.0, c.global_position)
+	U.hurt(15.0, c.global_position, "heavy", "Nova Security" if c.chasing else "traffic")
 	U.sfx_at("hit", c.global_position, 3.0, 0.7)
 	Juice.shake(0.6)
 	c.take_hit(0.0, rel, "player")
+
+
+## A hand's width at speed: points, a whoosh and an angry driver.
+func _near_miss(c: CarT, local: Vector3, closing: float) -> void:
+	if closing < 12.0 or c.near_cool > 0.0 or U.player_vel().length() < 5.0:
+		return
+	if absf(local.x) > c.size.x * 0.5 + 1.5 or absf(local.z) > c.half_length() + 0.6:
+		return
+	c.near_cool = 3.0
+	c.flash_t = 0.6
+	U.trick("Near Miss", 300)
+	U.sfx_at("horn", c.global_position, 0.0, 1.15)
+	U.sfx_at("car_pass", c.global_position)
 
 
 func _process(delta: float) -> void:

@@ -11,6 +11,7 @@ signal trick_started(trick_name: String)
 signal attacked
 signal blasted
 signal teleported
+signal stumbled(reason: String) ## a bad landing saved: half the points, most of the speed gone
 signal flow_changed(level: int)
 
 enum State {GROUND, AIR, GRIND, MANUAL, WALLRIDE, SKITCH, BAIL}
@@ -49,14 +50,19 @@ const MAGNET_APEX := 0.9
 # Weight and feel
 const LEAN_TAU := 0.03 ## steering shapes in over this, but is non-zero on the very first tick
 const CARVE_TAU := 0.055 ## velocity swings round after the board by about this much
-const APEX_BAND := 1.0 ## m/s either side of the top of an air
-const APEX_GRAVITY := 0.8
-const GRAVITY_DROP := 23.5 ## past the apex: heavier than the way up
+const APEX_BAND := 1.4 ## m/s either side of the top of an air
+const APEX_GRAVITY := 0.7
+const GRAVITY_DROP := 25.0 ## past the apex: heavier than the way up
 const PUMP_GAIN := 2.4 ## m/s per radian of transition ridden while compressed
 const SPIN_IN := 0.065
 const SPIN_OUT := 0.11 ## spin keeps going a moment after the stick lets go
-const LAND_DIP := 0.16 ## share of speed swallowed by a heavy landing, given straight back
+const LAND_DIP := 0.2 ## share of speed swallowed by a heavy landing, given straight back
 const SLIDE_MAX := 1.15
+const SLIDE_BITE := 0.8 ## how much harder the brakes bite with the board fully across
+const PEEL_TIME := 0.34 ## seconds before a square hit that he starts turning along the wall
+const PEEL_RATE := 330.0
+const LEDGE_HOP := 0.42 ## an air that clips an edge by less than this rolls up onto it
+const CORNER_LOCK := 0.25 ## steering is ignored this long after being turned out of a corner
 const WOBBLE_FROM := 13.5
 const ROLL_DRAG := {"asphalt": 0.75, "concrete": 0.45, "ramp": 0.25, "wood": 0.3, "metal": 0.3, "grit": 1.0}
 const BASH_TAP := 0.25 ## grab let go this quickly on the ground is a board bash (pad players have no attack button)
@@ -73,16 +79,23 @@ const POP_MAX := 8.2
 const CROUCH_TIME := 0.45
 const COYOTE := 0.11
 const JUMP_BUFFER := 0.13
+const FLIP_CAUGHT := 0.9 ## share of a flip at which the shoes are back on the deck: the catch sounds, and landing is clean
 const GRAVITY_RISE := 17.0
 const GRAVITY_FALL := 21.0
 const SPIN_RATE := 420.0
 const VERT_NORMAL_Y := 0.57
 const VERT_BOOST := 2.2
 const VERT_MAX := 12.5
+const VERT_MARGIN := 0.7 ## metres of ramp kept to the side of the landing
 const ASSIST_TIME := 0.2
 const YAW_CLEAN := 35.0
 const YAW_SKETCHY := 60.0
 const MISMATCH_BAIL := 65.0
+const STUMBLE_YAW := 82.0 ## crooked up to here, or a flip half caught, is saved by a stumble...
+const STUMBLE_FLIP := 0.4
+const STUMBLE_EVERY := 3.0 ## ...but only one in this many seconds
+const WHY := {"yaw": "Landed sideways", "flip": "Board still flipping", "tilt": "Landed off balance", "drop": "Dropped too far",
+	"wall": "Hit the wall", "balance": "Lost balance", "manual": "Lost the manual", "hit": "Knocked down"}
 const HARD_DROP := 9.0
 # Grind / balance / wall
 const GRIND_RADIUS := 1.5
@@ -94,6 +107,7 @@ const GRIND_MAX_SPEED := 17.0
 const GRIND_BLEND := 0.07
 const GRIND_BLEND_MAX := 0.16
 const IDLE_DECEL := 5.0 ## coast-to-stop while input is disabled
+const SKITCH_GAP := 0.4 ## from the car's tail to the middle of the board: hand on the boot, nose clear
 const RAIL_COOLDOWN := 0.25
 const BALANCE_FREE := 1.2
 const WALLRIDE_TIME := 1.1
@@ -106,6 +120,9 @@ const BAIL_CLEAR := 0.7 ## the sprawled body's radius: keep that far off walls
 const INVULN := 0.8
 const OVERCLOCK_COST_MIN := 0.35
 const OVERCLOCK_DRAIN := 0.2
+const OVERCLOCK_FILL := 0.25 ## share of anything earned while it runs that goes back in the meter
+const OVERCLOCK_REFILL := 0.5 ## most it can win back in one go: a full meter lasts 5 s, 7.5 at best
+const OVERCLOCK_GIFT := 0.33 ## a single award this big is a scripted refill (the boss fight): kept whole
 const OVERCLOCK_SLOW := 0.45
 const ATTACK_TIME := 0.35
 const BLAST_REPEAT := 0.25
@@ -113,8 +130,8 @@ const BOUNDS := 175.0
 const BODY_HEIGHT := 0.65
 
 const FLIPS := {
-	"": ["Kickflip", "kickflip", 0.40, 300, Vector3(0, 0, -1)],
-	"left": ["Heelflip", "heelflip", 0.40, 320, Vector3(0, 0, 1)],
+	"": ["Kickflip", "kickflip", 0.50, 300, Vector3(0, 0, -1)],
+	"left": ["Heelflip", "heelflip", 0.50, 320, Vector3(0, 0, 1)],
 	"back": ["360 Shove-It", "shove", 0.45, 380, Vector3(0, 1, 0)],
 	"fwd": ["Tre Flip", "treflip", 0.55, 700, Vector3(0.0, 0.707, -0.707)],
 	"right": ["Hardflip", "hardflip", 0.50, 500, Vector3(0.707, 0.0, -0.707)],
@@ -144,6 +161,8 @@ var boosting := false
 var bail_t := 0.0
 var attacking_t := 0.0
 var skitch_target: Node3D
+var _tow_t := 0.0
+var _skitch_tail := 0.0 ## how far behind the car's own centre its bodywork ends
 var push_phase := 0.0
 var vert := false ## in vert air off a transition
 var flow := 0 ## 0..3 momentum level
@@ -155,6 +174,7 @@ var turn_input := 0.0 ## -1..1, the steering as the body feels it (+ right)
 var carve_g := 0.0 ## lateral load of the carve in g (+ right)
 var surface_kind := "concrete" ## asphalt | concrete | ramp | wood | metal | grit
 var land_impact := 0.0 ## 0..1, jumps on touchdown and drains in 0.4 s
+var stumble_t := 0.0 ## 1 on a saved bad landing, drains in half a second
 var slide_angle := 0.0 ## radians the board is turned across the travel line in a powerslide (+ left)
 var look_target := Vector3.ZERO ## the next rail or enemy ahead, for eyes and lens
 var pop_squash := 0.0 ## 1 for the two frames after a pop, then snaps away
@@ -188,6 +208,10 @@ var _vert_time := 1.0
 var _vert_turn := 1.0
 var _vert_prog := 0.0
 var _vert_out := false
+var _vert_t := 0.0
+var _clock_meter := 0.0 ## the meter as Overclock last left it
+var _clock_refill := 0.0
+var _vert_lost := false ## the ramp is no longer under him: a flat landing it is, and a stumble at worst
 var _air_trick_index := -1
 var _flip_dur := 0.4
 var _flip_points := 0
@@ -208,6 +232,7 @@ var _rail_cool := 0.0
 var _last_rail: Rail
 var _balance_vel := 0.0
 var _manual_t := 0.0
+var _stale: Dictionary = {} ## directions already down when a balance began: they do nothing to it until let go once
 var _revert_t := 0.0
 var _wall_n := Vector3.ZERO
 var _wall_t := 0.0
@@ -254,8 +279,16 @@ var _recent_speed := 0.0 ## ground speed over the last moments, for the no-dead-
 var _hang_at := Vector3.ZERO
 var _pin_at := Vector3.ZERO
 var _pin_t := 0.0
+var _pins := 0
+var _corner_t := 0.0
+var _peel_at := -9.0
+var _peel_way := Vector3.ZERO
+var _peel_chosen := false
+var _stumble_at := -9.0
+var _landed_at := -9.0
 var _wall_age := 9.0 ## seconds since the body last met a wall
 var _hang_t := 0.0
+var _hang_touch := -9.0
 var _hang_n := Vector3.UP
 var _lip_used := false ## grind must be let go before another lip stall
 var _used_posts: Array[Rail] = [] ## spun on since last touching the ground: no re-catch
@@ -343,7 +376,9 @@ func teleport(pos: Vector3, facing: Vector3) -> void:
 	_squash_t = 0.0
 	_safe_pos = pos
 	_safe_heading = heading
-	tricks.lose()
+	stumble_t = 0.0
+	_stumble_at = -9.0
+	tricks.bank() # being moved is not a mistake: he keeps what he had
 	_set_state(State.GROUND)
 	_apply_basis()
 	reset_physics_interpolation()
@@ -390,6 +425,8 @@ func force_bail(reason: String) -> void:
 	crouch = 0.0
 	balance = 0.0
 	boosting = false
+	if tricks.active() and WHY.has(reason):
+		G.toast.emit(WHY[reason], "bad")
 	tricks.lose()
 	_flow_run = 0
 	_set_flow(0)
@@ -509,7 +546,9 @@ func _timers(dt: float, real: float) -> void:
 	_no_land = maxf(0.0, _no_land - dt)
 	_blast_t = maxf(0.0, _blast_t - real)
 	_fwd_tap = 0.0 if _pressed("fwd") else _fwd_tap + dt
-	turn_input = lerpf(turn_input, _strength("right") - _strength("left"), 1.0 - exp(-dt / LEAN_TAU))
+	_corner_t = maxf(0.0, _corner_t - dt)
+	turn_input = lerpf(turn_input, _strength("right") - _strength("left") if _corner_t <= 0.0 else 0.0, 1.0 - exp(-dt / LEAN_TAU))
+	stumble_t = move_toward(stumble_t, 0.0, dt * 2.0)
 	land_impact = move_toward(land_impact, 0.0, dt * 2.5)
 	pop_squash = 1.0 if _squash_t > 0.0 else move_toward(pop_squash, 0.0, dt * 20.0)
 	_clock += dt
@@ -528,11 +567,24 @@ func _timers(dt: float, real: float) -> void:
 
 func _actions(dt: float, real: float) -> void:
 	if overclock:
+		# Doubled points and takedowns must not feed it for ever: a quarter counts, up to a limit.
+		var gained := G.special - _clock_meter
+		if gained - tricks.fed >= OVERCLOCK_GIFT:
+			gained = tricks.fed
+		tricks.fed = 0.0
+		if gained > 0.0:
+			var kept := minf(gained * OVERCLOCK_FILL, OVERCLOCK_REFILL - _clock_refill)
+			_clock_refill += kept
+			G.add_special(kept - gained)
 		G.add_special(-OVERCLOCK_DRAIN * real / maxf(Engine.time_scale, OVERCLOCK_SLOW))
+		_clock_meter = G.special
 		if G.special <= 0.0:
 			_end_overclock()
 	elif _pressed("overclock") and G.special >= OVERCLOCK_COST_MIN and state != State.BAIL:
 		overclock = true
+		_clock_meter = G.special
+		_clock_refill = 0.0
+		tricks.fed = 0.0
 		Juice.set_slow(OVERCLOCK_SLOW)
 		G.overclock_changed.emit(true)
 		_sfx("overclock_on")
@@ -598,7 +650,7 @@ func _ground(dt: float) -> void:
 		_slide_side = signf(turn_input)
 	if braking and spd > 3.0:
 		slide_angle = move_toward(slide_angle, -_slide_side * SLIDE_MAX * clampf(spd / 8.0, 0.0, 1.0), 9.0 * dt)
-	else:
+	elif manual or back <= 0.3 or absf(slide_angle) < 0.35: # else he stops, and stands, side on
 		slide_angle = lerpf(slide_angle, 0.0, 1.0 - exp(-dt / 0.09))
 
 	# Grip: kill sideways velocity fast (a powerslide drifts a little).
@@ -620,7 +672,7 @@ func _ground(dt: float) -> void:
 
 	spd = velocity.length()
 	if braking:
-		velocity = velocity.move_toward(Vector3.ZERO, BRAKE_DECEL * back * dt)
+		velocity = velocity.move_toward(Vector3.ZERO, BRAKE_DECEL * (0.65 + SLIDE_BITE * absf(slide_angle) / SLIDE_MAX) * back * dt)
 		push_phase = 0.0
 	elif not manual and fwd > 0.2 and up.y > 0.7 and spd < CRUISE * mult:
 		if spd < 0.5:
@@ -663,6 +715,8 @@ func _ground(dt: float) -> void:
 
 	_unstick(dt, fwd > 0.2 or absf(steer) > 0.2, braking)
 	_unpin(dt, fwd > 0.2 and not braking)
+	if not boosting and not braking and not _held("interact"):
+		_peel(dt, steer)
 
 	if _ollie_ground(dt):
 		return
@@ -692,16 +746,92 @@ func _unpin(dt: float, pushing: bool) -> void:
 	if not pushing or global_position.distance_squared_to(_pin_at) > 2.6:
 		_pin_at = global_position
 		_pin_t = 0.0
+		_pins = 0
 		return
 	_pin_t += dt
 	if _pin_t < 1.5 or _wall_age > 1.0 or _held("ollie"):
 		return
 	_pin_t = 0.0
+	_pins += 1
+	if _pins > 1:
+		_hop_out()
+		return
 	var along := _last_wall_n.cross(Vector3.UP)
 	if along.dot(heading) < 0.0:
 		along = -along
 	heading = _tangent(along + _last_wall_n * 0.35, up_normal)
 	velocity = heading * 6.0
+
+
+## About to hit a wall square: turn along it, to the side he leans or already favours. Holding
+## boost commits, and a full-speed slam still throws him.
+func _peel(dt: float, steer: float) -> void:
+	var spd := velocity.length()
+	if spd < 5.0 or up_normal.y < 0.9:
+		return
+	var dir := velocity / spd
+	var from := global_position + up_normal * 0.45
+	var reach := dir * (spd * PEEL_TIME + 0.35)
+	var hit := _cast(from, from + reach)
+	if hit.is_empty(): # shoulders are wider than a line: narrow slabs and corners count too
+		var side := dir.cross(up_normal) * 0.27
+		hit = _cast(from + side, from + side + reach)
+		if hit.is_empty():
+			hit = _cast(from - side, from - side + reach)
+	if hit.is_empty():
+		return
+	var n: Vector3 = hit.normal
+	if absf(n.y) > 0.25 or -dir.dot(n) < 0.5 or _is_post(hit.position, n):
+		return
+	if _held("ollie"): # about to pop: over it if it is low, a wallride if he comes at an angle
+		var high := global_position + Vector3.UP * 1.8
+		if -dir.dot(n) < 0.77 or _cast(high, high + dir * (spd * PEEL_TIME + 0.8)).is_empty():
+			return
+	n = _flat(n, n)
+	var along := n.cross(Vector3.UP)
+	var bias := dir.dot(along)
+	if absf(steer) > 0.2 and absf(bias) < 0.4: # further round than that, turning back would take him through it
+		bias = along.dot(dir.cross(Vector3.UP)) * steer
+	elif absf(bias) < 0.08:
+		var stand: Vector3 = hit.position + n * 0.5
+		bias = _room(stand, along) - _room(stand, -along) + 0.01
+	var fresh := _clock - _peel_at > 0.25 or _peel_way.dot(n) > 0.3
+	if fresh:
+		_peel_chosen = false
+	if not fresh and (_peel_chosen or absf(steer) <= 0.2):
+		bias = along.dot(_peel_way) # one decision per wall; the stick has the first real say
+	_peel_chosen = _peel_chosen or absf(steer) > 0.2
+	if bias < 0.0:
+		along = -along
+	_peel_at = _clock
+	_peel_way = along
+	var want := _tangent(along + n * 0.1, up_normal)
+	var turn := clampf(dir.signed_angle_to(want, up_normal), -deg_to_rad(PEEL_RATE) * dt, deg_to_rad(PEEL_RATE) * dt)
+	velocity = _rot(velocity, up_normal, turn)
+	heading = _rot(heading, up_normal, turn).normalized()
+
+
+func _room(from: Vector3, dir: Vector3) -> float:
+	var hit := _cast(from, from + dir * 4.0)
+	return 4.0 if hit.is_empty() else from.distance_to(hit.position)
+
+
+## Boxed in between posts and edges: hop out over them, toward the most open side.
+func _hop_out() -> void:
+	_pins = 0
+	var from := global_position + Vector3.UP * 1.0
+	var best := heading
+	var room := 0.0
+	for i in 8:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+		var clear := _room(from, dir)
+		if clear > room + 0.1:
+			room = clear
+			best = dir
+	_start_air()
+	heading = best
+	velocity = best * 3.5 + Vector3.UP * 7.0
+	_no_land = 0.12
 
 
 ## Crouch, pop and buffered pops. Returns true if the skater left the ground.
@@ -730,7 +860,7 @@ func _ground_extras(dt: float) -> bool:
 		_start_manual()
 	elif state == State.MANUAL:
 		_manual_t += dt
-		if _balance(dt, _strength("fwd") - _strength("back"), _manual_t):
+		if _balance(dt, _fresh("fwd") - _fresh("back"), _manual_t):
 			force_bail("manual")
 			return true
 		tricks.accrue(220.0 * dt)
@@ -751,6 +881,7 @@ func _ground_extras(dt: float) -> bool:
 
 func _start_manual() -> void:
 	_manual_t = 0.0
+	_mark_held()
 	balance = _rng.randf_range(-0.08, 0.08)
 	_balance_vel = 0.0
 	manual_kind = "nose" if _held("fwd") and _fwd_tap < 0.35 else "manual"
@@ -758,6 +889,23 @@ func _start_manual() -> void:
 	var title := "Nose Manual" if manual_kind == "nose" else "Manual"
 	tricks.add(title, 140 if manual_kind == "nose" else 120)
 	trick_started.emit(title)
+
+
+## Pushing, carving and picking a trick leave a direction held down; that is not a balance input.
+func _mark_held() -> void:
+	_stale.clear()
+	for a: String in ["fwd", "back", "left", "right"]:
+		if _held(a):
+			_stale[a] = true
+
+
+## A direction as balance reads it: nothing until it has been let go once since the balance began.
+func _fresh(a: String) -> float:
+	if _stale.has(a):
+		if _held(a):
+			return 0.0
+		_stale.erase(a)
+	return _strength(a)
 
 
 ## Unstable inverted pendulum. Returns true when it tips over.
@@ -946,6 +1094,7 @@ func _start_vert(n: Vector3, extra: float) -> void:
 		return
 	velocity = along * lat + Vector3.UP * vy
 	vert = true
+	_vert_t = 0.0
 	_rotate_frame(up_normal, nh)
 	heading = _tangent(velocity, nh)
 	_vert_time = maxf(0.3, vy / GRAVITY_RISE + vy / GRAVITY_FALL)
@@ -956,8 +1105,51 @@ func _start_vert(n: Vector3, extra: float) -> void:
 	if spine:
 		vert_normal = -nh
 		_vert_point = global_position - nh * 0.5
+	velocity += along * (_hold_drift(along, lat) - lat)
+	if spine:
 		_air_add("Spine Transfer", 800)
 		trick_started.emit("Spine Transfer")
+
+
+## Sideways speed that brings him down on the ramp he left: slowed, or turned back near its edge.
+func _hold_drift(along: Vector3, lat: float) -> float:
+	var way := along * (1.0 if lat >= 0.0 else -1.0)
+	var want := absf(lat) * _vert_time
+	if not _transition_at(_vert_point):
+		return lat
+	var reach := 0.0
+	while reach < want + VERT_MARGIN:
+		if not _transition_at(_vert_point + way * (reach + 0.25)):
+			break
+		reach += 0.25
+	return signf(way.dot(along)) * minf(want, reach - VERT_MARGIN) / _vert_time
+
+
+## Is there ramp to ride down just inside the lip here?
+func _transition_at(lip: Vector3) -> bool:
+	# (from well inside: the lip of a bowl curves in as he drifts along it)
+	var from := lip + vert_normal * 2.2 + Vector3.DOWN * 0.45
+	var hit := _cast(from, from - vert_normal * 2.7)
+	return not hit.is_empty() and (hit.normal as Vector3).dot(vert_normal) > 0.5
+
+
+## Where he will cross lip height again: nothing to ride there means the air is a drop, and he has
+## to know early enough to get his feet under him.
+func _check_vert(dt: float) -> void:
+	_vert_t -= dt
+	if _vert_t > 0.0:
+		return
+	_vert_t = 0.1
+	var above := maxf(0.0, global_position.y - _vert_point.y)
+	var rise := maxf(0.0, velocity.y)
+	var fall := maxf(0.0, -velocity.y)
+	var top := above + rise * rise / (2.0 * GRAVITY_RISE)
+	var time := rise / GRAVITY_RISE + (sqrt(fall * fall + 2.0 * GRAVITY_DROP * top) - fall) / GRAVITY_DROP
+	var side := Vector3.UP.cross(vert_normal)
+	var lip := _vert_point + side * ((global_position - _vert_point).dot(side) + velocity.dot(side) * time)
+	if not _transition_at(lip):
+		vert = false
+		_vert_lost = true
 
 
 func _try_skitch() -> bool:
@@ -974,6 +1166,11 @@ func _try_skitch() -> bool:
 		if d.length() > 2.0 or d.dot(fwd) > 0.6:
 			continue
 		skitch_target = car
+		if car is PhysicsBody3D:
+			add_collision_exception_with(car) # held at arm's length by the tow, not by bumping into it
+		_skitch_tail = _tail(car, at)
+		_tow_t = 0.0
+		slide_angle = 0.0
 		_set_state(State.SKITCH)
 		tricks.add("Skitch", 200)
 		trick_started.emit("Skitch")
@@ -981,9 +1178,26 @@ func _try_skitch() -> bool:
 	return false
 
 
+## Rear face of the car's solid boxes, in metres behind its centre; the bumper marker floats a little off it.
+func _tail(car: Node3D, bumper_at: Vector3) -> float:
+	var far := 0.0
+	for node in car.find_children("*", "CollisionShape3D", true, false):
+		var cs := node as CollisionShape3D
+		var box := cs.shape as BoxShape3D
+		if box != null:
+			far = maxf(far, car.to_local(cs.global_position).z + box.size.z * 0.5)
+	return far if far > 0.0 else car.to_local(bumper_at).z
+
+
+func _let_go() -> void:
+	if is_instance_valid(skitch_target) and skitch_target is PhysicsBody3D:
+		remove_collision_exception_with(skitch_target)
+	skitch_target = null
+
+
 func _skitch(dt: float) -> void:
 	if not is_instance_valid(skitch_target):
-		skitch_target = null
+		_let_go()
 		_set_state(State.GROUND)
 		return
 	var fwd: Vector3 = skitch_target.get("forward")
@@ -991,9 +1205,18 @@ func _skitch(dt: float) -> void:
 	var bumper := skitch_target.get("bumper") as Node3D
 	var at := bumper.global_position if bumper else skitch_target.global_position
 	if not _held("interact") or _released("ollie") or at.distance_to(global_position) > 6.0:
-		velocity = fwd * (car_speed + 4.0)
-		heading = _tangent(fwd, up_normal)
-		skitch_target = null
+		if "hit_cool" in skitch_target:
+			skitch_target.set("hit_cool", 1.6) # the sling and the pop off the bumper are not a collision
+		_let_go()
+		# Slung out past the car: the way he leans, else to the kerb (traffic keeps right).
+		var out := fwd.cross(Vector3.UP)
+		var lean_out := _strength("right") - _strength("left")
+		var from := global_position + Vector3.UP * 0.5
+		if lean_out < -0.3 or (absf(lean_out) <= 0.3 and _room(from, out) < 3.0 and _room(from, -out) > 3.0):
+			out = -out
+		var way := (fwd + out * (0.0 if _released("ollie") else 0.4)).normalized()
+		velocity = way * (car_speed + 4.0)
+		heading = _tangent(way, up_normal)
 		Juice.kick_fov(10.0)
 		if _released("ollie"):
 			crouch = maxf(crouch, 0.3)
@@ -1003,9 +1226,13 @@ func _skitch(dt: float) -> void:
 		return
 	if _held("ollie"):
 		crouch = minf(1.0, crouch + dt / CROUCH_TIME)
-	var target := at - fwd * 0.9
+	var target := skitch_target.global_position - fwd * (_skitch_tail + SKITCH_GAP)
+	if is_greater_than(skitch_target):
+		target -= fwd * car_speed * dt # the car has already moved this tick: do not run a step ahead of it
 	target.y = global_position.y
-	velocity = fwd * car_speed + (target - global_position) * 4.0
+	_tow_t += dt
+	# Drawn in gently, then held firmly: a loose hold let the car's tail swing through him in bends.
+	velocity = fwd * car_speed + ((target - global_position) * lerpf(4.0, 16.0, smoothstep(0.2, 0.8, _tow_t))).limit_length(9.0)
 	heading = _tangent(fwd, up_normal)
 	lean = lerpf(lean, (_strength("right") - _strength("left")) * 0.5, 1.0 - exp(-8.0 * dt))
 	tricks.accrue(300.0 * dt)
@@ -1032,6 +1259,7 @@ func _move(motion: Vector3) -> void:
 		motion = col.get_remainder().slide(n)
 		if state == State.AIR:
 			_hang_n = n
+			_hang_touch = _clock
 			# The body met the floor before the landing rays did (board still sideways): that is a landing.
 			if n.y > 0.7 and velocity.y < -1.0 and _no_land <= 0.0:
 				_rotate_frame(up_normal, n)
@@ -1039,6 +1267,14 @@ func _move(motion: Vector3) -> void:
 				return
 		var floorish := n.y > 0.7 or n.dot(up_normal) > 0.5
 		var into := -velocity.dot(n)
+		# A car driving away is hit only as hard as he is catching it up: match it, do not slam.
+		var car := col.get_collider() as Node3D
+		if car != null and "forward" in car and "speed" in car:
+			var pace: float = -(car.get("forward") as Vector3).dot(n) * float(car.get("speed"))
+			if pace > 1.0 and into - pace < HEAD_ON_BAIL:
+				velocity += n * maxf(0.0, into - pace)
+				global_position += _flat(n, Vector3.ZERO) * 0.012
+				continue
 		# Step clear of the face: a sphere left in contact reports zero travel forever and sticks.
 		if not floorish:
 			global_position += _flat(n, Vector3.ZERO) * 0.012
@@ -1046,7 +1282,12 @@ func _move(motion: Vector3) -> void:
 			if not floorish:
 				continue
 			if state != State.GROUND and state != State.MANUAL and into > 0.0:
-				velocity = velocity.slide(n)
+				velocity = velocity.slide(Vector3.UP if _is_kerb(n) else n)
+			continue
+		var before := _last_wall_n
+		var since := _wall_age
+		if state == State.AIR and _hop_edge(n):
+			motion = velocity.normalized() * motion.length()
 			continue
 		_last_wall_n = _flat(n, n)
 		_wall_age = 0.0
@@ -1056,10 +1297,14 @@ func _move(motion: Vector3) -> void:
 		if spd > 1.0 and _is_post(col.get_position(), n):
 			_skirt_post(col.get_position(), n, spd)
 			break
+		if state != State.AIR and since < 0.2 and spd > 1.5 and before.dot(_last_wall_n) < 0.6:
+			_leave_corner(before, _last_wall_n)
+			break
 		var sine := into / maxf(spd, 0.001)
 		if state == State.GROUND or state == State.MANUAL or state == State.SKITCH:
 			if sine > HEAD_ON:
-				if into > HEAD_ON_BAIL:
+				# a wall right behind the landing is nobody's fault: bounce, do not slam
+				if into > HEAD_ON_BAIL and _clock - _landed_at > 0.35:
 					velocity = velocity.bounce(n) * 0.25
 					force_bail("wall")
 					return
@@ -1102,6 +1347,38 @@ func _move(motion: Vector3) -> void:
 		heading = _tangent(out, up_normal)
 
 
+## Two faces at once: come out along the new one, away from the old one, with speed in hand.
+func _leave_corner(old: Vector3, new: Vector3) -> void:
+	var along := new.cross(Vector3.UP).normalized()
+	var way := along.dot(old)
+	if absf(way) < 0.2:
+		way = along.dot(heading)
+	if way < 0.0:
+		along = -along
+	heading = _tangent(along + new * 0.35 + old * 0.2, up_normal)
+	velocity = heading * maxf(4.5, _recent_speed * 0.65)
+	_corner_t = CORNER_LOCK
+
+
+## Clipped the edge of something a little higher than the board: roll up onto it.
+func _hop_edge(n: Vector3) -> bool:
+	if vert or absf(n.y) > 0.3 or _no_land > 0.0:
+		return false
+	var at := global_position - _flat(n, n) * 0.5
+	var hit := _cast(at + Vector3.UP * 0.9, at + Vector3.UP * 0.02)
+	if hit.is_empty() or (hit.normal as Vector3).y < 0.9:
+		return false
+	var rise: float = (hit.position as Vector3).y - global_position.y
+	if rise > LEDGE_HOP:
+		return false
+	var head := Vector3.UP * (rise + 0.03)
+	if test_move(global_transform, head) or test_move(global_transform.translated(head), -_flat(n, n) * 0.4):
+		return false
+	global_position += head
+	velocity.y = maxf(velocity.y, 0.0)
+	return true
+
+
 ## Thin things (lamp posts, poles): nothing half a metre to either side of the contact.
 func _is_post(at: Vector3, n: Vector3) -> bool:
 	var flat := _flat(n, Vector3.ZERO)
@@ -1135,6 +1412,8 @@ func _start_air() -> void:
 	_carve_pending = 0.0
 	air_time = 0.0
 	air_height = 0.0
+	_hang_at = global_position
+	_hang_t = 0.0
 	_takeoff_y = global_position.y
 	_peak_y = _takeoff_y
 	spin_deg = 0.0
@@ -1153,6 +1432,9 @@ func _start_air() -> void:
 	push_phase = 0.0
 	boosting = false
 	vert = false
+	_vert_lost = false
+	_wall_age = 9.0
+	_corner_t = 0.0
 	_set_state(State.AIR)
 
 
@@ -1215,6 +1497,8 @@ func _air(dt: float) -> void:
 	var impact_in := _time_to_impact()
 	_landing_soon = impact_in.x < ASSIST_TIME
 	if vert:
+		_check_vert(dt)
+	if vert:
 		_vert_air(dt)
 	else:
 		var next := _blend_up(up_normal, Vector3.UP, 1.0 - exp(-4.0 * dt))
@@ -1247,7 +1531,8 @@ func _air(dt: float) -> void:
 
 ## Hung on an edge in mid air (not the top of an arc): kick off it.
 func _unhang(dt: float) -> void:
-	if global_position.distance_squared_to(_hang_at) > 0.02:
+	# only something he is touching can hold him: the slow top of an arc is not a hang
+	if _clock - _hang_touch > 0.1 or global_position.distance_squared_to(_hang_at) > 0.02:
 		_hang_at = global_position
 		_hang_t = 0.0
 		return
@@ -1296,6 +1581,9 @@ func _time_to_impact() -> Vector2:
 		hit = _cast(global_position + vert_normal * 0.6, global_position - vert_normal * 0.4 + Vector3.DOWN * 0.8)
 	if hit.is_empty():
 		return Vector2(9, 0)
+	# A wall in the way is not a landing: tilting the board onto it threw riders off every kerb-high box.
+	if not vert and (hit.normal as Vector3).y < 0.25 and up_normal.dot(hit.normal) < 0.7:
+		return Vector2(9, 0)
 	_predicted = hit.normal
 	var p: Vector3 = hit.position
 	return Vector2(ASSIST_TIME * clampf(from.distance_to(p) / maxf(0.01, from.distance_to(to)), 0.0, 0.99), 0)
@@ -1335,7 +1623,23 @@ func _land_check(from: Vector3, motion: Vector3) -> bool:
 	return true
 
 
+## The bevelled edge of a kerb: level ground a step up on one side and a step down on the other.
+func _is_kerb(n: Vector3) -> bool:
+	if vert or n.y < 0.5 or n.y > 0.95:
+		return false
+	var out := _flat(n, Vector3.ZERO) * 0.4
+	var from := global_position + Vector3.UP * 0.5
+	var low := _cast(from + out, from + out + Vector3.DOWN * 1.0)
+	var high := _cast(from - out, from - out + Vector3.DOWN * 1.0)
+	if low.is_empty() or high.is_empty() or (low.normal as Vector3).y < 0.95 or (high.normal as Vector3).y < 0.95:
+		return false
+	return (high.position as Vector3).y - (low.position as Vector3).y < STEP_UP
+
+
 func _land(n: Vector3) -> void:
+	# The trucks bridge a kerb: coming down square on the bevel must not cancel the roll.
+	if _is_kerb(n):
+		n = Vector3.UP
 	var impact := maxf(0.0, -velocity.dot(n))
 	var was_vert := vert
 	var drop := _peak_y - global_position.y
@@ -1371,14 +1675,25 @@ func _land(n: Vector3) -> void:
 			stomped = true
 		else:
 			reason = "drop"
+	# The first bad one is a warning he can see: a stumble. The next one throws him.
+	var saved := (reason == "yaw" and fold < STUMBLE_YAW) or (reason == "flip" and _flip_p >= STUMBLE_FLIP) or (reason == "tilt" and mismatch < 80.0)
+	if (saved and _clock - _stumble_at > STUMBLE_EVERY) or (reason != "" and _vert_lost):
+		_stumble_at = _clock
+		stumble_t = 1.0
+		travel *= 0.55
+		G.toast.emit("Stumble: " + String(WHY[reason]).to_lower(), "bad")
+		stumbled.emit(reason)
+		Juice.shake(0.3)
+		_sfx("land_hard")
+		reason = ""
 	if reason != "":
 		_rotate_frame(up_normal, n)
 		velocity = travel * 0.7
 		force_bail(reason)
 		return
-	sketchy = fold >= YAW_CLEAN
+	sketchy = fold >= YAW_CLEAN or stumble_t == 1.0
 	if flip_kind != "":
-		sketchy = true
+		sketchy = sketchy or _flip_p < FLIP_CAUGHT
 		_finish_flip()
 	if body_varial_t > 0.0:
 		sketchy = true
@@ -1417,6 +1732,7 @@ func _land(n: Vector3) -> void:
 	else:
 		heading = _tangent(heading, n)
 	land_impact = clampf(impact / 12.0, 0.0, 1.0)
+	_landed_at = _clock
 	_landing_soon = false
 	_carve_pending = 0.0
 	# A heavy one on the flat swallows speed for a beat and hands it straight back.
@@ -1478,11 +1794,13 @@ func _flips(dt: float) -> void:
 				_flip_queued = key
 				_has_queued = true
 	if flip_kind != "":
+		var was := _flip_p
 		_flip_p += dt / _flip_dur
+		if was < FLIP_CAUGHT and _flip_p >= FLIP_CAUGHT:
+			_sfx("catch")
 		flip_t = fposmod(_flip_p * _flip_turns, 1.0) if _flip_p < 1.0 else 1.0
 		if _flip_p >= 1.0:
 			_finish_flip()
-			_sfx("catch")
 			if _has_queued:
 				_has_queued = false
 				_start_flip_key(_flip_queued)
@@ -1639,6 +1957,8 @@ func _try_grind(from_ground: bool) -> bool:
 
 
 func _enter_grind(r: Rail, d: float) -> void:
+	_mark_held()
+	slide_angle = 0.0
 	var tan := r.tangent(d)
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
 	var lead := flat if flat.length_squared() > 0.25 else heading
@@ -1745,7 +2065,7 @@ func _grind(dt: float) -> void:
 	velocity = tan * _rail_speed
 	tricks.accrue((700.0 if grind_kind == "payday" else 350.0) * dt, _grind_entry)
 	var steer := _strength("right") - _strength("left")
-	var tipped := _balance(dt, steer, _rail_t)
+	var tipped := _balance(dt, _fresh("right") - _fresh("left"), _rail_t)
 	lean = balance
 
 	if _held("ollie"):
@@ -1828,6 +2148,8 @@ func _try_lip() -> bool:
 
 
 func _enter_stall(mode: String, r: Rail, d: float, title: String, kind: String, points: int) -> void:
+	_mark_held()
+	slide_angle = 0.0
 	_stall = mode
 	rail = r
 	_rail_d = d
@@ -1862,7 +2184,7 @@ func _stall_step(dt: float) -> void:
 	var steer := _strength("right") - _strength("left")
 	if _stall == "natas":
 		heading = _rot(heading, Vector3.UP, -(7.0 + steer * 3.0) * dt).normalized()
-	var tipped := _balance(dt, steer, _rail_t * 0.7)
+	var tipped := _balance(dt, _fresh("right") - _fresh("left"), _rail_t * 0.7)
 	lean = balance
 	if _held("ollie"):
 		crouch = minf(1.0, crouch + dt / CROUCH_TIME)
@@ -1931,7 +2253,7 @@ func _leave_special_states() -> void:
 			memo[0] = _clock
 	rail = null
 	grind_kind = ""
-	skitch_target = null
+	_let_go()
 	balance = 0.0
 
 
@@ -2094,6 +2416,10 @@ func _steer_get_up() -> void:
 
 
 func _respawn() -> void:
+	wide_shot = false
+	_magnet = false
+	_switching = false
+	slide_angle = 0.0
 	_leave_special_states()
 	_clear_air_tricks()
 	tricks.lose()

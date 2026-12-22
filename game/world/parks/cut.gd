@@ -167,12 +167,55 @@ static func _props(k: Kit) -> void:
 			k.tube(PackedVector3Array([Vector3(x, FLOOR + h - 0.14, end - 0.06), Vector3(x, FLOOR + h - 0.14, end + 0.06)]), 0.17, "neon_teal", false, 12)
 	for bz: float in BRIDGES:
 		_bridge(k, bz)
+	_sluice(k, -15.0)
 	# outfall gratings and glow at both ends
 	for s: float in [-1.0, 1.0]:
 		k.logo(Vector3(CX, FLOOR + 0.02, s * 146.0), Vector3.UP, Vector3(0, 0, -s), 5.0)
 		k.light(Vector3(CX, -1.2, s * 138.0), TEAL, 1.6, 16.0)
 		for x: float in [-13.0, 13.0]:
 			k.mast(Vector3(CX + x, RIM, s * 163.0), 7.0, Vector3(CX, 0, s * 130.0), TEAL, 0.0, "neon_teal")
+
+
+## Sluice Gate 7: a flood gate hoisted over the drain, hanging just high enough to skate under.
+static func _sluice(k: Kit, z: float) -> void:
+	var span := HX + R + 1.6
+	for s: float in [-1.0, 1.0]:
+		var foot := Vector3(CX + s * span, RIM, z)
+		k.box(foot + Vector3(0, 4.6, 0), Vector3(1.5, 9.2, 2.6), 0.0, "concrete")
+		for y: float in [2.6, 5.4, 8.2]:
+			k.box(foot + Vector3(0, y, 0), Vector3(1.66, 0.22, 2.76), 0.0, "container_rust", false)
+		# guide channel and depth marks down the pier
+		k.box(foot + Vector3(-s * 0.85, 4.4, 0), Vector3(0.2, 8.6, 0.9), 0.0, "ramp_steel", false)
+		for i in 9:
+			k.box(foot + Vector3(-s * 0.76, 0.5 + i * 0.5, 1.31), Vector3(0.34 if i % 2 else 0.6, 0.07, 0.02), 0.0, "paint_amber", false)
+		# hoist wheel on each pier, spokes and all
+		var hub := foot + Vector3(0, 9.9, 1.5)
+		var rim: PackedVector3Array = []
+		for i in 28:
+			rim.append(hub + Vector3(cos(TAU * i / 28.0), sin(TAU * i / 28.0), 0) * 1.55)
+		k.tube(rim, 0.11, "container_rust", true, 8)
+		for i in 8:
+			k.tube(PackedVector3Array([hub, rim[int(i * 3.5)]]), 0.05, "ramp_steel", false, 5)
+		k.box(hub + Vector3(0, 0, -0.5), Vector3(0.5, 0.5, 1.4), 0.0, "metal_dark", false)
+		for x: float in [-0.35, 0.35]:
+			k.tube(PackedVector3Array([Vector3(foot.x - s * (2.6 + x), 4.9, z), Vector3(foot.x - s * (2.6 + x), 9.6, z)]), 0.045, "chrome", false, 5)
+	k.box(Vector3(CX, 9.6, z), Vector3(span * 2.0 + 1.5, 0.9, 1.7), 0.0, "ramp_steel", false)
+	k.box(Vector3(CX, 10.1, z), Vector3(span * 2.0 + 1.8, 0.12, 2.1), 0.0, "metal_dark", false)
+	# the gate leaf: ribbed plate, toothed bottom edge, warning lights
+	var w := span * 2.0 - 2.0
+	k.box(Vector3(CX, 3.4, z), Vector3(w, 3.2, 0.3), 0.0, "container_blue", false)
+	for y: float in [2.1, 3.4, 4.7]:
+		k.box(Vector3(CX, y, z), Vector3(w, 0.26, 0.62), 0.0, "ramp_steel", false)
+	for i in 13:
+		k.box(Vector3(CX - w * 0.5 + 0.6 + i * (w - 1.2) / 12.0, 3.4, z), Vector3(0.2, 3.1, 0.5), 0.0, "ramp_steel", false)
+	k.box(Vector3(CX, 1.72, z), Vector3(w, 0.2, 0.44), 0.0, "hazard", false)
+	k.box(Vector3(CX, 1.58, z), Vector3(w - 1.0, 0.05, 0.12), 0.0, "neon_teal", false)
+	for i in 5:
+		k.tube(PackedVector3Array([Vector3(CX - 8 + i * 4.1, 1.55, z + 0.1), Vector3(CX - 8 + i * 4.1, 0.6 - 0.25 * (i % 3), z + 0.1)]), 0.014, "water", false, 4)
+	for face: float in [-1.0, 1.0]:
+		k.label("SLUICE  7", Vector3(CX, 3.42, z + face * 0.34), Vector3(0, 0.0 if face > 0.0 else PI, 0), 0.011, Color(0.95, 0.9, 0.78))
+		for s: float in [-1.0, 1.0]:
+			k.box(Vector3(CX + s * (w * 0.5 - 0.7), 5.3, z + face * 0.3), Vector3(0.32, 0.32, 0.2), 0.0, "neon_amber", false)
 
 
 static func _bridge(k: Kit, z0: float) -> void:

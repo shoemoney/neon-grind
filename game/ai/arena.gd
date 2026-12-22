@@ -19,6 +19,7 @@ var _nodes: Array[Node3D] = []
 var _tethers: Array[MeshInstance3D] = []
 var _hot := 0.0
 var _spin := 0.0
+var _follow: OmniLight3D
 
 
 func build(at: Vector3) -> void:
@@ -30,12 +31,19 @@ func build(at: Vector3) -> void:
 	for deg: float in [270.0, 90.0]:
 		_rail(deg_to_rad(deg))
 	for h: float in [0.5, 1.5]:
-		var ring := U.ring(self, U.CRIMSON, LEASH + 0.35, 0.06, 1.0)
+		var ring := U.ring(self, U.BLUE, LEASH + 0.35, 0.06, 0.8)
 		ring.scale = Vector3.ONE
 		ring.global_position = center + Vector3.UP * h
 		_wall.append(ring)
 	_throne_room()
 	_couplings()
+	# a cool light that stays with the skater, so he keeps an edge whatever is burning behind him
+	_follow = OmniLight3D.new()
+	_follow.light_color = Color(0.72, 0.86, 1.0)
+	_follow.light_energy = 1.6
+	_follow.omni_range = 4.5
+	_follow.light_specular = 0.2
+	add_child(_follow)
 
 
 ## A ramp that rises toward the middle, so riding in from the rim throws you at him.
@@ -59,11 +67,21 @@ func _kicker(a: float) -> void:
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	for i: int in [0, 1, 4, 0, 4, 5, 0, 5, 3, 1, 2, 4, 3, 5, 4, 3, 4, 2]:
 		st.add_vertex(v[i])
-	U.mesh_node(st.commit(), U.glow(Color(U.BLUE, 0.3), 1.0, true), self)
+	U.mesh_node(st.commit(), _ramp_mat(), self)
 	for edge: Array in [[v[0], v[5]], [v[1], v[4]], [v[5], v[4]], [v[0], v[1]]]:
-		var line := U.beam(self, U.BLUE, 0.07, 2.0)
+		var line := U.beam(self, U.BLUE, 0.06, 1.1)
 		U.aim_beam(line, edge[0], edge[1])
 	kickers.append((low + high) * 0.5)
+
+
+## Solid and dark, with crisp blue edges: a ramp you can judge, not a lamp.
+func _ramp_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color("0d2333")
+	m.metallic = 0.3
+	m.roughness = 0.6
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
 
 
 func _rail(a: float) -> void:
@@ -72,7 +90,7 @@ func _rail(a: float) -> void:
 		var t := a + deg_to_rad(-30.0 + i * 7.5)
 		pts.append(center + Vector3(cos(t), 0, sin(t)) * 11.5 + Vector3.UP * 0.65)
 	for i in pts.size() - 1:
-		var line := U.beam(self, U.BLUE, 0.09, 2.0)
+		var line := U.beam(self, U.BLUE, 0.08, 1.3)
 		U.aim_beam(line, pts[i], pts[i + 1])
 		if i % 2 == 0:
 			U.mesh_node(U.box(Vector3(0.08, 0.65, 0.08)), U.glow(U.BLUE, 0.8), self, pts[i] - Vector3.UP * 0.33)
@@ -106,24 +124,30 @@ func _couplings() -> void:
 		var n := Node3D.new()
 		add_child(n)
 		n.global_position = couplings[i]
-		U.mesh_node(core, U.glow(U.GOLD, 1.5), n, Vector3(0, 1.15, 0)).scale.y = 1.7
-		U.mesh_node(U.box(Vector3(0.14, 1.0, 0.14)), U.glow(U.BLUE, 1.6), n, Vector3(0, 0.45, 0))
+		U.mesh_node(core, U.glow(U.BLUE, 1.0), n, Vector3(0, 1.15, 0)).scale.y = 1.7
+		U.mesh_node(U.box(Vector3(0.14, 1.0, 0.14)), U.glow(U.BLUE, 0.7), n, Vector3(0, 0.45, 0))
 		for k in 2:
-			var ring := U.ring(n, U.BLUE, 0.62 + k * 0.22, 0.05, 1.3)
+			var ring := U.ring(n, U.BLUE, 0.62 + k * 0.22, 0.04, 0.8)
 			ring.top_level = false
 			ring.scale = Vector3.ONE
 			ring.position.y = 1.15
 			ring.name = "ring%d" % k
 		# a column into the rain: findable from anywhere on the terrace
-		U.mesh_node(U.box(Vector3(0.22, 9.0, 0.22)), U.glow(Color(U.BLUE, 0.22), 1.2, true), n, Vector3(0, 5.6, 0))
+		U.mesh_node(U.box(Vector3(0.22, 9.0, 0.22)), U.glow(Color(U.BLUE, 0.1), 0.8, true), n, Vector3(0, 5.6, 0))
 		var lamp := OmniLight3D.new()
 		lamp.light_color = U.BLUE
 		lamp.light_energy = 0.8
 		lamp.omni_range = 3.0
 		lamp.position.y = 1.3
 		n.add_child(lamp)
+		# up against the lens it would be a white-out: fade it as the camera arrives
+		for g: Node in n.find_children("*", "GeometryInstance3D", true, false):
+			var mesh := g as GeometryInstance3D
+			mesh.visibility_range_begin = 5.0
+			mesh.visibility_range_begin_margin = 1.5
+			mesh.visibility_range_fade_mode = GeometryInstance3D.VISIBILITY_RANGE_FADE_SELF
 		_nodes.append(n)
-		_tethers.append(U.beam(self, U.GOLD, 0.04, 0.9))
+		_tethers.append(U.beam(self, U.BLUE, 0.03, 0.5))
 		live.append(true)
 
 
@@ -162,8 +186,8 @@ func feed(to: Vector3, delta: float) -> void:
 
 ## Inlaid rings and a circle of low braziers: a throne room, without anything tall enough to hide him.
 func _throne_room() -> void:
-	for r: Array in [[6.0, U.GOLD], [13.4, U.CRIMSON]]:
-		var ring := U.ring(self, r[1], r[0], 0.07, 1.1)
+	for r: Array in [[6.0, Color("5a4418")], [13.4, Color("5a4418")]]:
+		var ring := U.ring(self, r[1], r[0], 0.07, 0.6)
 		ring.scale = Vector3(1, 0.1, 1)
 		ring.global_position = center + Vector3.UP * 0.04
 	var iron := StandardMaterial3D.new()
@@ -242,10 +266,13 @@ func sink_pillar(wait: float = 0.0) -> void:
 func leash(delta: float) -> void:
 	_hot = maxf(0.0, _hot - delta * 3.0)
 	for w in _wall:
-		w.transparency = 0.9 - 0.9 * _hot
+		w.transparency = 0.93 - 0.45 * _hot
 	if not is_instance_valid(G.player):
 		return
 	var p := U.player_pos()
+	var cam := get_viewport().get_camera_3d()
+	if cam:
+		_follow.global_position = p + Vector3.UP * 2.4 + (cam.global_position - p).normalized() * 1.2
 	var off := Vector3(p.x - center.x, 0, p.z - center.z)
 	var r := off.length()
 	# someone teleported or respawned far away is not dragged back

@@ -5,6 +5,7 @@ extends Node
 const U := preload("ai_util.gd")
 const DroneT := preload("drone.gd")
 const CarT := preload("car.gd")
+const Fx := preload("fx.gd")
 const BASH_RADIUS := 2.4
 const COIN_SPEED := 45.0
 const RANGE := 30.0
@@ -37,6 +38,16 @@ var _chain_ms := -10000
 var _ground_t := 0.0
 var _grounded := false
 var _hurt: Dictionary = {}
+const SWING_TIME := 0.22 ## how long a bash stays live after the button
+const LUNGE := 5.5 ## a swing steers onto somebody this far ahead
+var _swing_left := 0.0
+var strike := "light" ## light | heavy | air: what the live swing is, for the rider's pose
+var _chain_n := 0 ## swings in a row; every third is heavy
+var _swing_ms := -10000
+var _swing_hit: Dictionary = {}
+var _hold := 0.0 ## seconds the live combo is kept open by the fight
+var _streak := 0
+var _streak_ms := -100000
 
 
 func _ready() -> void:
@@ -104,14 +115,17 @@ func _launch(b: Dictionary, from: Vector3, dir: Vector3, speed: float, damage: f
 	n.visible = true
 
 
-func fire_enemy(from: Vector3, to: Vector3, damage: float, speed: float, color: Color) -> void:
+func fire_enemy(from: Vector3, to: Vector3, damage: float, speed: float, color: Color, by: String = "") -> void:
 	var b := _free_bolt(_tracers)
 	if b.is_empty() or from.distance_to(to) < 0.1:
 		return
 	((b.node as Node3D).get_child(0) as MeshInstance3D).material_override = U.glow(color, 1.4)
 	((b.node as Node3D).get_child(1) as MeshInstance3D).material_override = U.glow(Color(color, 0.6), 1.2, true)
 	_launch(b, from, (to - from).normalized(), speed, damage, 1.6)
+	b["by"] = by
 	U.sfx_at("gunshot", from, -4.0)
+	if crowd:
+		crowd.call("panic", from, 14.0)
 
 
 func _bind() -> void:
@@ -143,16 +157,78 @@ func do_bash() -> void:
 	_bind()
 	if _player == null:
 		return
+	strike = _pick_strike()
+	U.sfx_at("whoosh", U.player_pos(), 2.0 if strike == "heavy" else 0.0, {"light": 1.15, "heavy": 0.75, "air": 0.95}[strike])
+	Fx.swing(_player, _heading(), strike, _chain_n % 2 == 0)
+	_swing_left = SWING_TIME
+	_swing_hit.clear()
+	_lunge()
+	_swing()
+
+
+## Keep the fight inside the skater's line: hits, parries and takedowns hold the live combo open.
+func hold_combo(seconds: float) -> void:
+	_hold = maxf(_hold, seconds)
+
+
+## Off the ground it is a chop from above. On it, the third swing in a row, or one thrown out of a
+## crouch or a boost, is the heavy: slower to earn, wider, and it breaks a guard.
+func _pick_strike() -> String:
+	var now := U.now_ms()
+	_chain_n = _chain_n + 1 if now - _swing_ms < 1100 else 1
+	_swing_ms = now
+	if U.player_state() == 1:
+		return "air"
+	var crouch: Variant = _player.get("crouch")
+	if _chain_n >= 3 or _player.get("boosting") == true or crouch is float and (crouch as float) > 0.55:
+		_chain_n = 0
+		return "heavy"
+	return "light"
+
+
+## The board pulls toward whoever he is swinging at, so a bash at speed connects.
+func _lunge() -> void:
+	if U.player_state() != 0 or not "velocity" in _player:
+		return
+	var p := U.player_pos()
+	var fwd := _heading()
+	var best: Actor = null
+	var bd := LUNGE
+	for a: Actor in _actors():
+		if not a.alive or not a.hostile or a is DroneT or a.kind == "boss":
+			continue
+		var to := a.global_position + a.velocity * 0.12 - p
+		if absf(to.y) > 1.5:
+			continue
+		to.y = 0.0
+		var d := to.length()
+		if d > 0.6 and d < bd and fwd.angle_to(to) < deg_to_rad(42.0):
+			bd = d
+			best = a
+	if best == null:
+		return
+	var way := best.global_position + best.velocity * 0.12 - p
+	way.y = 0.0
+	var turn := clampf(fwd.signed_angle_to(way, Vector3.UP), -0.6, 0.6)
+	var v := U.player_vel()
+	var speed := maxf(Vector2(v.x, v.z).length(), 7.0)
+	var dir := fwd.rotated(Vector3.UP, turn)
+	_player.set("velocity", Vector3(dir.x * speed, v.y, dir.z * speed))
+	_player.set("heading", dir)
+
+
+## One tick of a live swing; nobody is hit twice by it.
+func _swing() -> void:
 	var p := U.player_pos()
 	var fwd := _heading()
 	var v := U.player_vel()
 	var speed := Vector2(v.x, v.z).length()
 	var state := U.player_state()
 	var airborne := state == 1
-	U.sfx_at("whoosh", p)
 	var hit := 0
+	var downed := false
 	for a: Actor in _actors().duplicate():
-		if not a.alive or a is DroneT and not airborne and a.global_position.y - p.y > 1.6:
+		if _swing_hit.has(a.get_instance_id()) or not a.alive or a is DroneT and not airborne and a.global_position.y - p.y > 1.6:
 			continue
 		if a.kind == "ped" or a.kind == "ped2":
 			continue
@@ -161,7 +237,7 @@ func do_bash() -> void:
 		rel.y = 0.0
 		var d := rel.length() - a.radius
 		# drones hang high: an air bash reaches further up
-		if d > BASH_RADIUS + (1.0 if a.kind == "boss" and airborne else 0.0) or dy > ((4.2 if a.kind == "boss" else 3.2) if airborne else 1.8) or dy < -2.0:
+		if d > BASH_RADIUS + (0.5 if strike == "heavy" else 0.0) + (1.0 if a.kind == "boss" and airborne else 0.0) or dy > ((4.2 if a.kind == "boss" else 3.2) if airborne else 1.8) or dy < -2.0:
 			continue
 		var dir := rel.normalized() if rel.length() > 0.05 else fwd
 		# front arc, widened by 25 degrees of magnetism
@@ -170,26 +246,62 @@ func do_bash() -> void:
 		var power := 7.0 + speed * 0.55
 		var damage := 100.0 if speed > 9.0 else 22.0 + speed * 1.5
 		var impulse := (dir + fwd).normalized() * power + Vector3.UP * (3.5 + speed * 0.12)
+		if strike == "heavy":
+			damage = maxf(damage, 50.0)
+			power *= 1.35
+			impulse = (dir + fwd).normalized() * power + Vector3.UP * (4.5 + speed * 0.12)
+		elif strike == "air" and a.kind != "boss" and not a is DroneT:
+			# driven down and away: he bounces off the floor instead of sailing
+			damage = maxf(damage, 60.0)
+			impulse = (dir + fwd).normalized() * power * 1.15 + Vector3.UP * 1.0
 		var was_drone := a is DroneT
+		_swing_hit[a.get_instance_id()] = true
+		var opening: Variant = a.get("open_t")
+		var counter := opening is float and (opening as float) > 0.0
+		if counter:
+			damage = 100.0
+			power = maxf(power, 11.0)
+			impulse = (dir + fwd).normalized() * power + Vector3.UP * 5.0
 		if a.has_method("blocks") and a.call("blocks", impulse, "bash"):
 			a.take_hit(damage, impulse, "bash")
-			Juice.hitstop(0.05)
-			Juice.shake(0.3)
+			_swing_hit[a.get_instance_id()] = true
+			_swing_left = 0.0
+			if strike == "heavy" and a.has_method("break_guard"):
+				a.call("break_guard")
+				U.strike("Guard Break", 150)
+				hold_combo(2.0)
+				Juice.hitstop(0.1)
+				continue
+			# the board rebounds: you feel the door
+			if state == 0 and "velocity" in _player:
+				_player.set("velocity", Vector3(v.x, v.y, v.z) * 0.35 - dir * 3.0)
+			Juice.hitstop(0.07)
+			Juice.shake(0.4)
+			Juice.rumble(0.7, 0.3, 0.12)
 			continue
 		a.take_hit(damage, impulse, "bash")
-		if state == 2:
-			U.trick("Drive-by", 750)
+		downed = downed or not a.alive
+		if counter:
+			U.strike("Counter", 250, strike)
+		elif state == 2:
+			U.strike("Drive-by", 300, "ride")
 		elif state == 4:
-			U.trick("Wall Slam", 900)
+			U.strike("Wall Slam", 350, "ride")
 		elif airborne:
-			U.trick("Board to Death", 1000 if not was_drone else 1500)
+			U.strike("Board to Death", 260 if not was_drone else 350, "air")
 		else:
-			U.trick("Bash", 300)
+			if strike == "heavy":
+				U.strike("Heavy Bash" if a.alive else "Haymaker", 190 if a.alive else 270, "heavy")
+			else:
+				U.strike("Bash" if a.alive else "Takedown", 110 if a.alive else 180, "light")
 		hit += 1
 	if traffic:
 		for c: CarT in traffic.get("cars"):
+			if _swing_hit.has(c.get_instance_id()):
+				continue
 			var local := c.global_transform.affine_inverse() * (p + fwd)
 			if absf(local.x) < c.size.x * 0.5 + 1.0 and absf(local.z) < c.half_length() + 1.0 and local.y < c.size.y + 0.5:
+				_swing_hit[c.get_instance_id()] = true
 				c.take_hit(20.0, fwd * (9.0 + speed), "bash")
 				hit += 1
 	if hit > 0 and speed > 6.0 and state == 0 and "velocity" in _player:
@@ -201,8 +313,11 @@ func do_bash() -> void:
 		# board slap layered over the thud
 		# the deck on the ground, the chrome arm everywhere else
 		U.sfx_at("board_clang" if state == 0 else "punch_arm", p, 1.0)
-		Juice.hitstop(0.075)
-		Juice.shake(0.45)
+		hold_combo(2.4 if downed else 1.5)
+		if strike == "air":
+			U.burst(p + fwd * 1.2 + Vector3.DOWN * 0.3, "land")
+		Juice.hitstop(0.12 if strike == "heavy" else (0.1 if downed else 0.06))
+		Juice.shake(0.5 if downed else 0.35)
 		Juice.kick_fov(3.0)
 		Juice.rumble(0.4, 0.8, 0.12)
 
@@ -280,12 +395,25 @@ func _pick_target() -> void:
 func _physics_process(delta: float) -> void:
 	_bind()
 	_track_down(delta)
+	_swing_left -= delta
+	if _swing_left > 0.0 and _player and not is_down():
+		_swing()
+	_hold_combo(delta)
 	for b: Dictionary in _coins:
 		if b.life > 0.0:
 			_step_coin(b, delta)
 	for b: Dictionary in _tracers:
 		if b.life > 0.0:
 			_step_tracer(b, delta)
+
+
+func _hold_combo(delta: float) -> void:
+	_hold = maxf(0.0, _hold - delta)
+	if _hold <= 0.0 or not is_instance_valid(_player):
+		return
+	var t := _player.get_node_or_null("Tricks")
+	if t and "grace" in t and t.has_method("active") and t.call("active"):
+		t.set("grace", maxf(float(t.get("grace")), _hold))
 
 
 func _end(b: Dictionary) -> void:
@@ -346,7 +474,7 @@ func _step_tracer(b: Dictionary, delta: float) -> void:
 	if is_instance_valid(G.player):
 		var c := U.player_pos() + Vector3.UP * 0.9
 		if Geometry3D.get_closest_point_to_segment(c, a, z).distance_to(c) < 0.55:
-			hurt(b.damage, a - (b.vel as Vector3).normalized(), "shot")
+			hurt(b.damage, a - (b.vel as Vector3).normalized(), "shot", b.get("by", ""))
 			U.burst(c, "ricochet")
 			_end(b)
 			return
@@ -360,7 +488,16 @@ func _step_tracer(b: Dictionary, delta: float) -> void:
 
 func on_actor_down(a: Actor, source: String) -> void:
 	if source != "despawn" and a.hostile:
+		U.knockout()
 		_rampage()
+		var now := U.now_ms()
+		_streak = _streak + 1 if now - _streak_ms < 15000 else 1
+		_streak_ms = now
+		hold_combo(2.4)
+		if source == "coin":
+			U.strike("Paid Out", 120, "coin")
+		elif source == "pin":
+			U.strike("Bowled Over", 150)
 	if a.kind == "thug":
 		var witnesses := false
 		for o: Actor in _actors():
@@ -397,7 +534,7 @@ func can_hurt() -> bool:
 
 ## Fairness: a melee blow staggers and costs health; it only knocks him off the board when he is
 ## slow (under 5 m/s) or the hitter is heavy. Nothing lands while he is down or just back up.
-func hurt(damage: float, from: Vector3, kind: String = "heavy") -> bool:
+func hurt(damage: float, from: Vector3, kind: String = "heavy", by: String = "") -> bool:
 	if not can_hurt():
 		return false
 	var v := U.player_vel()
@@ -407,19 +544,20 @@ func hurt(damage: float, from: Vector3, kind: String = "heavy") -> bool:
 		amount = maxf(damage, 10.0) if Vector2(v.x, v.z).length() < 5.0 else minf(damage, 9.5)
 	elif kind == "heavy":
 		amount = maxf(damage, 10.0)
+	G.set("last_hit_by", by)
 	G.damage_player(amount, from)
 	return true
 
 
 ## Takedowns within 4 s of each other without setting the wheels down stack a Rampage, x2 to x4.
 func _rampage() -> void:
-	var now := Time.get_ticks_msec()
+	var now := U.now_ms()
 	chain = chain + 1 if now - _chain_ms <= 4000 and not _grounded and chain > 0 else 1
 	_chain_ms = now
 	_grounded = false
 	if chain >= 2:
 		var tier := mini(chain, 4)
-		U.trick("Rampage x%d" % tier, 500 * tier)
+		U.strike("Rampage x%d" % tier, 50 * tier)
 		G.add_special(0.08 * tier)
 		U.sfx("rampage_%d" % tier)
 		Juice.kick_fov(2.0 * tier)
@@ -432,7 +570,8 @@ func try_parry(attacker: Node3D) -> bool:
 	var swing: Variant = _player.get("attacking_t")
 	if not (swing is float and (swing as float) > 0.0):
 		return false
-	U.trick("Parry", 500)
+	U.strike("Parry", 150)
+	hold_combo(2.0)
 	G.add_special(0.08)
 	Juice.hitstop(0.07)
 	Juice.shake(0.3)
@@ -464,7 +603,8 @@ func try_matador(attacker: Node3D) -> bool:
 		return false
 	if attacker.global_position.distance_to(U.player_pos()) > 4.0:
 		return false
-	U.trick("Matador", 800)
+	U.strike("Matador", 300)
+	hold_combo(2.0)
 	G.toast.emit("MATADOR", "good")
 	G.add_special(0.12)
 	U.sfx("special_ready")
@@ -477,26 +617,53 @@ func slowmo(scale: float, seconds: float) -> void:
 	Juice.set_slow(scale)
 	await get_tree().create_timer(seconds, true, false, true).timeout
 	var over: bool = is_instance_valid(G.player) and G.player.get("overclock") == true
-	Juice.set_slow(0.25 if over else 1.0)
+	var pace: Variant = G.player.get_script().get_script_constant_map().get("OVERCLOCK_SLOW", 0.45) if over and G.player.get_script() else 0.45
+	Juice.set_slow(float(pace) if over else 1.0)
 
 
-## Last of a crew: slow motion and a punch-in, at most every 8 s.
+## Last of a crew: he goes up and away in slow motion, seen from the side, at most every 8 s.
 func finisher(victim: Node3D) -> void:
-	var now := Time.get_ticks_msec()
-	if now - _finish_ms < 8000 or _player == null:
+	var now := U.now_ms()
+	if now - _finish_ms < 8000 or _player == null or _streak < 2:
 		return
 	_finish_ms = now
+	U.strike("Lights Out", 550)
+	G.add_special(0.2)
+	var blow := victim.global_position - U.player_pos()
+	blow.y = 0.0
+	blow = blow.normalized() if blow.length() > 0.2 else _heading()
+	# into the open: a man flattened on a wall a metre away is no picture
+	var chest := victim.global_position + Vector3.UP * 1.3
+	var open := false
+	for deg: float in [0.0, 35.0, -35.0, 70.0, -70.0]:
+		var way := blow.rotated(Vector3.UP, deg_to_rad(deg))
+		if _wall(chest, chest + way * 5.0).is_empty():
+			blow = way
+			open = true
+			break
+	# faster than the skater, and off at once: the two must separate while the camera is on them
+	victim.set("knock", blow * maxf(17.0, U.player_vel().length() + 9.0) + Vector3.UP * 7.5)
+	victim.set("_freeze", 0.025)
+	Fx.impact(victim.global_position + Vector3.UP * 1.2, blow, U.GOLD, 1.5)
+	U.burst(victim.global_position + Vector3.UP * 1.2, "cash")
+	Juice.rumble(0.8, 1.0, 0.3)
 	U.sfx_at("ko", victim.global_position)
 	U.sting("ko")
-	slowmo(0.25, 0.7)
+	slowmo(0.22, 1.0)
 	var rig := G.camera.get_parent() if G.camera else null
-	if rig == null or not rig.has_method("cinematic"):
+	if not open or rig == null or not rig.has_method("cinematic"):
 		return
-	var look := victim.global_position + Vector3.UP * 1.2
-	var from := G.camera.global_position.lerp(look, 0.35)
-	from.y = maxf(from.y, look.y + 0.4)
-	if from.distance_to(look) > 1.8 and _wall(from, look).is_empty():
-		rig.call("cinematic", from, look, 0.55)
+	# side on, low, with the hero and the flying body both in frame; only if the view is clear
+	var near := victim.global_position.distance_to(U.player_pos()) < 6.0
+	var look := victim.global_position + blow * (1.3 if near else 1.8) + Vector3.UP * 1.35
+	var right := blow.cross(Vector3.UP).normalized()
+	if right.dot(G.camera.global_position - look) < 0.0:
+		right = -right
+	for side: Vector3 in [right, -right]:
+		var from := look + side * 3.3 + blow * 1.1 + Vector3.DOWN * 0.65
+		if _wall(look, from).is_empty() and _wall(U.player_pos() + Vector3.UP, from).is_empty():
+			rig.call("cinematic", from, look, 0.9)
+			return
 
 
 func _process(delta: float) -> void:

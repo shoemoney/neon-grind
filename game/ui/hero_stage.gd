@@ -67,6 +67,19 @@ func tick(delta: float) -> void:
 	queue_redraw()
 
 
+## Builds the stage and draws it once, so the first page that shows him does not stall.
+func warm() -> void:
+	if size.x < 64.0:
+		size = Vector2(440, 840)
+	tick(0.0)
+	if _vp == null:
+		return
+	for i in 2:
+		_vp.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		await get_tree().process_frame
+	idle()
+
+
 func idle() -> void:
 	if _vp:
 		_vp.render_target_update_mode = SubViewport.UPDATE_DISABLED

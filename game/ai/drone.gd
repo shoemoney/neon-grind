@@ -136,7 +136,7 @@ func step(delta: float) -> void:
 		DASH:
 			global_position = global_position.move_toward(dash_to - Vector3.UP * 0.3, 18.0 * delta)
 			if aim_point().distance_to(p + Vector3.UP * 0.9) < 1.5:
-				U.hurt(10.0, global_position, "melee")
+				U.hurt(10.0, global_position, "melee", "Nova Security")
 				U.burst(aim_point(), "ricochet")
 				_finish_dash()
 			elif mode_t > 0.9:

@@ -16,7 +16,7 @@ void fragment() {
 	float d = length(UV - 0.5) * 2.0 + (n - 0.5) * 0.9;
 	ALBEDO = COLOR.rgb;
 	EMISSION = COLOR.rgb * glow;
-	ALPHA = smoothstep(1.0, 0.1, d) * smoothstep(1.0, 0.7, length(UV - 0.5) * 2.0) * smoothstep(0.0, 0.5, life);
+	ALPHA = smoothstep(1.0, 0.1, d) * smoothstep(1.0, 0.7, length(UV - 0.5) * 2.0) * min(life * 1.3, 1.0) * smoothstep(0.6, 2.4, -VERTEX.z);
 }
 
 void light() {

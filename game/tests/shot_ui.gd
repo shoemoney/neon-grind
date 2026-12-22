@@ -165,11 +165,14 @@ func _run() -> void:
 	G.turf["Diamond Plaza"] = 1.0
 	G.turf["The Cut"] = 0.4
 	G.turf["Neon Row"] = 0.15
+	if OS.has_environment("TEXT"):
+		G.settings["text_size"] = int(OS.get_environment("TEXT"))
 	menus = load("res://ui/menus.gd").new()
 	hud = load("res://ui/hud.gd").new()
 	root.add_child(hud)
 	root.add_child(menus)
 	await wait(0.4)
+	preload("res://ui/ui_kit.gd").using_pad = OS.has_environment("PAD")
 
 	G.set_state("play")
 	G.hp_changed.emit(72, 100)
@@ -245,6 +248,23 @@ func _run() -> void:
 	await wait(3.6)
 	await shot("hud_free")
 	player.state = 0
+	# Legend Line card, a tip and the pad glyphs
+	hud.reset()
+	G.mission_objective.emit("Legend Line: Spawn Statement  grind 23/20 m  points 0/1", -1.0)
+	G.mission_timer.emit(10.4)
+	G.toast.emit("Legend Line: Spawn Statement  best 0, bronze at 3000", "info")
+	G.combo_updated.emit("360 Shove-It + 50-50", 1242, 2)
+	hud.hints.show_tip("skitch")
+	await wait(0.6)
+	await shot("hud_legend")
+	G.mission_objective.emit("", -1.0)
+	hud.hints.current = ""
+	await wait(0.4)
+	hud.hints.show_tip("level")
+	G.subtitle.emit("DELLA", "They swing, you skate. Bash with [E] or tap it, and hold [C] / (L3) on a car.", 8.0)
+	await wait(0.5)
+	await shot("hud_level")
+	hud.hints.current = ""
 	# subtitle with pad glyphs
 	hud.reset()
 	G.heat_changed.emit(0)
@@ -254,15 +274,10 @@ func _run() -> void:
 	G.special_changed.emit(1.0)
 	await wait(0.5)
 	await shot("hud_subtitle")
-	preload("res://ui/ui_kit.gd").using_pad = false
+	preload("res://ui/ui_kit.gd").using_pad = OS.has_environment("PAD")
 	hud.set_prompt("", "")
 
 	G.set_state("play")
-	menus.close_all()
-	menus._open("first")
-	G.set_state("pause")
-	await wait(0.4)
-	await shot("first")
 	menus.close_all()
 	G.set_state("title")
 	hud.visible = false
@@ -278,8 +293,12 @@ func _run() -> void:
 	await wait(0.4)
 	await shot("confirm")
 	menus.back()
-	menus.move(0, 1)
-	menus.move(0, 1)
+	menus._push("setup")
+	await wait(0.4)
+	await shot("setup")
+	menus.back()
+	while menus.selected_id() != "howto":
+		menus.move(0, 1)
 	menus.activate()
 	await wait(0.4)
 	await shot("howto")
@@ -297,10 +316,27 @@ func _run() -> void:
 			menus.move(0, 1)
 		await wait(0.4)
 		await shot("tricks" if p == "howto" else p)
+		if p == "settings":
+			for tab in [1, 3, 4]:
+				menus.set_tab(tab)
+				menus.move(0, 1)
+				await wait(0.4)
+				await shot("settings_%d" % tab)
+			menus.set_tab(3)
+			menus.activate()
+			await wait(0.4)
+			await shot("binds")
+			menus.back()
+			menus.set_tab(0)
 		if p == "map":
 			menus.activate()
 			await wait(0.4)
 			await shot("mission")
+			menus.back()
+			menus.map_pick = menus.mission_rows[5]
+			menus._push("mission")
+			await wait(0.4)
+			await shot("mission_locked")
 			menus.back()
 			menus.set_tab(1)
 			await wait(0.4)
@@ -319,9 +355,15 @@ func _run() -> void:
 	await wait(1.6)
 	await shot("results")
 	menus.close_all()
+	menus.show_results({"id": "job_run", "title": "Run", "success": false, "reward": 0, "reason": "You bailed with the package"})
+	await wait(1.2)
+	await shot("job_failed")
+	menus.close_all()
 	G.set_state("play")
 	menus.show_down()
-	await wait(0.4)
+	menus.down_cause = "Nova"
+	menus.down_bill = 52
+	await wait(1.0)
 	await shot("slammed")
 	menus.close_all()
 	menus.show_loading(0.65, "Waxing every ledge in Dallas")

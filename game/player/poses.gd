@@ -330,11 +330,12 @@ const ACTIONS: Dictionary = {
 ## and each repeat picks another). "upper": legs stay with locomotion while moving. "overlay": upper
 ## body only, always. "lead": seconds before the clip's hit frame to start. "hit": the contact time
 ## of the procedural fallback. "proc": the ACTIONS entry to use when no clip exists. "dur"/"loop"/
-## "hold"/"idle" override the ACTIONS entry; gameplay timing otherwise stays as written there.
+## "hold"/"idle" override the ACTIONS entry; gameplay timing otherwise stays as written there. "drive": how
+## hard the legs and hips go into the blow, 0..1.
 const CLIPS: Dictionary = {
-	"punch": {"fist": true, "clips": ["punch_a", "punch_b", "punch_c"], "upper": true, "lead": 0.2, "hit": 0.28, "dur": 0.65},
-	"swing_a": {"fist": true, "clips": ["punch_b", "combo_a"], "upper": true, "lead": 0.4, "hit": 0.42},
-	"swing_b": {"fist": true, "clips": ["punch_c", "punch_a"], "upper": true, "lead": 0.34, "hit": 0.36},
+	"punch": {"fist": true, "drive": 1.0, "clips": ["punch_a", "punch_b", "punch_c"], "upper": true, "lead": 0.2, "hit": 0.28, "dur": 0.65},
+	"swing_a": {"fist": true, "drive": 1.0, "clips": ["punch_b", "combo_a"], "upper": true, "lead": 0.4, "hit": 0.42},
+	"swing_b": {"fist": true, "drive": 0.9, "clips": ["punch_c", "punch_a"], "upper": true, "lead": 0.34, "hit": 0.36},
 	"kick": {"clips": ["kick_a"], "proc": "swing_a", "lead": 0.35, "hit": 0.42},
 	"block": {"fist": true, "clips": ["block_a"], "upper": true, "plant": true},
 	"shoot": {"clips": ["shoot_a"], "upper": true, "hit": 0.4},

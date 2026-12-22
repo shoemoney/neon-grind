@@ -2,22 +2,11 @@ shader_type spatial;
 render_mode blend_mix, cull_back, diffuse_burley, specular_schlick_ggx;
 #include "common.gdshaderinc"
 #include "detail.gdshaderinc"
+#include "wet.gdshaderinc"
 uniform sampler2D agg_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable;
 uniform float puddle_amount = 0.8;
 uniform float rain = 1.0;
 #include "vert.gdshaderinc"
-
-// Expanding rings from raindrops: one drop per grid cell at a random phase.
-vec2 ripple(vec2 p, float t, float seed) {
-	vec2 c = floor(p);
-	vec3 h = hash32(c + seed);
-	vec2 d = fract(p) - 0.5 - (h.xy - 0.5) * 0.5;
-	float ph = fract(t * (0.9 + h.z * 0.5) + h.z * 7.0);
-	float r = length(d);
-	float x = (r - ph * 0.45) * 38.0;
-	float w = sin(x) * exp(-x * x * 0.12) * (1.0 - ph) * (1.0 - ph);
-	return d / max(r, 0.02) * w;
-}
 
 void fragment() {
 	vec3 n = normalize(wnrm);

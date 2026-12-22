@@ -36,10 +36,70 @@ const VIEWS := {
 	"aerial": [Vector3(150.0, 120.0, 175.0), Vector3(-10.0, 0.0, -20.0), 65.0],
 }
 
+const SPOTS: Array[Vector3] = [Vector3(0, 2, 38), Vector3(-125, -2, 60), Vector3(0, 2, -74), Vector3(17, 2, 116), Vector3(60, 9, 0), Vector3(-60, 2, 60), Vector3(100, 8, -100), Vector3(100, 2, 100), Vector3(-69, 2, 40), Vector3(69, 2, 14), Vector3(98, 8, -138), Vector3(52, 2, 40)]
+
 func _initialize() -> void:
 	_run.call_deferred()
 
+## PLAY=1: the whole game running (crowd, traffic, hero), worst of 8 headings from street spots, and what each system costs there.
+func _play_census() -> void:
+	change_scene_to_file("res://main.tscn")
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	var main := current_scene
+	root.get_node("G").set("missions_done", {"m1": true})
+	main.call("_on_start", false)
+	for i in 240:
+		await process_frame
+	var cam := Camera3D.new()
+	cam.far = 900.0
+	cam.fov = 78.0
+	root.add_child(cam)
+	paused = true
+	var worst := 0
+	var total := 0
+	var shots := 0
+	var where := Vector3.ZERO
+	var look_to := Vector3.ZERO
+	for p in SPOTS:
+		var here := 0
+		for k in 8:
+			var a := TAU * k / 8.0
+			var to := p + Vector3(sin(a), 0.1, cos(a))
+			cam.look_at_from_position(p, to)
+			cam.make_current()
+			var d := await _draws()
+			total += d
+			shots += 1
+			here = maxi(here, d)
+			if d > worst:
+				worst = d
+				where = p
+				look_to = to
+		print("  play spot ", p, " ", here)
+	print("PLAY SWEEP worst ", worst, " at ", where, " toward ", look_to - where, " mean ", total / shots)
+	cam.look_at_from_position(where, look_to)
+	cam.make_current()
+	for id: String in ["city", "crowd", "traffic", "visual", "look", "hud"]:
+		var node: Object = main.get(id)
+		if node == null or not (node is Node3D or node is CanvasLayer):
+			continue
+		var parts: Array = [node] if id != "city" else [node, (node as Node).get_node("CityBlocks"), (node as Node).get_node("SkateParks")]
+		for part: Object in parts:
+			part.set("visible", false)
+			print("  without ", id, "/", (part as Node).name, ": ", await _draws())
+			part.set("visible", true)
+	quit()
+
+func _draws() -> int:
+	for i in 3:
+		await process_frame
+	return RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)
+
 func _run() -> void:
+	if OS.has_environment("PLAY"):
+		await _play_census()
+		return
 	var city: Node3D = (load("res://world/city.gd") as GDScript).new()
 	root.add_child(city)
 	if OS.has_environment("NOPARKS"):
@@ -85,10 +145,13 @@ func _run() -> void:
 			DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 			for i in 90:
 				await process_frame
-			var t0 := Time.get_ticks_usec()
-			for i in 200:
+			RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
+			var ms := PackedFloat32Array()
+			for i in 60:
 				await process_frame
-			print(n, " measured fps=", snappedf(200.0e6 / (Time.get_ticks_usec() - t0), 0.1))
+				ms.append(RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid()))
+			ms.sort()
+			print(n, " gpu ms median=", snappedf(ms[30], 0.01), " best=", snappedf(ms[3], 0.01))
 		print(n, " draws=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME), " prims=", RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_PRIMITIVES_IN_FRAME), " fps=", Engine.get_frames_per_second())
 	quit()
 
@@ -98,9 +161,8 @@ func _sweep(cam: Camera3D) -> void:
 	var total := 0
 	var prims := 0
 	var at := ""
-	var spots: Array[Vector3] = [Vector3(0, 2, 38), Vector3(-125, -2, 60), Vector3(0, 2, -74), Vector3(17, 2, 116), Vector3(60, 9, 0), Vector3(-60, 2, 60), Vector3(100, 8, -100), Vector3(100, 2, 100), Vector3(-69, 2, 40), Vector3(69, 2, 14), Vector3(98, 8, -138), Vector3(52, 2, 40)]
 	cam.fov = 85.0
-	for p in spots:
+	for p in SPOTS:
 		var here := 0
 		for k in 8:
 			var a := TAU * k / 8.0
@@ -115,7 +177,7 @@ func _sweep(cam: Camera3D) -> void:
 				worst = d
 				at = "%s yaw %d" % [str(p), k * 45]
 		print("  spot ", p, " ", here)
-	print("SWEEP worst ", worst, " at ", at, " mean ", total / (spots.size() * 8), " prims ", prims)
+	print("SWEEP worst ", worst, " at ", at, " mean ", total / (SPOTS.size() * 8), " prims ", prims)
 
 ## Used only while look.gd has no environment of its own.
 func _stand_in_env() -> void:

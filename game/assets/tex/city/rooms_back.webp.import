@@ -1,0 +1,30 @@
+[remap]
+
+importer="2d_array_texture"
+type="CompressedTexture2DArray"
+uid="uid://70c4flwxfymh"
+path.s3tc="res://.godot/imported/rooms_back.webp-3aa90cc7ad93969c5cd1c3a7f9487182.s3tc.ctexarray"
+path.etc2="res://.godot/imported/rooms_back.webp-3aa90cc7ad93969c5cd1c3a7f9487182.etc2.ctexarray"
+metadata={
+"imported_formats": ["s3tc_bptc", "etc2_astc"],
+"vram_texture": true
+}
+
+[deps]
+
+source_file="res://assets/tex/city/rooms_back.webp"
+dest_files=["res://.godot/imported/rooms_back.webp-3aa90cc7ad93969c5cd1c3a7f9487182.s3tc.ctexarray", "res://.godot/imported/rooms_back.webp-3aa90cc7ad93969c5cd1c3a7f9487182.etc2.ctexarray"]
+
+[params]
+
+compress/mode=2
+compress/high_quality=false
+compress/lossy_quality=0.7
+compress/uastc_level=0
+compress/rdo_quality_loss=0.0
+compress/hdr_compression=1
+compress/channel_pack=0
+mipmaps/generate=true
+mipmaps/limit=-1
+slices/horizontal=4
+slices/vertical=4

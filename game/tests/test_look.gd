@@ -1,12 +1,395 @@
 extends SceneTree
-## Headless: every contract material id resolves and every look shader compiles.
+## Headless: every contract material id resolves, every look shader compiles, and the behaviours of the
+## look module hold. With COST=1 in a window (tools/shot.sh) it instead times a frame of the real game at
+## each quality tier, and High with one feature removed at a time.
 
 var _fails := 0
+var _checks := 0
+var _table: PackedStringArray = []
 
 func _init() -> void:
-	process_frame.connect(_run, CONNECT_ONE_SHOT)
+	var job: Callable = _cost if OS.has_environment("COST") else (_sight_shot if OS.has_environment("SIGHT") else (_breath_shot if OS.has_environment("BREATH") else (_warn_shot if OS.has_environment("WARN") else (_over_shot if OS.has_environment("OVER") else (_tune if OS.has_environment("TUNE") else _run)))))
+	process_frame.connect(job, CONNECT_ONE_SHOT)
+
+## Draws once at the end of every frame without presenting: on a display that cannot present, the
+## engine's own draw carries no GPU timestamps (method from the performance scout).
+class Draw extends Node:
+	signal drawn
+	func _process(delta: float) -> void:
+		RenderingServer.force_draw(false, delta)
+		drawn.emit()
+
+const TUNES := {
+	"first": [4, 0.3, 32, false], "before": [3, 0.4, 32, false], "before again": [3, 0.4, 32, false],
+	"rays16": [3, 0.4, 16, false], "ssr half": [3, 0.4, 32, true], "shipped": [3, 0.4, 16, true], "no sdfgi": [0, 0.4, 16, true],
+}
+
+func _tune_set(look: Node3D, t: Array) -> void:
+	var e: Environment = look.environment
+	e.sdfgi_enabled = int(t[0]) > 0
+	if int(t[0]) > 0:
+		e.sdfgi_cascades = t[0]
+		e.sdfgi_min_cell_size = t[1]
+	RenderingServer.environment_set_sdfgi_ray_count(RenderingServer.ENV_SDFGI_RAY_COUNT_16 if t[2] == 16 else RenderingServer.ENV_SDFGI_RAY_COUNT_32)
+	RenderingServer.environment_set_ssr_half_size(t[3])
+
+## TUNE=1 in a window: High with one setting changed at a time. Same camera ride for every variant, timed
+## twice in opposite order, then one still picture and one taken in the middle of the ride (1080p).
+func _tune() -> void:
+	RenderingServer.render_loop_enabled = false
+	var draw := Draw.new()
+	draw.process_priority = 1 << 20
+	draw.process_mode = Node.PROCESS_MODE_ALWAYS
+	root.add_child(draw)
+	root.content_scale_mode = Window.CONTENT_SCALE_MODE_VIEWPORT
+	root.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
+	root.content_scale_size = Vector2i(1920, 1080)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	var rid := root.get_viewport_rid()
+	RenderingServer.viewport_set_measure_render_time(rid, true)
+	change_scene_to_file("res://main.tscn")
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	var main := current_scene
+	var g := root.get_node("G")
+	g.set("missions_done", {"m1": true})
+	(g.get("settings") as Dictionary)["quality"] = 2
+	main.call("_on_start", false)
+	main.get("hud").visible = false
+	var look: Node3D = main.get("look")
+	look.apply_quality()
+	var sk: Node3D = main.get("skater")
+	var cam := Camera3D.new()
+	cam.fov = 70.0
+	main.add_child(cam)
+	var out := OS.get_environment("SHOT").get_base_dir()
+	var names: Array = TUNES.keys()
+	for id: String in OS.get_environment("TUNE").split(","):
+		var from: Vector3 = g.get("city").get("marks")[{"plaza": "spawn", "yard": "yard", "row": "neon_row"}[id]]
+		var way: Vector3 = {"plaza": Vector3(0, 0, -1), "yard": Vector3(0, 0, 1), "row": Vector3(0, 0, 1)}[id]
+		paused = false
+		sk.call("teleport", from + way * 4.0 + Vector3.UP * 0.2, way)
+		await create_timer(1.0).timeout
+		paused = true
+		look._bolt_wait = 1e6
+		cam.make_current()
+		look.rain.visible = false
+		cam.look_at_from_position(from + Vector3.UP * 1.9, from + way * 10.0 + Vector3.UP * 1.4)
+		# one district for the whole test: a ride that crosses a border would leave its tint on the next picture
+		look._district = {"plaza": "Diamond Plaza", "yard": "Razorback Yard", "row": "Neon Row"}[id]
+		look._district_wait = 1e9
+		await create_timer(6.0).timeout # the district colours ease in over a few seconds
+		var times: Dictionary = {}
+		for lap in 2:
+			var order := names.duplicate()
+			if lap == 1:
+				order.reverse()
+			for n: String in order:
+				_tune_set(look, TUNES[n])
+				cam.look_at_from_position(from + Vector3.UP * 1.9, from + way * 10.0 + Vector3.UP * 1.4)
+				for i in 70:
+					await draw.drawn
+				if lap == 0:
+					root.get_texture().get_image().save_png("%s/%s_still_%s.png" % [out, id, n.replace(" ", "_")])
+				var rec: Array = times.get_or_add(n, [[], []])
+				# 260 frames at 12 m/s for a 90 fps player, so cascades scroll exactly as they do in play
+				for i in 260:
+					var run := i * 12.0 / 90.0
+					var p := from + way * run + Vector3(0, 1.9, 0)
+					cam.look_at_from_position(p, p + way.rotated(Vector3.UP, sin(i * 0.03) * 0.5) * 10.0 - Vector3.UP * 0.5)
+					var t0 := Time.get_ticks_usec()
+					await draw.drawn
+					rec[0].append(RenderingServer.viewport_get_measured_render_time_gpu(rid))
+					rec[1].append((Time.get_ticks_usec() - t0) / 1000.0)
+					if lap == 0 and i == 130:
+						root.get_texture().get_image().save_png("%s/%s_ride_%s.png" % [out, id, n.replace(" ", "_")])
+						rec[1].pop_back()
+		for n: String in names:
+			var a: Array = times[n][0]
+			var b: Array = times[n][1]
+			a.sort()
+			b.sort()
+			_table.append("TUNE %-6s %-13s gpu med %.2f  p95 %.2f  p99 %.2f  worst %.2f | frame med %.2f  p95 %.2f  p99 %.2f  worst %.2f" % [id, n,
+				a[a.size() / 2], a[int(a.size() * 0.95)], a[int(a.size() * 0.99)], a[-1], b[b.size() / 2], b[int(b.size() * 0.95)], b[int(b.size() * 0.99)], b[-1]])
+	print("\n".join(_table))
+	quit()
+
+## Mean colour strength (HSV saturation weighted by value) of the picture without the HUD.
+func _chroma(img: Image) -> float:
+	var small := img.duplicate() as Image
+	small.resize(320, 180, Image.INTERPOLATE_LANCZOS)
+	var sum := 0.0
+	var light := 0.0
+	for y in small.get_height():
+		for x in small.get_width():
+			var c := small.get_pixel(x, y)
+			sum += maxf(c.r, maxf(c.g, c.b)) - minf(c.r, minf(c.g, c.b))
+			light += maxf(c.r, maxf(c.g, c.b))
+	return sum / light
+
+## OVER=1 in a window: a live yard fight in real Overclock, stopped twice; each moment is saved with the
+## effect on (_on), with it off (_off), and once more at the entry punch (_kick). Prints the colour kept.
+func _over_shot() -> void:
+	change_scene_to_file("res://main.tscn")
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	var main := current_scene
+	var g := root.get_node("G")
+	g.set("missions_done", {"m1": true})
+	main.call("_on_start", false)
+	main.get("hud").visible = false
+	var sk: Node3D = main.get("skater")
+	var look: Node3D = main.get("look")
+	var util: GDScript = load("res://ai/ai_util.gd")
+	var gold: Color = (load("res://ai/gangster.gd") as GDScript).get_script_constant_map()["PARRY"]
+	sk.set("use_virtual_input", true)
+	for shot in 2:
+		var at: Vector3 = g.get("city").get("marks")["yard"]
+		main.get("crowd").call("clear", "over")
+		sk.call("teleport", at + Vector3.UP * 0.2, Vector3.BACK)
+		sk.set("velocity", Vector3.BACK * 9.0)
+		main.get("crowd").call("spawn_wave", "thug", 6, at + Vector3(0, 0, 13), 5.0, "over")
+		g.set("special", 1.0)
+		sk.set("virtual_input", {"fwd": 1.0})
+		await create_timer(0.5).timeout
+		sk.set("virtual_input", {"fwd": 1.0, "overclock": 1.0})
+		await create_timer(0.1).timeout
+		var turn := "left" if shot == 0 else "right"
+		sk.set("virtual_input", {"fwd": 1.0, turn: 1.0})
+		await create_timer(0.75, true, false, true).timeout
+		var here := sk.global_position
+		var fwd := -sk.global_basis.z
+		var side := fwd.cross(Vector3.UP)
+		var props: Array[Node] = []
+		for row: Array in [[gold, -1.5], [util.HOSTILE, 1.5]]:
+			var ring: MeshInstance3D = util.arc(main, row[0], 1.0)
+			util.set_arc(ring, here + fwd * 2.2 + side * float(row[1]) + Vector3(0, 0.06, 0), 0.75)
+			props.append(ring)
+		await create_timer(0.12, true, false, true).timeout
+		var was: bool = sk.get("overclock")
+		paused = true
+		await process_frame
+		await process_frame
+		var on := root.get_texture().get_image()
+		on.save_png(OS.get_environment("SHOT").replace(".png", "_%d_on.png" % shot))
+		sk.set("overclock", false)
+		look.set_mood("play", 0.05)
+		for s: Dictionary in look.find_children("*", "", true, false).filter(func(n: Node) -> bool: return n.get("_slices") != null)[0].get("_slices"):
+			(s.root as Node3D).visible = false
+			s.life = 0.0
+		await create_timer(1.2, true, false, true).timeout
+		var off := root.get_texture().get_image()
+		off.save_png(OS.get_environment("SHOT").replace(".png", "_%d_off.png" % shot))
+		sk.set("overclock", true)
+		look.set_mood("overclock", 0.05)
+		await process_frame
+		await process_frame
+		var kick := root.get_texture().get_image()
+		kick.save_png(OS.get_environment("SHOT").replace(".png", "_%d_kick.png" % shot))
+		print("OVER shot %d live overclock %s, colour kept %.0f%%, at the punch %.0f%% (kick %.2f)" % [shot, was, 100.0 * _chroma(on) / _chroma(off), 100.0 * _chroma(kick) / _chroma(off), look._kick])
+		sk.set("overclock", was)
+		paused = false
+		for p in props:
+			p.queue_free()
+		await create_timer(0.3).timeout
+	quit()
+
+## WARN=1 in a window: combat's own gold and red ground warnings beside the rider, in the Overclock grade.
+func _warn_shot() -> void:
+	change_scene_to_file("res://main.tscn")
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	var main := current_scene
+	root.get_node("G").set("missions_done", {"m1": true})
+	main.call("_on_start", false)
+	await create_timer(1.5).timeout
+	var util: GDScript = load("res://ai/ai_util.gd")
+	var at: Vector3 = main.get("skater").global_position
+	var gold: Color = (load("res://ai/gangster.gd") as GDScript).get_script_constant_map()["PARRY"]
+	var x := -1.8
+	for c: Color in [gold, util.HOSTILE]:
+		var ring: MeshInstance3D = util.arc(main, c, 1.0)
+		util.set_arc(ring, at + Vector3(x, 0.05, -2.0), 0.75)
+		util.lane(main, c, at + Vector3(x, 0.0, -3.4), at + Vector3(x, 0.0, -8.0), 1.0)
+		main.get("crowd").call("spawn", "thug", at + Vector3(x, 0.1, -3.2), {"tag": "warn"})
+		x = 1.8
+	main.get("look").set_mood("overclock", 0.05)
+	await create_timer(0.5).timeout
+	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	quit()
+
+## BREATH=1 in a window: the hero's face on the title screen, 24 crops over 9 seconds on one sheet.
+func _breath_shot() -> void:
+	change_scene_to_file("res://main.tscn")
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	await create_timer(2.0).timeout
+	var sheet := Image.create_empty(6 * 260, 4 * 260, false, Image.FORMAT_RGB8)
+	for i in 24:
+		await create_timer(0.375).timeout
+		var at := Vector2(root.size) * Vector2(0.626, 0.36) # the title keeps him right of centre
+		var img := root.get_texture().get_image()
+		img.convert(Image.FORMAT_RGB8)
+		sheet.blit_rect(img, Rect2i(int(at.x) - 130, int(at.y) - 130, 260, 260), Vector2i(i % 6, i / 6) * 260)
+	sheet.save_png(OS.get_environment("SHOT"))
+	quit()
+
+## SIGHT=1 in a window: two thugs put between lens and rider, one of them against the glass, saved to
+## SHOT with the dissolve on and to SHOT + ".off.png" without it.
+func _sight_shot() -> void:
+	change_scene_to_file("res://main.tscn")
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	var main := current_scene
+	root.get_node("G").set("missions_done", {"m1": true})
+	main.call("_on_start", false)
+	await create_timer(2.0).timeout
+	var cam := root.get_camera_3d()
+	var hero: Vector3 = main.get("skater").global_position
+	var flat := hero - cam.global_position
+	flat.y = 0.0
+	var side := flat.normalized().cross(Vector3.UP)
+	var look: Node3D = main.get("look")
+	for at: Vector3 in [flat * 0.28 + side * 0.45, flat * 0.55 - side * 0.1]:
+		var spot := Vector3(cam.global_position.x, hero.y, cam.global_position.z) + at
+		main.get("crowd").call("spawn", "thug", spot, {"tag": "sight"})
+	# held where they stand, or they walk out of the way and prove nothing
+	await create_timer(0.1).timeout
+	for n: Node in main.get("crowd").get("actors"):
+		if str(n.get("tag")) == "sight":
+			n.process_mode = Node.PROCESS_MODE_DISABLED
+	await create_timer(0.8).timeout
+	print("SIGHT materials fed: ", look._cutaway.size(), " rider at ", main.get("skater").global_position, " lens ", cam.global_position)
+	paused = true
+	await process_frame
+	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	look.process_mode = Node.PROCESS_MODE_DISABLED
+	for w: WeakRef in look._cutaway:
+		if w.get_ref():
+			(w.get_ref() as ShaderMaterial).set_shader_parameter("sight_a", Vector4.ZERO)
+	for m: Node in main.get("crowd").find_children("*", "GeometryInstance3D", true, false):
+		(m as GeometryInstance3D).transparency = 0.0
+	for i in 3:
+		await process_frame
+	root.get_texture().get_image().save_png(OS.get_environment("SHOT") + ".off.png")
+	quit()
+
+## Frames drawn back to back, so neither vsync nor the display can hide the real price.
+func _ms(frames := 60) -> float:
+	for i in 12:
+		await process_frame
+	RenderingServer.force_sync()
+	var best := INF
+	for k in 3:
+		var t0 := Time.get_ticks_usec()
+		for i in frames:
+			RenderingServer.force_draw(false)
+		RenderingServer.force_sync()
+		best = minf(best, (Time.get_ticks_usec() - t0) / 1000.0 / frames)
+	return best
+
+## Shader pipelines compiled so far for something about to be drawn: any new one in play is a hitch.
+func _pipelines() -> int:
+	return int(Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_DRAW) + Performance.get_monitor(Performance.PIPELINE_COMPILATIONS_SURFACE))
+
+func _cost() -> void:
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	Engine.max_fps = 0
+	change_scene_to_file("res://main.tscn")
+	var last := Time.get_ticks_usec()
+	while current_scene == null or not current_scene.get("ready_to_play"):
+		await process_frame
+	var main := current_scene
+	var g := root.get_node("G")
+	g.set("missions_done", {"m1": true})
+	main.call("_on_start", false)
+	await create_timer(1.5).timeout
+	# hitches: fire every effect and mood for the first time in play and watch the frame time
+	var look: Node3D = main.get("look")
+	var vfx: GDScript = load("res://look/vfx.gd")
+	var steps: Array[Callable] = []
+	for kind: String in vfx.KINDS:
+		steps.append(func() -> void: vfx.burst(main.get("skater").global_position + Vector3(0, 0.3, -3), kind))
+	for mood: String in ["chase", "overclock", "boss", "play"]:
+		steps.append(func() -> void: look.set_mood(mood, 0.2))
+	var where: Dictionary = g.get("city").get("marks")
+	# the real thing, slices and all, held for a while with him moving
+	steps.append(func() -> void:
+		main.get("skater").set("use_virtual_input", true)
+		main.get("skater").set("virtual_input", {"fwd": 1.0, "left": 0.4})
+		main.get("skater").set("velocity", Vector3(0, 0, -8))
+		main.get("skater").set("overclock", true))
+	steps.append(func() -> void: main.get("skater").set("overclock", false))
+	var stops: PackedStringArray = ["yard", "heights", "cut", "hq", "shop", "neon_row", "roof_west", "mega_top", "boss_arena", "loop_b", "cut_north"]
+	stops += stops # the second lap shows what a jump costs when nothing is new
+	for id in stops:
+		steps.append(func() -> void: main.get("skater").call("teleport", where[id] + Vector3.UP * 0.2, Vector3.FORWARD))
+	steps.append(func() -> void: main.get("crowd").call("spawn_wave", "thug", 6, main.get("skater").global_position + Vector3(0, 0, -8), 5.0, "cost"))
+	var names: PackedStringArray = vfx.KINDS + PackedStringArray(["chase", "overclock", "boss", "play", "OC live", "OC ends"]) + stops + PackedStringArray(["six thugs"])
+	var idle := 0.0
+	last = Time.get_ticks_usec()
+	for i in 60:
+		await process_frame
+		idle = maxf(idle, (Time.get_ticks_usec() - last) / 1000.0)
+		last = Time.get_ticks_usec()
+	_table.append("HITCH idle worst %.1f ms" % idle)
+	# which system a jump across the map is paying for
+	for without: String in ["sdfgi", "rain cover", "moon shadows"]:
+		names.append("-" + without)
+		steps.append(func() -> void:
+			look.environment.sdfgi_enabled = without != "sdfgi"
+			look.rain.get("_cover").visible = without != "rain cover"
+			look.moon.shadow_enabled = without != "moon shadows"
+			await create_timer(0.0).timeout)
+		for id: String in ["heights", "cut", "yard"]:
+			names.append("  " + id)
+			steps.append(func() -> void: main.get("skater").call("teleport", where[id] + Vector3.UP * 0.2, Vector3.FORWARD))
+	for i in steps.size():
+		var built := _pipelines()
+		steps[i].call()
+		var worst := 0.0
+		for k in 24:
+			await process_frame
+			worst = maxf(worst, (Time.get_ticks_usec() - last) / 1000.0)
+			last = Time.get_ticks_usec()
+		_table.append("HITCH %-10s worst %.1f ms, pipelines built %d" % [names[i], worst, _pipelines() - built])
+	if OS.get_environment("COST") == "hitch":
+		print("\n".join(_table))
+		quit()
+		return
+	paused = true
+	var marks: Dictionary = g.get("city").get("marks")
+	var settings: Dictionary = g.get("settings")
+	look.moon.shadow_enabled = true
+	look.apply_quality()
+	for id: String in ["spawn", "neon_row"]:
+		paused = false
+		main.get("skater").call("teleport", marks[id] + Vector3.UP * 0.2, Vector3.FORWARD)
+		await create_timer(1.5).timeout
+		paused = true
+		for q in 3:
+			settings["quality"] = q
+			look.apply_quality()
+			_table.append("COST %-9s %-7s %.2f ms  draws %d" % [id, look.TIERS[q].name, await _ms(), RenderingServer.get_rendering_info(RenderingServer.RENDERING_INFO_TOTAL_DRAW_CALLS_IN_FRAME)])
+		var e: Environment = look.environment
+		for feature: String in ["sdfgi_enabled", "ssr_enabled", "ssao_enabled", "ssil_enabled", "volumetric_fog_enabled", "glow_enabled"]:
+			e.set(feature, false)
+			_table.append("COST %-9s High without %-24s %.2f ms" % [id, feature, await _ms()])
+			e.set(feature, true)
+		for part: String in ["rain", "moon"]:
+			if part == "rain":
+				look.rain.visible = false
+			else:
+				look.moon.shadow_enabled = false
+			_table.append("COST %-9s High without %-24s %.2f ms" % [id, part + (" shadows" if part == "moon" else ""), await _ms()])
+			look.rain.visible = true
+			look.moon.shadow_enabled = true
+	print("\n".join(_table))
+	quit()
 
 func _check(ok: bool, what: String) -> void:
+	_checks += 1
 	if not ok:
 		_fails += 1
 		print("FAIL ", what)
@@ -41,7 +424,7 @@ func _run() -> void:
 	var look: Node3D = look_script.new()
 	root.add_child(look)
 	# a script that fails to load inside _ready would otherwise only print an error
-	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd", "characters.gd"]:
+	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd", "characters.gd", "line_glow.gd", "street_light.gd", "ghosts.gd"]:
 		_check((load("res://look/" + file) as GDScript).can_instantiate(), "script compiles: " + file)
 	for mood: String in look_script.MOODS:
 		look.set_mood(mood, 0.01)
@@ -62,10 +445,278 @@ func _run() -> void:
 	var sp: GPUParticles3D = vfx.sparks(holder, Color.ORANGE)
 	sp.emitting = true
 	_check(vfx.trail(holder, Color.CYAN, 0.1, 0.3) != null, "trail")
-	for kind: String in ["land", "coin", "explosion", "hit", "bail_dust", "ricochet", "cash", "spray", "shockwave"]:
+	for kind: String in ["land", "coin", "explosion", "hit", "bail_dust", "ricochet", "cash", "spray", "shockwave", "boost", "overclock"]:
 		vfx.burst(Vector3.ZERO, kind)
 	for i in 10:
 		holder.position.x += 0.3
 		await process_frame
-	print("test_look: ", "OK" if _fails == 0 else "%d FAILURES" % _fails)
+	_behaviours(look_script, vfx, look)
+	_lamps(look)
+	await _sight(look_script)
+	await _behaviours_live(vfx, look)
+	print("test_look: %d failure(s) in %d checks" % [_fails, _checks])
 	quit(1 if _fails > 0 else 0)
+
+## Enemies dissolve, the hero never does.
+func _sight(look_script: GDScript) -> void:
+	var human: GDScript = load("res://player/humanoid.gd")
+	for kind: String in ["hero", "thug"]:
+		var person: Node3D = human.create(kind)
+		root.add_child(person)
+		await process_frame
+		await process_frame
+		var fed := false
+		for mi: MeshInstance3D in person.find_children("*", "MeshInstance3D", true, false):
+			for i in mi.mesh.get_surface_count() if mi.mesh else 0:
+				fed = fed or look_script.cuts_away(mi.get_active_material(i))
+		_check(fed == (kind != "hero"), "%s dissolves near the lens: %s" % [kind, fed])
+		person.queue_free()
+	var people: Node = null
+	for c in root.find_children("*", "", true, false):
+		if c.get_script() and (c.get_script() as Script).resource_path == "res://look/characters.gd":
+			people = c
+	var air := (people._breath as GPUParticles3D).process_material as ParticleProcessMaterial
+	_check(air.color.a < 0.2 and air.color.v < 0.35, "breath is a faint grey, not a white ball over the face: %s" % air.color)
+	var body := MeshInstance3D.new()
+	var skin := StandardMaterial3D.new()
+	body.material_overlay = skin
+	people._outline(body, false)
+	_check(body.material_overlay == null, "outline goes with the body")
+	var lens := Vector3(0, 2, 3.3)
+	var rider := Vector3(0, 1, 0)
+	_check(people.dissolves(lens, rider, Vector3(0.4, 1.2, 1.5)) and people.dissolves(lens, rider, Vector3(1.0, 2, 4.5)), "outline off in the corridor and at the glass")
+	_check(not people.dissolves(lens, rider, Vector3(0, 1, -2)) and not people.dissolves(lens, rider, Vector3(4, 1, 1)), "outline stays behind and beside the rider")
+	people._outline(body, true)
+	_check(body.material_overlay == skin, "and comes back")
+	body.free()
+
+## Spots go to the nearest lamps, stay within the tier's number, and leaves get their own light.
+func _lamps(look: Node3D) -> void:
+	var city := Node3D.new()
+	root.add_child(city)
+	for i in 8:
+		var l := OmniLight3D.new()
+		l.omni_range = 13.0
+		l.position = Vector3(i * 10.0, 6.0, 0.0)
+		city.add_child(l)
+	var crown := MeshInstance3D.new()
+	crown.mesh = QuadMesh.new()
+	var leaf := ShaderMaterial.new()
+	leaf.shader = Shader.new()
+	leaf.shader.code = "shader_type spatial; uniform sampler2D card; void fragment() { ALBEDO = texture(card, UV).rgb; }"
+	leaf.set_shader_parameter("card", load("res://assets/tex/logo.png"))
+	crown.material_override = leaf
+	city.add_child(crown)
+	var street: Node3D = look.street
+	street.adopt(city)
+	_check(street.lamps.size() == 8 and crown.layers & street.LEAF_LAYER != 0, "lamps and crowns found")
+	street.apply_quality(2)
+	street._assign(Vector3.ZERO)
+	var at: Array = street._at
+	_check(at[0] == street.lamps[0] and at.count(null) == 1, "spots sit on the lamps in reach, nearest first")
+	street._assign(Vector3(70, 0, 0))
+	_check(not street._at.has(street.lamps[0]) and street._at.has(street.lamps[7]), "and follow the rider")
+	street.apply_quality(0)
+	street._assign(Vector3.ZERO)
+	_check(street._at.count(null) == 4, "none on Low")
+	look.apply_quality()
+	city.free()
+
+func _behaviours(look_script: GDScript, vfx: GDScript, look: Node3D) -> void:
+	# glowing gold keeps its hue under the cap, and dim colours are left alone
+	var gold := Color(1.0, 0.69, 0.125) * 2.4
+	gold.a = 1.0
+	var calm: Color = look_script.tame(gold)
+	_check(calm.r * 0.3 + calm.g * 0.59 + calm.b * 0.11 < 0.9 and absf(calm.g / calm.r - 0.69) < 0.01, "tame keeps gold gold")
+	_check(look_script.tame(Color(0.2, 0.1, 0.1)) == Color(0.2, 0.1, 0.1), "tame leaves dim colours")
+	# what stands between lens and rider
+	var people: GDScript = load("res://look/characters.gd")
+	var eye := Vector3(0, 2, 5)
+	var hero := Vector3(0, 1, 0)
+	_check(people.blocking(eye, hero, Vector3(0, 1.6, 3), 0.6) > 0.95, "someone in the line of sight fades")
+	_check(people.blocking(eye, hero, Vector3(3, 1.6, 3), 0.6) == 0.0, "someone beside it does not")
+	_check(people.blocking(eye, hero, Vector3(0, 1, -3), 0.6) == 0.0, "someone behind the rider does not")
+	_check(people.blocking(eye, hero, Vector3(0, 1, -0.4), 0.6) == 0.0, "an opponent at arm's length does not")
+	# every district has its own grade and air
+	var seen: Dictionary = {}
+	for d: String in look_script.DISTRICT_GRADES:
+		_check(look_script.DISTRICT_AIR.has(d), "air for " + d)
+		seen[look_script.DISTRICT_GRADES[d][2]] = true
+	_check(seen.size() == look_script.DISTRICT_GRADES.size(), "districts differ")
+	# tiers get cheaper downwards
+	var g := root.get_node_or_null("G")
+	if g:
+		var keep: int = g.get("settings")["quality"]
+		g.get("settings")["quality"] = 0
+		look.apply_quality()
+		_check(not look.environment.ssr_enabled and not look.environment.sdfgi_enabled and root.scaling_3d_scale < 1.0, "Low drops SSR, SDFGI and resolution")
+		g.get("settings")["quality"] = 2
+		look.apply_quality()
+		_check(look.environment.ssr_enabled and look.environment.sdfgi_enabled and root.scaling_3d_scale == 1.0, "High restores them")
+		g.get("settings")["quality"] = keep
+		look.apply_quality()
+	# a neon surface left at the shader's default colour must not break the city sweep
+	var city := Node3D.new()
+	root.add_child(city)
+	var tube := MeshInstance3D.new()
+	tube.mesh = BoxMesh.new()
+	var bare := ShaderMaterial.new()
+	bare.shader = load("res://look/shaders/neon.gdshader")
+	tube.material_override = bare
+	tube.position = Vector3(3.5, 3.5, 3.5) # the middle of one light cell
+	city.add_child(tube)
+	(load("res://look/city_pass.gd") as GDScript).run(city)
+	var lamps := city.find_children("*", "OmniLight3D", true, false)
+	_check(lamps.size() == 1 and (lamps[0] as OmniLight3D).light_color.b > 0.9, "neon without a colour parameter spills default blue")
+	city.queue_free()
+
+## Peak of every full-screen flash, with the setting off and on.
+func _flashes(vfx: GDScript, look: Node3D) -> void:
+	var g := root.get_node_or_null("G")
+	if g == null:
+		return
+	var settings: Dictionary = g.get("settings")
+	var before: Variant = settings.get("reduce_flash", null)
+	var peaks: Array[Dictionary] = []
+	for on: bool in [false, true]:
+		settings["reduce_flash"] = on
+		vfx.clear()
+		await process_frame
+		look._punch = 0.0
+		look._damage = 0.0
+		look._healing = false
+		look.flash_damage(1.0)
+		var peak := {"damage": look._damage, "lightning": 0.0, "jump": 0.0, "lamp": 0.0}
+		vfx.burst(Vector3.ZERO, "explosion")
+		peak["punch"] = look._punch
+		for n in get_nodes_in_group("look_fx"):
+			for l in n.find_children("*", "OmniLight3D", true, false):
+				peak["lamp"] = maxf(peak["lamp"], (l as OmniLight3D).light_energy)
+		look._bolt_power = 1.0
+		look._bolt_t = 0.0
+		var last := 0.0
+		for i in 260:
+			await process_frame
+			peak["lightning"] = maxf(peak["lightning"], look._flash)
+			peak["jump"] = maxf(peak["jump"], absf(look._flash - last))
+			last = look._flash
+		look.set_mood("play", 0.001)
+		await process_frame
+		look.set_mood("overclock", 0.001)
+		await process_frame
+		peak["kick"] = look._kick
+		look.set_mood("play", 0.001)
+		peak["strobe"] = look._post.get_shader_parameter("strobe")
+		peaks.append(peak)
+	_check(peaks[0]["damage"] > 0.9 and peaks[1]["damage"] <= 0.3, "reduce_flash: damage")
+	_check(peaks[0]["lightning"] > 0.6 and peaks[1]["lightning"] < 0.2 and peaks[1]["jump"] < 0.02, "reduce_flash: lightning is one slow glow %s" % peaks[1])
+	_check(peaks[0]["punch"] > 0.9 and peaks[1]["punch"] == 0.0, "reduce_flash: no impact frame")
+	_check(peaks[0]["kick"] > 0.8 and peaks[1]["kick"] == 0.0, "reduce_flash: Overclock fades in without a punch")
+	_check(peaks[1]["lamp"] < peaks[0]["lamp"] * 0.3, "reduce_flash: explosion light")
+	_check(peaks[0]["strobe"] == 1.0 and peaks[1]["strobe"] == 0.0, "reduce_flash: Overclock and siren stop pulsing")
+	if before == null:
+		settings.erase("reduce_flash")
+	else:
+		settings["reduce_flash"] = before
+
+## Overclock: a short punch, then the colours of the place it happens in.
+func _overclocked(look: Node3D) -> void:
+	for place: String in ["play", "chase"]:
+		look.set_mood(place, 0.001)
+		for i in 3:
+			await process_frame
+		var plain: float = look.environment.adjustment_saturation
+		var air: Color = look.environment.ambient_light_color
+		look.set_mood("overclock", 0.001)
+		await process_frame
+		_check(look._kick > 0.8, "%s: Overclock opens with a punch (%.2f)" % [place, look._kick])
+		for i in 48: # 0.4 s
+			await process_frame
+		_check(look._kick == 0.0, "%s: the punch is over in 0.3 s" % place)
+		var tint: Color = look.environment.ambient_light_color # the district accent may still be easing in
+		_check(look.environment.adjustment_saturation >= plain * 0.95 and Vector3(tint.r - air.r, tint.g - air.g, tint.b - air.b).length() < 0.03, "%s: the air keeps its colours (%s, was %s)" % [place, tint, air])
+		_check(look._values.overclock == 1.0 and look._values.chase == (1.0 if place == "chase" else 0.0), "%s stays underneath" % place)
+	look.set_mood("play", 0.001)
+	for i in 80:
+		await process_frame
+	_check(look.mood == "play" and look._over == 0.0, "and it lets go")
+	# slices
+	var ghosts: Node3D = null
+	for c in look.get_children():
+		if c.get_script() and (c.get_script() as Script).resource_path.ends_with("ghosts.gd"):
+			ghosts = c
+	var human: Node3D = (load("res://player/humanoid.gd") as GDScript).create("hero")
+	root.add_child(human)
+	await process_frame
+	human.global_position = Vector3(3, 0, 0)
+	ghosts.snap(human, human.skeleton)
+	var slice: Dictionary = ghosts._slices[0]
+	var bone: int = human.skeleton.find_bone("head")
+	var a: Vector3 = human.skeleton.global_transform * human.skeleton.get_bone_global_pose(bone).origin
+	var b: Vector3 = slice.bones.global_transform * slice.bones.get_bone_global_pose(bone).origin
+	_check(slice.root.visible and a.distance_to(b) < 0.01, "a time slice takes his pose")
+	human.global_position = Vector3(9, 0, 0)
+	for i in 12:
+		await process_frame
+	var moved: float = b.distance_to(slice.bones.global_transform * slice.bones.get_bone_global_pose(bone).origin)
+	_check(moved > 0.05 and moved < 1.0, "and hangs back, sliding aside (%.2f m)" % moved)
+	for i in 80:
+		await process_frame
+	_check(not slice.root.visible, "then fades out")
+	human.queue_free()
+
+## Cash that lands between lens and rider fades; cash beside him does not.
+func _bills(vfx: GDScript, look: Node3D) -> void:
+	var g := root.get_node_or_null("G")
+	if g == null:
+		return
+	var people: Node = null
+	for c in look.get_children():
+		if c.get_script() and (c.get_script() as Script).resource_path.ends_with("characters.gd"):
+			people = c
+	var before: Variant = g.get("player")
+	look.process_mode = Node.PROCESS_MODE_DISABLED # the stand-in has no skater state for the other effects
+	var rider := CharacterBody3D.new()
+	root.add_child(rider)
+	g.set("player", rider)
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.global_position = Vector3(0, 1.0, 5.0)
+	vfx.clear()
+	await process_frame
+	vfx.burst(Vector3(0, 1, 2), "cash")
+	var bills := get_nodes_in_group("look_fade").filter(func(n: Node) -> bool: return n is MeshInstance3D)
+	_check(bills.size() == 14, "every bill of a cash burst joins look_fade (%d)" % bills.size())
+	if bills.size() >= 2:
+		(bills[0].get_parent() as Node).process_mode = Node.PROCESS_MODE_DISABLED
+		(bills[0] as Node3D).global_position = Vector3(0, 1, 3)
+		(bills[1] as Node3D).global_position = Vector3(3, 1, 0)
+		for i in 30:
+			people._wait = 0.25
+			people._clear_view(cam, 1.0 / 60.0)
+		_check((bills[0] as GeometryInstance3D).transparency > 0.8 and (bills[1] as GeometryInstance3D).transparency == 0.0, "a bill in the line of sight fades, one beside him does not")
+	g.set("player", before)
+	look.process_mode = Node.PROCESS_MODE_ALWAYS
+	vfx.clear()
+	rider.queue_free()
+	cam.queue_free()
+	await process_frame
+
+func _behaviours_live(vfx: GDScript, look: Node3D) -> void:
+	await _bills(vfx, look)
+	await _overclocked(look)
+	await _flashes(vfx, look)
+	vfx.burst(Vector3.ZERO, "explosion")
+	vfx.clear()
+	for kind: String in vfx.KINDS:
+		_check(vfx._kept.has(kind) and (kind == "cash" or not (vfx._kept[kind] as Array).is_empty()), "shaders of %s stay loaded" % kind)
+	await process_frame
+	await process_frame
+	_check(get_nodes_in_group("look_fx").is_empty(), "clear() leaves no smoke behind")
+	var sfx := root.get_node_or_null("Sfx")
+	if sfx:
+		(sfx.get("_thunder_in") as Array).clear()
+		look._bolt_wait = 0.0
+		for i in 3:
+			await process_frame
+		_check((sfx.get("_thunder_in") as Array).size() == 1, "lightning calls for thunder")

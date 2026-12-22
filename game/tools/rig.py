@@ -20,6 +20,7 @@ GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.environ.get("RIG_SRC", "/data/Projects/GameAssets/source/originals/neon-grind")
 
 # kind: source file, height (m), triangle budget, texture size, emissive hue range (deg) or None
+# (the crowd, the gang and the boss are built by rig_cast.py from the same sculpts at higher quality)
 CHARS = {
     "hero": ("hero.glb", 1.80, 90000, 4096, (185, 228)),
     "thug": ("g_thug.glb", 1.85, 18000, 1024, (295, 348)),

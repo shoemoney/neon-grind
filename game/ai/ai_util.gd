@@ -7,8 +7,16 @@ const MAGENTA := Color("ff2e88")
 const CRIMSON := Color("e01838")
 const GOLD := Color("ffcc44")
 const BLUE := Color("19b5ff")
+const HOSTILE := Color("ff2a1c") ## every zone that is about to hurt, and nothing else
 
 static var _mats: Dictionary = {}
+## Seconds of play, driven by Crowd: unlike the wall clock it stops with the pause menu and slows
+## with hitstop and slow motion, so combat rhythm never depends on the machine.
+static var clock := 0.0
+
+
+static func now_ms() -> int:
+	return int(clock * 1000.0)
 
 
 static func _sfx_node() -> Node:
@@ -46,6 +54,12 @@ static func loop(id: String, volume: float, pitch: float = 1.0) -> void:
 		s.call("set_loop", id, volume, pitch)
 
 
+static func track() -> String:
+	var s := _sfx_node()
+	var t: Variant = s.get("_track") if s else null
+	return t if t is String else ""
+
+
 static func music(track: String) -> void:
 	var s := _sfx_node()
 	if s and s.has_method("music"):
@@ -80,14 +94,25 @@ static func mesh_node(mesh: Mesh, mat: Material, parent: Node, pos: Vector3 = Ve
 	return mi
 
 
+static var _shapes: Dictionary = {}
+
+
+## Shared: never change the mesh you get back.
 static func box(size: Vector3) -> BoxMesh:
+	if _shapes.has(size):
+		return _shapes[size]
 	var b := BoxMesh.new()
 	b.size = size
+	_shapes[size] = b
 	return b
 
 
 static func sphere(radius: float, segments: int = 8) -> SphereMesh:
+	var key := Vector2(radius, segments)
+	if _shapes.has(key):
+		return _shapes[key]
 	var s := SphereMesh.new()
+	_shapes[key] = s
 	s.radius = radius
 	s.height = radius * 2.0
 	s.radial_segments = segments
@@ -113,6 +138,18 @@ static func aim_beam(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 	var up := Vector3.UP if absf(d.y) / len_ < 0.99 else Vector3.RIGHT
 	mi.global_transform = Transform3D(Basis.looking_at(d / len_, up).scaled_local(Vector3(1, 1, len_)), a + d * 0.5)
 	mi.visible = true
+
+
+## A shot being lined up: the beam thickens and pulses faster as the charge k goes 0 to 1, then holds
+## solid for the last moment. Nothing in the scenery behaves like that.
+static func charge_beam(mi: MeshInstance3D, a: Vector3, b: Vector3, k: float) -> void:
+	aim_beam(mi, a, b)
+	if not mi.visible:
+		return
+	var wide := lerpf(0.5, 2.4, k * k)
+	mi.global_basis = mi.global_basis.scaled_local(Vector3(wide, wide, 1.0))
+	var beat := 0.5 + 0.5 * cos(k * k * 34.0)
+	mi.transparency = 0.0 if k > 0.86 else lerpf(0.72, 0.1, beat)
 
 
 ## Flat ring on the ground (danger zone / shockwave).
@@ -162,9 +199,11 @@ static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: floa
 	var l := maxf(0.5, d.length())
 	root.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP), a + Vector3.UP * 0.07)
 	root.reset_physics_interpolation()
-	var mat := glow(Color(color, 0.9), 1.6, true)
+	# hard edges over a darkened floor: nothing here is added light, so it survives the fight's glow
+	var mat := glow(Color(color, 0.98), 1.05)
+	mesh_node(box(Vector3(width, 0.01, l)), glow(Color(0.02, 0.0, 0.0, 0.62), 1.0), root, Vector3(0, -0.02, -l * 0.5))
 	for x: float in [-0.5, 0.5]:
-		mesh_node(box(Vector3(0.09, 0.02, l)), mat, root, Vector3(x * width, 0, -l * 0.5))
+		mesh_node(box(Vector3(0.12, 0.02, l)), mat, root, Vector3(x * width, 0, -l * 0.5))
 	var z := 1.2
 	while z < l:
 		for x: float in [-1.0, 1.0]:
@@ -179,16 +218,18 @@ const ARC := preload("shaders/arc.gdshader")
 static var _arc_mats: Dictionary = {}
 
 
-## Thin closing arc on the ground; drive it with set_arc().
-static func arc(parent: Node, color: Color, radius: float) -> MeshInstance3D:
-	var key := color.to_html()
+## Closing arc on a darkened patch of ground; drive it with set_arc(). Bold for boss-sized zones.
+static func arc(parent: Node, color: Color, radius: float, bold: bool = false) -> MeshInstance3D:
+	var key := "%s%s" % [color.to_html(), bold]
 	if not _arc_mats.has(key):
 		var m := ShaderMaterial.new()
 		m.shader = ARC
 		m.set_shader_parameter("tint", color)
+		m.set_shader_parameter("width", 0.055 if bold else 0.022)
+		m.set_shader_parameter("shade", 0.6 if bold else 0.3)
 		_arc_mats[key] = m
 	var plane := PlaneMesh.new()
-	plane.size = Vector2.ONE * (radius + 0.05) * 2.0
+	plane.size = Vector2.ONE * (radius + 0.12) * 2.0
 	var mi := mesh_node(plane, _arc_mats[key], parent)
 	mi.top_level = true
 	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -204,10 +245,12 @@ static func set_arc(mi: MeshInstance3D, at: Vector3, progress: float) -> void:
 
 
 ## Hurt the skater through Combat's fairness rules. kind: melee | shot | heavy. False when he is immune.
-static func hurt(damage: float, from: Vector3, kind: String = "heavy") -> bool:
+## `by` names the culprit for the SLAMMED page.
+static func hurt(damage: float, from: Vector3, kind: String = "heavy", by: String = "") -> bool:
 	var combat := (Engine.get_main_loop() as SceneTree).get_first_node_in_group("combat")
 	if combat:
-		return combat.call("hurt", damage, from, kind)
+		return combat.call("hurt", damage, from, kind, by)
+	G.set("last_hit_by", by)
 	G.damage_player(damage, from)
 	return true
 
@@ -254,6 +297,15 @@ static func player_vel() -> Vector3:
 	return v if v is Vector3 else Vector3.ZERO
 
 
+static func player_facing() -> Vector3:
+	if not is_instance_valid(G.player):
+		return Vector3.FORWARD
+	var h: Variant = G.player.get("heading")
+	var v: Vector3 = h if h is Vector3 else -G.player.global_basis.z
+	v.y = 0.0
+	return v.normalized() if v.length_squared() > 0.001 else Vector3.FORWARD
+
+
 static func player_state() -> int:
 	if not is_instance_valid(G.player):
 		return 0
@@ -269,12 +321,76 @@ static func trick(trick_name: String, points: int) -> void:
 		t.call("add", trick_name, points)
 
 
+## A blow or a fighting flourish: seasons a combo without outscoring the skating (Tricks.strike).
+static func strike(trick_name: String, points: int, type: String = "") -> void:
+	var t := G.player.get_node_or_null("Tricks") if is_instance_valid(G.player) else null
+	if t and t.has_method("strike"):
+		t.call("strike", trick_name, points, type)
+	else:
+		trick(trick_name, points)
+
+
+static func knockout() -> void:
+	var t := G.player.get_node_or_null("Tricks") if is_instance_valid(G.player) else null
+	if t and t.has_method("knockout"):
+		t.call("knockout")
+
+
 static func burst(pos: Vector3, kind: String) -> void:
 	VFX.burst(pos, kind)
 
 
-## The rigged Humanoid if it has landed, else a capsule with a visor so facing still reads.
+## Bodies made ahead of time, by kind. A sculpt costs several milliseconds to put together, so a wave
+## takes finished ones from here and Crowd tops the shelf up, one at a time, between fights.
+const STOCK := {"brawler": 4, "gunner": 3, "rider": 3, "brute": 2, "thug": 3, "enforcer": 4, "ped": 3, "ped2": 3, "ped3": 3, "ped4": 3, "boss": 4}
+static var _shelf: Dictionary = {}
+static var made_live := 0 ## bodies that had to be built on demand since the shelf was filled
+
+
+## Build one missing body; false when the shelf is full.
+static func restock() -> bool:
+	for kind: String in STOCK:
+		if kind == "boss" and _shelf.has("boss"):
+			continue
+		var row: Array = _shelf.get(kind, [])
+		if row.size() < int(STOCK[kind]):
+			row.append(_make_body(kind))
+			_shelf[kind] = row
+			return true
+	return false
+
+
+static func stocked() -> bool:
+	return not _shelf.is_empty()
+
+
+static func shelf_bodies() -> Array[Node3D]:
+	var out: Array[Node3D] = []
+	for kind: String in _shelf:
+		for b: Node3D in _shelf[kind]:
+			out.append(b)
+	return out
+
+
+static func clear_shelf() -> void:
+	for kind: String in _shelf:
+		for b: Node in _shelf[kind]:
+			if is_instance_valid(b):
+				b.free()
+	_shelf.clear()
+
+
 static func humanoid(kind: String) -> Node3D:
+	var row: Array = _shelf.get(kind, [])
+	if not row.is_empty():
+		return row.pop_back()
+	if stocked() and STOCK.has(kind):
+		made_live += 1
+	return _make_body(kind)
+
+
+## The rigged Humanoid if it has landed, else a capsule with a visor so facing still reads.
+static func _make_body(kind: String) -> Node3D:
 	# Humanoid borrows a stand-in body itself for any kind whose sculpt has not landed
 	if ResourceLoader.exists(HUMANOID):
 		var script: GDScript = load(HUMANOID)

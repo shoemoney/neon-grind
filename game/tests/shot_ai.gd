@@ -50,6 +50,12 @@ func _run() -> void:
 		"strip":
 			await _strip(stub)
 			return
+		"peds":
+			await _peds(stub)
+			return
+		"ring":
+			await _ring(stub)
+			return
 		"board":
 			await _crew(stub)
 			for a: Node in root.find_children("*", "CharacterBody3D", true, false):
@@ -129,7 +135,7 @@ func _strip(stub: GDScript) -> void:
 		crowd.spawn("thug", Vector3(i * 0.3 - 0.3, 0.05, -1.0 - i * 1.7), {"variant": "", "activity": "talk"})
 	crowd.spawn("thug", Vector3(-3.0, 0.05, -4.0), {"variant": "brute", "activity": "lean"})
 	_lamp(Vector3(-4, 4, 2), Color("dfe8ff"), 2.0)
-	_view(Vector3(6.5, 3.0, 3.5), Vector3(-0.3, 0.9, -1.8), 60.0)
+	_view(Vector3(4.6, 1.9, 0.6), Vector3(-0.2, 1.0, -2.6), 58.0)
 	await frames(60)
 	var base := OS.get_environment("SHOT").get_basename()
 	var bashed := false
@@ -151,8 +157,10 @@ func _strip(stub: GDScript) -> void:
 			bashed = true
 			player.attacked.emit()
 			next = t
+			var pp := player.global_position
+			_view(pp + Vector3(5.2, 1.7, 0.6), pp + Vector3(0, 1.0, -2.2), 58.0)
 		if bashed and t >= next:
-			next += 0.12
+			next += 0.07
 			shot += 1
 			root.get_texture().get_image().save_png("%s_%02d.png" % [base, shot])
 	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
@@ -261,3 +269,65 @@ func _boss(stub: GDScript) -> void:
 			continue
 		if boss.mode == want and boss.mode_t > (0.45 if want == 4 else 1.6):
 			break
+
+
+## Straight through a knot of people at 9 m/s, one frame every 0.15 s: nobody may be skated through.
+func _peds(stub: GDScript) -> void:
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	g.player = player
+	player.add_child(load("res://ai/ai_util.gd").humanoid("hero"))
+	player.global_position = Vector3(0, 0, 9)
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	for i in 7:
+		var q := Vector3(cos(i * TAU / 7.0) * 1.6, 0, sin(i * TAU / 7.0) * 1.3 - 1.0)
+		var ped: Node3D = crowd.spawn("ped", q, {"tag": "civ"})
+		ped.loiter = true
+		ped.post = q
+	_lamp(Vector3(-4, 4, 2), Color("dfe8ff"), 2.5)
+	_view(Vector3(4.5, 2.6, 4.0), Vector3(-0.3, 0.8, -0.8), 60.0)
+	await frames(90)
+	await _series(player, Vector3(0, 0, -9), 0.15, 12)
+
+
+## A standing skater ringed by five: who is winding up, who waits.
+func _ring(stub: GDScript) -> void:
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	g.player = player
+	player.add_child(load("res://ai/ai_util.gd").humanoid("hero"))
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	combat.police_enabled = false
+	g.max_hp = 100000.0
+	g.hp = 100000.0
+	for a: Node3D in crowd.spawn_wave("thug", 5, Vector3(0, 0, -7), 3.0, "ring"):
+		a.alert(false)
+	_lamp(Vector3(-4, 4, 2), Color("dfe8ff"), 2.5)
+	_view(Vector3(0.8, 3.0, 5.2), Vector3(0, 0.9, -1.6), 66.0)
+	await frames(240)
+	await _series(player, Vector3.ZERO, 0.4, 12)
+
+
+func _series(player: Node3D, vel: Vector3, every: float, count: int) -> void:
+	var base := OS.get_environment("SHOT").get_basename()
+	var t := 0.0
+	var next := 0.0
+	var shot := 0
+	player.velocity = vel
+	while shot < count:
+		await process_frame
+		var dt := root.get_process_delta_time()
+		t += dt
+		player.global_position += vel * dt
+		if t >= next:
+			next += every
+			shot += 1
+			root.get_texture().get_image().save_png("%s_%02d.png" % [base, shot])
+	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	quit()

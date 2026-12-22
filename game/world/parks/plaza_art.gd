@@ -9,8 +9,6 @@ static func build(k: Kit) -> void:
 	_inlay(k)
 	_waves(k)
 	_planters(k)
-	_stepped_pads(k)
-	_pool(k)
 	_sculpture(k)
 	_bollards(k)
 	_cart(k)
@@ -36,15 +34,12 @@ static func _inlay(k: Kit) -> void:
 	for x: float in [-2.6, 2.6]:
 		_line(k, Vector2(x, 25.0), Vector2(x, 17.0))
 	for s: float in [-1.0, 1.0]:
-		_line(k, Vector2(s * 15.0, -1.8), Vector2(s * 43.0, -1.8), 0.06)
-		_line(k, Vector2(s * 15.0, -1.2), Vector2(s * 43.0, -1.2), 0.06)
-		_line(k, Vector2(s * 9.3, 9.3), Vector2(s * 34.0, 34.0))
+		_line(k, Vector2(s * 9.3, 9.3), Vector2(s * 17.0, 17.0))
 		_line(k, Vector2(s * 9.6, -9.0), Vector2(s * 15.5, -19.0))
-		for i in 7:
-			_line(k, Vector2(s * (13.0 + i * 4.5), -13.0), Vector2(s * (13.0 + i * 4.5), -11.0), 0.05)
-		for r: float in [2.0, 3.1]:
-			var c := Vector3(s * 34.0, Y + 0.007, 36.0)
-			k.ribbon(Kit.arc_points(c, r, 0.0, TAU, 40), 0.07, "brass", true)
+		# cross walks and the joint between stone and pavers
+		for z: float in [-13.0, -9.8, 14.0, 17.2]:
+			_line(k, Vector2(s * 13.0, z), Vector2(s * (44.0 if z < 0 or s < 0 else 17.8), z), 0.05)
+		_line(k, Vector2(s * 13.0, -48), Vector2(s * 13.0, 42.6), 0.05)
 	_line(k, Vector2(-14, -41), Vector2(-24, -44))
 	_line(k, Vector2(14, -41), Vector2(24, -44))
 
@@ -71,7 +66,7 @@ static func _waves(k: Kit) -> void:
 static func _planters(k: Kit) -> void:
 	for p: Vector3 in [Vector3(-14.5, Y, 32), Vector3(14.5, Y, 32)]:
 		_planter(k, p, 7.0)
-	for p: Vector3 in [Vector3(-38, Y, -41), Vector3(38, Y, -41)]:
+	for p: Vector3 in [Vector3(-18.6, Y, -40.5), Vector3(43.4, Y, 36.0), Vector3(-43.6, Y, 27.0)]:
 		_planter(k, p, 4.0)
 
 
@@ -86,40 +81,27 @@ static func _planter(k: Kit, at: Vector3, length: float) -> void:
 	for i in int(length * 9.0):
 		var p := at + Vector3(rng.randf_range(-0.3, 0.3), 0.42, rng.randf_range(-0.46, 0.46) * length)
 		var tip := p + Vector3(rng.randf_range(-0.12, 0.12), rng.randf_range(0.14, 0.34), rng.randf_range(-0.12, 0.12))
-		k.tri("grass", p + Vector3(-0.025, 0, 0), p + Vector3(0.025, 0, 0), tip, Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1), false)
-		k.tri("grass", p + Vector3(0.025, 0, 0), p + Vector3(-0.025, 0, 0), tip, Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1), false)
+		k.tri("foliage_lit", p + Vector3(-0.025, 0, 0), p + Vector3(0.025, 0, 0), tip, Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1), false)
+		k.tri("foliage_lit", p + Vector3(0.025, 0, 0), p + Vector3(-0.025, 0, 0), tip, Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1), false)
 	for z: float in [-length * 0.27, length * 0.27]:
 		var root := at + Vector3(0, 0.42, z)
 		k.cylinder(root, 0.07, 1.7, "metal_dark", false, 8)
-		for i in 26:
-			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 1), rng.randf_range(-1, 1)).normalized()
-			var c := root + Vector3(0, 2.0, 0) + dir * rng.randf_range(0.25, 0.75)
-			var sz := rng.randf_range(0.14, 0.34)
-			k.box(c, Vector3(sz, sz * 0.5, sz), rng.randf() * TAU, "leaf", false)
-			if i % 4 == 0:
-				k.tube(PackedVector3Array([root + Vector3(0, 1.4, 0), c]), 0.015, "metal_dark", false, 4)
-
-
-## Two-step manual pads with light inlaid in each step.
-static func _stepped_pads(k: Kit) -> void:
-	for at: Vector3 in [Vector3(-21, Y, 32), Vector3(-34, Y, 36)]:
-		k.manual_pad(at, 0.0, 3.6, 9.0, 0.22, "neon_blue")
-		k.manual_pad(at + Vector3(0, 0.22, 0), 0.0, 2.2, 5.0, 0.2, "neon_teal")
-		for z: float in [-3.3, 3.3]:
-			k.box(at + Vector3(0, 0.228, z), Vector3(3.0, 0.006, 0.09), 0.0, "neon_white", false)
-		for z: float in [-1.0, 0.0, 1.0]:
-			k.box(at + Vector3(0, 0.428, z), Vector3(1.4, 0.006, 0.07), 0.0, "neon_blue", false)
-
-
-## Flush mirror pools with stone lips: nothing to snag, something to ollie.
-static func _pool(k: Kit) -> void:
-	for x: float in [-37.0, 41.0]:
-		var w := 2.6 if x < 0 else 1.8
-		k.quad("water", Vector3(x - w * 0.5, Y + 0.012, -17), Vector3(x + w * 0.5, Y + 0.012, -17), Vector3(x + w * 0.5, Y + 0.012, 17), Vector3(x - w * 0.5, Y + 0.012, 17), Vector3.UP, false)
-		for s: float in [-1.0, 1.0]:
-			_line(k, Vector2(x + s * (w * 0.5 + 0.18), -17.3), Vector2(x + s * (w * 0.5 + 0.18), 17.3), 0.34, "granite", 0.014)
-			_line(k, Vector2(x + s * w * 0.42, -16.6), Vector2(x + s * w * 0.42, 16.6), 0.04, "neon_blue", 0.02)
-			_line(k, Vector2(x - w * 0.5 - 0.35, s * 17.3), Vector2(x + w * 0.5 + 0.35, s * 17.3), 0.34, "granite", 0.016)
+		k.tube(PackedVector3Array([root + Vector3(0, 1.6, 0), root + Vector3(0.05, 2.5, 0.03)]), 0.035, "metal_dark", false, 5)
+		var crown := root + Vector3(0, 2.35, 0)
+		for i in 9:
+			var limb := Vector3(cos(i * 2.4), rng.randf_range(-0.15, 0.5), sin(i * 2.4)) * rng.randf_range(0.5, 0.85)
+			k.tube(PackedVector3Array([root + Vector3(0, 1.45 + i * 0.09, 0), crown + limb]), 0.014, "metal_dark", false, 4)
+			# a tuft of folded leaves at the end of every limb
+			for j in 26:
+				var out := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 1), rng.randf_range(-1, 1)).normalized()
+				var at_leaf := crown + limb + out * rng.randf_range(0.08, 0.36)
+				var tip := out * rng.randf_range(0.12, 0.2) + Vector3.DOWN * 0.05
+				var wide := out.cross(Vector3.UP).normalized() * 0.055
+				var n := (out + Vector3.UP * 0.8).normalized()
+				var tone := "foliage" if j % 3 else "foliage_lit"
+				for face: float in [1.0, -1.0]:
+					k.tri(tone, at_leaf, at_leaf + tip * 0.5 + wide, at_leaf + tip, n * face, n * face, n * face, false)
+					k.tri(tone, at_leaf, at_leaf + tip, at_leaf + tip * 0.5 - wide, n * face, n * face, n * face, false)
 
 
 ## "The Arc": a curved steel blade you can wallride, with a lit top edge and art on both faces.

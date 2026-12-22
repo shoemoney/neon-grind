@@ -23,8 +23,15 @@ const TINTS: Array[String] = ["#19B5FF", "#3CFFB4", "#FFFFFF", "#8A6CFF", "#FF5A
 static func rep() -> int:
 	return clampi(int(G.collectibles.get("rep", 0)), 0, MAX_REP)
 
-static func pay(type: String, level: int) -> int:
-	return roundi(int(BASE[type]) * (1.0 + 0.15 * level))
+## Every district you own adds 10 %.
+static func pay(type: String, level: int, owned: int = 0) -> int:
+	return roundi(int(BASE[type]) * (1.0 + 0.15 * level) * (1.0 + 0.1 * owned))
+
+static func districts_owned() -> int:
+	var n := 0
+	for d: String in G.DISTRICTS:
+		n += 1 if G.collectibles.has("owned_" + d) else 0
+	return n
 
 static func nickname() -> String:
 	return "%s %s" % [FIRST[randi() % FIRST.size()], LAST[randi() % LAST.size()]]
@@ -32,7 +39,7 @@ static func nickname() -> String:
 ## `m` is the Missions node (marks and ground height), `from` the phone position.
 static func make(type: String, m: Missions, from: Vector3) -> Dictionary:
 	var level := rep()
-	var def := {"id": "job_" + type, "job": type, "title": "Street Job: " + str(TITLES[type]), "reward": pay(type, level), "steps": []}
+	var def := {"id": "job_" + type, "job": type, "title": "Street Job: " + str(TITLES[type]), "reward": pay(type, level, districts_owned()), "steps": []}
 	var steps: Array = def["steps"]
 	match type:
 		"collect":
@@ -46,7 +53,7 @@ static func make(type: String, m: Missions, from: Vector3) -> Dictionary:
 				if to.distance_to(at) < 50.0:
 					continue
 				steps.append({"time": at.distance_to(to) / 6.0 + 15.0, "no_bail": true,
-					"goals": [{"type": "goto", "pos": to, "radius": 6.0, "text": "Deliver to %s. No bails." % m.district_name(to)}]})
+					"goals": [{"type": "goto", "pos": to, "radius": 6.0, "text": "Deliver to %s. No bails." % Missions.PLACES[stop]}]})
 				at = to
 				if steps.size() == 2 + randi() % 2:
 					break
@@ -69,7 +76,7 @@ static func make(type: String, m: Missions, from: Vector3) -> Dictionary:
 			var trick: String = BET_TRICKS[randi() % BET_TRICKS.size()]
 			def["stake"] = int(def["reward"]) / 4
 			steps.append({"time": 60.0, "goals": [{"type": "bet", "trick": trick, "pos": m.mark(spot), "radius": 12.0,
-				"text": "Bet: land a %s at %s" % [trick, m.district_name(m.mark(spot))]}]})
+				"text": "Bet: land a %s at %s" % [trick, Missions.PLACES[spot]]}]})
 	return def
 
 ## Sidewalk points 25 to 90 m from the phone, well apart.

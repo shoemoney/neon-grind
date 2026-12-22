@@ -2,7 +2,9 @@ shader_type spatial;
 // Concrete (poured, board lines, tie holes) and large stone plaza tiles.
 #include "common.gdshaderinc"
 #include "detail.gdshaderinc"
+#include "wet.gdshaderinc"
 uniform vec3 base_color : source_color = vec3(0.23, 0.23, 0.25);
+uniform sampler2D agg_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable; // stone grain at board height
 uniform float tile_size = 0.0; // > 0: stone tiles with grout joints
 uniform float wet = 0.5;
 uniform float wear = 1.0;
@@ -60,6 +62,12 @@ void fragment() {
 	col = mix(col, vec3(0.42, 0.41, 0.38), dirt.fleck * 0.3 * wear);
 	col *= 1.0 - dirt.crack * 0.65 * wear;
 	nx += (texture(soft_tex, uv * 3.7).rg - 0.5) * 0.45 * near;
+	if (near > 0.0) {
+		vec4 grain = texture(agg_tex, uv * 1.15);
+		vec4 chip = texture(agg_tex, mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * uv * 3.3);
+		nx += ((grain.rg - 0.5) * 0.2 + (chip.rg - 0.5) * 0.12) * near;
+		col *= 1.0 + ((grain.b - 0.5) * 0.35 + (chip.b - 0.5) * 0.25) * near;
+	}
 	rough = mix(rough, 0.22, max(dirt.gum, dirt.marks * 0.7) * floor_k);
 	// wet film: darker, glossier, pooling in patches
 	float film = smoothstep(0.48, 0.68, big.r * 0.7 + mid.r * 0.3) * floor_k * wet;
@@ -72,7 +80,17 @@ void fragment() {
 	nx *= 1.0 - film * 0.9;
 	// pooled water is pushed towards a mirror so neon streaks across the stone
 	float mirror = clamp((film * 0.9 + polish * polish * 0.18 * floor_k) * polish, 0.0, 0.68);
-	ALBEDO = mix(col, vec3(0.28, 0.29, 0.33), mirror);
+	// real puddles with a damp margin: near mirrors against the matte stone around them
+	float level_k = smoothstep(0.93, 0.995, n.y) * smoothstep(0.25, 0.5, wet);
+	vec2 pool = pooling(uv, wet * 0.75) * level_k;
+	nx = mix(nx, swell(uv) + rain_rings(uv, dist) * 0.16, pool.x);
+	nx += rain_rings(uv, dist) * 0.03 * pool.y * (1.0 - pool.x);
+	rough = mix(rough + (mid.g - 0.5) * 0.22 * floor_k, min(rough, 0.2), pool.y);
+	rough = mix(rough, 0.04, pool.x);
+	col *= 1.0 - pool.y * 0.3;
+	mirror = mix(max(mirror, pool.y * 0.2), 0.8, pool.x);
+	joint *= 1.0 - pool.x;
+	ALBEDO = mix(col, vec3(0.34, 0.36, 0.41), mirror);
 	METALLIC = mirror;
 	EMISSION = col * city_spill(wpos) * floor_k * 0.45 * (1.0 - mirror);
 	ROUGHNESS = clamp(rough + joint * 0.2, 0.03, 1.0);

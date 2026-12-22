@@ -1,7 +1,7 @@
 extends "actor.gd"
 ## Pedestrian walking a sidewalk loop. Dives from the skater, cheers combos, sometimes drops cash.
 
-enum { WALK, DIVE, CHEER, FILM }
+enum { WALK, DIVE, CHEER, FILM, FLEE }
 
 var walk: Rail
 var dist := 0.0
@@ -19,7 +19,10 @@ var look_id := -1 ## clothing hue index, so twins never bunch up
 var stature := 1.0
 var _phone_walker := false
 var _knocked := false
+var _looking := false
+var _nerve := 1.0 ## seconds of warning this one needs
 
+const CLEAR := 0.8 ## metres between him and anybody
 const HUES := [0.0, 0.11, 0.23, 0.36, 0.49, 0.62, 0.75, 0.88]
 const CLOTHES := preload("shaders/clothes.gdshader")
 static var _cloth: Dictionary = {}
@@ -31,6 +34,7 @@ func _init() -> void:
 	hp = 20.0
 	max_hp = 20.0
 	pace = randf_range(1.0, 1.7)
+	_nerve = randf_range(0.7, 1.15)
 
 
 func _ready() -> void:
@@ -43,6 +47,9 @@ func _ready() -> void:
 
 func dress(id: int) -> void:
 	look_id = id
+	if vis.has_method("set_outfit"):
+		vis.call("set_outfit", id)
+		return
 	for mi: MeshInstance3D in vis.find_children("*", "MeshInstance3D", true, false):
 		var src := mi.mesh.surface_get_material(0) as StandardMaterial3D
 		if src == null or src.albedo_texture == null:
@@ -70,12 +77,28 @@ func think(_dt: float) -> void:
 		var st := U.player_state()
 		if st == 2 or st == 4 or (st == 1 and p.y - global_position.y > 1.2):
 			film()
-	if mode == WALK and d < 4.5:
+	# heads turn while he is still a good way off
+	if vis.has_method("set_look"):
+		if d < 13.0 and mode != FLEE:
+			vis.call("set_look", p + Vector3.UP * 1.5)
+			_looking = true
+		elif _looking:
+			_looking = false
+			vis.call("clear_look")
+	if mode == WALK or mode == FILM or mode == CHEER:
+		# will he pass within an arm's length in the next second or so? then move now
 		var v := U.player_vel()
+		v.y = 0.0
 		var to := global_position - p
 		to.y = 0.0
-		if v.length() > 4.0 and v.normalized().dot(to.normalized()) > 0.55:
-			_dive(to, v)
+		var speed := v.length()
+		if speed > 2.5 and absf(p.y - global_position.y) < 2.0:
+			var along := to.dot(v) / speed
+			var miss := (to - v / speed * along).length()
+			if along > -0.3 and along < speed * _nerve and miss < 1.35:
+				_dive(to, v)
+	if mode == DIVE and not _knocked and d < 1.9 and U.player_vel().length() > 7.0 and crowd:
+		crowd.call("shave", self)
 
 
 ## Step smartly out of the way: a dodge, never a fall.
@@ -85,7 +108,9 @@ func _dive(to: Vector3, v: Vector3) -> void:
 		side = -side
 	mode = DIVE
 	mode_t = 0.0
-	dive_vel = side * 4.2
+	if _phone:
+		_phone.visible = false
+	dive_vel = side * 5.6
 	# everyone startles their own way, and keeps to it
 	anim(["startle_hop", "startle_shield", "startle_clutch"][get_instance_id() % 3])
 
@@ -118,6 +143,7 @@ func step(delta: float) -> void:
 		return
 	mode_t += delta
 	var p := U.player_pos()
+	_keep_clear(p)
 	if mode == FILM:
 		face(p - global_position, delta, 8.0)
 		_act_t -= delta
@@ -150,8 +176,6 @@ func step(delta: float) -> void:
 				pose_move(pace, delta)
 				if _phone_walker and vis.has_method("current_action") and vis.call("current_action") == "":
 					anim("idle_phone")
-		if global_position.distance_squared_to(p) < 0.55 and U.player_vel().length() > 3.0:
-			_bumped()
 	elif mode == DIVE:
 		dive_vel = dive_vel.move_toward(Vector3.ZERO, 9.0 * delta)
 		global_position += dive_vel * delta
@@ -159,22 +183,73 @@ func step(delta: float) -> void:
 		if mode_t > (2.3 if _knocked else 1.1):
 			mode = WALK
 			_knocked = false
+			# shaken: most of them do not hang about
+			if randf() < 0.5:
+				flee(p)
+	elif mode == FLEE:
+		_run(delta)
 	elif mode == CHEER:
 		face(p - global_position, delta)
 		if mode_t > 2.2:
 			mode = WALK
 
 
+## Nobody is ever skated through: brushed aside when he is slow, bowled over to one side when he is not.
+func _keep_clear(p: Vector3) -> void:
+	var off := global_position - p
+	if absf(off.y) > 1.6:
+		return
+	off.y = 0.0
+	var d := off.length()
+	if d >= CLEAR:
+		return
+	var v := U.player_vel()
+	v.y = 0.0
+	if v.length() > 3.0 and not _knocked:
+		_bumped()
+	var out := off / d if d > 0.05 else Vector3(-v.z, 0, v.x).normalized()
+	# out of his path rather than along it
+	if v.length() > 1.0:
+		var across := out - v.normalized() * out.dot(v.normalized())
+		out = across.normalized() if across.length() > 0.1 else Vector3(-v.z, 0, v.x).normalized()
+	if out.length() < 0.5:
+		out = Vector3.RIGHT
+	global_position += out * (CLEAR - d)
+
+
 ## Something violent nearby: get out of there.
 func flee(from: Vector3) -> void:
-	if mode == DIVE or not alive:
+	if mode == DIVE or mode == FLEE or not alive:
 		return
-	var away := global_position - from
-	away.y = 0.0
-	mode = DIVE
-	mode_t = 0.0
-	dive_vel = away.normalized() * 4.5
-	anim("dodge")
+	if _phone:
+		_phone.visible = false
+	if walk == null and crowd:
+		walk = crowd.call("nearest_walk", global_position)
+		if walk:
+			dist = walk.closest(global_position).dist
+	mode = FLEE
+	mode_t = randf_range(-1.0, 0.0)
+	if walk:
+		var away := global_position - from
+		walk_dir = 1.0 if walk.tangent(dist).dot(away) >= 0.0 else -1.0
+	anim("startle_hop")
+
+
+## Along the sidewalk, away from the trouble: they stay on ground they can actually run on.
+func _run(delta: float) -> void:
+	if walk == null or mode_t > 4.0:
+		mode = WALK
+		_act_t = 0.0
+		return
+	# a beat to take it in before they bolt
+	var speed := 5.4 * clampf((mode_t + 1.2) * 2.0, 0.0, 1.0)
+	dist = walk.wrap_dist(dist + speed * walk_dir * delta)
+	var target := walk.sample(dist)
+	var way := target - global_position
+	global_position = global_position.move_toward(target, (speed + 1.0) * delta)
+	face(way if way.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
+	if not far:
+		pose_move(speed, delta)
 
 
 ## Actually hit: goes over, rolls and gets back up.
@@ -184,8 +259,14 @@ func _bumped() -> void:
 	mode = DIVE
 	mode_t = 0.0
 	_knocked = true
-	dive_vel = U.player_vel() * 0.5
-	dive_vel.y = 0.0
+	if _phone:
+		_phone.visible = false
+	var v := U.player_vel()
+	v.y = 0.0
+	var side := Vector3(-v.z, 0, v.x).normalized()
+	if side.dot(global_position - U.player_pos()) < 0.0:
+		side = -side
+	dive_vel = v * 0.35 + side * 4.0
 	anim("dive")
 	U.sfx_at("punch_light", global_position, -8.0)
 	U.react("boo", global_position)

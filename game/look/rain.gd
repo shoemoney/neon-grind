@@ -16,6 +16,8 @@ var _drip_map: ImageTexture
 var _drip_wait := 0.0
 var _time := 0.0
 var _frozen := 0.0
+var _quality_ratio := 1.0
+var _heavy := 1.0 ## district share: The Cut is a downpour, Chrome Heights a drizzle
 
 func _ready() -> void:
 	for l: Array in LAYERS:
@@ -46,7 +48,7 @@ func _ready() -> void:
 	sm.color = Color(0.65, 0.75, 1.0, 1.0)
 	sm.color_ramp = _ramp(Color(1, 1, 1, 1), Color(1, 1, 1, 0))
 	var ring := PlaneMesh.new()
-	ring.size = Vector2(0.075, 0.075)
+	ring.size = Vector2(0.11, 0.11)
 	var ring_mat := ShaderMaterial.new()
 	ring_mat.shader = load("res://look/shaders/splash.gdshader")
 	ring.material = ring_mat
@@ -96,13 +98,32 @@ func _ready() -> void:
 
 func apply_quality(q: int) -> void:
 	var ratio: float = [0.35, 0.7, 1.0][q]
-	for p in _layers:
-		p.amount_ratio = ratio
-	_splash.amount_ratio = ratio
-	_drops.amount_ratio = ratio
+	_quality_ratio = ratio
+	_drips.amount_ratio = ratio
+	set_heavy(_heavy)
 	_drops.visible = q > 0
 
-## 0 = falling, 1 = hanging in the air (Overclock): slow, short and bright.
+func set_heavy(k: float) -> void:
+	_heavy = k
+	var r := clampf(_quality_ratio * k, 0.05, 1.0)
+	for p in _layers:
+		p.amount_ratio = r
+	_splash.amount_ratio = r
+	_drops.amount_ratio = r
+
+## Keep the drops off the rider: view-space centre and radius, applied in the rain shader.
+func _shield(cam: Camera3D, g: Node) -> void:
+	var player: Variant = g.get("player") if g else null
+	var hero := Vector4.ZERO
+	if player is Node3D and is_instance_valid(player) and (player as Node3D).is_inside_tree():
+		var at := cam.global_transform.affine_inverse() * ((player as Node3D).get_global_transform_interpolated().origin + Vector3(0.0, 0.95, 0.0))
+		if at.z < -0.5:
+			hero = Vector4(at.x, at.y, at.z, 0.95)
+	for p in _layers:
+		((p.draw_pass_1 as QuadMesh).material as ShaderMaterial).set_shader_parameter("hero", hero)
+	VFX.shield(hero)
+
+## 0 = falling, 1 = hanging in the air (Overclock): slow, and drawn out into long thin lines.
 func freeze(k: float) -> void:
 	if absf(k - _frozen) < 0.02 and not (k == 0.0 and _frozen > 0.0):
 		return
@@ -110,8 +131,8 @@ func freeze(k: float) -> void:
 	for i in _layers.size():
 		_layers[i].speed_scale = lerpf(1.0, 0.07, k)
 		var q := _layers[i].draw_pass_1 as QuadMesh
-		q.size = Vector2(float(LAYERS[i][2]) * (1.0 + k * 1.8), float(LAYERS[i][3]) * lerpf(1.0, 0.24, k))
-		(q.material as ShaderMaterial).set_shader_parameter("energy", 1.0 + k * 16.0)
+		q.size = Vector2(float(LAYERS[i][2]) * lerpf(1.0, 1.25, k), float(LAYERS[i][3]) * lerpf(1.0, 2.2, k))
+		(q.material as ShaderMaterial).set_shader_parameter("energy", 1.0 + k * 3.5)
 	for p: GPUParticles3D in [_splash, _drops, _drips]:
 		p.speed_scale = lerpf(1.0, 0.07, k)
 
@@ -189,6 +210,7 @@ func _process(delta: float) -> void:
 	_cover.global_position = Vector3(snappedf(eye.x, 6.0), snappedf(eye.y, 4.0), snappedf(eye.z, 6.0))
 	var ground := 0.0
 	var g := get_node_or_null("/root/G")
+	_shield(cam, g)
 	var city: Variant = g.get("city") if g else null
 	var has_city: bool = city is Object and is_instance_valid(city)
 	if has_city and city.has_method("ground_height"):

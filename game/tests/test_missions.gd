@@ -81,6 +81,7 @@ var city: StubCity
 var crowd: StubCrowd
 var fails := 0
 var results: Array = [] ## [id, success]
+var menu_calls := 0 ## failures that went to the results page
 var credit_count := 0
 
 func _initialize() -> void:
@@ -94,6 +95,11 @@ func check(ok: bool, what: String) -> void:
 func tick(seconds: float = 0.1, dt: float = 0.1) -> void:
 	for i in int(ceil(seconds / dt - 0.001)):
 		m.tick(dt)
+
+func until_lost(limit: float) -> void:
+	while m.active != "" and limit > 0.0:
+		tick()
+		limit -= 0.1
 
 func put(pos: Vector3, state: int = 0, speed: float = 0.0) -> void:
 	p.position = pos
@@ -144,7 +150,13 @@ func _run() -> void:
 	G.reset_progress()
 	_build()
 	G.state = "play"
-	G.mission_finished.connect(func(id: String, _t: String, ok: bool, _r: int) -> void: results.append([id, ok]))
+	G.mission_finished.connect(func(id: String, _t: String, ok: bool, _r: int) -> void:
+		if ok:
+			results.append([id, ok])
+		else:
+			menu_calls += 1)
+	m.mission_failed.connect(func(id: String, _t: String) -> void: results.append([id, false]))
+	m.dailies.day_number = 3
 	m.credits.connect(func() -> void: credit_count += 1)
 	await process_frame
 	_test_lines()
@@ -166,6 +178,15 @@ func _run() -> void:
 	_test_side()
 	_test_map_pages()
 	_test_followup()
+	_test_restart()
+	_test_loops()
+	_test_scout()
+	_test_onboarding()
+	await _test_first_time()
+	_test_no_side_business()
+	_test_secrets()
+	_test_text()
+	_test_save()
 	print("test_missions: %d failure(s)" % fails)
 	quit(1 if fails > 0 else 0)
 
@@ -195,12 +216,29 @@ func _test_start_ring() -> void:
 	var way: Array = []
 	G.waypoint_changed.connect(func(on: bool, at: Vector3) -> void: way.append([on, at]))
 	tick()
+	check(m.waypoint_label == "Fresh Grip", "and labelled with its name")
 	check(way.size() > 0 and way.back() == [true, m.mark("spawn")], "next story mission is waypointed")
 	check(m.list().size() == 12 and m.list()[0]["unlocked"] and not m.list()[1]["unlocked"], "list(): 12 missions, only the first unlocked")
 	check(m.list()[11]["id"] == "m8", "the boss is last")
 	put(m.mark("spawn"))
 	tick(1.2)
-	check(m.active == "m1", "rolling slowly into the ring starts m1")
+	check(m.active == "m1", "touching the ring starts m1")
+	m.abort()
+	put(m.mark("spawn") + Vector3(20, 0, 0))
+	tick()
+	put(m.mark("spawn") + Vector3(7, 0, 0))
+	tick(1.0)
+	check(m.active == "", "seven metres off is not a touch")
+	p.virtual_input = {"interact": 1.0}
+	tick(0.5)
+	p.virtual_input = {}
+	check(m.active == "m1", "but the button the prompt names works from there")
+	m.abort()
+	put(m.mark("spawn") + Vector3(20, 0, 0))
+	tick()
+	put(m.mark("spawn") + Vector3(3, 0, 0), 0, 14.0)
+	tick()
+	check(m.active == "m1", "at full speed, three metres off its middle, too")
 	m.abort()
 	tick(2.0)
 	check(m.active == "", "ring does not restart until the player leaves it")
@@ -214,23 +252,35 @@ func _test_m1() -> void:
 	check(m.active == "m1", "cannot be failed")
 	put(p.position, 0, 6.0)
 	tick()
+	check(m.step_index == 0, "a lesson stands for two seconds")
+	tick(2.0)
 	check(m.step_index == 1, "push")
-	p.ollied.emit(1.0)
-	tick()
-	check(m.step_index == 2, "ollie")
+	put(p.position, 1, 6.0)
+	tick(2.5)
 	G.trick_landed.emit("Kickflip", 300)
+	check(m.step_index == 1, "thrown off a kicker is not an ollie")
+	p.state = 0
+	p.ollied.emit(1.0)
+	tick(2.1)
+	check(m.step_index == 2, "ollie")
+	tick(3.0)
+	p.trick_started.emit("Kickflip")
 	tick()
+	check(m.step_index == 2, "a flip off a kicker does not count either")
+	p.ollied.emit(1.0)
+	G.trick_landed.emit("Kickflip", 300)
+	tick(2.1)
 	check(m.step_index == 3, "flip")
 	ride(2, 9.0)
 	check(m.step_index == 4, "grind long rail")
 	p.state = 3
-	tick(0.7)
+	tick(2.1)
 	check(m.step_index == 5, "manual link")
 	G.bank(1500, "small")
 	tick()
 	check(m.active == "m1", "1,500 is not enough")
 	G.bank(2100, "big")
-	tick()
+	tick(2.1)
 	check(won("m1") and G.money >= 500, "bank 2,000 wins and pays")
 
 func _test_m2() -> void:
@@ -248,15 +298,23 @@ func _test_m2() -> void:
 	G.player_down.emit()
 	check(lost("m2"), "fails when dropped")
 	m.retry()
-	check(m.active == "m2" and m.targets().size() == 4, "retry restarts the one-step tagging cleanly")
+	check(m.active == "m2" and m.targets().size() == 3, "retry keeps the wall that is painted")
+	put(m.targets()[0], 0, 9.0)
+	tick(0.3)
+	check(m.targets().size() == 2, "at speed a wall takes under a third of a second")
 	for i in 6:
-		if m.active != "m2":
+		if m.step_index != 0:
 			break
 		put(m.targets()[0])
 		tick(1.0)
 	p.virtual_input = {}
-	check(won("m2"), "painting the rest wins")
-	check(float(G.turf["Diamond Plaza"]) == 0.25 and float(G.turf["Neon Row"]) == 0.25, "tags raise turf in quarter steps")
+	check(m.step_index == 1, "four walls lead to the sign-off")
+	put(Vector3(0, 0.2, 20))
+	G.bank(2600, "x")
+	tick()
+	check(won("m2"), "a 2,500 combo in the Plaza wins")
+	check(m._tags.all(func(t: Dictionary) -> bool: return t["done"] or t["district"] != "Diamond Plaza"), "and every wall there is ours")
+	check(float(G.turf["Diamond Plaza"]) >= 0.25 and fmod(float(G.turf["Diamond Plaza"]), 0.25) == 0.0, "tags raise turf in quarter steps")
 
 func _gates() -> void:
 	for i in 12:
@@ -267,13 +325,23 @@ func _gates() -> void:
 
 func _test_m3() -> void:
 	print("m3 Drainage")
+	put(m.mark("cut_south"))
 	m.start("m3")
-	tick(46.0, 0.5)
-	check(lost("m3"), "timer runs out")
+	check(m.pieces.flood != null, "the flood is coming")
+	until_lost(8.0)
+	check(lost("m3"), "standing still, it takes you")
 	m.retry()
-	check(m.active == "m3" and m.time_left == 45.0, "quick retry resets the timer")
+	check(m.active == "m3" and m.time_left == 35.0 and p.velocity.length() > 6.0, "retry resets the clock and starts rolling")
+	for i in 6:
+		put(m.targets()[0], 0, 12.0)
+		tick()
+	check(m.step_index == 1, "a checkpoint halfway")
+	var here := p.position
+	G.player_down.emit()
+	m.retry()
+	check(m.step_index == 1 and p.position.distance_to(here) < 1.0 and m.pieces.flood.gap(p.position) > 15.0, "failing there restarts there, with a head start")
 	_gates()
-	check(won("m3"), "12 gates wins")
+	check(won("m3") and m.pieces.flood == null, "12 gates wins and the water is gone")
 
 func _test_m4() -> void:
 	print("m4 Sky Tax")
@@ -281,8 +349,15 @@ func _test_m4() -> void:
 	G.player_down.emit()
 	check(lost("m4"), "fails when dropped")
 	m.retry()
+	put(Vector3(0, 7.5, 60))
 	var bags: PackedVector3Array = m.targets()
-	for i in 5:
+	put(bags[4] - Vector3.UP * 0.9, 1)
+	tick()
+	G.player_down.emit()
+	m.retry()
+	put(Vector3(0, 7.5, 60))
+	check(m.targets().size() == 5 and int(m._goals[0]["have"]) == 1, "retry keeps the bag already taken") # 4 bags and the grind marker
+	for i in 4:
 		put(bags[i] - Vector3.UP * 0.9, 1)
 		tick()
 	check(m.active == "m4", "bags alone are not enough")
@@ -296,10 +371,16 @@ func _test_m5() -> void:
 	print("m5 Repo Men")
 	put(m.mark("yard"))
 	m.start("m5")
+	check(crowd.actors.size() < 2, "the crew does not arrive in one frame")
+	tick(1.0)
 	check(crowd.actors.size() == 8 and _crates().size() == 6, "8 thugs, 6 crates")
 	G.player_down.emit()
 	check(lost("m5"), "fails when dropped")
 	m.retry()
+	var first: Node3D = _crates()[0]
+	put(first.position + Vector3(1, 0, 0), 0, 9.0)
+	tick()
+	check(first.hp <= 0.0, "riding through a crate at speed wrecks it")
 	for c: Node in _crates():
 		c.take_hit(10.0, Vector3.ZERO, "bash")
 	tick()
@@ -340,9 +421,12 @@ func _test_m7() -> void:
 	put(m.mark("yard"))
 	m.start("m7")
 	tick()
-	check(m.step_index == 1 and m.time_left == 90.0, "pickup starts the 90 s clock")
+	check(m.step_index == 1 and m.time_left == 90.0 and int(G.heat) == 2, "pickup starts the 90 s clock and Nova's interest")
 	G.bailed.emit()
 	check(absf(m.time_left - 82.0) < 0.01, "bail drops time")
+	G.bank(900, "x")
+	check(absf(m.time_left - 85.0) < 0.01, "a combo buys some back")
+	m.time_left = 82.0
 	tick(83.0, 0.5)
 	check(lost("m7"), "clock runs out")
 	m.retry()
@@ -369,17 +453,17 @@ func _test_m8() -> void:
 
 func _test_map_pages() -> void:
 	print("menu pages")
-	var shape := ["id", "title", "blurb", "reward", "pos", "done", "unlocked", "active"]
+	var shape := ["id", "title", "blurb", "reward", "done", "unlocked", "active"]
 	for method: String in ["list_jobs", "legend_lines"]:
 		var rows: Array = m.call(method)
 		var ok := rows.all(func(r: Dictionary) -> bool: return r.has_all(shape))
-		check(ok and rows.size() == (6 if method == "list_jobs" else 12), "%s(): %d rows in the menu shape" % [method, rows.size()])
+		check(ok and rows.size() == (9 if method == "list_jobs" else 18), "%s(): %d rows in the menu shape" % [method, rows.size()])
 	G.collectibles["rep"] = 3
 	var rep: Dictionary = m.reputation()
 	check(rep["level"] == 3 and rep["progress"] > 0.0 and rep["title"] != "", "reputation(): level, title, progress")
 	m.set_tint(2)
 	var tints: Array = m.list_tints()
-	check(tints.size() == 21 and tints[2]["current"] and tints[3]["unlocked"] and not tints[4]["unlocked"], "list_tints()")
+	check(tints.size() == 28 and tints[2]["current"] and tints[3]["unlocked"] and not tints[4]["unlocked"], "list_tints()")
 	m.set_tint(20)
 	check(G.collectibles["tint"] == 3, "set_tint() cannot skip levels")
 	put(Vector3(0, 0.2, 60))
@@ -423,10 +507,16 @@ func _test_followup() -> void:
 	put(start + Vector3(0, 0, 5), 0, 6.0)
 	tick()
 	put(start, 0, 6.0)
-	tick(1.0)
-	check(legends.active == 0 and said.is_empty(), "rolling over a Legend Line start shows nothing")
+	tick(0.3)
+	check(legends.active == 0 and said.any(func(x: Variant) -> bool: return x is float), "a Legend Line shows its card and clock at once")
+	said.clear()
+	tick(20.0, 0.5)
+	check(legends.active < 0 and not said.any(func(x: Variant) -> bool: return x is String), "passing through the start is no failure")
+	put(start + Vector3(0, 0, 9), 0, 6.0)
+	tick()
+	put(start, 0, 6.0)
+	tick()
 	ride(2, 12.0)
-	check(not said.is_empty(), "it appears once the line is being performed")
 	legends.stop("")
 	G.toast.disconnect(toast)
 	G.mission_timer.disconnect(clock)
@@ -536,9 +626,14 @@ func _test_m11() -> void:
 	check(m.active == "m11", "raiders away from the door do no harm")
 	for a: Node3D in m._goals[0]["raiders"]:
 		a.position = door
-	tick(60.0, 0.5)
+	until_lost(60.0)
 	check(lost("m11"), "shutter buckles if the raiders are left alone")
 	m.retry()
+	check(m._goals[0]["hp"] == 100.0, "fresh shutter")
+	m._goals[0]["hp"] = 40.0
+	put(m.mark("hq"))
+	G.bank(5000, "x")
+	check(m._goals[0]["hp"] == 60.0, "a combo at the door patches it")
 	var waves := 0
 	for i in 12:
 		if m.active != "m11":
@@ -589,7 +684,7 @@ func _test_story() -> void:
 	G.subtitle.connect(ear)
 	put(Vector3(0, 0.2, 60))
 	m.start("m2")
-	tick(12.0, 0.5)
+	tick(16.0, 0.5)
 	check(heard.size() >= 2 and heard[0][1].begins_with("Every magenta"), "stakes line first, then the intro")
 	m.abort()
 	var missing: Array = []
@@ -610,7 +705,7 @@ func _test_story() -> void:
 	m.start("m3")
 	check(m.intro_running() and not p.input_on, "flyover starts and holds the input")
 	tick(1.0)
-	check(m.time_left == 45.0 and rig.shots > 0, "the mission clock waits")
+	check(m.time_left == 35.0 and rig.shots > 0, "the mission clock waits")
 	tick(2.0)
 	check(not m.intro_running() and p.input_on and rig.chasing == 1, "ends after 2.5 s")
 	m.start("m3")
@@ -656,7 +751,7 @@ func _economy() -> void:
 		for level in 5:
 			cost += item["cost"].call(level)
 	print("    income $%d, all 30 upgrades $%d, cheapest first upgrade $%d" % [total, cost, cheapest])
-	check(cheapest > rewards[0] and cheapest <= rewards[0] + rewards[1], "first upgrade lands after mission 1-2")
+	check(cheapest <= rewards[0], "the first mission pays for the first upgrade")
 	check(cost > total * 0.85 and cost < total * 1.1, "everything maxed around 100 %% completion (%.0f %%)" % (100.0 * cost / total))
 
 func _test_goal_types() -> void:
@@ -676,12 +771,12 @@ func _test_side() -> void:
 	print("side activities")
 	put(Vector3(0, 0.2, 0))
 	m.score_attack("Diamond Plaza")
-	G.bank(30000, "x")
+	G.bank(70000, "x")
 	tick(121.0, 0.5)
 	var rec: Dictionary = G.collectibles.get("sa_Diamond Plaza", {})
-	check(rec.get("medal", 0) == 2 and m.score_district == "", "score attack: silver at 30,000")
+	check(rec.get("medal", 0) == 2 and m.score_district == "", "score attack: silver at 70,000")
 	var logos: PackedVector3Array = m.logo_points()
-	check(logos.size() == 30 and logos == m.logo_points() and logos[0].y > 8.0, "30 deterministic logos, highest rails first")
+	check(logos.size() == 30 and logos == m.logo_points() and logos[0].y > 8.0, "30 logos")
 	var cash: int = G.money
 	put(logos[0] - Vector3.UP * 0.9, 1)
 	tick()
@@ -706,3 +801,421 @@ func _test_side() -> void:
 	m.start("m3")
 	m.abort()
 	check(m.active == "" and m.time_left < 0.0, "abort()")
+
+func _test_restart() -> void:
+	print("automatic restart")
+	put(Vector3(0, 0.2, 60))
+	m.start("m9")
+	menu_calls = 0
+	G.money = 1000
+	G.damage_player(0.0)
+	m.fail("x")
+	var waited := 0.0
+	while m.active == "" and waited < 5.0:
+		tick()
+		waited += 0.1
+	check(m.active == "m9" and waited < 2.0 and menu_calls == 0, "rolling again after %.1f s, no menu" % waited)
+	m.fail("x")
+	tick(1.5)
+	m.fail("x")
+	check(menu_calls == 1 and not m.restarting(), "the third failure in a row offers the way out")
+	m.retry()
+	check(m.active == "m9", "which can still retry")
+	m.abort()
+
+func _test_loops() -> void:
+	print("systems feeding each other")
+	m.abort()
+	put(Vector3(0, 0.2, 60))
+	# hot money
+	G.hp = 100.0
+	G.heat = 0.0
+	G.add_heat(2.0)
+	var cash: int = G.money
+	G.bank(10000, "x")
+	check(m.hot.pot == 400 and G.money == cash, "banking with two stars fills the pot")
+	G.add_heat(-2.0)
+	check(m.hot.pot == 0 and G.money == cash + 400, "getting away pays it")
+	G.add_heat(1.0)
+	G.bank(10000, "x")
+	cash = G.money
+	G.hp = 0.0
+	G.add_heat(-1.0) # combat clears the heat when he goes down
+	G.player_down.emit()
+	check(m.hot.pot == 0 and G.money == cash, "going down loses it")
+	G.hp = 100.0
+	# dailies
+	G.missions_done["m1"] = true
+	m.dailies.day_number = 10
+	var picks: Array = m.dailies.picks()
+	check(picks.size() == 3 and picks == m.dailies.picks(), "three challenges, the same all day")
+	var seen := {}
+	for d in 15:
+		m.dailies.day_number = 100 + d
+		for c: Dictionary in m.dailies.picks():
+			seen[c["id"]] = true
+	check(seen.size() == 11, "every challenge comes up within 15 days")
+	for d in 3:
+		m.dailies.day_number = 200 + d
+		for c: Dictionary in m.dailies.picks():
+			m.dailies.add(c["kind"], c["need"])
+	check(m.dailies.streak() == 3 and G.collectibles["looks"].has("regular"), "three full days make a streak and a look")
+	m.dailies.day_number = 205
+	check(m.dailies.streak() == 0 and not m.dailies.rows()[0]["done"], "a missed day starts a new streak, nothing else")
+	# looks
+	var tints: Array = m.list_tints()
+	check(tints[23]["unlocked"] and tints[23]["name"] == "The Regular", "earned looks are in the list")
+	m.set_tint(23)
+	check(m.tint() == 23, "an earned look can be worn")
+	G.collectibles["looks"].erase("regular")
+	check(m.tint() == 0, "and not without earning it")
+	# medals
+	G.missions_done["m1"] = true
+	G.collectibles["medals"] = {}
+	check(m.medals_of("m1") == [true, false, false], "a 1.0 clear counts as one medal")
+	m._best_combo = 12000
+	m._slammed = false
+	m._save_medals("m1")
+	check(m.medals_of("m1") == [true, true, true] and String(m.list()[0]["blurb"]).contains("Medals 3/3"), "all three medals are kept and shown")
+	# jobs pay more on your own turf
+	var jobs: GDScript = load("res://story/jobs.gd")
+	check(jobs.pay("run", 0, 5) == int(jobs.pay("run", 0) * 1.5), "five districts: half as much again per job")
+
+func _test_scout() -> void:
+	print("found by the scout")
+	m.abort()
+	put(Vector3(0, 0.2, 60))
+	# failing is not a getaway
+	m.dailies.day_number = 1 # "Shake off Nova twice" is up
+	check(m.dailies.picks()[1]["id"] == "escape_2", "the day for it")
+	for i in 2:
+		m.start("m9")
+		G.hp = 100.0
+		G.add_heat(3.0)
+		m.fail("x")
+	check(m.dailies.rows()[1]["blurb"].begins_with("0 of 2"), "failing with stars does not count as shaking them off")
+	m.abort()
+	G.add_heat(2.0)
+	G.add_heat(-2.0)
+	check(m.dailies.rows()[1]["blurb"].begins_with("1 of 2"), "really losing them does")
+	# a raid open in the save
+	G.turf["Neon Row"] = 1.0
+	G.collectibles["owned_Neon Row"] = true
+	m.turf.start_raid("Neon Row")
+	var text: String = G.save_text()
+	check(not G.collectibles.has("owned_Neon Row"), "raided")
+	G.reset_progress()
+	G.apply_save(text)
+	tick()
+	check(m.turf.owned("Neon Row") and G.turf["Neon Row"] == 1.0 and m.turf.raid == "" and not G.collectibles.has("raid"), "loading a save made mid-raid gives the district back")
+	# logos keep their numbers
+	var logos: PackedVector3Array = m.logo_points()
+	check(logos.size() == 30 and logos[0].is_equal_approx(Vector3(150.1, 18.3, -80.15)) and logos[29].is_equal_approx(Vector3(-29.03, 4.52, -44.2)), "logo numbers mean the same spots as in 1.0")
+	# a done mission does not start under him
+	G.missions_done = {"m1": true, "m2": true}
+	put(Vector3(0, 0.2, 140))
+	tick(0.2)
+	put(m.mark("spawn"))
+	tick(2.0)
+	check(m.active == "", "a finished mission needs the button")
+	p.virtual_input = {"interact": 1.0}
+	tick(0.6)
+	check(m.active == "m1", "and starts with it")
+	p.virtual_input = {}
+	m.abort()
+	# retry never hands a painted wall back
+	for t: Dictionary in m._tags:
+		t["done"] = false
+	m.start("m2")
+	p.virtual_input = {"interact": 1.0}
+	put(m.targets()[0])
+	tick(1.0)
+	p.virtual_input = {}
+	var mine: int = m._tags.filter(func(t: Dictionary) -> bool: return t["done"]).size()
+	G.player_down.emit()
+	m.retry()
+	check(m._tags.filter(func(t: Dictionary) -> bool: return t["done"]).size() == mine and m.targets().size() == 3, "retrying Paint the Town leaves finished walls alone")
+	m.abort()
+	m.score_attack("Diamond Plaza")
+	tick(1.0)
+	G.player_down.emit()
+	tick()
+	check(m.score_district == "", "a slam ends the score attack")
+	G.reset_progress()
+
+func _test_onboarding() -> void:
+	print("first ten minutes")
+	m.abort()
+	G.reset_progress()
+	var said: Array = []
+	var ear := func(t: String, _p: float) -> void: said.append(t)
+	G.mission_objective.connect(ear)
+	G.missions_done = {"m1": true}
+	G.money = 1020
+	put(Vector3(30, 0.2, 60))
+	tick(0.3)
+	check(m.wants_shop() and m._waypoint == m.mark("shop") and String(said.back()).contains("first upgrade"), "after m1 the marker leads to the shop")
+	m.get_script().buy("pop")
+	tick(0.3)
+	check(not m.wants_shop() and m._waypoint == m.mark("hq") and String(said.back()).begins_with("Next: Paint the Town"), "then to the next mission")
+	G.mission_objective.disconnect(ear)
+	var tips: Array = []
+	var sub := func(_s: String, t: String, _d: float) -> void: tips.append(t)
+	G.subtitle.connect(sub)
+	G.missions_done = {}
+	m.start("m1")
+	tick(20.0)
+	tick(10.0)
+	check(tips.any(func(t: String) -> bool: return t.contains("[W]")), "stuck on a step: told what to press")
+	G.subtitle.disconnect(sub)
+	m.abort()
+	var types := {}
+	for d: Dictionary in load("res://story/mission_data.gd").missions():
+		for s: Dictionary in d["steps"]:
+			for g: Dictionary in s["goals"]:
+				types[g["type"]] = true
+	var hints: Dictionary = load("res://story/mission_data.gd").HINTS
+	check(types.keys().all(func(t: String) -> bool: return hints.has(t)), "every kind of campaign goal has a hint")
+
+func _test_first_time() -> void:
+	print("what a first-time player ran into")
+	G.reset_progress()
+	G.missions_done = {"m1": true}
+	G.upgrades["pop"] = 1
+	put(Vector3(0, 0.2, 60))
+	tick()
+	# any rival wall counts for m2
+	city.tag_spots.append({"pos": Vector3(200, 1.5, 0), "normal": Vector3.BACK, "district": "Razorback Yard"})
+	m._tags.append({"pos": Vector3(200, 1.5, 0), "normal": Vector3.BACK, "district": "Razorback Yard", "done": false, "mission": false, "node": null})
+	m.start("m2")
+	check(m.targets().size() == 4 and not m.targets().has(m._tag_front(m._tags.back())), "four walls are marked")
+	p.virtual_input = {"interact": 1.0}
+	put(m._tag_front(m._tags.back()))
+	tick(1.0)
+	p.virtual_input = {}
+	G.last_hit_by = "Nova"
+	m.fail("x")
+	m.retry()
+	check(G.last_hit_by == "", "the name of who hit him goes when he is up again")
+	check(int(m._goals[0]["have"]) == 1 and m.targets().size() == 3, "an unmarked rival wall counts, and one marked wall is let off")
+	m.abort()
+	m._tags.pop_back()
+	city.tag_spots.pop_back()
+	# labels
+	put(Vector3(0, 0.2, 60))
+	m.start("m4")
+	tick(0.2)
+	check(m.waypoint_label == "Ramp to The Loop" and m._waypoint.distance_to(m.mark("loop_a")) < 1.0, "Sky Tax points at the way up first")
+	put(Vector3(0, 7.5, 60))
+	tick(0.2)
+	check(m.waypoint_label == "Money bag", "and at the bags once he is up there")
+	m.abort()
+	var run: Dictionary = {}
+	for i in 30:
+		run = load("res://story/jobs.gd").make("run", m, m.mark("plaza"))
+		if run["steps"].any(func(x: Dictionary) -> bool: return x["goals"][0]["text"].contains("Shoe HQ")):
+			break
+	check(run["steps"].any(func(x: Dictionary) -> bool: return x["goals"][0]["text"].contains("Shoe HQ")), "deliveries name the place, not the district")
+	m.start_def(run)
+	tick(0.2)
+	check(m.waypoint_label == "Delivery", "a delivery is labelled as one")
+	G.bailed.emit()
+	check(m.fail_reason == "You bailed with the package.", "the page can say why it failed")
+	G.game_state_changed.emit("play")
+	await process_frame
+	check(m._failed_id == "", "turning the retry down leaves nothing behind")
+	# a pin stays until he has been there
+	var row: Dictionary = m.list_jobs()[4]
+	G.waypoint_changed.emit(true, row["pos"])
+	put(row["pos"] + Vector3(3, 0, 0), 0, 6.0)
+	tick()
+	check(m._waypoint == row["pos"] and m.waypoint_label == row["title"], "a pin does not vanish on the doorstep")
+	put(row["pos"], 0, 6.0)
+	tick()
+	put(row["pos"] + Vector3(18, 0, 0), 0, 6.0)
+	tick()
+	check(m._waypoint != row["pos"], "it goes once he has been and gone")
+	check(m.dailies.rows().all(func(r: Dictionary) -> bool: return not r.has("pos")), "today's goals have no pin")
+	m.score_attack("Diamond Plaza")
+	check(m._waypoint == Vector3.INF, "a score attack has no marker pulling him away")
+	m.abort()
+	# Della is never cut off by herself
+	G.missions_done = {}
+	var heard: Array = []
+	var ear := func(_s: String, t: String, d: float) -> void: heard.append([m._clock, t, d])
+	G.subtitle.connect(ear)
+	m._queued.clear()
+	m._voice_until = 0.0
+	put(Vector3(0, 0.2, 70))
+	m.start("m1")
+	put(p.position, 0, 6.0)
+	tick(2.2)
+	p.ollied.emit(1.0)
+	tick(2.2)
+	p.ollied.emit(1.0)
+	G.trick_landed.emit("Kickflip", 1)
+	tick(12.0)
+	var clean := true
+	for i in range(1, heard.size()):
+		clean = clean and heard[i][0] >= heard[i - 1][0] + heard[i - 1][2] - 0.11
+	check(m.step_index == 3 and heard.size() >= 2 and clean, "no line starts before the last one has ended (%d lines)" % heard.size())
+	check(String(heard.back()[1]).begins_with("Lock onto that long rail"), "and the last one is about what he is doing now")
+	G.subtitle.disconnect(ear)
+	m.abort()
+	# no jeering from an empty street
+	for a: Node in crowd.actors:
+		a.free()
+	crowd.actors.clear()
+	check(m._speaker_at("RAZORBACK") == Vector3.INF, "nobody there, nobody jeers")
+
+## Nothing on the side begins while there is something in front of him.
+func _test_no_side_business() -> void:
+	print("no side business in a fight")
+	G.reset_progress()
+	for i in 12:
+		G.missions_done["m%d" % (i + 1)] = true # no story mission waits beside the phone
+	m.abort()
+	var legends: Node = m.legends
+	var start: Vector3 = legends.LINES[5]["start"]
+	var pass_by := func() -> void:
+		put(start + Vector3(0, 0, 12), 0, 6.0)
+		tick()
+		put(start, 0, 6.0)
+		tick()
+	var voss := Voss.new()
+	crowd.add_child(voss)
+	crowd.actors.append(voss)
+	pass_by.call()
+	check(m.boss_here() and legends.active < 0, "Fourteen Down does not start while Voss is there")
+	crowd.actors.erase(voss)
+	voss.free()
+	G.add_heat(2.0)
+	pass_by.call()
+	check(legends.active < 0, "nor in a police chase")
+	var phone: Vector3 = m.phone_pos(0)
+	put(phone)
+	p.virtual_input = {"interact": 1.0}
+	tick(1.5)
+	check(m.active == "", "nor a street job (%s, heat %.1f)" % [m.active, G.heat])
+	put(m.mark("plaza") + Vector3(7, 0, 0))
+	m._ring_armed = true
+	tick(1.5)
+	check(m.score_district == "", "nor a score attack")
+	p.virtual_input = {}
+	G.add_heat(-5.0)
+	tick()
+	put(phone)
+	p.virtual_input = {"interact": 1.0}
+	tick(1.5)
+	check(m.active != "" and not m.active.begins_with("m"), "the same phone gives a job once they are gone (%s)" % m.active)
+	p.virtual_input = {}
+	m.abort()
+	m.start("m7")
+	pass_by.call()
+	check(m.active == "m7" and legends.active < 0, "nor during a mission")
+	m.abort()
+	pass_by.call()
+	check(legends.active == 5, "with nobody around it does")
+	legends.stop("")
+
+class Voss extends Node3D:
+	var kind := "boss"
+	var alive := true
+
+func _test_secrets() -> void:
+	print("secrets")
+	G.reset_progress()
+	G.missions_done = {"m1": true}
+	m.abort()
+	var all: Array = m.secrets()
+	check(all.size() == 16, "16 secrets in the world")
+	var line: Dictionary = all.filter(func(e: Dictionary) -> bool: return e["kind"] != "perch")[0]
+	p.tricks.running = false
+	put(line["pos"], 2, 6.0)
+	tick()
+	check(not G.collectibles.has("secrets"), "a line does not count without riding it")
+	var trick_book := TrickBook.new()
+	p.add_child(trick_book)
+	trick_book.points = 100
+	var cash: int = G.money
+	tick()
+	check(G.collectibles["secrets"].has(line["id"]) and G.money >= cash + 250, "in a live combo it does, and pays")
+	cash = G.money
+	put(Vector3(300, 0, 300), 0, 6.0)
+	tick()
+	put(line["pos"], 2, 6.0)
+	tick()
+	check(G.money == cash, "once")
+	var rows: Array = m.secret_rows()
+	check(rows.size() == 2 and rows[0]["title"] == "Secrets  1 of 16" and rows[1]["pos"] == line["pos"], "counted, and on the map once found")
+	for e: Dictionary in all:
+		put(e["pos"], 2, 6.0)
+		tick()
+	check(G.collectibles["secrets"].size() == 16 and G.collectibles["looks"].has("secrets") and m.secret_rows().size() == 16, "all of them: a bonus and a look")
+	trick_book.free()
+
+class TrickBook extends Node:
+	var points := 0
+
+## Nothing the player reads looks like a debug print.
+func _test_text() -> void:
+	print("objective text")
+	G.reset_progress()
+	G.missions_done = {"m1": true}
+	var said: Array = []
+	var toasts: Array = []
+	var ear := func(t: String, _p: float) -> void: said.append(t)
+	var bell := func(t: String, _k: String) -> void: toasts.append(t)
+	G.mission_objective.connect(ear)
+	G.toast.connect(bell)
+	var legends: Node = m.legends
+	put(Vector3(0, 0.2, 35), 0, 6.0)
+	tick()
+	put(legends.LINES[0]["start"], 0, 6.0)
+	tick()
+	ride(2, 12.0)
+	var hud: GDScript = load("res://ui/hud.gd")
+	var card := func(t: String) -> Dictionary: return hud.parse_objective("", t)
+	var c: Dictionary = card.call(legends.checklist())
+	check(c.title == "Spawn Statement" and c.rows.size() == 2 and not c.rows[0].done and not c.rows[1].done, "a titled card with a row per part: %s" % [c])
+	check(toasts.all(func(t: String) -> bool: return not t.contains("best 0")) and not legends.checklist().contains("est 0"), "no best score before there is one")
+	check(m._waypoint == legends.LINES[0]["via"][0], "the marker shows the next point of the line")
+	ride(2, 12.0)
+	c = card.call(legends.checklist())
+	check(c.rows[0].done and not c.rows[1].done and legends.checklist().contains("grind 20/20 m"), "a finished part is ticked and stops at 20")
+	G.collectibles["legend_0"] = 5000
+	c = card.call(legends.checklist())
+	check(c.rows.size() == 2 and str(c.note).begins_with("Best 5,000  ·  Gold at 8,"), "the best and the next medal stand under the goals as a note: %s" % [c])
+	legends.stop("")
+	m.start("m4")
+	for g: Dictionary in m._goals:
+		m.advance(g, 2.0)
+	tick()
+	c = card.call(said.back())
+	check(c.rows.size() == 2 and c.rows[0].text.begins_with("Bags on The Loop") and c.rows[0].count.contains("2") and c.rows[1].text == "Metres of grind", "mission goals read the same way: %s" % [c.rows])
+	m.abort()
+	m.score_attack("Diamond Plaza")
+	tick()
+	check(String(said.back()) == "0 points\nBronze at 15,000", "score attack names the next medal: %s" % [said.back()])
+	m.abort()
+	G.mission_objective.disconnect(ear)
+	G.toast.disconnect(bell)
+
+## A file exactly as 1.0 wrote it (JSON floats, no version, no medals, looks or dailies).
+const SAVE_1_0 := """{"best_combo":14250,"collectibles":{"gaps":{"Alley Oop":true},"legend_0":5898,"logos":{"0":true,"7":true},"owned_Neon Row":true,"rep":4,"sa_The Cut":{"best":31000,"medal":2},"tags":{"1":true},"tint":3,"turf_pending":{"The Cut":0.13},"voss_turf":1},"missions_done":{"m1":true,"m2":true,"m3":true},"money":2350,"settings":{"camera_distance":1.1,"fullscreen":true,"invert_y":true,"music":0.4,"quality":1,"sensitivity":1.0,"sfx":0.9,"shake":0.5,"subtitles":true,"voice":1.0,"vsync":true},"total_score":88000,"turf":{"Chrome Heights":0,"Diamond Plaza":0.5,"Neon Row":1,"Razorback Yard":0,"The Cut":0.25},"upgrades":{"armor":0,"balance":1,"blaster":0,"overclock":0,"pop":2,"speed":0}}"""
+
+func _test_save() -> void:
+	print("saves")
+	G.reset_progress()
+	check(G.apply_save(SAVE_1_0), "a 1.0 save loads")
+	check(G.money == 2350 and G.best_combo == 14250 and G.upgrade("pop") == 2 and G.missions_done.size() == 3 and G.turf["Neon Row"] == 1.0 and G.settings["quality"] == 1, "money, upgrades, missions, turf and settings are there")
+	put(Vector3(0, 0.2, 60))
+	tick(1.0)
+	check(m.turf.owned("Neon Row") and m.tint() == 3 and m.legends.best(0) == 5898, "districts, glow and line scores are there")
+	check(m.list()[3]["unlocked"] and not m.list()[4]["unlocked"] and m.medals_of("m2") == [true, false, false], "the campaign goes on where it was")
+	check(m.dailies.rows().size() == 3 and not m.legend_lines()[0]["blurb"].is_empty(), "the new parts start empty")
+	var again: String = G.save_text()
+	G.reset_progress()
+	check(G.apply_save(again) and G.money == 2350 and G.collectibles["legend_0"] == 5898, "and it survives being written by this version")
+	check(not G.apply_save("half a fi") and not G.apply_save("[]"), "a broken file is refused")
+	check(G.apply_save('{"money": null, "collectibles": 3, "turf": []}') and G.money == 0 and G.collectibles.is_empty() and G.turf.size() == 5, "damaged fields fall back to a fresh start")

@@ -102,6 +102,88 @@ func _run() -> void:
 		var h := _hit(space, m + Vector3(0, 0.5, 0), m + Vector3(0, -0.5, 0))
 		_check(not h.is_empty() and absf((h.position as Vector3).y - 6.0) < 0.01, "%s roof at exactly y=6" % id)
 
+	# the riding lane down the middle of every pavement: a board and shoulders wide, bus shelters apart
+	var body := BoxShape3D.new()
+	body.size = Vector3(1.2, 0.9, 1.2)
+	var q3 := PhysicsShapeQueryParameters3D.new()
+	q3.shape = body
+	q3.collision_mask = 1
+	var lane_n := 0
+	var lane_hit := 0
+	for c: float in [-60.0, 60.0]:
+		for side: float in [-1.0, 1.0]:
+			for ns: bool in [true, false]:
+				var t := -158.0
+				while t < 158.0:
+					var p := Vector3(c + side * 9.35, 0.85, t) if ns else Vector3(t, 0.85, c + side * 9.35)
+					t += 1.3
+					if Blocks.is_cut(p.x, p.z) or Blocks.is_road(p.x, p.z) or absf(absf(p.x) - 60.0) < 7.7 or absf(absf(p.z) - 60.0) < 7.7:
+						continue
+					lane_n += 1
+					q3.transform = Transform3D(Basis.IDENTITY, p)
+					if not space.intersect_shape(q3, 1).is_empty():
+						lane_hit += 1
+	_check(lane_n > 1200 and lane_hit < lane_n * 0.05, "pavement riding lane clear: %d of %d boxes blocked (< 5%%)" % [lane_hit, lane_n])
+
+	# nothing over head height within reach of a rider on the Crosstown cable
+	var high: PackedVector3Array = blocks.get("tall")
+	var nearest := INF
+	for p in high:
+		var flat := Vector2(p.x, p.z)
+		nearest = minf(nearest, flat.distance_to(Geometry2D.get_closest_point_to_segment(flat, Vector2(48, -88), Vector2(72.9, -113))))
+	_check(high.size() > 100 and nearest > 2.8, "Crosstown cable clear of tall props: nearest %.1f m of %d" % [nearest, high.size()])
+	var blocked := 0
+	for i in 41:
+		var on := Vector3(48, 6.8, -88).lerp(Vector3(72.9, 4.0, -113), i / 40.0)
+		q3.transform = Transform3D(Basis.IDENTITY, on + Vector3(0, 0.9, 0))
+		blocked += space.intersect_shape(q3, 1).size()
+	_check(blocked == 0, "rider's body clear along the cable (%d hits)" % blocked)
+	# neighbouring pavement solids either touch or leave room to ride: a slot in between holds a rider fast
+	var solids: Array[AABB] = []
+	for node: Node in blocks.find_children("*", "CollisionShape3D", true, false):
+		var cs := node as CollisionShape3D
+		var shape := cs.shape as BoxShape3D
+		if shape == null or not (Blocks.is_sidewalk(cs.global_position.x, cs.global_position.z)) or shape.size.x > 3.2 or shape.size.z > 3.2:
+			continue
+		var box := cs.global_transform * AABB(-shape.size * 0.5, shape.size)
+		if box.position.y < 0.6 and box.end.y > 0.4:
+			solids.append(box)
+	var slots := 0
+	for i in solids.size():
+		for j in range(i + 1, solids.size()):
+			var a := solids[i]
+			var b := solids[j]
+			var gx := maxf(a.position.x, b.position.x) - minf(a.end.x, b.end.x)
+			var gz := maxf(a.position.z, b.position.z) - minf(a.end.z, b.end.z)
+			if (gx > 0.02 and gx < 0.3 and gz < -0.2) or (gz > 0.02 and gz < 0.3 and gx < -0.2):
+				slots += 1
+				print("  slot ", a.get_center().snappedf(0.1), " ", b.get_center().snappedf(0.1), " gap ", snappedf(maxf(gx, gz), 0.01))
+	_check(solids.size() > 200 and slots <= 3, "no slots between pavement solids (%d among %d)" % [slots, solids.size()])
+	# no slot between the alley machines and the wall behind them
+	_check(not _hit(space, Vector3(-9.75, 3.0, -96.0), Vector3(-9.75, 0.4, -96.0)).is_empty(), "alley machine closed against the wall")
+
+	# street art budget: everything merged, so the whole city stays a few hundred surfaces
+	var surfaces := 0
+	for node: Node in blocks.find_children("*", "GeometryInstance3D", true, false):
+		if node is MeshInstance3D:
+			surfaces += (node as MeshInstance3D).mesh.get_surface_count()
+		elif node is MultiMeshInstance3D:
+			var mm := (node as MultiMeshInstance3D).multimesh
+			surfaces += mm.mesh.get_surface_count()
+		else:
+			surfaces += 1
+	_check(surfaces < 900, "city is %d drawable surfaces (< 900)" % surfaces)
+	var props: int = (blocks.get("street") as RefCounted).get("count")
+	_check(props > 400, "%d baked street props placed" % props)
+	var rooms: Dictionary = (blocks.get("shops") as RefCounted).get("used")
+	_check(rooms.size() >= 14, "%d different shop interiors behind the glass" % rooms.size())
+	var trades := 0
+	var shops: Dictionary = (load("res://world/city_shops.gd") as GDScript).get_script_constant_map()
+	for id: String in shops.ZONES:
+		for room: String in shops.ZONES[id].rooms:
+			trades += 1 if (shops.ROOMS as PackedStringArray).has(room) and (shops.NAMES as Dictionary).has(room) else -1000
+	_check((shops.ZONES as Dictionary).size() == 5 and trades > 20, "five districts, each with its own trades (%d)" % trades)
+
 	var spots: Array = city.get("tag_spots")
 	var unreachable := 0
 	var districts: Dictionary = {}
@@ -154,6 +236,15 @@ func _run() -> void:
 	full.call("set_tag", all.size() - 1, "shoe")
 	var quads: int = (full.get_node("CityBlocks").get("_tag_nodes") as Array).size()
 	_check(quads == all.size(), "set_tag covers every spot: %d quads for %d spots" % [quads, all.size()])
+	var fades := 0
+	for node: Node in full.find_children("*", "MeshInstance3D", true, false):
+		var statue := node as MeshInstance3D
+		if statue.mesh != null and statue.mesh.resource_path.contains("statue"):
+			for i in statue.mesh.get_surface_count():
+				var m := statue.get_active_material(i) as BaseMaterial3D
+				if m != null and m.distance_fade_mode == BaseMaterial3D.DISTANCE_FADE_OBJECT_DITHER:
+					fades += 1
+	_check(fades > 0, "plaza logo dithers away close to the camera (%d surfaces)" % fades)
 	print("lanes %d walks %d rails %d tags %d marks %s" % [full.get("lanes").size(), full.get("walks").size(), full.get("rails").size(), full.get("tag_spots").size(), str(full.get("marks").keys())])
 	print("RESULT: %d failure(s)" % _fails)
 	quit(1 if _fails > 0 else 0)

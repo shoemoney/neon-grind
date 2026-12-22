@@ -4,6 +4,8 @@ extends RefCounted
 
 const LOOK := "res://look/look.gd"
 const ADS := "res://assets/tex/ads/"
+const CITY_TEX := "res://assets/tex/city/"
+const STREET := "res://assets/models/street/street_props"
 const LOGO := "res://assets/tex/logo.png"
 const LOGO_NEON := "res://assets/tex/ads/logo_neon.png"
 const FONT_BIG := "res://assets/fonts/BlackOpsOne-Regular.ttf"
@@ -16,54 +18,6 @@ const RED := Color("ff3040")
 const WHITE := Color("eaf4ff")
 const NEONS: Array[Color] = [BLUE, MAGENTA, AMBER, TEAL, RED, WHITE]
 const NEON_IDS: PackedStringArray = ["neon_blue", "neon_magenta", "neon_amber", "neon_teal", "neon_red", "neon_white"]
-
-const SHADER_WINDOW := """
-shader_type spatial;
-render_mode unshaded;
-varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-float h(vec2 p) { return fract(sin(dot(p, vec2(41.3, 289.1))) * 43758.5); }
-void fragment() {
-	vec3 tint = pow(COLOR.rgb, vec3(2.2));
-	float u = wp.x + wp.z;
-	float y = wp.y - 0.15;
-	float bay = floor(u / 3.1);
-	float kind = h(vec2(bay, 3.0));
-	// deep room: ceiling strip lights fall off towards the floor, darker at the bay edges
-	float edge = 1.0 - pow(abs(fract(u / 3.1) - 0.5) * 2.0, 3.0) * 0.7;
-	vec3 col = tint * (0.035 + 0.3 * smoothstep(0.2, 3.1, y)) * edge;
-	col += mix(tint, vec3(1.0), 0.6) * step(2.72, y) * step(y, 2.82) * step(0.18, fract(u / 1.55)) * 1.1;
-	if (kind < 0.45) {
-		// shelves of stock
-		float row = floor(y / 0.52);
-		vec2 cell = vec2(floor(u / 0.17), row);
-		float f = fract(u / 0.17);
-		float top = 0.3 + 0.55 * h(cell + 7.0);
-		float item = step(0.25, h(cell)) * step(fract(y / 0.52), top) * step(y, 2.1) * smoothstep(0.08, 0.2, f) * smoothstep(0.92, 0.8, f);
-		vec3 goods = mix(tint, 0.5 + 0.5 * cos(6.28 * (h(cell + 2.0) + vec3(0.0, 0.33, 0.67))), 0.45);
-		col = mix(col, goods * (0.08 + 0.22 * fract(y / 0.52)), item);
-		float shelf = step(0.9, fract(y / 0.52)) * step(y, 2.2);
-		col = mix(col, tint * 0.02, shelf);
-		col += tint * step(0.86, fract(y / 0.52)) * step(fract(y / 0.52), 0.9) * step(y, 2.2) * 0.5;
-	} else if (kind < 0.75) {
-		// counter with diners silhouetted against the back wall
-		float seat = floor(u / 0.85);
-		float x = (fract(u / 0.85) - 0.5) * 0.85 + (h(vec2(seat, 8.0)) - 0.5) * 0.2;
-		float here = step(0.4, h(vec2(seat, 4.0)));
-		float head = step(length(vec2(x, y - 1.62)), 0.13);
-		float body = step(abs(x), 0.24 - max(0.0, y - 1.3) * 0.7) * step(y, 1.46);
-		col = mix(col, vec3(0.004, 0.005, 0.01), max(head, body) * here);
-		col = mix(col, tint * 0.03, step(y, 1.05));
-		col += tint * step(1.05, y) * step(y, 1.09) * 0.9;
-	} else {
-		// slatted blinds
-		col = tint * (0.04 + 0.2 * smoothstep(0.25, 0.75, fract(y / 0.11))) * (0.4 + 0.6 * smoothstep(0.0, 2.8, y)) * edge;
-	}
-	// glass: a slanted sheen
-	col += vec3(0.05, 0.08, 0.14) * smoothstep(0.86, 1.0, fract((u + y * 0.7) / 2.3));
-	ALBEDO = col * 0.78;
-}
-"""
 
 ## Varied tower skins. COLOR: r = style, g = window scale, b = seed, a = share of lit windows.
 const SHADER_TOWER := """
@@ -149,10 +103,19 @@ void fragment() {
 	vec3 base = pow(COLOR.rgb, vec3(2.2));
 	float shade = 0.55 + 0.45 * abs(dot(wn, normalize(vec3(0.5, 0.35, 0.79))));
 	vec3 col = base * shade * (0.75 + 0.5 * smoothstep(20.0, 220.0, wp.y));
+	// a real curtain wall from afar: floors in use, rooms lit in runs, piers every six bays, dark plant floors
 	vec2 uv = vec2(dot(wp.xz, vec2(-wn.z, wn.x)), wp.y) / vec2(1.9, 3.4);
-	float lit = step(1.0 - COLOR.a * 0.3, h(floor(uv))) * step(0.3, fract(uv.x)) * step(0.45, fract(uv.y)) * step(abs(wn.y), 0.5);
-	col += mix(vec3(0.9, 0.6, 0.3), vec3(0.3, 0.6, 0.95), step(0.5, h(floor(uv / 9.0)))) * lit * 0.2 * (0.35 + 0.65 * fract(uv.y)) * (1.0 - 0.6 * step(abs(fract(uv.x * 2.0) - 0.5), 0.07));
-	col *= 1.0 - 0.3 * step(fract(uv.y / 4.0), 0.06) * step(abs(wn.y), 0.5);
+	float side = step(abs(wn.y), 0.5);
+	vec2 id = floor(uv);
+	float pier = step(fract(uv.x / 6.0), 0.16);
+	float plant = step(fract(uv.y / 14.0), 0.075);
+	float used = h(vec2(id.y, floor(uv.x / 48.0)));
+	float run = h(vec2(floor(uv.x / 3.0 + used * 7.0), id.y));
+	float lit = step(1.0 - COLOR.a * (used > 0.72 ? 1.25 : 0.12), run) * step(0.14, fract(uv.x)) * step(0.34, fract(uv.y)) * step(fract(uv.y), 0.88);
+	lit *= (1.0 - pier) * (1.0 - plant) * side * step(0.001, COLOR.a);
+	vec3 lamp = mix(vec3(1.0, 0.62, 0.3), vec3(0.45, 0.7, 1.0), step(0.62, h(vec2(id.y, 3.0))));
+	col *= 1.0 + side * step(0.001, COLOR.a) * (pier * 0.7 - plant * 0.55 - 0.25 * step(fract(uv.y), 0.3) * (1.0 - pier));
+	col += lamp * lit * 0.24 * (0.4 + 0.6 * fract(uv.y));
 	vec3 haze = vec3(0.035, 0.022, 0.07);
 	ALBEDO = mix(col, haze, 0.18 + 0.3 * (1.0 - smoothstep(10.0, 90.0, wp.y)));
 }
@@ -215,16 +178,38 @@ void fragment() {
 }
 """
 
-## Hover traffic. INSTANCE_CUSTOM: r = lane length, g = speed, b = start offset.
+## Things that fly a lane. INSTANCE_CUSTOM: r = lane length, g = speed, b = start offset, a = tone.
+## COLOR.a: 0 painted hull (rgb), otherwise a light of that strength.
 const SHADER_HOVER := """
 shader_type spatial;
 render_mode unshaded;
 varying vec3 tone;
 void vertex() {
-	VERTEX.x += mod(TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b, INSTANCE_CUSTOM.r);
-	tone = COLOR.rgb * (1.0 + COLOR.a * 1.8);
+	float run = mod(TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b, INSTANCE_CUSTOM.r);
+	VERTEX.y += sin(TIME * 0.8 + INSTANCE_CUSTOM.b) * 0.25;
+	// hull shaded as if lit by the street below and the sky above
+	float under = clamp(-NORMAL.y, 0.0, 1.0);
+	float over = clamp(NORMAL.y, 0.0, 1.0);
+	vec3 hull = COLOR.rgb * (0.35 + 0.5 * over + 0.25 * abs(NORMAL.x)) * mix(vec3(1.0), vec3(1.5, 0.7, 0.75), INSTANCE_CUSTOM.a) + vec3(0.02, 0.05, 0.09) * under;
+	tone = COLOR.a > 0.01 ? COLOR.rgb * COLOR.a * 4.0 : hull;
+	VERTEX.x += run;
 }
 void fragment() { ALBEDO = tone; }
+"""
+
+## Head and tail light streaks behind the same lanes. UV.x 0 at the car, 1 at the tip; UV.y across.
+const SHADER_TRAIL := """
+shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled;
+varying vec3 tone;
+void vertex() {
+	VERTEX.x += mod(TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b, INSTANCE_CUSTOM.r);
+	tone = COLOR.rgb * COLOR.a;
+}
+void fragment() {
+	float across = max(0.0, 1.0 - abs(UV.y - 0.5) * 2.0);
+	ALBEDO = tone * pow(1.0 - UV.x, 2.0) * across * across;
+}
 """
 
 const NOISE := """
@@ -235,11 +220,18 @@ float vnoise(vec2 p) {
 }
 """
 
-## Every painted surface: panel tone, rain streaks, rust bloom, wet at street level.
+## Layers of assets/tex/city/walls_*.webp, in the order tools/walls.py packs them.
+const WALLS: PackedStringArray = ["brick", "whitebrick", "darkbrick", "rust", "ribbed", "concrete", "damaged", "plaster", "iron", "oldiron", "sheet", "plate", "shutter", "marble", "tile", "stone"]
+
+## Every painted surface. COLOR.a = 1: plain panel; otherwise (layer + 0.5) / 32 picks a wall material from the arrays
+## and the colour tints it. Rain streaks, rust bloom and a wet foot at street level go over both.
 const SHADER_WALL := """
 shader_type spatial;
+uniform sampler2DArray walls_d : source_color, filter_linear_mipmap_anisotropic, repeat_enable;
+uniform sampler2DArray walls_n : filter_linear_mipmap_anisotropic, repeat_enable;
 varying vec3 wp;
 varying vec3 wn;
+const float SPAN[16] = float[](2.0, 2.5, 1.6, 3.0, 4.0, 3.2, 3.2, 3.4, 2.0, 2.2, 2.6, 3.4, 2.4, 3.2, 1.3, 4.5);
 %s
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
@@ -248,19 +240,151 @@ void vertex() {
 void fragment() {
 	vec3 base = pow(COLOR.rgb, vec3(2.2));
 	float flat_ = step(0.7, abs(wn.y));
-	vec2 uv = mix(vec2(dot(wp.xz, vec2(-wn.z, wn.x)), wp.y), wp.xz, flat_);
-	float panel = h21(floor(uv / vec2(2.6, 3.3)) + floor(wp.xz / 17.0));
+	vec3 side = normalize(vec3(wn.z, 0.0, -wn.x) + vec3(1e-5, 0.0, 0.0));
+	vec2 uv = mix(vec2(dot(wp, side), wp.y), wp.xz, flat_);
 	float grain = vnoise(uv * 5.0);
 	float streak = smoothstep(0.52, 0.85, vnoise(vec2(uv.x * 2.4, uv.y * 0.16))) * (1.0 - flat_);
-	float rust = smoothstep(0.66, 0.82, vnoise(uv * 0.23 + 7.0)) * vnoise(uv * 2.0);
-	vec3 col = base * (0.8 + panel * 0.42) * (0.9 + grain * 0.2);
-	col *= 1.0 - streak * 0.5;
-	col = mix(col, vec3(0.07, 0.025, 0.01), rust * 0.55);
-	col *= 1.0 - 0.28 * smoothstep(0.045, 0.0, abs(fract(uv.y / 3.3) - 0.02)) * (1.0 - flat_);
 	float wet = max(1.0 - smoothstep(0.3, 3.0, wp.y), flat_) * smoothstep(0.35, 0.75, vnoise(uv * 0.9));
-	ALBEDO = col * (1.0 - wet * 0.3);
-	ROUGHNESS = mix(0.78 - panel * 0.25, 0.14, wet);
+	vec3 col;
 	METALLIC = 0.1;
+	if (COLOR.a < 0.9) {
+		int layer = int(COLOR.a * 32.0);
+		vec3 q = vec3(uv.x, -uv.y, 0.0) / SPAN[layer];
+		q.z = float(layer);
+		vec3 tex = texture(walls_d, q).rgb;
+		vec3 nr = texture(walls_n, q).rgb;
+		// tint x levelled photo; the biggest scale of variation hides the repeat
+		col = base * tex * 2.5 * (0.72 + 0.56 * vnoise(uv * 0.21 + 3.0));
+		col *= 1.0 - streak * 0.45;
+		vec2 n = nr.xy * 2.0 - 1.0;
+		vec3 b = mix(vec3(0.0, 1.0, 0.0), vec3(0.0, 0.0, -1.0), flat_);
+		vec3 t = mix(side, vec3(1.0, 0.0, 0.0), flat_);
+		float near = 1.0 - smoothstep(30.0, 90.0, length(VERTEX));
+		NORMAL = normalize((VIEW_MATRIX * vec4(normalize(wn + (t * n.x + b * n.y) * 1.1 * near), 0.0)).xyz);
+		float polish = layer == 13 ? 0.35 : (layer == 14 ? 0.55 : 1.0);
+		ROUGHNESS = mix(clamp(nr.z * polish, 0.12, 0.95), 0.14, wet * 0.7);
+		METALLIC = (layer >= 8 && layer <= 12) || layer == 3 ? 0.35 : 0.05;
+	} else {
+		float panel = h21(floor(uv / vec2(2.6, 3.3)) + floor(wp.xz / 17.0));
+		float rust = smoothstep(0.66, 0.82, vnoise(uv * 0.23 + 7.0)) * vnoise(uv * 2.0);
+		col = base * (0.8 + panel * 0.42) * (0.9 + grain * 0.2);
+		col *= 1.0 - streak * 0.5;
+		col = mix(col, vec3(0.07, 0.025, 0.01), rust * 0.55);
+		col *= 1.0 - 0.28 * smoothstep(0.045, 0.0, abs(fract(uv.y / 3.3) - 0.02)) * (1.0 - flat_);
+		ROUGHNESS = mix(0.78 - panel * 0.25, 0.14, wet);
+	}
+	ALBEDO = col * (1.0 - wet * 0.3);
+}
+"""
+
+## A shop behind glass, ray cast into the rooms tools/rooms.py renders. COLOR rgb = tint, a = (room + 0.5) / 32.
+## The room is a box 4.2 m deep; counters and people sit on a card 1.35 m in, so both slide past the frame as you ride by.
+const SHADER_ROOM := """
+shader_type spatial;
+render_mode cull_back;
+uniform sampler2DArray back : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+uniform sampler2DArray front : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
+varying vec3 wp;
+varying flat vec3 axis_x;
+varying flat vec3 axis_y;
+varying flat vec3 axis_z;
+varying flat vec2 size;
+const vec3 ROOM = vec3(4.8, 3.0, 4.2);
+const float EYE = 4.0;
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	size = vec2(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz));
+	axis_x = MODEL_MATRIX[0].xyz / size.x;
+	axis_y = MODEL_MATRIX[1].xyz / size.y;
+	axis_z = normalize(MODEL_MATRIX[2].xyz);
+}
+vec2 project(vec3 q) {
+	vec2 c = (q.xy - ROOM.xy * 0.5) * EYE / (EYE + q.z);
+	return clamp(vec2(c.x / ROOM.x + 0.5, 0.5 - c.y / ROOM.y), vec2(0.002), vec2(0.998));
+}
+void fragment() {
+	// room units: the opening always shows the full height, wide panes stretch the room a little, narrow ones crop it
+	float k = size.y / ROOM.y;
+	float wide = max(k, size.x / ROOM.x);
+	vec3 scale = vec3(1.0 / wide, 1.0 / k, 1.0 / k);
+	vec2 p = vec2(UV.x - 0.5, 0.5 - UV.y) * size;
+	vec3 v = wp - CAMERA_POSITION_WORLD;
+	vec3 d = vec3(dot(v, axis_x), dot(v, axis_y), -dot(v, axis_z)) * scale;
+	d = mix(vec3(1e-4), d, step(vec3(1e-4), abs(d)));
+	vec3 o = vec3(p * scale.xy + ROOM.xy * 0.5, 0.0);
+	vec3 t = (step(vec3(0.0), d) * ROOM - o) / d;
+	vec3 q = o + d * min(t.x, min(t.y, t.z));
+	float layer = floor(COLOR.a * 32.0);
+	vec2 dx = dFdx(UV) * vec2(size.x * scale.x / ROOM.x, 1.0);
+	vec2 dy = dFdy(UV) * vec2(size.x * scale.x / ROOM.x, 1.0);
+	vec3 col = textureGrad(back, vec3(project(q), layer), dx, dy).rgb;
+	vec3 c = o + d * (1.35 / d.z);
+	if (d.z > 0.0 && c.x > 0.0 && c.x < ROOM.x && c.y > 0.0 && c.y < ROOM.y) {
+		vec4 f = textureGrad(front, vec3(project(c), layer), dx, dy);
+		col = mix(col, f.rgb, smoothstep(0.35, 0.65, f.a));
+	}
+	float sheen = smoothstep(0.8, 1.0, fract((p.x + p.y * 0.6) / 2.9));
+	ALBEDO = vec3(0.01, 0.014, 0.02);
+	ROUGHNESS = 0.06;
+	METALLIC = 0.0;
+	SPECULAR = 0.6;
+	EMISSION = col * COLOR.rgb + sheen * vec3(0.012, 0.018, 0.03);
+}
+"""
+
+## Leaf clusters on cards, swaying. COLOR = tint.
+const SHADER_LEAF := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform sampler2D card : source_color, filter_linear_mipmap_anisotropic;
+void vertex() {
+	vec3 at = MODEL_MATRIX[3].xyz;
+	float sway = sin(TIME * 1.3 + at.x * 0.7 + at.z) * 0.035 + sin(TIME * 3.1 + at.z * 2.0) * 0.012;
+	VERTEX.xy += vec2(sway, sway * 0.4) * (UV.y < 0.5 ? 1.0 : 0.4);
+	NORMAL = normalize((inverse(MODEL_MATRIX) * vec4(0.15, 1.0, 0.1, 0.0)).xyz);
+}
+void fragment() {
+	vec4 t = texture(card, UV);
+	// night foliage: muted, darker towards the inside of the clump
+	ALBEDO = mix(vec3(dot(t.rgb, vec3(0.3, 0.6, 0.1))), t.rgb, 1.0) * pow(COLOR.rgb, vec3(2.2)) * (0.45 + 0.75 * (1.0 - UV.y));
+	ALPHA = t.a;
+	ALPHA_SCISSOR_THRESHOLD = 0.4;
+	ROUGHNESS = 0.45;
+	BACKLIGHT = t.rgb * 0.08;
+}
+"""
+
+## Running water in the gutter: near mirror with a slow crawl along the kerb.
+const SHADER_GUTTER := """
+shader_type spatial;
+render_mode blend_mix, depth_draw_never;
+varying vec3 wp;
+%s
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
+void fragment() {
+	// UV.y runs across: 0 at the kerb. COLOR.a = 1 along x, 0 along z
+	vec2 p = COLOR.a > 0.5 ? wp.xz : wp.zx;
+	float a = vnoise(vec2(p.x * 2.2 - TIME * 0.9, p.y * 9.0));
+	float b = vnoise(vec2(p.x * 5.0 - TIME * 1.7, p.y * 15.0 + 4.0));
+	vec2 slope = vec2(a - 0.5, b - 0.5) * 0.5;
+	NORMAL = normalize((VIEW_MATRIX * vec4(COLOR.a > 0.5 ? vec3(slope.x, 1.0, slope.y) : vec3(slope.y, 1.0, slope.x), 0.0)).xyz);
+	ALBEDO = vec3(0.006, 0.009, 0.014) + vec3(0.05, 0.06, 0.075) * smoothstep(0.72, 0.95, a * b * 2.0);
+	ROUGHNESS = 0.05;
+	METALLIC = 0.0;
+	SPECULAR = 0.8;
+	float reach = 0.35 + 0.65 * smoothstep(0.3, 0.7, vnoise(vec2(p.x * 0.35, 3.0)));
+	ALPHA = 0.88 * (1.0 - smoothstep(reach - 0.3, reach, UV.y));
+}
+"""
+
+## Soft dark patch under anything standing on the pavement. COLOR.a = strength.
+const SHADER_SHADE := """
+shader_type spatial;
+render_mode unshaded, blend_mul, depth_draw_never, shadows_disabled;
+void fragment() {
+	vec2 q = abs(UV - 0.5) * 2.0;
+	float a = (1.0 - smoothstep(0.35, 1.0, q.x)) * (1.0 - smoothstep(0.35, 1.0, q.y));
+	ALBEDO = vec3(1.0 - a * COLOR.a);
 }
 """
 
@@ -444,7 +568,7 @@ void fragment() {
 
 const SHADER_HOLO := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
 uniform sampler2D tex : source_color, filter_linear_mipmap;
 varying vec3 wp;
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
@@ -452,7 +576,8 @@ void fragment() {
 	vec4 t = texture(tex, UV);
 	float scan = 0.6 + 0.4 * step(0.45, fract(wp.y * 3.2 - TIME * 1.7));
 	float flick = 0.9 + 0.1 * sin(TIME * 23.0) * sin(TIME * 7.3);
-	ALBEDO = t.rgb * t.a * scan * flick * 1.25;
+	// a sign for people far away: it thins out before it can stand between the rider and the line
+	ALBEDO = t.rgb * t.a * scan * flick * 1.25 * smoothstep(14.0, 40.0, length(VERTEX));
 }
 """
 
@@ -483,6 +608,30 @@ func _shaded(code: String, params: Dictionary) -> ShaderMaterial:
 		m.set_shader_parameter(k, params[k])
 	return m
 
+## Alpha that tells SHADER_WALL which material to use.
+static func wall_code(wall: String) -> float:
+	return (WALLS.find(wall) + 0.5) / 32.0
+
+## Tint for a textured MultiMesh part.
+static func wall(name_: String, tint: Color) -> Color:
+	return Color(tint, wall_code(name_))
+
+## The one material every baked street prop shares.
+func street_material() -> StandardMaterial3D:
+	if not _mats.has("street"):
+		var m := _std(Color(0.8, 0.82, 0.88))
+		m.albedo_texture = tex(STREET + "_d.webp")
+		m.normal_enabled = true
+		m.normal_texture = tex(STREET + "_n.webp")
+		m.roughness = 1.0
+		m.roughness_texture = tex(STREET + "_m.webp")
+		m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+		m.metallic = 0.7
+		m.metallic_texture = m.roughness_texture
+		m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
+		_mats["street"] = m
+	return _mats["street"]
+
 func _std(color: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
@@ -501,8 +650,12 @@ func remap(id: String) -> Array:
 			return ["vc", Color(a[1])]
 		"g":
 			return ["vg", Color(Color(a[1]), float(a[2]) / 4.0)]
-		"win":
-			return ["vwin", Color(a[1])]
+		"t":
+			return ["vc", Color(Color(a[2]), wall_code(a[1]))]
+		"gutter":
+			return ["gutter", Color(1, 1, 1, float(a[1]))]
+		"shade":
+			return ["vshade", Color(1, 1, 1, float(a[1]))]
 		"pool", "cone":
 			return ["v" + a[0], Color(Color(a[1]), float(a[2]))]
 		"beacon", "stream", "lift":
@@ -527,7 +680,7 @@ func is_flat(id: String) -> bool:
 	return not (id == "brick" or id.begins_with("facade") or id.begins_with("dim:") or id.begins_with("container"))
 
 ## ids: Look ids, "p:<ad>" poster, "logo:<energy>", "skyline" and the batches remap() produces.
-## Callers may also pass "c:<hex>" matte, "g:<hex>:<energy>" glow, "win:<hex>", "pool:<hex>:<power>",
+## Callers may also pass "c:<hex>" matte, "t:<wall>:<hex>" textured wall, "g:<hex>:<energy>" glow, "shade:<strength>", "pool:<hex>:<power>",
 ## "cone:<hex>:<power>", "beacon:<hex>", "stream:<hex>".
 func material(id: String) -> Material:
 	if _mats.has(id):
@@ -580,7 +733,7 @@ func material(id: String) -> Material:
 			lf.disable_fog = true
 			m = lf
 		"vc":
-			m = _shaded(SHADER_WALL % NOISE, {})
+			m = _shaded(SHADER_WALL % NOISE, {"walls_d": load(CITY_TEX + "walls_d.webp"), "walls_n": load(CITY_TEX + "walls_n.webp")})
 		"vg":
 			m = _shaded(SHADER_GLOW, {})
 		"logo":
@@ -591,8 +744,10 @@ func material(id: String) -> Material:
 			s.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			s.alpha_scissor_threshold = 0.5
 			m = s
-		"vwin":
-			m = _shaded(SHADER_WINDOW, {})
+		"vshade":
+			m = _shaded(SHADER_SHADE, {})
+		"gutter":
+			m = _shaded(SHADER_GUTTER % NOISE, {})
 		"vpool", "vcone":
 			m = _shaded(SHADER_POOL, {"cone": a[0] == "vcone"})
 		"vbeacon":
@@ -634,6 +789,10 @@ func part_material(kind: String) -> Material:
 				_mats[key] = m
 			"win":
 				_mats[key] = _shaded(SHADER_PANE % NOISE, {})
+			"room":
+				_mats[key] = _shaded(SHADER_ROOM, {"back": load(CITY_TEX + "rooms_back.webp"), "front": load(CITY_TEX + "rooms_front.webp")})
+			"card":
+				_mats[key] = _shaded(SHADER_LEAF, {"card": tex(CITY_TEX + "leaf_card.webp")})
 			"drip":
 				_mats[key] = _shaded(SHADER_DRIP % NOISE, {})
 			_:
@@ -645,6 +804,9 @@ func spot_material(color: Color) -> ShaderMaterial:
 
 func hover_material() -> ShaderMaterial:
 	return _shaded(SHADER_HOVER, {})
+
+func trail_material() -> ShaderMaterial:
+	return _shaded(SHADER_TRAIL, {})
 
 func holo_material() -> ShaderMaterial:
 	return _shaded(SHADER_HOLO, {"tex": tex(LOGO_NEON)})

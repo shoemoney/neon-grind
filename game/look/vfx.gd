@@ -5,6 +5,8 @@ extends RefCounted
 const BLUE := Color("19b5ff")
 
 static var _meshes: Dictionary = {}
+static var _fire_mats: Dictionary = {} ## shared, so Look can keep the rider clear of every fireball
+static var _kept: Dictionary = {} ## kind -> resources of its first burst
 
 
 ## Grind sparks thrown back (+Z) and up from the node. Starts off: set .emitting while grinding.
@@ -27,8 +29,8 @@ static func spray_emitter(parent: Node3D, amount: int, life: float, spread: floa
 	pm.color = Color(0.72, 0.82, 1.0, 0.55)
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.016, 0.085)
-	q.material = _shader("streak", {"energy": 1.1, "near_fade": 0.6})
+	q.size = Vector2(0.007, 0.06) # fine droplets, not confetti
+	q.material = _shader("streak", {"energy": 0.8, "near_fade": 1.2})
 	var p := GPUParticles3D.new()
 	p.process_material = pm
 	p.draw_pass_1 = q
@@ -57,19 +59,34 @@ static func burst(pos: Vector3, kind: String) -> void:
 	var host: Node = tree.current_scene if tree.current_scene else tree.root
 	var n := Node3D.new()
 	n.name = "Fx_" + kind
+	n.add_to_group("look_fx")
 	host.add_child(n)
 	n.global_position = pos
 	var life := 1.2
 	match kind:
 		"land":
 			# water and dust kicked out in a low ring
-			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.6, 0.35)
-			_splash_crown(n, 70, 0.5, 3.6)
-			_puffs(n, 12, 0.6, Color(0.34, 0.34, 0.4, 0.45), 3.6, 85.0, 0.38, 0.2)
+			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.2, 0.26, 0.3, 0.09)
+			_splash_crown(n, 80, 0.38, 3.6)
+			_puffs(n, 14, 0.5, Color(0.42, 0.44, 0.52, 0.4), 3.8, 85.0, 0.34, 0.18)
 		"shockwave":
 			life = 0.7
-			_ring(n, Color(0.55, 0.82, 1.0, 1.0), 7.0, 0.4, 0.55, 0.07)
-			_splash_crown(n, 90, 0.5, 6.0)
+			_ring(n, Color(0.55, 0.82, 1.0, 1.0), 4.4, 0.3, 0.42, 0.045)
+			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.6, 0.22, 0.3, 0.1)
+			_splash_crown(n, 130, 0.45, 5.4)
+			_puffs(n, 18, 0.55, Color(0.42, 0.44, 0.52, 0.45), 5.0, 85.0, 0.4, 0.2)
+		"boost":
+			# kicked off the tail: ring behind the wheels, streaks and a wink of blue
+			life = 0.5
+			_ring(n, Color(0.3, 0.78, 1.0, 1.0), 2.4, 0.22, 0.5, 0.06)
+			_streaks(n, 22, 0.24, Color(0.35, 0.8, 1.0, 1.0), 7.0, 70.0, 0.012, 0.3, 2.2)
+			_flash(n, Color(0.2, 0.7, 1.0), 1.4, 4.0, 0.2)
+		"overclock":
+			life = 0.8
+			_ring(n, Color(0.3, 0.8, 1.0, 1.0), 9.0, 0.5, 0.55, 0.03)
+			_ring(n, Color(0.8, 0.95, 1.0, 1.0), 4.0, 0.3, 0.45, 0.05)
+			_streaks(n, 40, 0.45, Color(0.3, 0.8, 1.0, 1.0), 9.0, 28.0, 0.014, 0.5, 2.4)
+			_flash(n, Color(0.2, 0.72, 1.0), 3.0, 8.0, 0.35)
 		"bail_dust":
 			_splash_crown(n, 40, 0.55, 3.0)
 			_puffs(n, 20, 1.1, Color(0.3, 0.3, 0.36, 0.6), 3.0, 80.0, 0.7, 0.2)
@@ -82,20 +99,22 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_tumble(n, 3, 14, 3.8)
 			_flash(n, Color(0.6, 1.0, 0.65), 0.7, 3.0, 0.25)
 		"explosion":
-			life = 3.5
+			life = 2.0
 			Look.impact(1.0)
-			_fire(n, 22, 0.75, 4.0, 1.9, 1.0, Color(0.05, 0.035, 0.04, 1.0), 0.7, 3.0)
-			_fire(n, 20, 2.6, 2.6, 2.6, 0.0, Color(0.035, 0.035, 0.05, 0.85), 1.0, 1.2)
+			_fire(n, 15, 0.55, 4.4, 1.5, 1.0, Color(0.05, 0.035, 0.04, 1.0), 0.55, 3.0)
+			_fire(n, 14, 1.5, 3.0, 2.0, 0.0, Color(0.2, 0.2, 0.25, 0.9), 0.9, 1.8)
 			_streaks(n, 90, 1.0, Color(1.0, 0.65, 0.2, 1.0), 14.0, 180.0, 0.035, 0.45, 5.0)
 			_quads(n, 24, 1.6, 0.16, 10.0, 80.0, _debris_mesh())
 			_ring(n, Color(1.0, 0.7, 0.4, 1.0), 12.0, 0.35)
-			_flash(n, Color(1.0, 0.55, 0.2), 10.0, 18.0, 0.7)
+			_flash(n, Color(1.0, 0.55, 0.2), 6.0, 14.0, 0.5)
 		"hit":
 			Look.impact(0.75)
-			_star(n, 2.2, 0.09)
-			_streaks(n, 9, 0.16, Color(1.0, 0.97, 0.9, 1.0), 11.0, 180.0, 0.03, 0.55, 2.5)
-			_streaks(n, 10, 0.35, Color(1.0, 0.7, 0.3, 1.0), 5.0, 120.0, 0.012, 0.09, 3.0)
-			_flash(n, Color(0.95, 0.95, 1.0), 2.0, 3.5, 0.12)
+			life = 0.7
+			_star(n, 1.05, 0.08)
+			_streaks(n, 12, 0.14, Color(1.0, 0.95, 0.86, 1.0), 12.0, 180.0, 0.014, 0.42, 1.8)
+			_streaks(n, 16, 0.38, Color(1.0, 0.62, 0.22, 1.0), 6.0, 120.0, 0.009, 0.1, 2.6)
+			_puffs(n, 6, 0.4, Color(0.5, 0.5, 0.56, 0.35), 2.4, 85.0, 0.3, 0.12)
+			_flash(n, Color(0.95, 0.95, 1.0), 1.3, 3.0, 0.1)
 		"ricochet":
 			_star(n, 0.55, 0.06)
 			_streaks(n, 14, 0.3, Color(1.0, 0.8, 0.4, 1.0), 9.0, 120.0, 0.012, 0.24, 3.5)
@@ -105,7 +124,35 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_streaks(n, 18, 0.3, Color(0.3, 0.75, 1.0, 0.8), 3.0, 40.0, 0.01, 0.03, 1.2)
 		_:
 			push_warning("VFX.burst: unknown kind " + kind)
+	_keep(kind, n)
 	tree.create_timer(life + 0.3).timeout.connect(n.queue_free)
+
+## Holds on to the first burst's materials. A particle or surface shader is thrown away with its last
+## material, so without this every explosion after a quiet spell would compile from scratch and hitch.
+static func _keep(kind: String, n: Node3D) -> void:
+	if _kept.has(kind):
+		return
+	var held: Array[Resource] = []
+	for child in n.get_children():
+		if child is GPUParticles3D:
+			held.append(child.process_material)
+			held.append(child.draw_pass_1)
+		elif child is MeshInstance3D:
+			held.append(child.material_override)
+	_kept[kind] = held
+
+## View-space centre and radius of the rider, fed by the rain every frame.
+static func shield(hero: Vector4) -> void:
+	for m: ShaderMaterial in _fire_mats.values():
+		m.set_shader_parameter("hero", hero)
+
+## Every burst kind, for the warm-up.
+const KINDS: PackedStringArray = ["land", "shockwave", "boost", "overclock", "bail_dust", "coin", "cash", "explosion", "hit", "ricochet", "spray"]
+
+## Drops every burst still in the air: warm-up smoke must not hang in front of the first frame of play.
+static func clear() -> void:
+	for n in (Engine.get_main_loop() as SceneTree).get_nodes_in_group("look_fx"):
+		n.queue_free()
 
 
 # ---------------------------------------------------------------- pieces
@@ -172,7 +219,11 @@ static func _fire(n: Node3D, amount: int, life: float, speed: float, size: float
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
-	q.material = _shader("fire", {"noise_tex": Look.texture("noise.png"), "fire": fire, "energy": 2.4})
+	if not _fire_mats.has(fire):
+		_fire_mats[fire] = _shader("fire", {"noise_tex": Look.texture("noise.png"), "fire": fire, "energy": 2.0, "density": 1.0 if fire > 0.0 else 0.22})
+	q.material = _fire_mats[fire]
+	if fire > 0.0:
+		(_fire_mats[fire] as ShaderMaterial).set_shader_parameter("energy", 0.8 if Look.gentle() else 2.0)
 	_one_shot(n, pm, q, amount, life)
 
 static func _puffs(n: Node3D, amount: int, life: float, color: Color, speed: float, spread: float, size: float, radius: float) -> void:
@@ -230,11 +281,12 @@ static func _ring(n: Node3D, color: Color, size: float, life: float, strength :=
 static func _flash(n: Node3D, color: Color, energy: float, reach: float, seconds: float) -> void:
 	var l := OmniLight3D.new()
 	l.light_color = color
-	l.light_energy = energy
+	var calm := Look.gentle()
+	l.light_energy = energy * (0.2 if calm else 1.0)
 	l.omni_range = reach
 	l.position.y = 0.4
 	n.add_child(l)
-	l.create_tween().tween_property(l, "light_energy", 0.0, seconds).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
+	l.create_tween().set_ignore_time_scale(true).tween_property(l, "light_energy", 0.0, seconds * (2.5 if calm else 1.0)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 
 static func _splash_crown(n: Node3D, amount: int, life: float, speed: float) -> void:
 	var pm := _base(speed, 180.0, -11.0)
@@ -245,7 +297,7 @@ static func _splash_crown(n: Node3D, amount: int, life: float, speed: float) -> 
 	pm.color = Color(0.72, 0.84, 1.0, 0.75)
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
-	q.size = Vector2(0.032, 0.17)
+	q.size = Vector2(0.011, 0.13)
 	q.material = _shader("streak", {"energy": 1.2, "near_fade": 0.6})
 	var p := _one_shot(n, pm, q, amount, life)
 	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
@@ -256,12 +308,12 @@ static func _star(n: Node3D, size: float, seconds: float) -> void:
 	var q := QuadMesh.new()
 	q.size = Vector2(1.0, 1.0)
 	mi.mesh = q
-	var m := _shader("star", {"roll": randf() * TAU})
+	var m := _shader("star", {"roll": randf() * TAU, "fade": 0.2 if Look.gentle() else 1.0})
 	mi.material_override = m
 	mi.scale = Vector3.ONE * size
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	n.add_child(mi)
-	var t := mi.create_tween()
+	var t := mi.create_tween().set_ignore_time_scale(true) # a hit-stop must not hold the flash on screen
 	t.tween_property(mi, "scale", Vector3.ONE * size * 1.35, seconds)
 	t.tween_callback(mi.hide)
 
@@ -346,6 +398,10 @@ class Tumble extends Node3D:
 
 	func add(item: Node3D, speed: float, flutter: bool) -> void:
 		add_child(item)
+		# small things: they fade by their own size and centre, not a person's
+		item.add_to_group("look_fade")
+		item.set_meta("fade_wide", 0.18)
+		item.set_meta("fade_lift", 0.0)
 		var side := Vector2.from_angle(randf() * TAU) * randf_range(0.3, 1.0) * speed * 0.5
 		_items.append({"node": item, "v": Vector3(side.x, randf_range(0.6, 1.0) * speed, side.y), "flutter": flutter,
 			"axis": Vector3(randf_range(-0.3, 0.3), 1.0, randf_range(-0.3, 0.3)).normalized(), "spin": randf_range(7.0, 13.0), "phase": randf() * TAU})
@@ -416,7 +472,7 @@ class Sparks extends GPUParticles3D:
 		_light.visible = emitting
 		_core.visible = emitting
 		if emitting:
-			_light.light_energy = randf_range(0.3, 0.75)
+			_light.light_energy = 0.4 if Look.gentle() else randf_range(0.3, 0.75)
 			_core.scale = Vector3.ONE * randf_range(0.09, 0.17)
 			(_core.material_override as ShaderMaterial).set_shader_parameter("roll", randf() * TAU)
 			_mat.set_shader_parameter("floor_y", global_position.y - 0.9)

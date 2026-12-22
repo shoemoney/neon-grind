@@ -57,4 +57,4 @@ func _draw() -> void:
 	Kit.text(self, Vector2(96, h - 142), "LOADING", 26, Kit.BLUE, Kit.NUM)
 	Kit.text(self, Vector2(816, h - 142), "%d%%" % roundi(shown * 100), 34, Kit.WHITE, Kit.NUM, 2)
 	Kit.bar(self, Rect2(96, h - 124, 720, 16), shown, Kit.BLUE, Color(1, 1, 1, 0.12), 12)
-	Kit.text(self, Vector2(96, h - 66), tip, 24, Kit.DIM, Kit.BODY)
+	Kit.text(self, Vector2(96, h - 66), tip, 26, Kit.WHITE, Kit.BODY)

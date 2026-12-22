@@ -1,0 +1,2 @@
+body_*.webp, head_*.webp: baked by tools/hero_detail.py from this project's own hero maps and procedural noise.
+No third-party assets.

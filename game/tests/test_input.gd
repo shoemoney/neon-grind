@@ -54,9 +54,109 @@ func _run() -> void:
 
 	await tap_between_ticks()
 	await pad_bash()
+	await held_into_balance()
+	await mouse_look()
 	print("%d checks, %d failed" % [checks, fails])
 	print("ALL PASS" if fails == 0 else "FAILED")
 	quit(0 if fails == 0 else 1)
+
+
+func key(code: Key) -> InputEventKey:
+	var e := InputEventKey.new()
+	e.physical_keycode = code
+	return e
+
+
+## Rolling on in place: the same few metres of plaza over and over, so nothing but balance can end it.
+func manual_for(seconds: float) -> void:
+	for i in int(seconds * 2.0):
+		await frames(60)
+		sk.global_position = SPOT
+
+
+## W is down because he was pushing, D because he was turning: neither may tip what he starts next.
+func held_into_balance() -> void:
+	var w := key(KEY_W)
+	var d := key(KEY_D)
+	var l := key(KEY_L)
+	var ctrl := key(KEY_CTRL)
+	for i in 3:
+		await reset()
+		send(w, true)
+		await frames(60)
+		send(ctrl, true)
+		await manual_for(3.0)
+		check(int(sk.get("state")) == 3 and String(sk.get("manual_kind")) == "manual", "W held into a manual: still up after 3 s (state %d, balance %.2f)" % [sk.get("state"), sk.get("balance")])
+		if i == 0:
+			send(w, false)
+			await frames(3)
+			var was := float(sk.get("balance"))
+			send(w, true)
+			await frames(24)
+			check(float(sk.get("balance")) > was + 0.05, "let go and pressed again, W tips the board forward (%.2f to %.2f)" % [was, sk.get("balance")])
+		send(ctrl, false)
+		send(w, false)
+	await reset()
+	sk.set("velocity", Vector3(0, 0, -8))
+	send(w, true)
+	await frames(6)
+	send(ctrl, true)
+	await manual_for(2.5)
+	check(int(sk.get("state")) == 3 and String(sk.get("manual_kind")) == "nose", "W tapped into a nose manual and kept down: still up (%s, state %d)" % [sk.get("manual_kind"), sk.get("state")])
+	send(ctrl, false)
+	send(w, false)
+	var loop: Object = null
+	for r: Object in main.get("city").get("rails"):
+		if loop == null or float(r.get("length")) > float(loop.get("length")):
+			loop = r
+	await reset()
+	var along: Vector3 = loop.call("tangent", 20.0)
+	sk.call("teleport", (loop.call("sample", 20.0) as Vector3) + Vector3.UP * 0.6, along)
+	sk.call("launch", along * 9.0)
+	send(d, true)
+	send(l, true)
+	await frames(360)
+	check(int(sk.get("state")) == 2, "D held onto a rail: still grinding after 3 s (state %d, balance %.2f)" % [sk.get("state"), sk.get("balance")])
+	send(d, false)
+	await frames(3)
+	var level := float(sk.get("balance"))
+	send(d, true)
+	await frames(24)
+	check(float(sk.get("balance")) > level + 0.05, "let go and pressed again, D leans him right (%.2f to %.2f)" % [level, sk.get("balance")])
+	send(d, false)
+	send(l, false)
+
+
+## Captured in play, free in every page and out of focus, and it turns the view. Needs a window.
+func mouse_look() -> void:
+	if DisplayServer.get_name() == "headless":
+		print("mouse look: skipped, needs a window")
+		return
+	OS.unset_environment("NG_NOSAVE")
+	var captured := func() -> bool: return Input.mouse_mode == Input.MOUSE_MODE_CAPTURED
+	await reset()
+	g.call("set_state", "play")
+	check(captured.call(), "mouse captured in play")
+	var move := InputEventMouseMotion.new()
+	move.relative = Vector2(300, 0)
+	Input.parse_input_event(move)
+	await frames(6)
+	check(absf(float(rig.get("_orbit_yaw"))) > 0.5, "moving it turns the view (%.2f)" % float(rig.get("_orbit_yaw")))
+	for page: String in ["open_pause", "open_map", "open_shop", "show_down"]:
+		menus.call(page)
+		await frames(2)
+		check(not captured.call(), "%s frees it" % page)
+		menus.call("_resume")
+		await frames(2)
+		check(captured.call(), "and closing it takes it back")
+	main.notification(Node.NOTIFICATION_APPLICATION_FOCUS_OUT)
+	await frames(2)
+	check(not captured.call() and String(g.get("state")) == "pause", "losing focus pauses and frees it")
+	menus.call("_quit_to_title")
+	await frames(2)
+	check(not captured.call(), "quitting to the title frees it")
+	OS.set_environment("NG_NOSAVE", "1")
+	print("mouse look: done")
 
 
 func frames(n: int) -> void:

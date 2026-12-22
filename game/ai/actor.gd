@@ -21,14 +21,12 @@ var think_accum := 0.0
 var knock := Vector3.ZERO
 var dead_t := 0.0
 var _lean := Vector2.ZERO
-var _axis := Vector3.RIGHT
-var _twist := 0.0
-var _yaw := 0.0
 var _down_pose := "fall"
 var _freeze := 0.0
-var _spin := 0.0
-var _tumble := 0.0
 var _landed := false
+var _squashed := false
+var _size := 1.0
+var _slammed := false
 var _fade := 0.0
 var _meshes: Array = []
 var far := false ## beyond LOD range or behind the camera: no skeleton work
@@ -128,11 +126,24 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if hp <= 0.0:
 		die(impulse, source)
 	else:
-		knock += impulse * 0.45
+		knock += impulse * (0.8 if source == "bash" else 0.45)
 		# lean in the direction the blow pushes, in the body's own frame
 		var local := global_basis.inverse() * impulse.normalized()
 		_lean = Vector2(local.z, -local.x) * 0.35
 		anim(reaction(impulse))
+		_squash()
+
+
+## The body gives for a few frames: weight you see before the flinch has even started.
+func _squash() -> void:
+	var full := vis.scale
+	if full.y < 0.5 or _squashed:
+		return
+	_squashed = true
+	vis.scale = Vector3(full.x * 1.12, full.y * 0.86, full.z * 1.12)
+	var t := vis.create_tween()
+	t.tween_property(vis, "scale", full, 0.14).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	t.tween_callback(func() -> void: _squashed = false)
 
 
 ## Which flinch fits the blow: struck from the left, the right, behind or in front.
@@ -150,26 +161,22 @@ func hit_color() -> Color:
 	return c if c is Color else U.AMBER
 
 
-## Knocked out: a beat of reeling, then a tumbling arc that bounces off walls and bowls mates over.
+## Knocked out: a beat of reeling, then the captured fall along the blow's arc. The clip does all the
+## turning; the body only pitches a little with its flight, slams into walls and bowls mates over.
 func die(impulse: Vector3, source: String) -> void:
 	alive = false
 	hp = 0.0
 	collision_layer = 0
+	collision_mask = 7 # a flying body also hits cars, crates and bystanders
 	dead_t = 0.0
 	var fling := impulse
 	fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
 	knock = fling
 	# reel on the spot for a few frames, then launch along the blow
 	_freeze = 0.07
-	_spin = randf_range(7.0, 13.0) * (1.0 if randf() < 0.75 else -1.0)
+	_size = vis.scale.z if not _squashed else (vis.scale.x + vis.scale.y) * 0.505
 	var flinch := reaction(impulse)
-	# no two go down the same way: turn the body, tumble about its own axis, curl or lie flat
-	var local := global_basis.inverse() * Vector3(impulse.x, 0, impulse.z).normalized()
-	_axis = Vector3.UP.cross(local).normalized() if local.length_squared() > 0.1 else Vector3.RIGHT
-	_axis = _axis.rotated(Vector3.UP, randf_range(-0.6, 0.6))
-	_twist = randf_range(-5.0, 5.0)
 	_down_pose = "fall"
-	rotation.y += [0.0, PI * 0.5, -PI * 0.5, PI][randi() % 4]
 	if vis.has_method("play_action"):
 		vis.set("update_rate", 1)
 		vis.process_mode = Node.PROCESS_MODE_INHERIT
@@ -195,7 +202,8 @@ func _fly(delta: float) -> void:
 	if _freeze > 0.0:
 		_freeze -= delta
 		if _freeze <= 0.0:
-			anim(_down_pose)
+			_topple()
+			U.burst(global_position, "land")
 		return
 	dead_t += delta
 	if not _landed:
@@ -204,19 +212,27 @@ func _fly(delta: float) -> void:
 		move_and_slide()
 		if is_on_wall():
 			var n := get_wall_normal()
-			var force := Vector2(knock.x, knock.z).length()
-			knock = knock.bounce(n) * 0.55
+			var into := maxf(0.0, -Vector3(knock.x, 0, knock.z).dot(n))
+			var force := into if not _slammed else 0.0
+			# flattened against it, then he slides down: walls stop bodies, they are not trampolines
+			knock = knock.slide(n) * 0.4 + n * minf(into * 0.12, 1.5)
+			knock.y = minf(knock.y, 1.0)
 			# the second hit: they slam into the wall or container
 			if force > 4.0:
+				_slammed = true
+				var hit := get_last_slide_collision()
+				var what: Object = hit.get_collider() if hit else null
+				if what and what.has_method("take_hit"):
+					what.call("take_hit", 0.0 if what.has_method("explode") else 30.0, -n * force, "body")
 				var at := global_position + Vector3.UP * 1.1 - n * 0.3
 				Fx.impact(at, n, hit_color(), clampf(force / 12.0, 0.5, 1.1))
 				# the yard's walls are shipping containers
 				var steel: bool = G.city != null and G.city.has_method("district_at") and G.city.call("district_at", global_position) == "Razorback Yard"
 				U.sfx_at("body_container" if steel else "body_wall", global_position, 2.0)
 				Juice.shake(0.2)
+				_wall_slam(force)
 		if crowd and Vector2(knock.x, knock.z).length() > 4.0:
 			crowd.call("bowl", self, knock)
-		_tumble += _spin * delta
 		if is_on_floor() and dead_t > 0.1:
 			if knock.y < -7.0:
 				knock = Vector3(knock.x * 0.6, -knock.y * 0.3, knock.z * 0.6)
@@ -229,18 +245,42 @@ func _fly(delta: float) -> void:
 		knock.y = 0.0
 		velocity = knock + Vector3.DOWN
 		move_and_slide()
-		_tumble = lerp_angle(_tumble, 0.0, 1.0 - exp(-12.0 * delta))
-	# spin about the hips rather than the soles
+	# pitch gently with the flight, about the hips, and lie flat once down
+	var want := 0.0 if _landed else clampf(knock.y * 0.03, -0.3, 0.3)
+	_pitch = lerpf(_pitch, want, 1.0 - exp(-9.0 * delta))
+	var along := Vector3(knock.x, 0, knock.z)
+	if along.length_squared() > 1.0:
+		_pitch_axis = (global_basis.inverse() * Vector3.UP.cross(along.normalized())).normalized()
 	var c := Vector3(0, 0.9, 0)
-	if not _landed:
-		_yaw += _twist * delta
-	var turn := Basis(Vector3.UP, _yaw) * Basis(_axis, _tumble)
-	vis.basis = turn.scaled_local(Vector3.ONE * vis.scale.y)
+	var turn := Basis(_pitch_axis, -_pitch)
+	vis.basis = turn.scaled_local(Vector3.ONE * _size)
 	vis.position = c - turn * c
 	if dead_t > 2.2:
 		_set_fade(clampf(dead_t - 2.2, 0.0, 1.0))
 	if dead_t > 3.2:
 		queue_free()
+
+
+var _pitch := 0.0
+var _pitch_axis := Vector3.RIGHT
+
+
+## Start the captured fall that matches the blow, paced so the body meets the ground when the arc does.
+func _topple() -> void:
+	if "_fell" in vis:
+		var local := global_basis.inverse() * Vector3(knock.x, 0, knock.z)
+		vis.set("_fell", "side" if absf(local.x) > absf(local.z) else ("front" if local.z < 0.0 else "back"))
+	anim(_down_pose)
+	var clip: Variant = vis.get("_clip")
+	if clip is Dictionary and (clip as Dictionary).has("ground"):
+		var air := 2.0 * maxf(knock.y, 1.0) / GRAVITY
+		var left := float((clip as Dictionary).ground) - float(vis.get("_clip_t"))
+		vis.set("_rate", clampf(left / maxf(air, 0.15), 0.7, 2.4))
+
+
+## A body met a wall or a car at speed.
+func _wall_slam(_force: float) -> void:
+	pass
 
 
 func _set_fade(t: float) -> void:

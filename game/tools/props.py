@@ -1,7 +1,7 @@
 # blender -b -P tools/props.py -- <gen_dir> <out_dir> : decimate prop GLBs to <= 8k tris, 1024 px textures.
 import bpy, sys, os
 src, dst = sys.argv[sys.argv.index('--') + 1:][:2]
-for name in ['prop_vending', 'prop_dumpster', 'prop_ac', 'prop_kiosk']:
+for name in ['prop_dumpster']:
     path = os.path.join(src, name + '.glb')
     if not os.path.exists(path):
         print('MISSING', name)

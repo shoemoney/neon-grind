@@ -37,6 +37,9 @@ static var mocap_source: Object
 ## clip id -> baked local-space frames, shared by every character.
 static var _bank: Dictionary = {}
 static var _spawned := 0
+## Distances (m) from which a body gets by with less: [no fingers, loose parts or worn kit, no foot care or shadow].
+const DETAIL: Array = [18.0, 34.0]
+const CURLS: PackedStringArray = ["curl_a.L", "curl_b.L", "curl_a.R", "curl_b.R"]
 
 var kind := "hero"
 ## The glb actually loaded (a stand-in while the kind has no sculpt of its own).
@@ -109,6 +112,25 @@ var _lock_w := PackedFloat32Array([0.0, 0.0])
 var _locked: Array[bool] = [false, false]
 var _swings: Array[Dictionary] = []
 var _visible_now := true
+
+## 0 everything, 1 body only, 2 body only with a coarser mesh and no shadow. Set by distance.
+var detail := 0
+var outfit: Dictionary = {} ## this person's Outfit.pick()
+var _build_scale := Vector3.ONE ## height and girth of this person; the skeleton lives inside it
+var _worn: Array[MeshInstance3D] = []
+var _curls := PackedInt32Array([-1, -1, -1, -1])
+var _curl_rest: Array[Quaternion] = []
+var _grip := PackedFloat32Array([-1.0, -1.0])
+var _holds: Array[bool] = [false, false]
+var _drape := 0.0 ## how far a downed body has gone limp
+var _limp := 0.0
+var _stagger := PackedVector3Array([Vector3.ZERO, Vector3.ZERO]) ## punches put the feet somewhere
+var _dip := 0.0 ## how far the knees let the hips down: not something the floor pushes back up
+var _heel := PackedFloat32Array([0.0, 0.0])
+var _foot_yaw := PackedFloat32Array([0.0, 0.0]) ## world heading each sole was put down with
+var _pivot := PackedFloat32Array([-1.0, -1.0]) ## 0..1 while that foot steps round to the new heading
+var _pivot_from := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
+var _pivot_yaw := PackedFloat32Array([0.0, 0.0])
 
 var _mesh: MeshInstance3D
 var _idx := PackedInt32Array()
@@ -185,7 +207,11 @@ func _build() -> void:
 	var model: Node3D = scene.instantiate()
 	add_child(model)
 	# on the model, not on this node: owners set our scale for their own reasons
-	model.scale *= grow
+	_build_scale = Vector3.ONE * grow
+	if Outfit.has(kind):
+		outfit = Outfit.pick(kind, _seed)
+		_build_scale *= Vector3(outfit.tall * outfit.wide, outfit.tall, outfit.tall * outfit.wide)
+	model.scale *= _build_scale
 	var found := model.find_children("*", "Skeleton3D", true, false)
 	if found.is_empty():
 		push_warning("Humanoid: no skeleton in " + path)
@@ -216,8 +242,10 @@ func _build() -> void:
 	_sa.resize(count)
 	_sb.resize(count)
 	_find_swings()
+	_find_curls()
 	height = _rest_p[4].y / 0.897
 	_add_accessories()
+	_wear()
 	for sx: float in [-1.0, 1.0]:
 		var base := 5 if sx < 0.0 else 11
 		var upper := (_rest_p[base + 1] - _rest_p[base]).normalized()
@@ -229,6 +257,12 @@ func _build() -> void:
 
 func _setup_material() -> void:
 	_glows.clear()
+	if Outfit.has(model_kind) and _mesh.mesh.get_surface_count() == 1:
+		Outfit.apply_material(_mesh, model_kind)
+		if _mesh.mesh.surface_get_material(0) is ShaderMaterial:
+			if not outfit.is_empty():
+				Outfit.colour(_mesh, model_kind, outfit)
+			return
 	for surface in _mesh.mesh.get_surface_count():
 		var source := _mesh.mesh.surface_get_material(surface) as StandardMaterial3D
 		if source == null:
@@ -265,6 +299,8 @@ func _setup_material() -> void:
 
 ## Colour of the glowing piping (hero and thugs).
 func set_glow(color: Color) -> void:
+	if _mesh and _mesh.mesh.surface_get_material(0) is ShaderMaterial:
+		_mesh.set_instance_shader_parameter("glow_tint", color)
 	for m in _glows:
 		m.emission = color
 
@@ -300,6 +336,40 @@ void fragment() {
 
 
 # ---------------------------------------------------------------- public API
+
+## Dress as person `id`: crowds call this so that people standing together never match.
+func set_outfit(id: int) -> void:
+	if outfit.is_empty() or _mesh == null:
+		return
+	var next := Outfit.pick(kind, id)
+	# build and worn kit were settled when he was made; only the colours change
+	for key: String in ["top", "legs", "hair", "skin"]:
+		outfit[key] = next[key]
+	if _mesh.mesh.surface_get_material(0) is ShaderMaterial:
+		Outfit.colour(_mesh, model_kind, outfit)
+
+
+static func detail_for(distance: float) -> int:
+	return 0 if distance < float(DETAIL[0]) else (1 if distance < float(DETAIL[1]) else 2)
+
+
+func set_detail(level: int) -> void:
+	if level == detail or _mesh == null:
+		return
+	detail = level
+	_mesh.lod_bias = [1.0, 0.7, 0.4][level]
+	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if level == 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	for mi in _worn:
+		# the big class shape stays: it is how you tell them apart from afar
+		mi.visible = level == 0 or mi.has_meta("class_shape")
+		mi.cast_shadow = _mesh.cast_shadow
+
+
+## Bone space to world: our transform with this person's build inside it.
+func _space() -> Transform3D:
+	var xf := get_global_transform_interpolated() if is_physics_interpolated_and_enabled() else global_transform
+	return Transform3D(xf.basis * Basis.from_scale(_build_scale), xf.origin)
+
 
 func set_pose(pose_name: String, blend: float) -> void:
 	_pose_name = pose_name
@@ -382,6 +452,8 @@ func revive() -> void:
 	_fresh = true
 	_speed_s = 0.0
 	_ground = 0.0
+	_drape = 0.0
+	_limp = 0.0
 	_lock_w[0] = 0.0
 	_lock_w[1] = 0.0
 	transform = Transform3D(Basis(Vector3.UP, rotation.y).scaled_local(scale), position)
@@ -425,7 +497,7 @@ func clear_look() -> void:
 
 ## Model-space position of a bone's joint as of the last solve.
 func bone_position(bone: String) -> Vector3:
-	return _pos[BONES.find(bone)]
+	return _pos[BONES.find(bone)] * _build_scale
 
 
 func rest_position(i: int) -> Vector3:
@@ -434,7 +506,7 @@ func rest_position(i: int) -> Vector3:
 
 ## Height of the ankle joint above the sole.
 func ankle_height() -> float:
-	return _rest_p[10].y
+	return _rest_p[10].y * _build_scale.y
 
 
 func leg_length() -> float:
@@ -568,6 +640,7 @@ func _solve_direct(delta: float, plant: bool) -> void:
 		_locked[1] = false
 		if not ragdolling:
 			_above_floor(downed)
+		_go_limp(dt)
 	for limb in 4:
 		if _ik_weight[limb] > 0.001:
 			_solve_ik(limb)
@@ -640,7 +713,7 @@ func _guard_arms() -> void:
 func _step_feet(delta: float, hop: bool) -> void:
 	if not is_inside_tree():
 		return
-	var xf := get_global_transform_interpolated() if is_physics_interpolated_and_enabled() else global_transform
+	var xf := _space()
 	if _gp_last.is_finite() and delta > 0.0:
 		_world_vel = _world_vel.lerp((xf.origin - _gp_last) / delta, minf(1.0, delta * 20.0))
 	_gp_last = xf.origin
@@ -737,10 +810,14 @@ func _write() -> void:
 		else:
 			local = _rest_q[p].inverse() * _delta[p].inverse() * _delta[i] * _rest_q[i]
 		skeleton.set_bone_pose_rotation(_idx[i], local.normalized())
+	if detail > 0:
+		return
 	if not _strands.is_empty():
 		_swing_strands(_strand_dt)
 	if not _swings.is_empty() and update_rate <= 1:
 		_swing_bones(_strand_dt)
+	if _curls[0] >= 0:
+		_close_hands(_strand_dt)
 
 
 # ---------------------------------------------------------------- loose parts
@@ -756,15 +833,43 @@ func _add_accessories() -> void:
 		_strand(0, Vector3(-0.085, 1.0, 0.13) * k, 4, 0.085 * k, 0.034, 0.007, strap, tip)
 		_strand(0, Vector3(0.095, 1.0, 0.13) * k, 3, 0.085 * k, 0.034, 0.007, strap, tip)
 		_strand(0, Vector3(0.17, 0.99, 0.02) * k, 6, 0.05 * k, 0.016, 0.016, steel, steel)
-	elif kind == "boss":
-		var coat := _flat(Color(0.17, 0.006, 0.028), 0.55, 0.0)
-		coat.cull_mode = BaseMaterial3D.CULL_DISABLED
-		var trim := _flat(Color(0.95, 0.66, 0.2), 0.26, 1.0, Color(0.3, 0.17, 0.02))
-		# split tails below the hem of the coat
+	elif kind == "rider":
+		# she trails colour: long belt ribbons that stream behind the board
+		var silk := _flat(Color("5b2496"), 0.6, 0.0, Color("1c0838"))
+		silk.cull_mode = BaseMaterial3D.CULL_DISABLED
+		var hem := _flat(Color("c79bff"), 0.5, 0.0, Color("a04dff"))
 		for side: float in [-1.0, 1.0]:
-			_strand(0, Vector3(0.075 * side, 0.92, 0.17) * k, 4, 0.11 * k, 0.11, 0.008, coat, trim)
+			_strand(0, Vector3(0.07 * side, 0.99, 0.13) * k, 5, 0.12 * k, 0.045, 0.004, silk, hem)
+	elif kind == "boss":
+		var trim := _flat(Color(0.95, 0.66, 0.2), 0.26, 1.0, Color(0.3, 0.17, 0.02))
 		_gauntlet(trim)
 		_revolver(trim)
+
+
+## Hats, bags and the class shape: stiff things ride one bone, the rest bends with the trunk.
+func _wear() -> void:
+	if not Outfit.WORN.has(kind):
+		return
+	for item: Array in Outfit.worn(kind, outfit):
+		var mi := MeshInstance3D.new()
+		mi.name = "Worn_" + str(item[2])
+		mi.mesh = item[1]
+		var hold: Node3D = skeleton
+		if item[0] == "":
+			mi.skin = Outfit.skin(kind, skeleton)
+		else:
+			hold = BoneAttachment3D.new()
+			(hold as BoneAttachment3D).bone_name = item[0]
+			skeleton.add_child(hold)
+			# built in model space around the resting body
+			mi.transform = skeleton.get_bone_global_rest(skeleton.find_bone(item[0])).affine_inverse()
+		mi.visibility_range_end = 60.0
+		if str(item[2]) in Outfit.CLASS_SHAPES:
+			mi.set_meta("class_shape", true)
+		hold.add_child(mi)
+		if mi.skin != null:
+			mi.skeleton = mi.get_path_to(skeleton)
+		_worn.append(mi)
 
 
 static func _flat(color: Color, roughness: float, metallic: float, glow: Color = Color.BLACK) -> StandardMaterial3D:
@@ -813,7 +918,7 @@ func _gauntlet(gold: Material) -> void:
 	skeleton.add_child(hold)
 	var length := _rest_p[13].distance_to(_rest_p[12])
 	# bone space runs along +Y from elbow to wrist
-	for part: Array in [[0.052, 0.066, length * 0.62, length * 0.66], [0.072, 0.072, 0.035, length * 0.34], [0.064, 0.05, 0.13, length * 1.12]]:
+	for part: Array in [[0.05, 0.052, 0.03, length * 1.02]]: # a bracelet below the coat cuff; the sculpt has the rings
 		var tube := CylinderMesh.new()
 		tube.bottom_radius = part[0]
 		tube.top_radius = part[1]
@@ -881,13 +986,19 @@ func _swing_strands(dt: float) -> void:
 		now[0] = pin
 		var flutter := sin(Time.get_ticks_msec() * 0.011 + parts.size())
 		for i in range(1, now.size()):
-			var drift := (now[i] - was[i]) * 0.93
+			var drift := (now[i] - was[i]) * 0.9
 			was[i] = now[i]
 			now[i] += drift + (Vector3.DOWN * 9.8 + back * (1.6 + flutter)) * step * step
-		for n in 2:
+		for n in 5:
 			for i in range(1, now.size()):
+				# both ends give, except at the pin: pulling only the lower one along feeds it energy
 				var link := now[i] - now[i - 1]
-				now[i] = now[i - 1] + link.normalized() * length
+				var pull := link * (1.0 - length / maxf(link.length(), 0.0001))
+				if i > 1:
+					now[i - 1] += pull * 0.5
+					now[i] -= pull * 0.5
+				else:
+					now[i] -= pull
 				# never swing forward through the body
 				var depth := (now[i] - pin).dot(back)
 				if depth < -0.01:
@@ -921,6 +1032,7 @@ func _process(delta: float) -> void:
 		# outside a generous view cone: keep time, skip the body
 		_visible_now = ragdolling or (depth > -2.0 and absf(seen.x) < maxf(depth, 0.0) * 1.7 + 2.5 and absf(seen.y) < maxf(depth, 0.0) * 1.2 + 3.0)
 		var far := seen.length_squared()
+		set_detail(detail_for(sqrt(far)))
 		if far > 45.0 * 45.0:
 			rate = maxi(rate, 4)
 		elif far > 25.0 * 25.0:
@@ -958,6 +1070,11 @@ func advance(delta: float, posed: bool = true) -> void:
 		return
 	if captured:
 		_measure(delta)
+		_limp = 0.0
+		_dip = 0.0
+		for i in 2:
+			_stagger[i] = Vector3.ZERO
+			_heel[i] = 0.0
 	clear_target()
 	if based:
 		_base_pose(delta)
@@ -1142,7 +1259,7 @@ func _apply_look(delta: float) -> void:
 	_look_weight = move_toward(_look_weight, want, delta * 3.0)
 	if _look_weight <= 0.0 or not is_inside_tree():
 		return
-	var local := to_local(_look) - _pos[4]
+	var local := to_local(_look) / _build_scale - _pos[4]
 	var yaw := atan2(-local.x, -local.z)
 	var pitch := atan2(local.y, Vector2(local.x, local.z).length())
 	if absf(yaw) > 2.4:
@@ -1246,6 +1363,8 @@ static func _baked(id: String) -> Dictionary:
 		crooked = _square_up(q, hips, frames)
 	if standing:
 		_stand_up(q, hips, frames)
+	if id.begins_with("run_") and not id.begins_with("run_stop"):
+		_run_arms(q, frames)
 	# gait: a stride starts when the left foot lands; count the left leg's swings to find its length
 	var lo := 9.0
 	var hi := -9.0
@@ -1285,12 +1404,22 @@ static func _baked(id: String) -> Dictionary:
 		if (q[f * 17] * q[f * 17 + 1] * Vector3.UP).y < 0.92 or hips[f].y < -0.12:
 			onset = maxf(0.0, f * step - 0.1)
 			break
+	# the punching side: whose arm reaches further ahead at the blow
+	var strike := 0.0
+	if events.has("hit"):
+		var f := clampi(roundi(float(events.hit) / step), 0, frames - 1) * 17
+		var chest := q[f] * q[f + 1] * q[f + 2]
+		var reach: Array[float] = []
+		for a: int in [5, 11]:
+			var upper := chest * q[f + a]
+			reach.append((upper * Vector3.DOWN + upper * q[f + a + 1] * Vector3.DOWN).z)
+		strike = -1.0 if reach[0] < reach[1] else 1.0
 	for key: String in ["ground", "land", "impact"]:
 		if events.has(key):
 			ground = events[key]
 	var baked := {"id": id, "q": q, "hips": hips, "frames": frames, "length": length, "loop": loop, "events": events,
 		"rate": 1.0 / step, "speed": travel / frames, "cycles": cycles, "period": period, "zero": zero, "ground": ground,
-		"onset": onset, "crooked": crooked}
+		"onset": onset, "crooked": crooked, "strike": strike}
 	_bank[id] = baked
 	return baked
 
@@ -1335,6 +1464,29 @@ static func _stand_up(q: Array[Quaternion], hips: PackedVector3Array, frames: in
 		# the head was counter-tilted to see ahead
 		q[f * 17 + 4] = undo.inverse() * q[f * 17 + 4]
 		hips[f].y *= keep_leg * keep_leg
+
+
+## The captured joggers run with their hands tucked up under the chin. Keep their timing, but open the
+## elbows to about ninety degrees and let the arms drive from the shoulder, hip to chest.
+static func _run_arms(q: Array[Quaternion], frames: int) -> void:
+	for a: int in [5, 11]:
+		var side := -1.0 if a == 5 else 1.0
+		var pitch := PackedFloat32Array()
+		var mean := 0.0
+		for f in frames:
+			var d := q[f * 17 + a] * Vector3.DOWN
+			pitch.append(atan2(-d.z, maxf(-d.y, 0.05)))
+			mean += pitch[f] / frames
+		var span := 0.0
+		for f in frames:
+			span = maxf(span, absf(pitch[f] - mean))
+		for f in frames:
+			var drive := (pitch[f] - mean) / maxf(span, 0.05) # -1 elbow back, 1 elbow forward
+			var upper := Quaternion.from_euler(Vector3(-0.12 + drive * 0.72, -side * 0.12, side * 0.16))
+			var fore := Quaternion.from_euler(Vector3(1.42 + drive * 0.3, side * 0.22, 0.0))
+			q[f * 17 + a] = q[f * 17 + a].slerp(upper, 0.85)
+			q[f * 17 + a + 1] = q[f * 17 + a + 1].slerp(fore, 0.9)
+			q[f * 17 + a + 2] = Quaternion.IDENTITY.slerp(q[f * 17 + a + 2], 0.25)
 
 
 func _graft(upper: Dictionary, legs: Dictionary) -> Dictionary:
@@ -1462,7 +1614,7 @@ func _action_clip(action: String, spec: Dictionary) -> Dictionary:
 func _measure(delta: float) -> void:
 	if delta <= 0.0 or not is_inside_tree():
 		return
-	_xf = get_global_transform_interpolated() if is_physics_interpolated_and_enabled() else global_transform
+	_xf = _space()
 	var yaw := atan2(_xf.basis.z.x, _xf.basis.z.z)
 	var moved := _xf.origin - _last_at if _last_at.is_finite() else Vector3.ZERO
 	var jumped := moved.length_squared() > 4.0
@@ -1499,7 +1651,7 @@ func _base_pose(delta: float) -> void:
 	var run: Dictionary = _base[2]
 	_w_move = smoothstep(0.05, 0.6, _speed_s)
 	_w_run = smoothstep(2.2, 3.8, _speed_s)
-	var size := height / 1.8 * scale.y
+	var size := height / 1.8 * scale.y * _build_scale.y
 	var walk_len := (float(walk.speed) if float(walk.speed) > 0.3 else 1.4) * float(walk.period)
 	var run_len := (float(run.speed) if float(run.speed) > 1.0 else 4.2) * float(run.period)
 	_stride = lerpf(walk_len, run_len, _w_run) * size
@@ -1569,13 +1721,10 @@ func _apply_clip() -> void:
 		legs = 0.0
 	elif _spec.get("upper", false):
 		legs = 1.0 - smoothstep(0.1, 0.8, _speed_s)
-	if ragdolling and global_position.y > _rag_floor + 0.05:
-		# still in the air: arms and legs thrash
-		var t := _clock * 13.0 + _seed
-		_sa[5] = Quaternion(Vector3.BACK, -0.8) * Quaternion(Vector3.RIGHT, sin(t) * 1.1) * _sa[5]
-		_sa[11] = Quaternion(Vector3.BACK, 0.8) * Quaternion(Vector3.RIGHT, cos(t * 1.1) * 1.1) * _sa[11]
-		_sa[8] = Quaternion(Vector3.RIGHT, sin(t * 0.7) * 0.35) * _sa[8]
-		_sa[14] = Quaternion(Vector3.RIGHT, cos(t * 0.6) * 0.35) * _sa[14]
+	if _action == "fall" or _action == "tumble":
+		_crumple()
+	if _spec.get("drive", 0.0) > 0.0:
+		hips += _lunge(legs * float(_spec.drive))
 	if legs >= 0.999:
 		for i in 17:
 			_tgt[i] = _sa[i]
@@ -1593,6 +1742,65 @@ func _apply_clip() -> void:
 			_tgt[i] = _tgt[i].slerp(_sa[i], legs)
 
 
+## Between the blow and the floor nobody is a plank: the joints let go, the body folds round the
+## blow, knees and arms trail and flail, and it all runs out as he lands.
+func _crumple() -> void:
+	var ground: float = _clip.ground
+	var onset: float = _clip.onset
+	_limp = smoothstep(onset, onset + 0.16, _clip_t) * (1.0 - smoothstep(ground - 0.04, ground + 0.22, _clip_t))
+	if _limp <= 0.01:
+		return
+	var side := -1.0 if _seed % 2 == 0 else 1.0
+	var t := _clock * (7.0 + _seed % 3) + _seed
+	var back := -1.0 if _fell == "front" else 1.0
+	var bend := func(i: int, x: float, y: float = 0.0, z: float = 0.0) -> void:
+		_sa[i] = _sa[i] * Quaternion.IDENTITY.slerp(Quaternion.from_euler(Vector3(x, y, z)), _limp)
+	# folded at the waist, twisted to one side, head whipping after
+	bend.call(1, -0.42 * back, 0.3 * side, 0.22 * side)
+	bend.call(2, -0.34 * back, 0.26 * side, 0.12 * side)
+	bend.call(3, -0.3 * back, 0.0, -0.2 * side)
+	bend.call(4, -0.22 * back + sin(t) * 0.18, 0.0, 0.0)
+	# one knee drawn up, the other trailing; never the same two legs twice
+	var high := 8 if side < 0.0 else 14
+	var trail := 14 if side < 0.0 else 8
+	bend.call(high, 1.05 + sin(t * 0.9) * 0.2, 0.0, 0.16 * side)
+	bend.call(high + 1, -1.35 + sin(t * 1.1) * 0.25)
+	bend.call(trail, 0.28 + cos(t * 0.8) * 0.25, 0.0, -0.22 * side)
+	bend.call(trail + 1, -0.75 + cos(t) * 0.3)
+	for n in 2:
+		var a := 5 if n == 0 else 11
+		var out := -1.0 if n == 0 else 1.0
+		var loose := Quaternion.from_euler(Vector3(0.7 * back + sin(t * 1.2 + n * 2.1) * 0.7, 0.0, out * (0.75 + 0.3 * cos(t + n))))
+		_sa[a] = _sa[a].slerp(loose, _limp * 0.85)
+		_sa[a + 1] = _sa[a + 1].slerp(Quaternion(Vector3.RIGHT, 0.7 + 0.4 * sin(t * 1.4 + n)), _limp * 0.8)
+		_sa[a + 2] = _sa[a + 2].slerp(Quaternion(Vector3.RIGHT, sin(t * 1.7 + n) * 0.5), _limp)
+
+
+## A punch comes from the floor: weight back, then a step in with the lead foot, hips turning
+## through, the rear heel coming up. Returns the travel of the hips.
+func _lunge(weight: float) -> Vector3:
+	var hit: float = (_clip.events as Dictionary).get("hit", 0.3)
+	var t := (_clip_t - hit) / _rate
+	var strike: float = _clip.get("strike", 1.0)
+	var stance := smoothstep(-0.24, -0.04, t) * (1.0 - smoothstep(0.22, 0.46, t)) * weight
+	var load := smoothstep(-0.24, -0.13, t) * (1.0 - smoothstep(-0.12, -0.02, t)) * weight
+	var blow := smoothstep(-0.12, 0.0, t) * (1.0 - smoothstep(0.1, 0.4, t)) * weight
+	var lead := 0 if strike > 0.0 else 1
+	# the step itself leaves the floor
+	var lift := sin(PI * clampf((t + 0.22) / 0.2, 0.0, 1.0)) * 0.07 + sin(PI * clampf((t - 0.22) / 0.24, 0.0, 1.0)) * 0.05
+	_stagger[lead] = Vector3(0.0, lift * weight, -0.27 * stance)
+	_stagger[1 - lead] = Vector3(0.04 * strike * stance, 0.0, 0.13 * stance)
+	_heel[1 - lead] = blow
+	_heel[lead] = 0.0
+	# positive yaw turns left: a right hand drives the right hip forward
+	var turn := Quaternion(Vector3.UP, (blow * 0.42 - load * 0.3) * strike)
+	_sa[0] = turn * _sa[0]
+	_sa[1] = Quaternion.IDENTITY.slerp(turn.inverse(), 0.35) * _sa[1] * Quaternion(Vector3.RIGHT, -0.12 * blow + 0.06 * load)
+	var travel := Vector3(0.0, -0.04 * stance - 0.02 * load - 0.04 * blow, 0.07 * load - 0.15 * blow) * (height / 1.8)
+	_dip = travel.y
+	return travel
+
+
 ## Soles on the floor, and a foot that is down stays where it landed until it lifts.
 func _plant_feet(dt: float) -> void:
 	var floor_y := _rest_p[10].y
@@ -1601,7 +1809,7 @@ func _plant_feet(dt: float) -> void:
 			var ankle := 10 if i == 0 else 16
 			_ground_leg(8 if i == 0 else 14, _pos[ankle].lerp(_rest_p[ankle], _pose_blend))
 		return
-	var low := minf(_pos[10].y, _pos[16].y)
+	var low := minf(_pos[10].y, _pos[16].y) - _dip
 	var want := floor_y - low
 	# never sink; only pull a floating body down when it has no flight phase
 	want = want if want > 0.0 else want * (1.0 - _w_run)
@@ -1610,39 +1818,168 @@ func _plant_feet(dt: float) -> void:
 		for i in 17:
 			_pos[i].y += _ground
 	var inv := _xf.affine_inverse()
+	var facing := atan2(_xf.basis.z.x, _xf.basis.z.z)
+	var standing := _w_move < 0.3 and _speed_s < 0.4 and detail < 2
+	if standing:
+		_pivot_feet(dt, facing)
 	for i in 2:
 		var hip := 8 if i == 0 else 14
 		var ankle := hip + 2
 		var at := _pos[ankle]
-		var down := at.y < floor_y + 0.045
+		var shift := _stagger[i]
+		var twist := 0.0
+		if shift != Vector3.ZERO or _heel[i] > 0.0:
+			# the blow decides where this foot goes
+			_ground_leg(hip, Vector3(at.x + shift.x, maxf(at.y, floor_y) + shift.y + 0.055 * _heel[i], at.z + shift.z))
+			_delta[ankle] = Quaternion(Vector3.RIGHT, -0.6 * _heel[i]) * _delta[ankle]
+			_locked[i] = false
+			_lock_w[i] = 0.0
+			_foot_yaw[i] = facing
+			continue
 		var goal := at
-		if _locked[i]:
-			var held := inv * _lock_at[i]
-			if not down or Vector2(held.x - at.x, held.z - at.z).length() > 0.32:
-				_locked[i] = false
-		elif down and _lock_w[i] <= 0.0:
-			_locked[i] = true
-			_lock_at[i] = _xf * at
-		_lock_w[i] = move_toward(_lock_w[i], 1.0 if _locked[i] else 0.0, dt * 10.0)
-		if _lock_w[i] > 0.0:
-			var held := inv * _lock_at[i]
-			held.y = at.y
-			goal = at.lerp(held, _lock_w[i])
+		if standing and _pivot[i] >= 0.0:
+			# lift, swing round, put down
+			var k := smoothstep(0.0, 1.0, _pivot[i])
+			var from := inv * _pivot_from[i]
+			goal = Vector3(lerpf(from.x, at.x, k), at.y + sin(PI * _pivot[i]) * 0.075, lerpf(from.z, at.z, k))
+			twist = lerp_angle(angle_difference(facing, _pivot_yaw[i]), 0.0, k)
+			_locked[i] = false
+			_lock_w[i] = 0.0
+		else:
+			var down := at.y < floor_y + 0.045
+			if _locked[i]:
+				var held := inv * _lock_at[i]
+				if not down or Vector2(held.x - at.x, held.z - at.z).length() > 0.32:
+					_locked[i] = false
+			elif down and _lock_w[i] <= 0.0:
+				_locked[i] = true
+				_lock_at[i] = _xf * at
+				_foot_yaw[i] = facing
+			_lock_w[i] = move_toward(_lock_w[i], 1.0 if _locked[i] else 0.0, dt * 10.0)
+			if _lock_w[i] > 0.0:
+				var held := inv * _lock_at[i]
+				held.y = at.y
+				goal = at.lerp(held, _lock_w[i])
+				if standing:
+					twist = clampf(angle_difference(facing, _foot_yaw[i]), -1.0, 1.0) * _lock_w[i]
 		goal.y = maxf(goal.y, floor_y)
 		if goal.distance_squared_to(at) > 0.00001:
 			_ground_leg(hip, goal)
+		if absf(twist) > 0.01:
+			# the sole keeps its heading; hip, shin and ankle share the twist
+			_delta[hip] = Quaternion((_pos[hip] - _pos[hip + 1]).normalized(), twist * 0.4) * _delta[hip]
+			_delta[hip + 1] = Quaternion((_pos[hip + 1] - _pos[ankle]).normalized(), twist * 0.75) * _delta[hip + 1]
+			_delta[ankle] = Quaternion(Vector3.UP, twist) * _delta[ankle]
+
+
+## Turning on the spot: feet hold until the body has turned past them, then step round one by one,
+## the foot on the side of the turn first.
+func _pivot_feet(dt: float, facing: float) -> void:
+	for i in 2:
+		if _pivot[i] >= 0.0:
+			_pivot[i] += dt / 0.24
+			if _pivot[i] >= 1.0:
+				_pivot[i] = -1.0
+	if _pivot[0] >= 0.0 or _pivot[1] >= 0.0:
+		return
+	var first := 0 if _turn > 0.0 else 1
+	for n in 2:
+		var i := first if n == 0 else 1 - first
+		if _lock_w[i] <= 0.5:
+			continue
+		var off := absf(angle_difference(facing, _foot_yaw[i]))
+		var ankle := 10 if i == 0 else 16
+		var held := _xf.affine_inverse() * _lock_at[i]
+		var gone := Vector2(held.x - _pos[ankle].x, held.z - _pos[ankle].z).length()
+		# once the first is round the second follows sooner, so he ends up square
+		var led := n == 1 and absf(angle_difference(facing, _foot_yaw[first])) < 0.25
+		if off > (0.3 if led else 0.5) or gone > 0.2:
+			_pivot[i] = 0.0
+			_pivot_from[i] = _lock_at[i]
+			_pivot_yaw[i] = _foot_yaw[i]
+			anim_event.emit("pivot_l" if i == 0 else "pivot_r")
+			return
 
 
 ## Rolls, kneels and get-ups must not pass through the ground, and a body that is down rests on it.
 func _above_floor(settle: bool) -> void:
 	var low := 9.0
-	for i in 17:
-		low = minf(low, _pos[i].y)
+	if settle and _clip_t > float(_clip.get("ground", 0.0)):
+		# the trunk lies on the floor; the limbs find it by themselves (see _go_limp)
+		for i: int in [0, 1, 2, 4, 9, 15]:
+			low = minf(low, _pos[i].y - (0.0 if i == 4 or i >= 9 else 0.035))
+	else:
+		for i in 17:
+			low = minf(low, _pos[i].y)
 	# knees, hips and skull have flesh around the joint
 	var lift := 0.09 - low
 	if lift > 0.0 or settle:
 		for i in 17:
 			_pos[i].y += lift
+
+
+## A body that is down has no strength in it: arms and legs sink to the floor where they lie.
+func _go_limp(dt: float) -> void:
+	var landed := downed and not _clip.is_empty() and _clip_t > float(_clip.ground)
+	_drape = move_toward(_drape, 1.0 if landed else 0.0, dt * (2.4 if landed else 5.0))
+	if _drape <= 0.0:
+		return
+	var k := smoothstep(0.0, 1.0, _drape)
+	# lay the trunk flat: tip the whole body until pelvis and chest rest at the same height
+	var spine := _pos[0] - _pos[2]
+	var level := Vector3(spine.x, 0.0, spine.z)
+	if level.length_squared() > 0.01:
+		level = level.normalized() * spine.length()
+		var tip := Quaternion.IDENTITY.slerp(Quaternion(spine.normalized(), level.normalized()), k)
+		var pivot := _pos[2]
+		var low := 9.0
+		for i in 17:
+			_pos[i] = pivot + tip * (_pos[i] - pivot)
+			_delta[i] = tip * _delta[i]
+			if i < 5 and i != 3:
+				low = minf(low, _pos[i].y - (0.0 if i == 4 else 0.03))
+		var settle := (0.09 - low) * k
+		for i in 17:
+			_pos[i].y += settle
+	for n in 2:
+		var out := _delta[2] * Vector3(-1.0 if n == 0 else 1.0, 0.0, 0.0)
+		out.y = 0.0
+		out = out.normalized() if out.length_squared() > 0.04 else Vector3(-1.0 if n == 0 else 1.0, 0.0, 0.0)
+		var a := 5 if n == 0 else 11
+		_sink(a, a + 1, 0.055, out, 0.45, k)
+		_sink(a + 1, a + 2, 0.045, out, 0.1, k)
+		_delta[a + 2] = _delta[a + 1]
+		a = 8 if n == 0 else 14
+		_sink(a, a + 1, 0.075, out, 0.0, k)
+		_sink(a + 1, a + 2, 0.075, out, 0.0, k)
+
+
+## Swing bone a until the joint at its end, b, lies `rest` above the floor; everything below follows.
+func _sink(a: int, b: int, rest: float, out: Vector3, least: float, k: float) -> void:
+	var dir := _pos[b] - _pos[a]
+	var length := dir.length()
+	var drop := clampf(rest - _pos[a].y, -length * 0.97, length * 0.97)
+	if length < 0.01:
+		return
+	if dir.y < drop:
+		k = 1.0 # never through the floor, limp or not
+	var flat := Vector3(dir.x, 0.0, dir.z)
+	if flat.length() < length * 0.15:
+		flat += out * length * 0.3
+	flat = flat.normalized()
+	# arms come down beside the body, never through it
+	if flat.dot(out) < least:
+		flat = (flat + out * (least - flat.dot(out))).normalized()
+	var to := flat * sqrt(length * length - drop * drop) + Vector3.UP * drop
+	var turn := Quaternion.IDENTITY.slerp(Quaternion(dir / length, to / length), k)
+	_delta[a] = turn * _delta[a]
+	var was := _pos[b]
+	_pos[b] = _pos[a] + turn * dir
+	# the rest of the limb moves along before its own turn
+	var c := b + 1
+	if c < 17 and PARENTS[c] == b:
+		_delta[b] = turn * _delta[b]
+		_pos[c] = _pos[b] + turn * (_pos[c] - was)
 
 
 ## Small two-bone correction that bends the leg the clip already has, so twist never flips.
@@ -1670,6 +2007,47 @@ func _ground_leg(a: int, target: Vector3) -> void:
 	_pos[c] = root + n * dist
 
 
+# ---------------------------------------------------------------- hands
+
+func _find_curls() -> void:
+	_curl_rest.clear()
+	for n in 4:
+		_curls[n] = skeleton.find_bone(CURLS[n])
+		_curl_rest.append(skeleton.get_bone_rest(_curls[n]).basis.get_rotation_quaternion() if _curls[n] >= 0 else Quaternion())
+	# whatever is put in a hand is held, not balanced on the palm
+	skeleton.child_entered_tree.connect(func(child: Node) -> void: _note_hold(child, true))
+	skeleton.child_exiting_tree.connect(func(child: Node) -> void: _note_hold(child, false))
+
+
+func _note_hold(child: Node, held: bool) -> void:
+	if child is BoneAttachment3D:
+		var bone := (child as BoneAttachment3D).bone_name
+		if bone == "hand.L" or bone == "hand.R":
+			_holds[0 if bone == "hand.L" else 1] = held
+
+
+## Fists to hit with, a grip on what is held, half-open fingers otherwise.
+func _close_hands(dt: float) -> void:
+	for n in 2:
+		var want := 0.34 + 0.05 * sin(_clock * 0.6 + n + _seed)
+		if _holds[n]:
+			want = 0.86
+		elif downed or ragdolling:
+			want = 0.26
+		elif _action != "" and (_spec.get("fist", false) or _spec.get("drive", 0.0) > 0.0):
+			want = 1.0
+		elif _w_run > 0.3:
+			want = 0.62
+		elif _action in ["wave", "voss_beckon", "cower", "dive"]:
+			want = 0.08
+		var now := want if _grip[n] < 0.0 else lerpf(_grip[n], want, 1.0 - exp(-18.0 * dt))
+		if absf(now - _grip[n]) < 0.004:
+			continue
+		_grip[n] = now
+		for b in 2:
+			skeleton.set_bone_pose_rotation(_curls[n * 2 + b], _curl_rest[n * 2 + b] * Quaternion(Vector3.RIGHT, now * (1.4 if b == 0 else 1.65)))
+
+
 # ---------------------------------------------------------------- loose bones
 
 ## Skeleton bones called swing_* (hair, chains, coat tails) trail on damped springs.
@@ -1686,8 +2064,10 @@ func _find_swings() -> void:
 			if at.length() > 0.02:
 				length = at.length()
 				axis = at / length
+		var braid := skeleton.get_bone_name(b).begins_with("swing_braid")
 		_swings.append({"bone": b, "parent": skeleton.get_bone_parent(b), "axis": axis, "length": length,
-			"tip": Vector3.INF, "vel": Vector3.ZERO})
+			"tip": Vector3.INF, "vel": Vector3.ZERO, "hangs": skeleton.find_bone("chest") if braid else -1,
+			"limit": deg_to_rad(9.0 if braid else 40.0)})
 
 
 func _swing_bones(dt: float) -> void:
@@ -1700,7 +2080,13 @@ func _swing_bones(dt: float) -> void:
 		var base := world * skeleton.get_bone_global_pose(swing.parent) * rest
 		var axis: Vector3 = swing.axis
 		var length: float = swing.length * base.basis.get_scale().y
-		var home := base.origin + (base.basis * axis).normalized() * length
+		var toward := (base.basis * axis).normalized()
+		if swing.hangs >= 0:
+			# hair that lies down the back stays there when the head nods or turns
+			var chest: int = swing.hangs
+			var carried := skeleton.get_bone_global_pose(chest) * skeleton.get_bone_global_rest(chest).affine_inverse()
+			toward = (world.basis * carried.basis * skeleton.get_bone_global_rest(swing.bone).basis * axis).normalized()
+		var home := base.origin + toward * length
 		var tip: Vector3 = swing.tip
 		if not tip.is_finite() or tip.distance_squared_to(home) > 1.0:
 			tip = home
@@ -1708,7 +2094,11 @@ func _swing_bones(dt: float) -> void:
 		var vel: Vector3 = swing.vel
 		vel += ((home - tip) * 140.0 + Vector3.DOWN * 4.0) * step
 		vel *= exp(-9.0 * step)
-		var next := base.origin + (tip + vel * step - base.origin).normalized() * length
+		var way := (tip + vel * step - base.origin).normalized()
+		var stray := toward.angle_to(way)
+		if stray > float(swing.limit):
+			way = toward.slerp(way, float(swing.limit) / stray)
+		var next := base.origin + way * length
 		swing.vel = (next - tip) / step
 		swing.tip = next
 		var local := (base.basis.inverse() * (next - base.origin)).normalized()

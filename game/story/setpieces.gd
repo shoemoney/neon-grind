@@ -10,8 +10,12 @@ const BLUE := Color("#19B5FF")
 const AMBER := Color("#FFB020")
 const WAVES: Array[int] = [3, 4, 5]
 const SHUTTER_DPS := 0.6 ## per raider at the door
+const SHUTTER_FIX := 0.004 ## shutter health per combo point banked near the door
+const FLOOD_START := 24.0
 
 var m: Missions
+var flood: Flood
+var _flood_gap := FLOOD_START
 var _dark: Array = [] ## the darkness volume and the lamps we switched off
 
 func _init(missions: Missions) -> void:
@@ -77,9 +81,55 @@ func setup(g: Dictionary) -> void:
 			g["door"] = door
 			g["door_pos"] = at
 			g["hp"] = 100.0
-			g["wave"] = -1
+			g["wave"] = int(g.get("from_wave", 0)) - 1
 			g["raiders"] = []
 			g["need"] = float(WAVES.size())
+
+## What a step brings with it besides its goals. `carry` keeps the flood where it was between two steps.
+func enter(step: Dictionary, retrying: bool) -> void:
+	if step.has("blackout"):
+		blackout(step["blackout"])
+	if step.has("heat"):
+		G.add_heat(maxf(0.0, float(step["heat"]) - G.heat))
+	if step.get("flood", false) and G.player:
+		flood = Flood.new()
+		var fresh: bool = retrying or m.step_index == 0
+		flood.grace = 1.5 if fresh else 0.0
+		m.add_step_node(flood)
+		flood.place(G.player.position.z + (FLOOD_START if fresh else _flood_gap))
+
+func tick_step(pos: Vector3, delta: float) -> void:
+	if flood == null:
+		return
+	var caught := flood.tick(pos, delta)
+	_flood_gap = flood.gap(pos)
+	G.boss_hp.emit("FLOOD  %d m" % maxi(0, int(_flood_gap)), clampf(1.0 - _flood_gap / Flood.LEASH, 0.02, 1.0))
+	if caught:
+		m.fail("The flood took you.")
+
+## The picture a mission leaves you with.
+func finale(kind: String, at: Vector3) -> void:
+	match kind:
+		"walls":
+			m.paint_district(m.district_name(at))
+			m.turf.party(at, 5.0)
+			Juice.shake(0.4)
+		"crash":
+			for i in 3:
+				VFX.burst(at + Vector3(randf_range(-2, 2), 0.8 + i * 0.5, randf_range(-2, 2)), "explosion" if i == 0 else "cash")
+			m.turf.party(at, 4.0)
+			Juice.shake(0.8)
+			Juice.hitstop(0.12)
+			m.play_sfx("explosion")
+		"boom":
+			for n in m.step_nodes():
+				if n is MissionTargets.Crate:
+					VFX.burst((n as Node3D).position + Vector3.UP * 0.6, "explosion")
+			m.turf.party(at, 5.0)
+			Juice.shake(1.0)
+			m.play_sfx("explosion")
+		"party":
+			m.turf.party(at, 8.0)
 
 func tick(g: Dictionary, p: Node3D, pos: Vector3, state: int, moved: float, delta: float) -> void:
 	match String(g["type"]):
@@ -183,6 +233,11 @@ func power_rails(district: String, count: int) -> Array:
 			if out.size() >= count:
 				return out
 			var mid := r.sample(r.length * 0.5)
+			if mid.y > 3.5:
+				continue
+			# the Plaza's district runs on to HQ: keep to the square itself
+			if wanted != "" and mid.distance_to(m.mark(Missions.DISTRICT_MARKS.get(wanted, "plaza"))) > 60.0:
+				continue
 			if wanted != "" and m.district_name(mid) != wanted:
 				continue
 			if out.all(func(o: Rail) -> bool: return o != r and o.sample(o.length * 0.5).distance_to(mid) > 8.0):
@@ -210,6 +265,12 @@ func _rail_glow(r: Rail) -> Node3D:
 	beam.position = r.sample(r.length * 0.5)
 	root.add_child(beam)
 	return root
+
+func warm_drone() -> Node3D:
+	return _drone()
+
+func warm_door() -> Node3D:
+	return _shutter()
 
 func _drone() -> Node3D:
 	var n := Node3D.new()
@@ -279,6 +340,15 @@ func _shutter() -> Node3D:
 		strip.material_override = Markers.holo(BLUE, 1.0)
 		n.add_child(strip)
 	return n
+
+## Skating in front of the door patches it up.
+func on_banked(g: Dictionary, total: int) -> void:
+	if g["type"] != "defend" or g["done"] or G.player == null:
+		return
+	if (g["door_pos"] as Vector3).distance_to(G.player.position) < 45.0 and float(g["hp"]) < 100.0:
+		g["hp"] = minf(100.0, float(g["hp"]) + total * SHUTTER_FIX)
+		G.boss_hp.emit("HQ SHUTTER", float(g["hp"]) / 100.0)
+		G.toast.emit("Combo patched the shutter: %d%%" % int(g["hp"]), "good")
 
 func _tick_defend(g: Dictionary, delta: float) -> void:
 	var raiders: Array = g["raiders"]
@@ -377,6 +447,9 @@ func _district_rect(district: String) -> Rect2:
 	return Rect2(-53, -53, 106, 106)
 
 func restore() -> void:
+	if flood != null:
+		flood = null
+		G.boss_hp.emit("", -1.0)
 	for n: Variant in _dark:
 		if not is_instance_valid(n):
 			continue

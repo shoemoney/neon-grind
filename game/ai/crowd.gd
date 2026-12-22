@@ -13,7 +13,8 @@ const BossT := preload("boss.gd")
 const Fx := preload("fx.gd")
 const THINK_SLICES := 12 ## every actor thinks 10 times a second
 const MAX_ATTACKERS := 2
-const BEAT_MS := 450
+const BEAT_MS := 450 ## least time between two wind-ups starting
+const BREATH_MS := 350 ## and the gap after one ends
 
 var actors: Array = []
 var music_lock := false
@@ -28,11 +29,16 @@ var _spawned: Dictionary = {}
 var _strike := 0
 var _strike_t := 0
 var _tokens: Array = []
-var _token_ms := -10000
+var _next_ms := 0
+var _queue: Dictionary = {} ## instance id -> [first asked, last asked, ranged]
+var _shave_ms := -10000
+var _panic_ms := -10000
 var _bumps := 0
 var _bump_t := 0.0
 var _pop_t := 0.0
 var _gang_cool := 0.0
+var _stock_t := 0.0
+var _due: Array[Dictionary] = [] ## arrivals waiting for their frame
 
 
 func _ready() -> void:
@@ -40,7 +46,109 @@ func _ready() -> void:
 	G.combo_banked.connect(_on_combo)
 
 
+## Body names double as kinds: a "gunner" is a thug with the pistol variant, so missions, heat and
+## defeat goals (which count kind "thug") always see it.
+const ALIASES := {"brawler": "", "gunner": "pistol", "pistol": "pistol", "brute": "brute", "rider": "rider"}
+
+
+## Everything a fight will ever need, made and drawn once behind the loading screen: motion clips, a
+## shelf of finished bodies, one of every enemy with its telegraphs and flashes. Await it:
+##   await Crowd.warm_up(self, ahead)      parent: any node in the tree; at: a spot the camera can see
+## Costs a few seconds of loading and nothing in play.
+static var _kept: Dictionary = {}
+
+
+static func _keep_materials(g: GeometryInstance3D) -> void:
+	var held: Array = [g.material_override, g.material_overlay]
+	var mesh: Mesh = (g as MeshInstance3D).mesh if g is MeshInstance3D else null
+	if g is GPUParticles3D:
+		held.append((g as GPUParticles3D).process_material)
+		mesh = (g as GPUParticles3D).draw_pass_1
+	if mesh:
+		for i in mesh.get_surface_count():
+			held.append(mesh.surface_get_material(i))
+	for m: Variant in held:
+		if m is Material:
+			_kept[(m as Material).get_instance_id()] = m
+
+
+static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
+	var tree := parent.get_tree()
+	var cam := parent.get_viewport().get_camera_3d()
+	if not at.is_finite():
+		at = cam.global_position - cam.global_basis.z * 8.0 + Vector3.DOWN * 1.5 if cam else Vector3.ZERO
+	# a scene nobody holds is dropped again: keep every one a fight can ask for
+	for path: String in ["boss", "drone", "enforcer", "thug", "brawler", "gunner", "brute", "rider", "ped", "ped2", "ped3", "ped4", "cars/car_cop", "cars/car_lux", "cars/drone"]:
+		var full := "res://assets/models/%s.glb" % path
+		if ResourceLoader.exists(full):
+			_kept[full] = load(full)
+	# the tracks a fight switches to, which would otherwise be read from disk as it starts
+	for track: String in ["boss", "chase"]:
+		for layer: String in ["bed", "bass", "drums"]:
+			var song := "res://assets/music/%s_%s.ogg" % [track, layer]
+			if ResourceLoader.exists(song):
+				_kept[song] = load(song)
+	# baking a captured clip takes milliseconds: do all the ones bodies can pick, not on the first punch
+	var t0 := Time.get_ticks_msec()
+	var source := load("res://player/humanoid.gd") as GDScript
+	var clips := load("res://player/mocap.gd") as GDScript if ResourceLoader.exists("res://player/mocap.gd") else null
+	if source and clips and source.can_instantiate():
+		for id: String in clips.call("ids"):
+			if id.begins_with("skate"):
+				continue
+			for name_: String in ([id] if id.ends_with("_m") else [id, id + "_m"]):
+				source.call("_baked", name_)
+			if Time.get_ticks_msec() - t0 > 60:
+				await tree.process_frame
+				t0 = Time.get_ticks_msec()
+	U.clear_shelf()
+	while U.restock():
+		await tree.process_frame
+	# on camera for a few frames, so meshes, textures and pipelines reach the GPU
+	var stage := Node3D.new()
+	parent.add_child(stage)
+	stage.global_position = at
+	var bodies := U.shelf_bodies()
+	for i in bodies.size():
+		stage.add_child(bodies[i])
+		bodies[i].position = Vector3((i % 9 - 4) * 0.9, 0, -(i / 9) * 1.2)
+	for i in 6:
+		await tree.process_frame
+	for b: Node3D in bodies:
+		stage.remove_child(b)
+		b.transform = Transform3D(Basis.from_scale(b.scale), Vector3.ZERO)
+	stage.queue_free()
+	var crowd := tree.get_first_node_in_group("crowd") as Crowd
+	if crowd:
+		var i := 0
+		for kind: String in ["brawler", "gunner", "rider", "brute", "enforcer", "drone", "ped", "boss"]:
+			crowd.spawn(kind, at + Vector3((i - 3.5) * 1.3, 0.1, 0), {"tag": "warm", "shield": kind == "enforcer"})
+			i += 1
+			await tree.process_frame
+		for n in 8:
+			await tree.process_frame
+		# a material's compiled shader goes when its last user does: hold on to every one they wore
+		for a: Actor in crowd.actors:
+			if a.tag == "warm":
+				for n: Node in a.find_children("*", "GeometryInstance3D", true, false):
+					_keep_materials(n as GeometryInstance3D)
+		crowd.clear("warm")
+		await tree.process_frame
+	while U.restock():
+		await tree.process_frame
+	U.made_live = 0
+
+
+func _exit_tree() -> void:
+	U.clear_shelf()
+
+
 func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
+	if ALIASES.has(kind):
+		opts = opts.merged({"variant": ALIASES[kind]})
+		kind = "thug"
+	elif kind == "ped3" or kind == "ped4":
+		kind = "ped"
 	var a: Actor
 	match kind:
 		"ped", "ped2":
@@ -65,6 +173,16 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 		var bodies := ["ped", "ped2", "ped3", "ped4"].filter(func(k: String) -> bool: return U.has_model(k))
 		if not bodies.is_empty():
 			a.model = bodies[randi() % bodies.size()]
+		var ped := a as PedT
+		if opts.has("post"):
+			ped.loiter = true
+			ped.post = opts.post
+			ped.set_meta("cluster", opts.cluster)
+			ped.rotation.y = opts.yaw
+		elif opts.has("walk"):
+			ped.walk = opts.walk
+			ped.dist = opts.dist
+			ped.walk_dir = 1.0 if randf() < 0.5 else -1.0
 	a.tag = opts.get("tag", "")
 	if kind == "enforcer":
 		a.hp = 55.0
@@ -75,6 +193,8 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 	add_child(a)
 	a.reset_physics_interpolation()
 	actors.append(a)
+	a.add_to_group("npcs") # the minimap, hints and camera look here
+	a.tree_exiting.connect(_forget.bind(a)) # whoever frees him, nobody may be left holding a dead reference
 	return a
 
 
@@ -93,6 +213,7 @@ func _assign(a: Actor, kind: String, opts: Dictionary) -> void:
 	if kind != "thug":
 		return
 	var variant: String = opts.get("variant", MIX[n % MIX.size()] if auto_variants and not opts.has("gunner") else "")
+	variant = ALIASES.get(variant, variant)
 	if opts.get("gunner", false) and variant == "":
 		variant = "pistol"
 	a.set("variant", variant)
@@ -141,16 +262,21 @@ func bowl(flyer: Actor, vel: Vector3) -> void:
 func _count_strike(source: String) -> void:
 	if source != "bash" and source != "pin":
 		return
-	var now := Time.get_ticks_msec()
+	var now := U.now_ms()
 	# a fresh swing starts over, but one swing that catches two bodies counts both
 	if now - _strike_t > (2000 if source == "pin" else 120):
 		_strike = 0
 	_strike_t = now
 	_strike += 1
 	if _strike == 3:
-		U.trick("Strike x3", 1500)
-		G.toast.emit("STRIKE x3", "good")
+		U.strike("Strike x3", 300)
+		G.toast.emit("STRIKE X3", "good")
 		U.sfx("combo_big")
+
+
+## Spawn soon: one actor a frame, in order. For crowds and anything nobody holds on to.
+func arrive(kind: String, pos: Vector3, opts: Dictionary = {}) -> void:
+	_due.append({"kind": kind, "pos": pos, "opts": opts})
 
 
 func spawn_wave(kind: String, count_: int, center: Vector3, radius: float, tag: String) -> Array:
@@ -163,6 +289,11 @@ func spawn_wave(kind: String, count_: int, center: Vector3, radius: float, tag: 
 		out.append(spawn(kind, p, {"tag": tag}))
 		Fx.pop(p + Vector3.UP, U.MAGENTA, 1.5)
 	return out
+
+
+func _forget(a: Actor) -> void:
+	actors.erase(a)
+	_tokens.erase(a)
 
 
 ## Living actors with this tag ("" = all).
@@ -182,31 +313,60 @@ func counts() -> Dictionary:
 
 
 func clear(tag: String) -> void:
+	_due = _due.filter(func(d: Dictionary) -> bool: return tag != "" and (d.opts as Dictionary).get("tag", "") != tag)
 	for i in range(actors.size() - 1, -1, -1):
 		var a: Actor = actors[i]
 		if tag == "" or a.tag == tag:
 			release_token(a)
 			actors.remove_at(i)
+			a.remove_from_group("npcs")
 			a.queue_free()
 
 
-func request_token(a: Node) -> bool:
+## One of them connected: the others let him recover before anybody else has a go.
+func landed() -> void:
+	_next_ms = maxi(_next_ms, U.now_ms() + 1600)
+
+
+## Who may attack now. Whoever has waited longest goes first, one wind-up per beat, a breath after
+## each exchange, and never two shooters at once: so a crew takes turns and the skater can read it.
+func request_token(a: Node, ranged: bool = false) -> bool:
 	for i in range(_tokens.size() - 1, -1, -1):
 		if not is_instance_valid(_tokens[i]):
 			_tokens.remove_at(i)
 	if a in _tokens:
 		return true
-	# attackers come on a beat, never two on the same instant
-	var now := Time.get_ticks_msec()
-	if _tokens.size() >= MAX_ATTACKERS or now - _token_ms < BEAT_MS:
+	var now := U.now_ms()
+	var id := a.get_instance_id()
+	var ask: Array = _queue.get(id, [now, now, ranged])
+	if now - int(ask[1]) > 500:
+		ask[0] = now
+	ask[1] = now
+	ask[2] = ranged
+	_queue[id] = ask
+	if _tokens.size() >= MAX_ATTACKERS or now < _next_ms:
 		return false
-	_token_ms = now
+	var shooter := false
+	for t: Node in _tokens:
+		shooter = shooter or t.get("gunner") == true
+	if ranged and shooter:
+		return false
+	for other: int in _queue.keys():
+		var q: Array = _queue[other]
+		if now - int(q[1]) > 1000:
+			_queue.erase(other)
+		elif other != id and now - int(q[1]) < 250 and int(q[0]) < int(ask[0]) and not (q[2] and shooter):
+			return false
+	_queue.erase(id)
+	_next_ms = now + BEAT_MS
 	_tokens.append(a)
 	return true
 
 
 func release_token(a: Node) -> void:
-	_tokens.erase(a)
+	if a in _tokens:
+		_tokens.erase(a)
+		_next_ms = maxi(_next_ms, U.now_ms() + BREATH_MS)
 
 
 func separation(who: Actor) -> Vector3:
@@ -221,14 +381,15 @@ func separation(who: Actor) -> Vector3:
 	return push.limit_length(3.0)
 
 
-func enemy_shot(from: Vector3, to: Vector3, damage: float, speed: float, color: Color) -> void:
+func enemy_shot(from: Vector3, to: Vector3, damage: float, speed: float, color: Color, by: String = "") -> void:
 	var combat := get_tree().get_first_node_in_group("combat")
 	if combat:
-		combat.call("fire_enemy", from, to, damage, speed, color)
+		combat.call("fire_enemy", from, to, damage, speed, color, by)
 
 
 func notify_down(a: Actor, source: String) -> void:
 	actors.erase(a)
+	a.remove_from_group("npcs")
 	release_token(a)
 	G.enemy_downed.emit(a.kind, a.global_position)
 	actor_downed.emit(a)
@@ -258,19 +419,59 @@ func _scatter(at: Vector3) -> void:
 	for a: Actor in actors:
 		if a is PedT and a.alive:
 			var d := a.global_position.distance_to(at)
-			if d < 6.0:
+			if d < 8.0:
 				(a as PedT).flee(at)
 				near = true
-			elif d < 16.0 and randf() < 0.6:
+			elif d < 18.0 and randf() < 0.6:
 				(a as PedT).film()
 				watching = true
 	if near or watching:
 		U.react("gasp" if near else "whoa", at)
 
 
+## Gunfire or an explosion: everyone close enough to be scared runs.
+func panic(at: Vector3, reach: float) -> void:
+	var now := U.now_ms()
+	if now - _panic_ms < 600:
+		return
+	_panic_ms = now
+	var scared := false
+	for a: Actor in actors:
+		if a is PedT and a.alive and a.global_position.distance_to(at) < reach:
+			(a as PedT).flee(at)
+			scared = true
+	if scared:
+		U.react("gasp", at)
+
+
+## Threading past somebody at speed is worth points, and they let you know.
+func shave(ped: Actor) -> void:
+	var now := U.now_ms()
+	if now - _shave_ms < 1500:
+		return
+	_shave_ms = now
+	U.trick("Close Shave", 200)
+	U.react("whoa", ped.global_position)
+
+
+## The sidewalk loop nearest to someone who has none of their own.
+func nearest_walk(at: Vector3) -> Rail:
+	var walks: Variant = G.city.get("walks") if G.city else null
+	var best: Rail = null
+	var gap := 12.0
+	if walks is Array:
+		for w: Rail in walks:
+			var g: float = w.closest(at).gap
+			if g < gap:
+				gap = g
+				best = w
+	return best
+
+
 ## Quiet removal of a unit left far behind.
 func notify_gone(a: Actor) -> void:
 	actors.erase(a)
+	a.remove_from_group("npcs")
 	release_token(a)
 	a.queue_free()
 
@@ -300,6 +501,7 @@ func _on_combo(total: int, _line: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
+	U.clock += delta
 	var n := actors.size()
 	if n == 0:
 		return
@@ -318,6 +520,15 @@ func _process(delta: float) -> void:
 	if _bump_t < 0.0:
 		_bumps = 0
 	_gang_cool -= delta
+	# one arrival, or else one body for the shelf, per frame and never both
+	if not _due.is_empty():
+		var d: Dictionary = _due.pop_front()
+		spawn(d.kind, d.pos, d.opts)
+	else:
+		_stock_t -= delta
+		if _stock_t <= 0.0 and U.stocked():
+			_stock_t = 0.25
+			U.restock()
 	_pop_t -= delta
 	if _pop_t > 0.0 or G.city == null:
 		return
@@ -353,6 +564,8 @@ func _keep_clusters(walks: Array) -> void:
 			_clusters.append(w.sample(w.length * (i + 0.5) / 6.0))
 	var p := U.player_pos()
 	var taken: Dictionary = {}
+	if not _due.is_empty():
+		return
 	for a: Actor in actors.duplicate():
 		if a is PedT and (a as PedT).loiter:
 			if a.global_position.distance_to(p) > 75.0:
@@ -368,11 +581,7 @@ func _keep_clusters(walks: Array) -> void:
 			var ang := TAU * n / cluster_size + i
 			var q := at + Vector3(cos(ang), 0, sin(ang)) * 1.1
 			q.y = U.ground_y(self, q)
-			var ped := spawn("ped" if n % 2 == 0 else "ped2", q, {"tag": "civ"}) as PedT
-			ped.loiter = true
-			ped.post = q
-			ped.set_meta("cluster", i)
-			ped.rotation.y = atan2(-(at.x - q.x), -(at.z - q.z))
+			arrive("ped" if n % 2 == 0 else "ped2", q, {"tag": "civ", "post": q, "cluster": i, "yaw": atan2(-(at.x - q.x), -(at.z - q.z))})
 		return
 
 
@@ -421,14 +630,13 @@ func _keep_peds() -> void:
 					ped.walk = s.walk
 					ped.dist = s.dist
 					U.place(ped, s.pos)
+	if not _due.is_empty():
+		return
 	for i in mini(ped_count - have, 4):
 		var s := _walk_point(walks, 6.0, 55.0 if have > 10 else 90.0)
 		if s.is_empty():
 			return
-		var ped := spawn("ped" if randf() < 0.5 else "ped2", s.pos, {"tag": "civ"}) as PedT
-		ped.walk = s.walk
-		ped.dist = s.dist
-		ped.walk_dir = 1.0 if randf() < 0.5 else -1.0
+		arrive("ped" if randf() < 0.5 else "ped2", s.pos, {"tag": "civ", "walk": s.walk, "dist": s.dist})
 
 
 ## A crew of Razorbacks holds their yard when the player is not there to see them appear.
@@ -442,4 +650,4 @@ func _keep_gang() -> void:
 		_gang_cool = 45.0
 		for i in 5:
 			var off := Vector3(randf_range(-7, 7), 0.2, randf_range(-7, 7))
-			spawn("thug", yard + off, {"tag": "ambient", "guard": true, "radius": 16.0})
+			arrive("thug", yard + off, {"tag": "ambient", "guard": true, "radius": 16.0})
