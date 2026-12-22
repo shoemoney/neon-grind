@@ -1,54 +1,66 @@
-<p align="center"><img src="game/assets/tex/logo.png" width="140" alt="ShoeMoney logo"></p>
+<p align="center"><a href="docs/PLAY.md"><img src="docs/images/hero.jpg" alt="ShoeMoney with his hands on his face, mouth wide open, next to himself grinding a neon rail with a chrome arm"></a></p>
+
+<p align="center">
+  <b><a href="docs/INSTALL.md">Install it</a></b> &nbsp;·&nbsp;
+  <b><a href="docs/PLAY.md">Learn to play</a></b> &nbsp;·&nbsp;
+  <b><a href="docs/MAKING-OF.md">See how it was made</a></b> &nbsp;·&nbsp;
+  <b><a href="docs/DEVELOP.md">Build it yourself</a></b>
+</p>
 
 # ShoeMoney: Neon Grind
 
-An open-district action skateboarding game set in rain-soaked neon Dallas, 2089. You are ShoeMoney: bald, chrome-armed and overdue to take your streets back from the Razorbacks, their boss Baron Voss, and a very disappointed Nova Security. Built in **Godot 4.7.2** (Forward+), GDScript only.
+**It is 2089. Dallas is wet, purple and run by a man named Baron Voss. You are bald, you have a chrome arm, and you brought a skateboard.** 🛹
 
-## Play
+Neon Grind is an open-district skating game with a crime problem. String kickflips into a 480 metre neon rail, hang off the back of a moving limo, bash a Razorback into next week, then lose the security drones that saw you do it. All in one combo, if your thumbs are up to it.
 
-```bash
-godot --path game                 # from source; the first run imports assets, give it a minute
-game/tools/build.sh               # Linux, Windows and macOS builds into build/
-```
+<p align="center"><img src="docs/images/grind.gif" width="80%" alt="ShoeMoney flips onto a curved glowing rail in Diamond Plaza and grinds it as the combo counter climbs"></p>
 
-| Action | Keyboard | Gamepad |
-|---|---|---|
-| Steer / push / brake | WASD or arrows | Left stick |
-| Ollie (hold to load, release to pop) | Space | A |
-| Flip (+ direction) | J | X |
-| Grab (+ direction) | K | B |
-| Grind / wallride / lip stall | L | Y |
-| Manual / revert | Ctrl | RB |
-| Boost | Shift | RT |
-| Overclock (the world slows, you don't) | Q | LB |
-| Chrome-arm bash | E or left click | |
-| Coin blaster | F or right click | LT |
-| Skitch / interact (hold) | C | L3 |
-| Respawn / map / pause | R / Tab / Esc | R3 / Back / Start |
+## What is in it
 
-String flips, grinds and manuals together; repeats pay less, bails pay nothing. Bash thugs at speed. Tag their walls. Try not to get itemized and billed.
-
-## Layout
-
-| Folder | What lives there |
+| | |
 |---|---|
-| `game/core` | Shared state and event bus (`G`), hit-stop and shake (`Juice`), `Rail` |
-| `game/player` | Skater physics, tricks, camera, rigged characters and procedural animation |
-| `game/world` | City builder, skate parks, landmarks, signs |
-| `game/look` | Shaders, environment moods, rain, particles |
-| `game/ai` | Gangs, police heat, drones, traffic, boss, combat |
-| `game/story` | Missions, street jobs, legend lines, turf, voice script |
-| `game/ui`, `game/audio` | HUD and menus; sound engine |
-| `game/tests`, `game/tools` | Headless suites, the bot that plays the game, capture and build scripts |
+| 🛹 **Skate** | Flips, tweakable grabs, grinds, manuals, reverts, lip stalls, wallrides, spine transfers and more than 300 rails |
+| 🌃 **Roam** | Five districts, seven landmarks, live traffic, pedestrians and a lot of rain |
+| 👊 **Scrap** | Razorback crews, a coin blaster, five levels of police heat and a boss on a flying throne |
+| 📖 **Story** | 12 missions with 80 voiced lines |
+| 💰 **Hustle** | Six kinds of street job, 12 Legend Lines, 30 hidden logos, turf to own and upgrades to buy |
+| 📸 **Show off** | Photo mode, from the pause menu |
 
-## Develop
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/mega.jpg" alt="High over Chrome Heights in the middle of the Mega Ramp jump"><br><b>Chrome Heights.</b> The ramp has distance markers. You will want them.</td>
+    <td width="50%"><img src="docs/images/fight.gif" alt="A fight with Razorbacks on hoverboards in their yard"><br><b>Razorback Yard.</b> They were here first. They will not be here last.</td>
+  </tr>
+  <tr>
+    <td><img src="docs/images/cut.gif" alt="Skating the drainage channel called The Cut and grinding a ramp edge"><br><b>The Cut.</b> A storm drain with excellent transitions.</td>
+    <td><img src="docs/images/boss.jpg" alt="Baron Voss hovering over his arena behind a wall of light"><br><b>Baron Voss.</b> Never takes the stairs.</td>
+  </tr>
+</table>
+
+## Play in one minute
+
+1. Get the build for your computer from the [Releases page](https://github.com/shoemoney/neon-grind/releases). Any trouble opening it, see [Install](docs/INSTALL.md).
+2. Pick **New Game**. The first mission teaches you the basics while Della insults you.
+3. Remember these four. Everything else can wait.
+
+| | Keyboard | Gamepad |
+|---|---|---|
+| Push and steer | WASD | Left stick |
+| Ollie (hold, then let go) | Space | A |
+| Flip, in the air | J | X |
+| Grind, near a rail | L | Y |
+
+The full controls, trick list and mission guide are in [How to Play](docs/PLAY.md).
+
+## Run it from source
+
+Install [Godot 4.7.2](https://godotengine.org/download/archive/4.7.2-stable/), then:
 
 ```bash
-game/tools/test.sh                                   # every headless suite, in parallel
-game/tools/shot.sh res://tests/play.gd x.png OUTDIR=/tmp/shots SCENES=plaza,yard   # bot plays, saves frames
-game/tools/film.sh out.mp4 plaza,mega,boss 6         # true 60 fps gameplay video
+git clone https://github.com/shoemoney/neon-grind.git
+cd neon-grind
+godot --headless --path game --import   # first time only
+godot --path game
 ```
 
-**Keep this repository private.** It contains a real person's likeness and cloned voice.
-
-Benchmark a macOS build on another machine: `game/tools/bench_mac.sh <ssh-host>`. Setting `NG_BENCH=out.txt` runs the same benchmark on any platform.
+More in [Under the Deck](docs/DEVELOP.md).
