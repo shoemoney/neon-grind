@@ -18,9 +18,12 @@ var _shadow: Decal
 var _contact: Decal ## the tight dark line right under the board
 var _rush: GPUParticles3D
 var _mist: GPUParticles3D
+var _glints: GPUParticles3D ## speed on the ground: light drawn out along his path
+var _floor := Transform3D.IDENTITY ## the ground under him, y up from it
 var _was_boosting := false
 var _was_over := false
 var _warm := false
+var _carved := 0.0
 
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
@@ -35,6 +38,37 @@ func _ready() -> void:
 	_shadow = _dark()
 	_contact = _dark()
 	_rush = _streaks()
+	_glints = _make_glints()
+
+## 0 up to a relaxed 6.5 m/s, clear at 9.
+static func glint_strength(speed: float) -> float:
+	return smoothstep(6.5, 9.0, speed) * lerpf(0.8, 1.0, smoothstep(9.0, 14.0, speed))
+
+static func glint_length(speed: float) -> float:
+	return clampf(speed * 0.085, 0.5, 1.3)
+
+func apply_quality(q: int) -> void:
+	((_glints.draw_pass_1 as PlaneMesh).material as ShaderMaterial).shader = load("res://look/shaders/%s.gdshader" % ("glint_low" if q == 0 else "glint"))
+
+func _make_glints() -> GPUParticles3D:
+	var pm := ShaderMaterial.new()
+	pm.shader = load("res://look/shaders/glint_seed.gdshader")
+	var sheet := PlaneMesh.new()
+	sheet.size = Vector2.ONE
+	sheet.material = VFX._shader("glint", {"energy": 0.75})
+	var p := GPUParticles3D.new()
+	p.process_material = pm
+	p.draw_pass_1 = sheet
+	p.amount = 72
+	p.lifetime = 0.36
+	p.randomness = 1.0
+	p.local_coords = false
+	p.fixed_fps = 0
+	p.emitting = false
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-4, -1, -4), Vector3(8, 2, 12))
+	add_child(p)
+	return p
 
 ## The soft layer under the droplets: a low veil of tyre mist that dies within half a second.
 func _make_mist() -> GPUParticles3D:
@@ -80,10 +114,7 @@ func _streaks() -> GPUParticles3D:
 	pm.color = Color(0.65, 0.85, 1.0, 0.3)
 	var q := QuadMesh.new()
 	q.size = Vector2(0.014, 1.3)
-	var m := ShaderMaterial.new()
-	m.shader = load("res://look/shaders/streak.gdshader")
-	m.set_shader_parameter("near_fade", 3.0)
-	q.material = m
+	q.material = Look.light("streak", {"near_fade": 3.0})
 	var p := GPUParticles3D.new()
 	p.process_material = pm
 	p.draw_pass_1 = q
@@ -145,13 +176,29 @@ func _process(_delta: float) -> void:
 	var aim := Basis(Vector3.UP.cross(back), Vector3.UP, back)
 
 	_sparks.global_transform = Transform3D(aim, at + back * 0.24 + Vector3(0.0, 0.04, 0.0))
-	_sparks.emitting = state == GRIND and speed > 1.5
+	# his body rides the last tenth of a second onto the rail: no sparks before the trucks touch
+	var scene := get_tree().current_scene
+	var visual: Variant = scene.get("visual") if scene else null
+	var touching: bool = not (visual is Node and is_instance_valid(visual)) or visual.get("on_rail") != false
+	_sparks.emitting = state == GRIND and speed > 1.5 and touching
 
 	var rolling := (state == GROUND or state == MANUAL) and speed > 3.0
-	_spray.global_transform = Transform3D(aim, at + back * 0.38 + Vector3(0.0, 0.05, 0.0))
+	# in a hard carve the wheels scrub: more water, thrown to the outside of the turn
+	var carve := clampf(float(_player.get("carve_load")), 0.0, 1.0) if _player.get("carve_load") != null else 0.0
+	var thrown := aim
+	if carve > 0.01:
+		var away := Vector3.UP.cross(back) * -signf(float(_player.get("carve_g"))) # + is a turn to the right, so the water goes left
+		var z := (back + away * carve * 1.4).normalized()
+		thrown = Basis(Vector3.UP.cross(z), Vector3.UP, z)
+	_spray.global_transform = Transform3D(thrown, at + back * 0.38 + Vector3(0.0, 0.05, 0.0))
 	_spray.emitting = rolling
-	_spray.amount_ratio = clampf((speed - 3.0) / 10.0, 0.15, 1.0)
-	_mist.global_transform = _spray.global_transform
+	_spray.amount_ratio = maxf(clampf((speed - 3.0) / 10.0, 0.15, 1.0), carve)
+	if absf(carve - _carved) > 0.05 or (carve == 0.0 and _carved > 0.0):
+		_carved = carve
+		var water := _spray.process_material as ParticleProcessMaterial
+		water.initial_velocity_max = lerpf(3.4, 5.6, carve)
+		water.color.a = lerpf(0.4, 0.75, carve)
+	_mist.global_transform = Transform3D(aim, _spray.global_position)
 	_mist.emitting = rolling and speed > 7.0
 	# board turned across the direction of travel: powerslide, throw water ahead of the wheels
 	var sideways := 1.0 - absf(forward.dot(travel))
@@ -177,6 +224,15 @@ func _process(_delta: float) -> void:
 	_was_boosting = boosting
 	_was_over = over
 	_drop_shadow(at, state)
+	var lit := glint_strength(speed) * smoothstep(0.86, 0.97, _floor.basis.y.y) * lerpf(1.0, 0.5, Look.fight)
+	_glints.emitting = (state == GROUND or state == MANUAL) and lit > 0.01
+	if _glints.emitting:
+		var up := _floor.basis.y
+		var z := back.slide(up).normalized()
+		_glints.global_transform = Transform3D(Basis(up.cross(z), up, z), _floor.origin)
+		var seed_mat := _glints.process_material as ShaderMaterial
+		seed_mat.set_shader_parameter("strength", lit)
+		seed_mat.set_shader_parameter("reach", glint_length(speed))
 	var flow: Variant = _player.get("flow")
 	var cam := get_viewport().get_camera_3d()
 	_rush.emitting = cam != null and speed > 6.0 and ((flow != null and int(flow) >= 3) or _player.get("boosting") == true)
@@ -184,7 +240,7 @@ func _process(_delta: float) -> void:
 		_rush.global_transform = cam.global_transform.translated_local(Vector3(0.0, 0.0, -11.0))
 
 	if _warm:
-		for emitter: GPUParticles3D in [_sparks, _spray, _slide, _mist, _rush]:
+		for emitter: GPUParticles3D in [_sparks, _spray, _slide, _mist, _rush, _glints]:
 			emitter.emitting = true
 		_ribbon.set("active", true)
 
@@ -201,6 +257,7 @@ func _drop_shadow(at: Vector3, state: int) -> void:
 	_shadow.size = Vector3(size, 0.5, size * 1.15)
 	# laid along the slope he stands on, the dark line along his board
 	var up: Vector3 = hit.normal
+	_floor = Transform3D(Basis(Quaternion(Vector3.UP, up)), ground)
 	var along := (-_player.global_basis.z).slide(up).normalized()
 	if along.length() > 0.5:
 		_contact.global_transform = Transform3D(Basis(along.cross(up), up, -along), ground)

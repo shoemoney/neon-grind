@@ -146,6 +146,32 @@ func _run() -> void:
 	for m: Node in parks.find_children("*", "MeshInstance3D", true, false):
 		draws += (m as MeshInstance3D).mesh.get_surface_count()
 	check(draws <= 187, "merged meshes: %d draw calls for all the parks (budget 187: 172 plus 15 for construction and wear)" % draws)
+	# the Yard is told from the plaza by its own steel and its own ground
+	var own := func(m: Node) -> bool: return String(m.name).begins_with("Yard_yard_rail") or String(m.name).begins_with("Yard_yard_dark")
+	var lent := func(m: Node) -> bool: return String(m.name) in ["Yard_rail_metal", "Yard_concrete_dark"]
+	var meshes := parks.find_children("*", "MeshInstance3D", true, false)
+	check(meshes.filter(own).size() == 2 and not meshes.any(lent), "the Yard has rails and ground of its own")
+	# the plaza logo is a logo from both sides
+	var faces: Array = meshes.filter(func(m: Node) -> bool: return (m as MeshInstance3D).mesh.resource_path.contains("statue") and String(m.name).begins_with("dollar"))
+	check(faces.size() == 2 and (faces[0] as Node3D).global_basis.z.dot((faces[1] as Node3D).global_basis.z) < -0.9, "plaza logo faces both ways (%d faces)" % faces.size())
+	# Voss charges to 14 m from the middle of his terrace. The rails round it have no body, stay clear of the ledges at three and
+	# nine o'clock where his couplings go, and let a rider go toward the middle from either end, never over the edge
+	var middle: Vector3 = city.marks["boss_arena"]
+	var bowed := 0
+	for r: Rail in city.rails:
+		var far := 0.0
+		for p: Vector3 in r.points:
+			far = maxf(far, Vector2(p.x - middle.x, p.z - middle.z).length())
+		if r.kind != "rail" or far > 16.5:
+			continue
+		bowed += 1
+		var n := r.points.size()
+		for e: Array in [[r.points[0], r.points[1]], [r.points[n - 1], r.points[n - 2]]]:
+			var end: Vector3 = e[0]
+			var out := Vector2(end.x - middle.x, end.z - middle.z)
+			var leave := Vector2(end.x - (e[1] as Vector3).x, end.z - (e[1] as Vector3).z).normalized()
+			check(out.length() > 13.5 and leave.dot(out.normalized()) < -0.3 and absf(end.z - middle.z) > 5.0, "arena rail ends %.1f m out, leaving inward (%.2f), %.1f m from the coupling line" % [out.length(), leave.dot(out.normalized()), absf(end.z - middle.z)])
+	check(bowed == 4, "a rail in each corner of the arena (%d)" % bowed)
 	_same_without_props(parks, city)
 	_density(city)
 	_no_floating_floor()
@@ -447,6 +473,12 @@ func _ride_lines() -> void:
 		return sk.global_position.z > 119.0)
 	check(freight and low[0] > 2.6 and bails.is_empty(), "Yard freight line: three boxes, two gaps, never lower than %.1f m (%s)" % [low[0], where.call()])
 
+	# out of HQ to the street past the planter and the landing bank: nobody is held on the spot (playtest, x 41.8)
+	for x: float in [39.5, 40.6, 41.2, 41.8, 42.4]:
+		for side: float in [-1.0, 1.0]:
+			var clear := _go(Vector3(side * x, 0.2, 86), Vector3.FORWARD, 8.0, 5.0, roll, func() -> bool: return sk.global_position.z < 70.0)
+			check(clear, "HQ to the street at x %.1f (%s)" % [side * x, where.call()])
+
 	# pumping across the ribs, and the vert extension
 	var airs := [0, false, 0.0]
 	_go(Vector3(144.4, 0.2, 137), Vector3.RIGHT, 8.0, 10.0, roll, func() -> bool:
@@ -456,7 +488,9 @@ func _ride_lines() -> void:
 		return airs[0] >= 3)
 	check(airs[0] >= 3 and bails.is_empty(), "Hog's Throat pumps wall to wall: %d airs (%s)" % [airs[0], where.call()])
 	airs = [0, false, 0.0]
-	_go(Vector3(128, 0.2, 120), Vector3.RIGHT, 12.0, 14.0, roll, func() -> bool:
+	# a grab in every air: since round 4 somebody who only pushes is let out over the top the third time (l_plain in test_lines holds that)
+	var airing := func(_t: float) -> Dictionary: return _hold({"fwd": 1.0, "grab": 1.0} if bool(sk.get("vert")) and sk.velocity.y > 0.0 else {"fwd": 1.0})
+	_go(Vector3(128, 0.2, 120), Vector3.RIGHT, 12.0, 14.0, airing, func() -> bool:
 		airs[2] = maxf(airs[2], sk.global_position.y)
 		if bool(sk.get("vert")) and not airs[1]:
 			airs[0] += 1

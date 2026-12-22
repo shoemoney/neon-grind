@@ -9,6 +9,8 @@ const BRAKE := 13.0
 const FAR := 60.0 ## beyond this a driver thinks at FAR_STEP and coasts in between
 const FAR_STEP := 1.0 / 30.0
 const NEAR_STEP := 1.0 / 60.0 ## close by he thinks every other tick, half of the cars on each
+const LESSON_GAP := 9.0 ## metres every driver keeps from him while he is being taught
+const LESSON_AFTER := 10.0 ## seconds they still wait when it is over: he is standing between them
 const SCAN := 0.1 ## how often each driver looks round for who might get in his way
 
 var cars: Array = [] ## all Car nodes, cruisers included
@@ -22,6 +24,8 @@ var _obstacle_t := 0.0
 var _spare: CarT ## a cruiser built and waiting out of sight
 var _spare_t := 1.0
 var _ticking := false
+var _lesson := false ## a mission marked "safe" is running, or was a moment ago
+var _lesson_t := 0.0
 var _dismiss := false
 var _on_lane: Array[Vector2] = [] ## per lane: where the skater is along it and how far off its centre
 
@@ -143,6 +147,8 @@ func _physics_process(delta: float) -> void:
 	_obstacle_t -= delta
 	if _obstacle_t <= 0.0:
 		_obstacle_t = SCAN
+		_lesson_t = LESSON_AFTER if _is_lesson() else maxf(0.0, _lesson_t - SCAN)
+		_lesson = _lesson_t > 0.0
 		_look_round()
 		_find_on_lanes()
 	var p := U.player_pos()
@@ -188,6 +194,15 @@ func _physics_process(delta: float) -> void:
 	if _dismiss:
 		_dismiss = false
 		dismiss_cops()
+
+
+## The first mission teaches him to stand on the board: nobody runs him over in it, wherever he rolls.
+func _is_lesson() -> bool:
+	var m := get_tree().get_first_node_in_group("missions")
+	if m == null or str(m.get("active")) == "":
+		return false
+	var def: Variant = m.get("_def")
+	return def is Dictionary and (def as Dictionary).get("safe", false)
 
 
 func _is_far(c: CarT, p: Vector3) -> bool:
@@ -270,6 +285,10 @@ func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 			c.horn_cool = 3.0
 			c.flash_t = 0.6
 			U.sfx_at("horn", c.global_position)
+	if _lesson:
+		var off := Vector3(p.x - c.global_position.x, 0, p.z - c.global_position.z)
+		if off.dot(c.forward) > -c.half_length():
+			desired = minf(desired, maxf(0.0, off.length() - c.half_length() - LESSON_GAP) * 1.2)
 	c.swerve = move_toward(c.swerve, dodge, minf(c.speed, 4.0) * 0.35 * delta)
 	var cx := c.global_position.x
 	var cz := c.global_position.z
@@ -371,7 +390,7 @@ func _chase(c: CarT, p: Vector3, delta: float) -> void:
 
 ## A fast meeting of skater and car launches the skater. Above the roof is safe (ollie onto it).
 func _check_player(c: CarT, p: Vector3, delta: float) -> void:
-	if c.wreck or c.hit_cool > 0.0 or not is_instance_valid(G.player):
+	if c.wreck or c.hit_cool > 0.0 or _lesson and not c.chasing or not is_instance_valid(G.player):
 		return
 	if absf(p.x - c.global_position.x) > 7.0 or absf(p.z - c.global_position.z) > 7.0:
 		return

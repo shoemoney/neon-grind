@@ -42,8 +42,7 @@ func build(skeleton: Skeleton3D) -> void:
 	_built_for = skeleton
 	_bones = skeleton.get_bone_count()
 	for i in COUNT:
-		var mat := ShaderMaterial.new()
-		mat.shader = load("res://look/shaders/ghost.gdshader")
+		var mat := Look.light("ghost")
 		var root := Node3D.new()
 		root.visible = false
 		add_child(root)
@@ -143,5 +142,5 @@ func _process(delta: float) -> void:
 			near = smoothstep(1.9, 2.7, (s.bones as Node3D).global_position.distance_to(cam.global_position))
 		root.visible = float(s.life) * near > 0.01
 		var mat: ShaderMaterial = s.mat
-		mat.set_shader_parameter("life", float(s.life) * near * lerpf(1.0, 0.5, Look.fight))
+		mat.set_shader_parameter("life", float(s.life) * near * lerpf(1.0, 0.35, Look.fight))
 		mat.set_shader_parameter("hero", hero)

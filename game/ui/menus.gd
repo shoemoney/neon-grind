@@ -71,6 +71,9 @@ var stack: Array[Dictionary] = [] ## {page, sel}
 var results: Dictionary = {}
 var shop_rows: Array[Dictionary] = []
 var shop_tab := 0
+var fresh_until := 0 ## ms: a second press right after buying does not take the new thing off again
+const HOWTO_TABS: PackedStringArray = ["BASICS", "TRICKS"]
+var howto_tab := 0
 var tint_rows: Array[Dictionary] = [] ## {index, color, unlocked, current}
 var mission_rows: Array = []
 var map_pick: Dictionary = {}
@@ -601,6 +604,8 @@ func set_tab(i: int) -> void:
 		map_tab = posmod(i, map_tabs.size())
 	elif page == "shop":
 		shop_tab = posmod(i, SHOP_TABS.size())
+	elif page == "howto":
+		howto_tab = posmod(i, HOWTO_TABS.size())
 	else:
 		return
 	_sfx("ui_move")
@@ -610,12 +615,16 @@ func set_tab(i: int) -> void:
 func tab_names() -> PackedStringArray:
 	if page == "shop":
 		return SHOP_TABS
+	if page == "howto":
+		return HOWTO_TABS
 	return TABS if page == "settings" else (map_tabs if page == "map" else PackedStringArray())
 
 
 func tab_index() -> int:
 	if page == "shop":
 		return shop_tab
+	if page == "howto":
+		return howto_tab
 	return set_tab_i if page == "settings" else map_tab
 
 
@@ -863,7 +872,10 @@ func activate() -> void:
 				_start(true)
 			else:
 				_push("setup")
-		"settings", "howto", "map": _push(id)
+		"howto":
+			howto_tab = 0 if G.state == "title" else 1 # "how to play" on the title, "trick list" in play
+			_push(id)
+		"settings", "map": _push(id)
 		"intro": _watch_intro()
 		"shop": open_shop()
 		"photo":
@@ -1091,9 +1103,12 @@ func _good(id: String) -> void:
 	if Goods.kind_of(id) == "hq" and Goods.price(id) < 0:
 		return # finished: the page says so
 	if Goods.has(id):
+		if Time.get_ticks_msec() < fresh_until:
+			return
 		Goods.wear(id)
 		_sfx("ui_ok")
 	elif Goods.buy(id):
+		fresh_until = Time.get_ticks_msec() + 900
 		_sfx("money")
 		view.bought(id)
 	else:
@@ -1290,7 +1305,7 @@ func _input(event: InputEvent) -> void:
 	else:
 		var key: int = (event as InputEventKey).physical_keycode if event is InputEventKey else 0
 		var down := event.is_pressed()
-		if page in ["map", "settings", "shop"] and down and not event.is_echo() and (key == KEY_Q or key == KEY_E):
+		if page in ["map", "settings", "shop", "howto"] and down and not event.is_echo() and (key == KEY_Q or key == KEY_E):
 			set_tab(tab_index() + (1 if key == KEY_E else -1))
 			return
 		if page == "photo":

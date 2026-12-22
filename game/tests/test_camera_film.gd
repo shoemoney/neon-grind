@@ -41,6 +41,9 @@ func _run() -> void:
 	quit(0 if wrong == 0 else 1)
 
 
+var throne_caught := 0
+
+
 func _want(ok: bool, what: String) -> void:
 	made += 1
 	wrong += 0 if ok else 1
@@ -49,7 +52,7 @@ func _want(ok: bool, what: String) -> void:
 
 func _watch(name: String, seconds: float, _finish: float = 0.0) -> void:
 	nearest = 99.0
-	var sum := {"n": 0, "inside": 0, "near": 0, "lost": 0, "cropped": 0, "loom": 0, "blocked": 0, "air": 0, "throne": 0}
+	var sum := {"n": 0, "inside": 0, "near": 0, "lost": 0, "cropped": 0, "loom": 0, "blocked": 0, "air": 0, "throne": 0, "behind": 0}
 	var notes: PackedStringArray = []
 	var left := int(seconds * 60.0)
 	while left > 0:
@@ -70,11 +73,14 @@ func _watch(name: String, seconds: float, _finish: float = 0.0) -> void:
 	var n := maxf(1.0, sum.n)
 	_want(sum.n > seconds * 40.0, "%s: %d pictures" % [name, sum.n])
 	_want(sum.inside == 0, "%s: the lens is inside something in %d" % [name, sum.inside])
+	_want(sum.behind == 0, "%s: the lens is behind a wall or in a ramp's hollow in %d" % [name, sum.behind])
 	_want(sum.near <= n * 0.06, "%s: one near surface over 35%% in %.1f%%" % [name, 100.0 * sum.near / n])
 	_want(sum.lost <= n * 0.03, "%s: he is hidden by the world in %.1f%%" % [name, 100.0 * sum.lost / n])
 	_want(sum.cropped <= n * 0.03, "%s: he is cut by the edge in %.1f%%" % [name, 100.0 * sum.cropped / n])
 	_want(sum.air <= n * 0.03, "%s: in the air his head, the board or the landing is out of the picture, or he fills it, in %.1f%%" % [name, 100.0 * sum.air / n])
-	_want(sum.throne <= n * 0.05, "%s: Voss's throne covers him in %.1f%%" % [name, 100.0 * sum.throne / n])
+	if name == "boss":
+		_want(throne_caught > n * 0.2, "%s: the throne check sees the throne when it looks at it (%d times)" % [name, throne_caught])
+	_want(sum.throne <= n * 0.01, "%s: Voss's throne covers him in %.1f%%" % [name, 100.0 * sum.throne / n])
 	_want(sum.loom <= n * 0.03, "%s: somebody stands right in front of the lens in %.1f%%" % [name, 100.0 * sum.loom / n])
 	_want(sum.blocked <= n * 0.06, "%s: he is hidden by somebody in %.1f%%" % [name, 100.0 * sum.blocked / n])
 
@@ -104,6 +110,14 @@ func _judge() -> Array[String]:
 		seen += 1 if hit.is_empty() or (hit.position as Vector3).distance_to(p) < 0.35 else 0
 	if seen < 2:
 		why.append("lost")
+	# Ramps and wall cladding are one-sided shells: from behind such a face the rays above go straight out through it and
+	# all seems well, while the picture shows the dark inside. From his side the face is there.
+	var walled := 0
+	for h: float in [0.9, 1.3, 1.6]:
+		var p := pos() + up * h
+		walled += 1 if not _ray(p, eye).is_empty() and _ray(eye, p).is_empty() else 0
+	if walled == 3:
+		why.append("behind")
 	off = "body line"
 	# and where he is really drawn: a tuck or a grab hangs lower than the body line says
 	if body != null and body.has_method("bone_position"):
@@ -132,8 +146,13 @@ func _judge() -> Array[String]:
 	if most > 144 * NEAR_SHARE:
 		why.append("near")
 	for a: Node3D in crowd.get("actors"):
-		if is_instance_valid(a) and "_throne" in a and Lens.behind_throne(cam, a.get("_throne"), pos()):
-			why.append("throne")
+		if is_instance_valid(a) and "_throne" in a and is_instance_valid(a.get("_throne")):
+			var throne: Node3D = a.get("_throne")
+			if Lens.behind_throne(cam, throne, pos()):
+				why.append("throne")
+			# and the check itself: a line right through the throne must be caught
+			if throne.has_meta("lens_parts") and Lens.in_the_way(throne, eye, throne.global_position + (throne.global_position - eye).normalized() * 6.0):
+				throne_caught += 1
 	# people: right at the lens, or on the line from it to him
 	var chest := pos() + up * 0.9
 	for a: Node3D in crowd.get("actors"):

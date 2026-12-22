@@ -3,6 +3,7 @@ extends RefCounted
 ## Materials, lettering and signage. Everything is emitted into a MeshKit so signs batch by material.
 
 const LOOK := "res://look/look.gd"
+const Plain := preload("res://look/plain.gd")
 const ADS := "res://assets/tex/ads/"
 const CITY_TEX := "res://assets/tex/city/"
 const STREET := "res://assets/models/street/street_props"
@@ -87,10 +88,21 @@ void fragment() {
 }
 """
 
-## Distant landmarks: their own haze so the silhouette survives the city fog. a = window dots.
-const SHADER_LAND := """
+const NOISE := """
+float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
+float vnoise(vec2 p) {
+	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
+	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+}
+"""
+
+## Everything far away that keeps its own haze, so the silhouette survives the city fog.
+enum Far { LAND, BEAM, WORKS }
+const SHADER_FAR := """
 shader_type spatial;
 render_mode unshaded, fog_disabled;
+#include "res://look/shaders/knee.gdshaderinc"
+uniform int kind = 0;
 uniform float hush = 0.0;
 varying vec3 wp;
 varying vec3 wn;
@@ -101,129 +113,211 @@ void vertex() {
 float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 void fragment() {
 	vec3 base = pow(COLOR.rgb, vec3(2.2));
-	float shade = 0.55 + 0.45 * abs(dot(wn, normalize(vec3(0.5, 0.35, 0.79))));
-	vec3 col = base * shade * (0.75 + 0.5 * smoothstep(20.0, 220.0, wp.y));
-	// a real curtain wall from afar: floors in use, rooms lit in runs, piers every six bays, dark plant floors
-	vec2 uv = vec2(dot(wp.xz, vec2(-wn.z, wn.x)), wp.y) / vec2(1.9, 3.4);
-	float side = step(abs(wn.y), 0.5);
-	vec2 id = floor(uv);
-	float pier = step(fract(uv.x / 6.0), 0.16);
-	float plant = step(fract(uv.y / 14.0), 0.075);
-	float used = h(vec2(id.y, floor(uv.x / 48.0)));
-	float run = h(vec2(floor(uv.x / 3.0 + used * 7.0), id.y));
-	float lit = step(1.0 - COLOR.a * (used > 0.72 ? 1.25 : 0.12), run) * step(0.14, fract(uv.x)) * step(0.34, fract(uv.y)) * step(fract(uv.y), 0.88);
-	lit *= (1.0 - pier) * (1.0 - plant) * side * step(0.001, COLOR.a);
-	vec3 lamp = mix(vec3(1.0, 0.62, 0.3), vec3(0.45, 0.7, 1.0), step(0.62, h(vec2(id.y, 3.0))));
-	col *= 1.0 + side * step(0.001, COLOR.a) * (pier * 0.7 - plant * 0.55 - 0.25 * step(fract(uv.y), 0.3) * (1.0 - pier));
-	col += lamp * lit * 0.24 * (0.4 + 0.6 * fract(uv.y));
-	vec3 haze = vec3(0.035, 0.022, 0.07);
-	ALBEDO = mix(col, haze, 0.18 + 0.3 * (1.0 - smoothstep(10.0, 90.0, wp.y)));
-	ALBEDO *= 1.0 - 0.8 * hush * smoothstep(55.0, 85.0, wp.x) * smoothstep(-55.0, -85.0, wp.z);
+	float shade = abs(dot(wn, normalize(vec3(0.5, 0.35, 0.79))));
+	if (kind == 0) {
+		// distant landmarks. COLOR.a = window dots
+		vec3 col = base * (0.55 + 0.45 * shade) * (0.75 + 0.5 * smoothstep(20.0, 220.0, wp.y));
+		// a real curtain wall from afar: floors in use, rooms lit in runs, piers every six bays, dark plant floors
+		vec2 uv = vec2(dot(wp.xz, vec2(-wn.z, wn.x)), wp.y) / vec2(1.9, 3.4);
+		float side = step(abs(wn.y), 0.5);
+		vec2 id = floor(uv);
+		float pier = step(fract(uv.x / 6.0), 0.16);
+		float plant = step(fract(uv.y / 14.0), 0.075);
+		float used = h(vec2(id.y, floor(uv.x / 48.0)));
+		float run = h(vec2(floor(uv.x / 3.0 + used * 7.0), id.y));
+		float lit = step(1.0 - COLOR.a * (used > 0.72 ? 1.25 : 0.12), run) * step(0.14, fract(uv.x)) * step(0.34, fract(uv.y)) * step(fract(uv.y), 0.88);
+		lit *= (1.0 - pier) * (1.0 - plant) * side * step(0.001, COLOR.a);
+		vec3 lamp = mix(vec3(1.0, 0.62, 0.3), vec3(0.45, 0.7, 1.0), step(0.62, h(vec2(id.y, 3.0))));
+		col *= 1.0 + side * step(0.001, COLOR.a) * (pier * 0.7 - plant * 0.55 - 0.25 * step(fract(uv.y), 0.3) * (1.0 - pier));
+		col += lamp * lit * 0.24 * (0.4 + 0.6 * fract(uv.y));
+		vec3 haze = vec3(0.035, 0.022, 0.07);
+		ALBEDO = mix(col, haze, 0.18 + 0.3 * (1.0 - smoothstep(10.0, 90.0, wp.y)));
+		ALBEDO *= 1.0 - 0.8 * hush * smoothstep(55.0, 85.0, wp.x) * smoothstep(-55.0, -85.0, wp.z);
+	} else if (kind == 1) {
+		ALBEDO = calm(base * COLOR.a * 4.0, length(VERTEX)) * (1.0 - hush * smoothstep(55.0, 85.0, wp.x) * smoothstep(-55.0, -85.0, wp.z));
+	} else {
+		// cranes and containers round the Yard: plain paint up close, sunk in the haze by the time you stand in the plaza,
+		// so each district keeps its own horizon
+		vec3 col = base * (0.5 + 0.5 * shade);
+		col = mix(vec3(dot(col, vec3(0.3, 0.5, 0.2))), col, 0.72) * 0.6;
+		ALBEDO = mix(col, vec3(0.016, 0.012, 0.036), 0.94 * smoothstep(100.0, 165.0, length(VERTEX)));
+	}
 }
 """
 
-const SHADER_BEAM := """
+## Everything that glows by itself and fogs like the street around it.
+enum Lamp { GLOW, LINE, LIFT, BEACON, HOVER, LCD }
+const SHADER_LAMP := """
 shader_type spatial;
-render_mode unshaded, fog_disabled;
+render_mode unshaded;
 #include "res://look/shaders/knee.gdshaderinc"
+uniform int kind = 0;
+uniform float reach = 0.0;
 uniform float hush = 0.0;
-varying float keep;
-void vertex() {
-	vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	keep = 1.0 - hush * smoothstep(55.0, 85.0, p.x) * smoothstep(-55.0, -85.0, p.z);
-}
-void fragment() { ALBEDO = calm(pow(COLOR.rgb, vec3(2.2)) * COLOR.a * 4.0, length(VERTEX)) * keep; }
-"""
-
-## Lift cars: UV.x = travel in metres, UV.y = phase.
-const SHADER_LIFT := """
-shader_type spatial;
-render_mode unshaded;
-void vertex() { VERTEX.y += (1.0 - abs(fract(TIME * 2.2 / max(UV.x, 1.0) + UV.y) * 2.0 - 1.0)) * UV.x; }
-void fragment() { ALBEDO = pow(COLOR.rgb, vec3(2.2)) * 2.2; }
-"""
-
-## Big LED walls: the advert drifts, tears and re-syncs.
-const SHADER_LCD := """
-shader_type spatial;
-render_mode unshaded;
 uniform sampler2D tex : source_color, filter_linear_mipmap, repeat_enable;
 uniform sampler2D tex2 : source_color, filter_linear_mipmap, repeat_enable;
-float h(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+varying vec3 wp;
+varying vec3 tone;
+float h(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
+float h2(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
+void vertex() {
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	tone = COLOR.rgb;
+	if (kind == 1) {
+		// bars and dots of the parts. Never thinner than a pixel and a half: a line that would break into crawling
+		// dots far away is drawn that wide and as much dimmer
+		if (reach > 0.0) {
+			// street clutter leaves one by one, by its own distance, not a whole cell at a time
+			VERTEX *= 1.0 - smoothstep(reach * 0.8, reach, distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD));
+		}
+		vec3 at = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
+		// only through a lens: SDFGI and the shadow maps draw this with a flat camera of their own, where this sum does not
+		// hold and blew the bars up without end. On a Mac that froze the game for good (High quality, every launch).
+		float px = PROJECTION_MATRIX[3][3] < 0.5 ? length(at) * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y) : 0.0;
+		vec3 size = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
+		vec3 grow = max(vec3(1.0), vec3(px * 1.5) / max(size, vec3(1e-3)));
+		VERTEX *= grow;
+		tone *= 1.0 / max(grow.x, max(grow.y, grow.z)) * (1.0 - hush * smoothstep(55.0, 85.0, MODEL_MATRIX[3].x) * smoothstep(-55.0, -85.0, MODEL_MATRIX[3].z));
+	} else if (kind == 2) {
+		// lift cars: UV.x = travel in metres, UV.y = phase
+		VERTEX.y += (1.0 - abs(fract(TIME * 2.2 / max(UV.x, 1.0) + UV.y) * 2.0 - 1.0)) * UV.x;
+	} else if (kind == 4) {
+		// things that fly a lane. INSTANCE_CUSTOM: r = lane length, g = speed, b = start offset, a = tone.
+		// COLOR.a: 0 painted hull (rgb), otherwise a light of that strength
+		float run = mod(TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b, INSTANCE_CUSTOM.r);
+		VERTEX.y += sin(TIME * 0.8 + INSTANCE_CUSTOM.b) * 0.25;
+		// hull shaded as if lit by the street below and the sky above
+		float under = clamp(-NORMAL.y, 0.0, 1.0);
+		float over = clamp(NORMAL.y, 0.0, 1.0);
+		vec3 hull = COLOR.rgb * (0.35 + 0.5 * over + 0.25 * abs(NORMAL.x)) * mix(vec3(1.0), vec3(1.5, 0.7, 0.75), INSTANCE_CUSTOM.a) + vec3(0.02, 0.05, 0.09) * under;
+		tone = COLOR.a > 0.01 ? COLOR.rgb * COLOR.a * 4.0 : hull;
+		VERTEX.x += run;
+	}
+}
 void fragment() {
-	// two adverts trade places every seven seconds behind a slow wipe
-	float cycle = fract(TIME / 14.0);
-	float second = smoothstep(0.45, 0.5, cycle) - smoothstep(0.95, 1.0, cycle);
-	float swap = step(UV.x + (UV.y - 0.5) * 0.2, second * 1.3 - 0.15 + step(0.999, second));
-	vec2 uv = UV;
-	float t = floor(TIME * 9.0);
-	float burst = step(0.86, h(vec2(floor(TIME * 0.7), 3.0)));
-	float row = floor(uv.y * 18.0);
-	uv.x += (h(vec2(row, t)) - 0.5) * 0.16 * step(0.72, h(vec2(t, row))) * burst;
-	float phase = fract(TIME * 0.05);
-	uv = (uv - 0.5) * (1.0 - 0.07 * sin(phase * 6.2832)) + 0.5;
-	uv.x += 0.02 * sin(TIME * 0.23);
-	vec2 off = vec2(0.006 * burst, 0.0);
-	vec3 first = vec3(texture(tex, uv + off).r, texture(tex, uv).g, texture(tex, uv - off).b);
-	vec3 next = vec3(texture(tex2, uv + off).r, texture(tex2, uv).g, texture(tex2, uv - off).b);
-	vec3 c = mix(first, next, swap);
-	vec2 led = fract(UV * vec2(150.0, 84.0)) - 0.5;
-	float dots = mix(1.0 - smoothstep(0.3, 0.55, length(led)), 0.75, smoothstep(0.3, 0.9, fwidth(UV.x) * 150.0));
-	float wipe = smoothstep(0.03, 0.0, abs(UV.y - fract(TIME * 0.21))) * 0.5;
-	ALBEDO = c * dots * 1.55 + wipe * vec3(0.2, 0.5, 0.9);
+	vec3 paint = pow(COLOR.rgb, vec3(2.2));
+	if (kind == 0) {
+		float dist = length(VERTEX);
+		// a tired tube here and there: long steady spells, then a stutter
+		float stutter = 0.0;
+		if (wp.y > 2.7 && dist < 80.0) {
+			vec3 cell = floor(wp / vec3(4.5, 1.6, 4.5));
+			float who = h(cell);
+			if (who > 0.955) {
+				stutter = step(0.55, h(vec3(floor(TIME * 0.45 + who * 9.0), cell.xz))) * step(0.42, h(vec3(floor(TIME * 19.0), cell.zx)));
+			}
+		}
+		ALBEDO = calm(paint * COLOR.a * 4.0, dist) * (1.0 - 0.85 * stutter);
+	} else if (kind == 1 || kind == 4) {
+		ALBEDO = tone;
+	} else if (kind == 2) {
+		ALBEDO = paint * 2.2;
+	} else if (kind == 3) {
+		float phase = fract(TIME * 0.6 + floor(wp.x / 3.0) * 0.137 + floor(wp.z / 3.0) * 0.291);
+		ALBEDO = paint * (phase < 0.25 ? 6.0 : 0.15);
+	} else {
+		// big LED walls: the advert drifts, tears and re-syncs; two adverts trade places every seven seconds behind a slow wipe
+		float cycle = fract(TIME / 14.0);
+		float second = smoothstep(0.45, 0.5, cycle) - smoothstep(0.95, 1.0, cycle);
+		float swap = step(UV.x + (UV.y - 0.5) * 0.2, second * 1.3 - 0.15 + step(0.999, second));
+		vec2 uv = UV;
+		float t = floor(TIME * 9.0);
+		float burst = step(0.86, h2(vec2(floor(TIME * 0.7), 3.0)));
+		float row = floor(uv.y * 18.0);
+		uv.x += (h2(vec2(row, t)) - 0.5) * 0.16 * step(0.72, h2(vec2(t, row))) * burst;
+		float phase = fract(TIME * 0.05);
+		uv = (uv - 0.5) * (1.0 - 0.07 * sin(phase * 6.2832)) + 0.5;
+		uv.x += 0.02 * sin(TIME * 0.23);
+		vec2 off = vec2(0.006 * burst, 0.0);
+		vec3 first = vec3(texture(tex, uv + off).r, texture(tex, uv).g, texture(tex, uv - off).b);
+		vec3 next = vec3(texture(tex2, uv + off).r, texture(tex2, uv).g, texture(tex2, uv - off).b);
+		vec3 c = mix(first, next, swap);
+		vec2 led = fract(UV * vec2(150.0, 84.0)) - 0.5;
+		float dots = mix(1.0 - smoothstep(0.3, 0.55, length(led)), 0.75, smoothstep(0.3, 0.9, fwidth(UV.x) * 150.0));
+		float wipe = smoothstep(0.03, 0.0, abs(UV.y - fract(TIME * 0.21))) * 0.5;
+		ALBEDO = c * dots * 1.55 + wipe * vec3(0.2, 0.5, 0.9);
+	}
 }
 """
 
-## Searchlights into the cloud. UV.y 0 at the far end.
-const SHADER_SPOT := """
+## Everything the city adds as light, in one shader: the engine translates each text for seconds at the first launch,
+## so shapes with the same render modes share one and pick by kind.
+enum Add { SPOT, TRAIL, POOL, CONE, FLAME, STREAM, HOLO }
+const SHADER_ADD := """
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled; // fog on an additive surface is added light: it drew every far lamp cone as a pale tent
+uniform int kind = 0;
 uniform vec3 tint : source_color;
-void fragment() {
-	float a = UV.y * UV.y * pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
-	ALBEDO = tint * a * 0.22;
-}
-"""
-
-## Things that fly a lane. INSTANCE_CUSTOM: r = lane length, g = speed, b = start offset, a = tone.
-## COLOR.a: 0 painted hull (rgb), otherwise a light of that strength.
-const SHADER_HOVER := """
-shader_type spatial;
-render_mode unshaded;
+uniform sampler2D tex : source_color, filter_linear_mipmap;
+varying vec3 wp;
 varying vec3 tone;
+varying float seed;
+%s
 void vertex() {
-	float run = mod(TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b, INSTANCE_CUSTOM.r);
-	VERTEX.y += sin(TIME * 0.8 + INSTANCE_CUSTOM.b) * 0.25;
-	// hull shaded as if lit by the street below and the sky above
-	float under = clamp(-NORMAL.y, 0.0, 1.0);
-	float over = clamp(NORMAL.y, 0.0, 1.0);
-	vec3 hull = COLOR.rgb * (0.35 + 0.5 * over + 0.25 * abs(NORMAL.x)) * mix(vec3(1.0), vec3(1.5, 0.7, 0.75), INSTANCE_CUSTOM.a) + vec3(0.02, 0.05, 0.09) * under;
-	tone = COLOR.a > 0.01 ? COLOR.rgb * COLOR.a * 4.0 : hull;
-	VERTEX.x += run;
-}
-void fragment() { ALBEDO = tone; }
-"""
-
-## Head and tail light streaks behind the same lanes. UV.x 0 at the car, 1 at the tip; UV.y across.
-const SHADER_TRAIL := """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-varying vec3 tone;
-void vertex() {
-	VERTEX.x += mod(TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b, INSTANCE_CUSTOM.r);
-	tone = COLOR.rgb * COLOR.a;
+	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	tone = vec3(0.0);
+	seed = 0.0;
+	if (kind == 1) {
+		// INSTANCE_CUSTOM as for Lamp.HOVER
+		VERTEX.x += mod(TIME * INSTANCE_CUSTOM.g + INSTANCE_CUSTOM.b, INSTANCE_CUSTOM.r);
+		tone = COLOR.rgb * COLOR.a;
+	} else if (kind == 4) {
+		seed = floor(wp.x * 0.05) + floor(wp.z * 0.05) * 7.0;
+	}
 }
 void fragment() {
-	float across = max(0.0, 1.0 - abs(UV.y - 0.5) * 2.0);
-	ALBEDO = tone * pow(1.0 - UV.x, 2.0) * across * across;
-}
-"""
-
-const NOISE := """
-float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
-float vnoise(vec2 p) {
-	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(h21(i), h21(i + vec2(1, 0)), f.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), f.x), f.y);
+	vec3 paint = pow(COLOR.rgb, vec3(2.2));
+	if (kind == 0) {
+		// searchlights into the cloud. UV.y 0 at the far end
+		float a = UV.y * UV.y * pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 2.0);
+		ALBEDO = tint * a * 0.22;
+	} else if (kind == 1) {
+		// head and tail light streaks behind the flying lanes. UV.x 0 at the car, 1 at the tip; UV.y across
+		float across = max(0.0, 1.0 - abs(UV.y - 0.5) * 2.0);
+		ALBEDO = tone * pow(1.0 - UV.x, 2.0) * across * across;
+	} else if (kind == 2) {
+		float a = max(0.0, 1.0 - length(UV - 0.5) * 2.0);
+		a *= a;
+		// wet stone takes light in patches: dry islands, bright films, dark joints
+		if (a < 0.006) { discard; }
+		float film = vnoise(wp.xz * 1.4);
+		vec2 slab = abs(fract(wp.xz / vec2(1.21, 1.3)) - 0.5);
+		float near = 1.0 - smoothstep(18.0, 40.0, length(VERTEX));
+		a *= mix(0.8, 0.25 + 1.25 * smoothstep(0.25, 0.75, film), 0.85);
+		a *= 1.0 - 0.5 * near * step(0.488, max(slab.x, slab.y));
+		ALBEDO = paint * COLOR.a * a;
+	} else if (kind == 3) {
+		// soft shaft: brightest under the lamp head, silhouette melts away, gone when near or far
+		float a = pow(1.0 - UV.y, 2.0) * smoothstep(0.0, 0.15, 1.0 - UV.y) * 0.45;
+		a *= pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 3.5);
+		a *= smoothstep(3.0, 9.0, length(VERTEX)) * (1.0 - smoothstep(16.0, 38.0, length(VERTEX)));
+		ALBEDO = paint * COLOR.a * a;
+	} else if (kind == 4) {
+		// a gas flare burning in the wind, on a card. UV.y 1 at the burner
+		float h = 1.0 - UV.y;
+		float t = TIME * 2.4 + seed;
+		float n = vnoise(vec2(UV.x * 3.0 + seed, h * 3.2 - t));
+		float fine = vnoise(vec2(UV.x * 9.0, h * 8.0 - t * 1.9));
+		float x = UV.x - 0.5 + (n - 0.5) * 0.55 * h;
+		float wide = 0.05 + 0.3 * smoothstep(0.0, 0.3, h) * pow(max(0.0, 1.0 - h), 0.6);
+		float body = 1.0 - smoothstep(0.35, 1.0, abs(x) / wide);
+		body *= 1.0 - smoothstep(0.5, 0.95, h + (fine - 0.5) * 0.7);
+		body *= smoothstep(0.0, 0.05, UV.x) * smoothstep(1.0, 0.95, UV.x) * smoothstep(0.0, 0.03, h);
+		vec3 hot = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.62, 0.2), body * (1.0 - h * 0.8));
+		ALBEDO = hot * body * COLOR.a * 2.0 * (1.0 - 0.85 * smoothstep(100.0, 165.0, length(VERTEX)));
+	} else if (kind == 5) {
+		// traffic crawling along a far road
+		float x = UV.x * 9.0 - TIME * 0.35;
+		float car = smoothstep(0.55, 1.0, fract(x)) * step(0.4, fract(sin(floor(x) * 91.7) * 4375.5));
+		float core = pow(max(0.0, 1.0 - abs(UV.y - 0.5) * 2.0), 3.0);
+		ALBEDO = paint * car * core * 2.6;
+	} else {
+		vec4 t = texture(tex, UV);
+		float scan = 0.6 + 0.4 * step(0.45, fract(wp.y * 3.2 - TIME * 1.7));
+		float flick = 0.9 + 0.1 * sin(TIME * 23.0) * sin(TIME * 7.3);
+		// a sign for people far away: it thins out before it can stand between the rider and the line
+		ALBEDO = t.rgb * t.a * scan * flick * 1.25 * smoothstep(14.0, 40.0, length(VERTEX));
+	}
 }
 """
 
@@ -407,29 +501,6 @@ void fragment() {
 }
 """
 
-## Running water in the gutter: near mirror with a slow crawl along the kerb.
-const SHADER_GUTTER := """
-shader_type spatial;
-render_mode blend_mix, depth_draw_never;
-varying vec3 wp;
-%s
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	// UV.y runs across: 0 at the kerb. COLOR.a = 1 along x, 0 along z
-	vec2 p = COLOR.a > 0.5 ? wp.xz : wp.zx;
-	float a = vnoise(vec2(p.x * 2.2 - TIME * 0.9, p.y * 9.0));
-	float b = vnoise(vec2(p.x * 5.0 - TIME * 1.7, p.y * 15.0 + 4.0));
-	vec2 slope = vec2(a - 0.5, b - 0.5) * 0.5;
-	NORMAL = normalize((VIEW_MATRIX * vec4(COLOR.a > 0.5 ? vec3(slope.x, 1.0, slope.y) : vec3(slope.y, 1.0, slope.x), 0.0)).xyz);
-	ALBEDO = vec3(0.006, 0.009, 0.014) + vec3(0.05, 0.06, 0.075) * smoothstep(0.72, 0.95, a * b * 2.0);
-	ROUGHNESS = 0.05;
-	METALLIC = 0.0;
-	SPECULAR = 0.8;
-	float reach = 0.35 + 0.65 * smoothstep(0.3, 0.7, vnoise(vec2(p.x * 0.35, 3.0)));
-	ALPHA = 0.88 * (1.0 - smoothstep(reach - 0.3, reach, UV.y));
-}
-"""
-
 ## Where the rider has been (city_life.gd). gust(p): how hard the air he moved hits p, 0..1.
 const WAKE := """
 uniform vec4 wake[10];
@@ -442,165 +513,149 @@ float gust(vec3 p, float reach) {
 }
 """
 
-## Cloth hung from its top edge: awnings, tarpaulins, washing. UV.y 0 where it is fixed, 1 at the free edge.
-const SHADER_CLOTH := """
+## Light things that move in the air, seen from both sides.
+enum Flutter { CLOTH, PAPER, BIRD }
+const SHADER_FLUTTER := """
 shader_type spatial;
 render_mode cull_disabled;
+uniform int kind = 0;
 varying vec3 wp;
-varying float blow;
+varying float shade; // cloth: how hard it blows, paper and birds: how pale
 %s
 void vertex() {
 	wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	float along = wp.x + wp.z;
-	blow = gust(wp, 5.5);
-	float idle = sin(TIME * 1.7 + along * 0.9) * 0.05 + sin(TIME * 3.3 + along * 2.3) * 0.02;
-	float hit = blow * (0.3 + 0.24 * sin(TIME * 17.0 + along * 2.6));
-	vec3 n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
-	vec3 push = (n * 0.55 + vec3(0.0, 0.8, 0.0)) * (idle + hit) * UV.y * UV.y;
-	VERTEX += inverse(mat3(MODEL_MATRIX)) * push;
-}
-void fragment() {
-	float fold = 0.8 + 0.2 * sin((wp.x + wp.z) * 7.0 + UV.y * 2.0 + blow * 4.0 * sin(TIME * 9.0));
-	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * fold * (1.0 - 0.3 * UV.y);
-	ROUGHNESS = 0.85;
-	BACKLIGHT = ALBEDO * 0.6;
-	if (!FRONT_FACING) { NORMAL = -NORMAL; }
-}
-"""
-
-## Litter. Lies on the pavement until somebody rides by, then lifts, tumbles and settles where it was.
-const SHADER_PAPER := """
-shader_type spatial;
-render_mode cull_disabled;
-varying float shade;
-%s
-void vertex() {
-	vec3 at = MODEL_MATRIX[3].xyz;
-	float seed = fract(at.x * 7.13 + at.z * 3.71);
-	float g = gust(at, 3.4);
-	float lift = g * (0.5 + 1.3 * seed);
-	float a = TIME * (5.0 + seed * 6.0) + seed * 40.0;
-	float turn = g * a;
-	vec3 v = VERTEX;
-	v.y += abs(v.x) * (0.12 + 0.5 * g * (0.5 + 0.5 * sin(a * 2.0)));
-	float size = length(MODEL_MATRIX[0].xyz);
-	v.xz *= size;
-	v.y *= size;
-	v.yz = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * v.yz;
-	float away = distance(at + vec3(0.0, lift, 0.0), CAMERA_POSITION_WORLD);
-	float near = (1.0 - smoothstep(55.0, 70.0, away)) * smoothstep(1.4, 3.2, away);
-	vec3 flat_x = MODEL_MATRIX[0].xyz / size;
-	vec3 flat_z = normalize(MODEL_MATRIX[2].xyz);
-	VERTEX = inverse(mat3(MODEL_MATRIX)) * ((flat_x * v.x + vec3(0.0, v.y, 0.0) + flat_z * v.z) * near + vec3(sin(a) * g * 0.7, lift + 0.12 * g * sin(a * 1.7), cos(a * 0.8) * g * 0.7));
-	shade = 0.75 + 0.25 * sin(turn);
-}
-void fragment() {
-	float print_ = step(0.12, UV.x) * step(UV.x, 0.88) * step(0.45, fract(UV.y * 17.0)) * step(UV.y, 0.72) * step(0.3, fract(floor(UV.y * 17.0) * 0.377 + UV.x * 1.7));
-	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * shade * (1.0 - 0.2 * print_) * 0.7;
-	ROUGHNESS = 0.9;
-	BACKLIGHT = ALBEDO * 0.4;
-}
-"""
-
-## Steam from a grate: a card that always faces you, torn open by whoever rides through it. COLOR = tint and density.
-const SHADER_STEAM := """
-shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
-varying float open_;
-varying float seed;
-varying float fade;
-%s
-%s
-void vertex() {
-	vec3 at = MODEL_MATRIX[3].xyz;
-	seed = fract(at.x * 0.37 + at.z * 0.71);
-	float tall = 1.0 - UV.y;
-	float g = gust(at + vec3(0.0, 0.6, 0.0), 4.0);
-	open_ = g;
-	vec3 to = CAMERA_POSITION_WORLD - at;
-	vec3 right = normalize(vec3(to.z, 0.0, -to.x) + vec3(1e-4, 0.0, 0.0));
-	float wide = length(MODEL_MATRIX[0].xyz);
-	float sway = sin(TIME * 0.7 + tall * 2.4 + seed * 9.0) * 0.22 * tall + g * sin(TIME * 5.0 + tall * 4.0) * 0.5 * tall;
-	vec3 p = at + right * (VERTEX.x * wide * (0.45 + 0.75 * tall) * (1.0 + g * 0.7) + sway * wide) + vec3(tall * 0.3, tall * length(MODEL_MATRIX[1].xyz), 0.0);
-	float dist = length(to);
-	fade = smoothstep(1.2, 4.0, dist) * (1.0 - smoothstep(70.0, 95.0, dist));
-	VERTEX = (inverse(MODEL_MATRIX) * vec4(p, 1.0)).xyz;
-}
-void fragment() {
-	float tall = 1.0 - UV.y;
-	vec2 q = vec2(UV.x * 1.6 + seed * 9.0, UV.y * 2.2 + TIME * (0.42 + 0.1 * seed));
-	float n = vnoise(q * 1.6 + vnoise(q * 3.0 - TIME * 0.2) * 0.7) * 0.65 + vnoise(q * 5.0) * 0.35;
-	float across = abs(UV.x - 0.5) * 2.0 + (vnoise(vec2(UV.y * 5.0 + TIME * 0.8, seed * 7.0)) - 0.5) * 0.5;
-	float shape = smoothstep(0.95, 0.1, across) * smoothstep(0.0, 0.16, tall) * (1.0 - smoothstep(0.35, 1.0, tall));
-	ALBEDO = pow(COLOR.rgb, vec3(2.2));
-	ALPHA = COLOR.a * shape * smoothstep(0.24, 0.78, n) * fade * (1.0 - open_ * 0.55);
-}
-"""
-
-## Pigeons. INSTANCE_CUSTOM: r = how hard it flaps, 0 sitting; g = phase.
-const SHADER_BIRD := """
-shader_type spatial;
-render_mode cull_disabled;
-varying float pale;
-void vertex() {
-	float flap = INSTANCE_CUSTOM.r;
-	float out_ = UV.x;
-	float beat = sin(TIME * 27.0 + INSTANCE_CUSTOM.g * 40.0);
-	if (flap < 0.01) {
-		VERTEX.x *= mix(1.0, 0.25, step(0.01, out_));
-		VERTEX.y += 0.02 * max(0.0, sin(TIME * 3.0 + INSTANCE_CUSTOM.g * 60.0)) * step(VERTEX.z, -0.1);
+	if (kind == 0) {
+		// cloth hung from its top edge: awnings, tarpaulins, washing. UV.y 0 where it is fixed, 1 at the free edge
+		float along = wp.x + wp.z;
+		shade = gust(wp, 5.5);
+		float idle = sin(TIME * 1.7 + along * 0.9) * 0.05 + sin(TIME * 3.3 + along * 2.3) * 0.02;
+		float hit = shade * (0.3 + 0.24 * sin(TIME * 17.0 + along * 2.6));
+		vec3 n = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz);
+		vec3 push = (n * 0.55 + vec3(0.0, 0.8, 0.0)) * (idle + hit) * UV.y * UV.y;
+		VERTEX += inverse(mat3(MODEL_MATRIX)) * push;
+	} else if (kind == 1) {
+		// litter. Lies on the pavement until somebody rides by, then lifts, tumbles and settles where it was
+		vec3 at = MODEL_MATRIX[3].xyz;
+		float seed = fract(at.x * 7.13 + at.z * 3.71);
+		float g = gust(at, 3.4);
+		float lift = g * (0.5 + 1.3 * seed);
+		float a = TIME * (5.0 + seed * 6.0) + seed * 40.0;
+		float turn = g * a;
+		vec3 v = VERTEX;
+		v.y += abs(v.x) * (0.12 + 0.5 * g * (0.5 + 0.5 * sin(a * 2.0)));
+		float size = length(MODEL_MATRIX[0].xyz);
+		v.xz *= size;
+		v.y *= size;
+		v.yz = mat2(vec2(cos(turn), sin(turn)), vec2(-sin(turn), cos(turn))) * v.yz;
+		float away = distance(at + vec3(0.0, lift, 0.0), CAMERA_POSITION_WORLD);
+		float near = (1.0 - smoothstep(55.0, 70.0, away)) * smoothstep(1.4, 3.2, away);
+		vec3 flat_x = MODEL_MATRIX[0].xyz / size;
+		vec3 flat_z = normalize(MODEL_MATRIX[2].xyz);
+		VERTEX = inverse(mat3(MODEL_MATRIX)) * ((flat_x * v.x + vec3(0.0, v.y, 0.0) + flat_z * v.z) * near + vec3(sin(a) * g * 0.7, lift + 0.12 * g * sin(a * 1.7), cos(a * 0.8) * g * 0.7));
+		shade = 0.75 + 0.25 * sin(turn);
 	} else {
-		VERTEX.y += out_ * out_ * 0.3 * mix(0.35, beat, flap);
+		// pigeons. INSTANCE_CUSTOM: r = how hard it flaps, 0 sitting; g = phase
+		float flap = INSTANCE_CUSTOM.r;
+		float out_ = UV.x;
+		float beat = sin(TIME * 27.0 + INSTANCE_CUSTOM.g * 40.0);
+		if (flap < 0.01) {
+			VERTEX.x *= mix(1.0, 0.25, step(0.01, out_));
+			VERTEX.y += 0.02 * max(0.0, sin(TIME * 3.0 + INSTANCE_CUSTOM.g * 60.0)) * step(VERTEX.z, -0.1);
+		} else {
+			VERTEX.y += out_ * out_ * 0.3 * mix(0.35, beat, flap);
+		}
+		shade = 0.35 + 0.65 * fract(INSTANCE_CUSTOM.g * 7.0);
 	}
-	pale = 0.35 + 0.65 * fract(INSTANCE_CUSTOM.g * 7.0);
 }
 void fragment() {
-	ALBEDO = mix(vec3(0.1, 0.11, 0.14), vec3(0.5, 0.52, 0.56), pale) * (1.0 - UV.x * 0.4);
-	EMISSION = ALBEDO * 0.1;
-	ROUGHNESS = 0.7;
+	vec3 paint = pow(COLOR.rgb, vec3(2.2));
+	if (kind == 0) {
+		float fold = 0.8 + 0.2 * sin((wp.x + wp.z) * 7.0 + UV.y * 2.0 + shade * 4.0 * sin(TIME * 9.0));
+		ALBEDO = paint * fold * (1.0 - 0.3 * UV.y);
+		ROUGHNESS = 0.85;
+		BACKLIGHT = ALBEDO * 0.6;
+		if (!FRONT_FACING) { NORMAL = -NORMAL; }
+	} else if (kind == 1) {
+		float print_ = step(0.12, UV.x) * step(UV.x, 0.88) * step(0.45, fract(UV.y * 17.0)) * step(UV.y, 0.72) * step(0.3, fract(floor(UV.y * 17.0) * 0.377 + UV.x * 1.7));
+		ALBEDO = paint * shade * (1.0 - 0.2 * print_) * 0.7;
+		ROUGHNESS = 0.9;
+		BACKLIGHT = ALBEDO * 0.4;
+	} else {
+		ALBEDO = mix(vec3(0.1, 0.11, 0.14), vec3(0.5, 0.52, 0.56), shade) * (1.0 - UV.x * 0.4);
+		EMISSION = ALBEDO * 0.1;
+		ROUGHNESS = 0.7;
+	}
 }
 """
 
-## Standing water with a ragged shore; rings where the rain hits. UV 0..1 over the quad.
-const SHADER_PUDDLE := """
+## Rain water that lies or runs: near mirrors with a crawl of their own.
+enum Wet { GUTTER, PUDDLE }
+const SHADER_WET := """
 shader_type spatial;
 render_mode blend_mix, depth_draw_never;
+uniform int kind = 0;
 varying vec3 wp;
 %s
 %s
 void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec2 c = UV * 2.0 - 1.0;
-	float shore = 1.0 - length(c) + (vnoise(wp.xz * 1.3) - 0.5) * 0.8 + (vnoise(wp.xz * 4.0) - 0.5) * 0.22;
-	shore *= smoothstep(1.0, 0.86, max(abs(c.x), abs(c.y)));
-	vec2 cell = floor(wp.xz * 2.4);
-	vec2 at = fract(wp.xz * 2.4) - 0.5;
-	float age = fract(TIME * 0.9 + h21(cell));
-	float ring = sin((length(at) - age * 0.5) * 42.0) * smoothstep(0.09, 0.0, abs(length(at) - age * 0.5)) * (1.0 - age) * step(0.45, h21(cell + floor(TIME * 0.9 + h21(cell))));
-	vec2 out_ = normalize(at + 1e-4) * ring * 0.16;
-	// his wheels cut a wave that runs to the shore
-	float cut = gust(vec3(wp.x, wake[0].y, wp.z), 3.2);
-	float swell = (vnoise(wp.xz * 5.0 - TIME * vec2(2.3, 3.1)) + vnoise(wp.xz * 11.0 + TIME * 4.0) - 1.0) * cut;
-	out_ += vec2(swell, (vnoise(wp.xz * 6.0 + TIME * 3.0) - 0.5) * cut) * 0.35;
-	NORMAL = normalize((VIEW_MATRIX * vec4(out_.x, 1.0, out_.y, 0.0)).xyz);
-	ALBEDO = vec3(0.012, 0.016, 0.02);
-	ROUGHNESS = 0.03;
-	SPECULAR = 0.9;
-	// screen reflections skip see-through surfaces: stand in for the lit sky
-	float graze = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
-	EMISSION = vec3(0.05, 0.11, 0.13) * graze * (0.6 + 0.8 * vnoise(vec2(wp.x * 1.5, wp.z * 0.5))) + vec3(0.05, 0.07, 0.075) * smoothstep(0.25, 0.7, swell);
-	ALPHA = smoothstep(0.24, 0.42, shore) * 0.86;
+	if (kind == 0) {
+		// running along the kerb. UV.y runs across: 0 at the kerb. COLOR.a = 1 along x, 0 along z
+		vec2 p = COLOR.a > 0.5 ? wp.xz : wp.zx;
+		float a = vnoise(vec2(p.x * 2.2 - TIME * 0.9, p.y * 9.0));
+		float b = vnoise(vec2(p.x * 5.0 - TIME * 1.7, p.y * 15.0 + 4.0));
+		vec2 slope = vec2(a - 0.5, b - 0.5) * 0.5;
+		NORMAL = normalize((VIEW_MATRIX * vec4(COLOR.a > 0.5 ? vec3(slope.x, 1.0, slope.y) : vec3(slope.y, 1.0, slope.x), 0.0)).xyz);
+		ALBEDO = vec3(0.006, 0.009, 0.014) + vec3(0.05, 0.06, 0.075) * smoothstep(0.72, 0.95, a * b * 2.0);
+		ROUGHNESS = 0.05;
+		SPECULAR = 0.8;
+		float reach = 0.35 + 0.65 * smoothstep(0.3, 0.7, vnoise(vec2(p.x * 0.35, 3.0)));
+		ALPHA = 0.88 * (1.0 - smoothstep(reach - 0.3, reach, UV.y));
+	} else {
+		vec2 c = UV * 2.0 - 1.0;
+		float shore = 1.0 - length(c) + (vnoise(wp.xz * 1.3) - 0.5) * 0.8 + (vnoise(wp.xz * 4.0) - 0.5) * 0.22;
+		shore *= smoothstep(1.0, 0.86, max(abs(c.x), abs(c.y)));
+		vec2 cell = floor(wp.xz * 2.4);
+		vec2 at = fract(wp.xz * 2.4) - 0.5;
+		float age = fract(TIME * 0.9 + h21(cell));
+		float ring = sin((length(at) - age * 0.5) * 42.0) * smoothstep(0.09, 0.0, abs(length(at) - age * 0.5)) * (1.0 - age) * step(0.45, h21(cell + floor(TIME * 0.9 + h21(cell))));
+		vec2 out_ = normalize(at + 1e-4) * ring * 0.16;
+		// his wheels cut a wave that runs to the shore
+		float cut = gust(vec3(wp.x, wake[0].y, wp.z), 3.2);
+		float swell = (vnoise(wp.xz * 5.0 - TIME * vec2(2.3, 3.1)) + vnoise(wp.xz * 11.0 + TIME * 4.0) - 1.0) * cut;
+		out_ += vec2(swell, (vnoise(wp.xz * 6.0 + TIME * 3.0) - 0.5) * cut) * 0.35;
+		NORMAL = normalize((VIEW_MATRIX * vec4(out_.x, 1.0, out_.y, 0.0)).xyz);
+		ALBEDO = vec3(0.012, 0.016, 0.02);
+		ROUGHNESS = 0.03;
+		SPECULAR = 0.9;
+		// screen reflections skip see-through surfaces: stand in for the lit sky
+		float graze = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.0);
+		EMISSION = vec3(0.05, 0.11, 0.13) * graze * (0.6 + 0.8 * vnoise(vec2(wp.x * 1.5, wp.z * 0.5))) + vec3(0.05, 0.07, 0.075) * smoothstep(0.25, 0.7, swell);
+		ALPHA = smoothstep(0.24, 0.42, shore) * 0.86;
+	}
 }
 """
 
-## Soft dark patch under anything standing on the pavement. COLOR.a = strength.
-const SHADER_SHADE := """
+enum Veil { STEAM, DRIP, SHADE } ## kinds of look/shaders/veil.gdshaderinc
+
+## Water coming down a face: torn sheets, brightest at the lip. UV.y 0 at the lip, 1 at the foot.
+const SHADER_FALL := """
 shader_type spatial;
-render_mode unshaded, blend_mul, depth_draw_never, shadows_disabled;
+render_mode blend_mix, depth_draw_never, specular_disabled;
+varying vec3 wp;
+%s
+void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
 void fragment() {
-	vec2 q = abs(UV - 0.5) * 2.0;
-	float a = (1.0 - smoothstep(0.35, 1.0, q.x)) * (1.0 - smoothstep(0.35, 1.0, q.y));
-	ALBEDO = vec3(1.0 - a * COLOR.a);
+	float u = UV.x * 9.0 + floor(wp.z * 0.2 + wp.x * 0.1);
+	float y = UV.y * 26.0;
+	float sheet = vnoise(vec2(u * 1.7, y * 0.16 - TIME * 1.5));
+	float thread = vnoise(vec2(u * 9.0, y * 0.35 - TIME * 3.4));
+	float white = smoothstep(0.45, 0.95, sheet * 0.6 + thread * 0.6) * (0.35 + 0.65 * UV.y);
+	vec3 tint = pow(COLOR.rgb, vec3(2.2));
+	ALBEDO = tint * 0.25 + vec3(0.25, 0.32, 0.31) * white;
+	EMISSION = tint * COLOR.a * (exp(-UV.y * 5.0) + white * 0.3);
+	ROUGHNESS = 0.3;
+	ALPHA = clamp(0.25 + white * 0.8 + exp(-UV.y * 6.0) * 0.4, 0.0, 1.0) * smoothstep(0.0, 0.05, UV.x) * smoothstep(1.0, 0.95, UV.x);
 }
 """
 
@@ -693,100 +748,6 @@ void fragment() {
 }
 """
 
-## Grime laid over a wall: streaks falling from a sill, rust, condensate. COLOR rgb = stain, a = strength.
-const SHADER_DRIP := """
-shader_type spatial;
-render_mode unshaded, blend_mix, depth_draw_never, cull_back, shadows_disabled;
-varying vec3 wp;
-%s
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	float run = vnoise(vec2((wp.x + wp.z) * 9.0, floor(wp.y / 7.0)));
-	float fall = 1.0 - UV.y;
-	float a = smoothstep(0.35, 0.8, run) * smoothstep(1.0 - run, 1.0, fall + 0.15) * smoothstep(0.0, 0.2, UV.x) * smoothstep(1.0, 0.8, UV.x);
-	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * 0.35;
-	ALPHA = a * COLOR.a * (1.0 - smoothstep(30.0, 70.0, length(VERTEX)));
-}
-"""
-
-## Glowing bars and dots of the parts. Never thinner than a pixel and a half: a line that would break into crawling
-## dots far away is drawn that wide and as much dimmer.
-const SHADER_LINE := """
-shader_type spatial;
-render_mode unshaded;
-varying float dim;
-uniform float reach = 0.0;
-uniform float hush = 0.0;
-void vertex() {
-	if (reach > 0.0) {
-		// street clutter leaves one by one, by its own distance, not a whole cell at a time
-		VERTEX *= 1.0 - smoothstep(reach * 0.8, reach, distance(MODEL_MATRIX[3].xyz, CAMERA_POSITION_WORLD));
-	}
-	vec3 at = (MODELVIEW_MATRIX * vec4(VERTEX, 1.0)).xyz;
-	// only through a lens: SDFGI and the shadow maps draw this with a flat camera of their own, where this sum does not
-	// hold and blew the bars up without end. On a Mac that froze the game for good (High quality, every launch).
-	float px = PROJECTION_MATRIX[3][3] < 0.5 ? length(at) * 2.0 / (PROJECTION_MATRIX[1][1] * VIEWPORT_SIZE.y) : 0.0;
-	vec3 size = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), length(MODEL_MATRIX[2].xyz));
-	vec3 grow = max(vec3(1.0), vec3(px * 1.5) / max(size, vec3(1e-3)));
-	VERTEX *= grow;
-	dim = 1.0 / max(grow.x, max(grow.y, grow.z)) * (1.0 - hush * smoothstep(55.0, 85.0, MODEL_MATRIX[3].x) * smoothstep(-55.0, -85.0, MODEL_MATRIX[3].z));
-}
-void fragment() { ALBEDO = COLOR.rgb * dim; }
-"""
-
-const SHADER_GLOW := """
-shader_type spatial;
-render_mode unshaded;
-#include "res://look/shaders/knee.gdshaderinc"
-varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-float h(vec3 p) { return fract(sin(dot(p, vec3(12.9898, 78.233, 37.719))) * 43758.5453); }
-void fragment() {
-	float dist = length(VERTEX);
-	// a tired tube here and there: long steady spells, then a stutter
-	float stutter = 0.0;
-	if (wp.y > 2.7 && dist < 80.0) {
-		vec3 cell = floor(wp / vec3(4.5, 1.6, 4.5));
-		float who = h(cell);
-		if (who > 0.955) {
-			stutter = step(0.55, h(vec3(floor(TIME * 0.45 + who * 9.0), cell.xz))) * step(0.42, h(vec3(floor(TIME * 19.0), cell.zx)));
-		}
-	}
-	ALBEDO = calm(pow(COLOR.rgb, vec3(2.2)) * COLOR.a * 4.0, dist) * (1.0 - 0.85 * stutter);
-}
-"""
-
-const SHADER_POOL := """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled; // fog on an additive surface is added light: it drew every far lamp cone as a pale tent
-uniform bool cone = false;
-varying vec3 wp;
-%s
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	vec3 tint = pow(COLOR.rgb, vec3(2.2));
-	float power = COLOR.a;
-	float a;
-	if (cone) {
-		// soft shaft: brightest under the lamp head, silhouette melts away, gone when near or far
-		a = pow(1.0 - UV.y, 2.0) * smoothstep(0.0, 0.15, 1.0 - UV.y) * 0.45;
-		a *= pow(abs(dot(normalize(NORMAL), normalize(VIEW))), 3.5);
-		a *= smoothstep(3.0, 9.0, length(VERTEX)) * (1.0 - smoothstep(16.0, 38.0, length(VERTEX)));
-	} else {
-		a = max(0.0, 1.0 - length(UV - 0.5) * 2.0);
-		a *= a;
-		// wet stone takes light in patches: dry islands, bright films, dark joints
-		if (a < 0.006) { discard; }
-		float film = vnoise(wp.xz * 1.4);
-		vec2 slab = abs(fract(wp.xz / vec2(1.21, 1.3)) - 0.5);
-		float near = 1.0 - smoothstep(18.0, 40.0, length(VERTEX));
-		a *= mix(0.8, 0.25 + 1.25 * smoothstep(0.25, 0.75, film), 0.85);
-		a *= 1.0 - 0.5 * near * step(0.488, max(slab.x, slab.y));
-	}
-	ALBEDO = tint * power * a;
-}
-"""
-
 ## Facades of the massing (city_massing.gd). UV = bays, storeys. COLOR rgb = wall, a = (language + share of lit rooms) / 8.
 ## Five ways to make a window, one per district: 0 curtain wall, 1 shutters, 2 slots, 3 portholes, 4 fins.
 ## Openings are cut back into the wall and the rooms behind them are ray cast, so both move as you ride past.
@@ -845,7 +806,7 @@ void fragment() {
 			hole = box(f, o, w) * (1.0 - plant);
 			deep = box(f + slide * cut * detail, o, w);
 			float zone = vnoise(vec2(id.x * 0.16 + id.y * 3.7, id.y * 0.61));
-			on = step(1.0 - share * 0.75, zone);
+			on = step(1.0 - share * 0.75, zone) * step(0.14, h21(vec2(id.y, floor(id.x / 14.0)) + 4.0));
 			lamp = mix(vec3(0.62, 0.84, 1.0), vec3(1.0, 0.86, 0.66), step(0.72, h21(vec2(id.y, floor(id.x / 9.0)))));
 			span = 3.0;
 			wall = mix(base, base * 0.45, plant * step(0.5, fract(f.y * 9.0)));
@@ -861,17 +822,42 @@ void fragment() {
 			float there = step(0.12, r.z);
 			hole = box(f, o, w) * there * (1.0 - shut);
 			deep = box(f + slide * cut * detail, o, w);
+			// two bays by six storeys are one household: windows, a loggia behind railings, or the blind side of a stair
+			float col2 = floor(id.x / 2.0);
+			float kind = h21(vec2(col2, floor((id.y + 5.0 * h21(vec2(col2, 2.0))) / 6.0)) + 17.0);
+			float loggia = step(kind, 0.24);
+			there *= step(kind, 0.86);
+			hole *= step(kind, 0.86);
+			if (loggia > 0.5) {
+				o = vec4(0.04, 0.1, 0.96, 0.92);
+				cut = 0.5;
+				shut = 0.0;
+				there = 1.0;
+				float bars = step(f.y, 0.4) * max(step(0.355, f.y), mix(0.4, step(0.66, fract(f.x * 16.0)), detail));
+				hole = box(f, o, w) * (1.0 - bars);
+				deep = box(f + slide * cut * detail, o, w);
+			}
 			float home = floor(id.x / 2.0) + floor(id.y / 5.0) * 7.0;
-			on = step(1.0 - share, mix(r.x, vnoise(vec2(home * 0.73, id.y * 0.41)), 0.62) + 0.1);
+			// whole stretches of a house are asleep, others are up
+			float up_ = smoothstep(0.3, 0.7, vnoise(vec2(floor(id.x / 4.0) * 1.7 + 0.3, floor(id.y / 3.0) * 0.83)));
+			on = step(1.0 - share * (0.2 + 1.2 * up_), mix(r.x, vnoise(vec2(home * 0.73, id.y * 0.41)), 0.62) + 0.1) * mix(1.0, 0.7, loggia);
 			float panel = floor(id.x / 2.0 + floor(id.y / 3.0) * 1.37);
 			float pick = h21(vec2(panel, 5.0));
 			wall = base * (pick < 0.3 ? vec3(1.0) : pick < 0.5 ? vec3(0.45, 0.95, 0.85) : pick < 0.72 ? vec3(1.35, 1.1, 0.6) : pick < 0.86 ? vec3(0.6, 0.5, 0.62) : vec3(1.25, 0.75, 0.6));
 			vec3 leaf = pick < 0.5 ? vec3(0.03, 0.12, 0.1) : vec3(0.16, 0.03, 0.025);
 			float louvre = mix(0.7, 0.45 + 0.55 * step(0.4, fract(f.y * 22.0)), detail);
 			float leaves = max(box(f, vec4(o.x - half_w - 0.02, o.y, o.x - 0.02, o.w), w), box(f, vec4(o.z + 0.02, o.y, o.z + half_w + 0.02, o.w), w));
-			leaves = max(leaves * (1.0 - shut), box(f, o, w) * shut) * there;
+			leaves = max(leaves * (1.0 - shut), box(f, o, w) * shut) * there * (1.0 - loggia);
 			wall = mix(wall, leaf * louvre * 1.6, leaves);
 			wall *= 1.0 - 0.55 * box(f, vec4(o.x - 0.04, o.y - 0.09, o.z + 0.04, o.y - 0.02), w);
+			if (kind > 0.86) {
+				// blind side: old render coming off the bricks, a pipe down it, sometimes a painted panel
+				float bare = smoothstep(0.5, 0.62, vnoise(UV * vec2(1.3, 0.8) + 40.0));
+				vec2 br = vec2(UV.x * bay.x / 0.5 + 0.5 * mod(floor(wp.y / 0.18), 2.0), wp.y / 0.18);
+				float mortar = max(step(0.9, fract(br.x)), step(0.8, fract(br.y))) * detail;
+				wall = mix(wall * 0.85, base * vec3(0.9, 0.6, 0.5) * (1.0 - 0.45 * mortar), bare);
+				wall *= 1.0 - 0.5 * box(vec2(fract(UV.x * 0.5) * 2.0, f.y), vec4(0.94, -1.0, 1.04, 2.0), w);
+			}
 			wall = mix(wall, base * 0.35, step(f.y, 0.05) * detail);
 			lamp = r.z < 0.42 ? vec3(1.0, 0.56, 0.24) : r.z < 0.7 ? vec3(1.0, 0.76, 0.42) : r.z < 0.84 ? vec3(1.0, 0.3, 0.42) : vec3(0.42, 0.7, 1.0) * (0.75 + 0.25 * sin(TIME * (3.0 + 4.0 * r.x) + r.y * 30.0));
 		} else if (lang == 2) {
@@ -898,7 +884,10 @@ void fragment() {
 			float strip = step(0.9, h21(vec2(id.y, 4.0)));
 			vec2 c = (f - 0.5) * bay;
 			float rad = 0.72 + 0.35 * step(0.7, r.y);
-			float there = step(r.x, 0.6);
+			float col3 = floor(id.x / 3.0);
+			float hall = h21(vec2(col3, floor((id.y + 4.0 * h21(vec2(col3, 6.0))) / 4.0)) + 31.0);
+			float there = step(r.x, 0.75) * step(hall, 0.3);
+			float works = step(0.3, hall) * step(hall, 0.68) * (1.0 - strip); // tall glazing of a machine hall, in small panes
 			float e = max(w.x * bay.x, w.y * bay.y);
 			vec2 q = c + slide * bay * 0.35 * detail;
 			vec4 o = vec4(0.04, 0.3, 0.96, 0.72);
@@ -906,6 +895,14 @@ void fragment() {
 			hole = mix((1.0 - smoothstep(rad - e, rad + e, length(c))) * there, box(f, o, w), strip);
 			deep = mix(1.0 - smoothstep(rad - e, rad + e, length(q)), box(f + slide * cut * detail, o, w), strip);
 			on = step(1.0 - share, r.z);
+			if (works > 0.5) {
+				o = vec4(0.09, 0.12, 0.91, 0.9);
+				vec2 g = fract((f - o.xy) / (o.zw - o.xy) * vec2(4.0, 5.0));
+				float muntin = mix(0.22, max(step(g.x, 0.1), step(g.y, 0.12)), detail);
+				hole = box(f, o, w) * (1.0 - muntin);
+				deep = box(f + slide * cut * detail, o, w);
+				on = step(1.0 - share * 0.8, h21(vec2(col3, id.y) + 3.0)) * step(0.16, r.y); // a hall is lit from end to end, or not at all
+			}
 			lamp = r.w < 0.6 ? vec3(1.0, 0.5, 0.16) : r.w < 0.8 ? vec3(1.0, 0.24, 0.5) : vec3(1.0, 0.74, 0.4);
 			float k = h21(floor(vec2(id.x / 2.0, id.y)) + 2.2);
 			wall = base * (k < 0.35 ? vec3(1.0) : k < 0.6 ? vec3(0.5, 0.52, 0.55) : k < 0.82 ? vec3(1.5, 0.95, 0.5) : vec3(0.65, 0.4, 0.5));
@@ -930,7 +927,15 @@ void fragment() {
 			on = max(on, step(0.965, h21(vec2(floor(id.x / 6.0), id.y))));
 			lamp = vec3(1.0, 0.78, 0.44);
 			float fin = 1.0 - smoothstep(0.13 - w.x, 0.13 + w.x, f.x);
+			// every few groups a machine floor: no glass, louvres, a gilt belt above and below
+			float plant = step(0.8, h21(vec2(floor(y), floor(id.x / 40.0)) + 8.0));
+			on *= 1.0 - plant;
+			hole *= 1.0 - plant;
+			on *= step(0.22, vnoise(vec2(floor(y) * 3.1, floor(id.x / 8.0) * 0.7))); // and floors nobody rents
 			wall = mix(base, vec3(0.62, 0.38, 0.11), fin * mix(0.6, 1.0, detail));
+			wall = mix(wall, base * (0.5 + 0.7 * step(0.5, fract(f.y * 5.0)) * detail), plant * (1.0 - fin));
+			float belt = 1.0 - smoothstep(0.02, 0.02 + gw.y, min(g.y, 1.0 - g.y));
+			wall = mix(wall, vec3(0.5, 0.31, 0.1), belt * 0.8);
 			hole *= 1.0 - step(f.y, 0.1) * detail * 0.8;
 			metal = mix(0.2, 0.75, fin);
 			rough = 0.32;
@@ -938,7 +943,7 @@ void fragment() {
 		// far off a window is smaller than a pixel: settle on the average instead of sparkling
 		vec2 raw = fwidth(UV);
 		float blur = smoothstep(0.3, 0.8, max(raw.x / (lang == 2 ? 2.5 : lang == 4 ? 2.0 : 1.0), raw.y / (lang == 4 ? 4.0 : 1.0)));
-		const float FILL[5] = float[](0.7, 0.13, 0.11, 0.2, 0.42);
+		const float FILL[5] = float[](0.7, 0.22, 0.11, 0.24, 0.42);
 		hole = mix(hole, FILL[lang], blur);
 		deep = mix(deep, FILL[lang], blur);
 		on = mix(on, share * 0.6, blur);
@@ -980,85 +985,6 @@ void fragment() {
 }
 """
 
-## Water coming down a face: torn sheets, brightest at the lip. UV.y 0 at the lip, 1 at the foot.
-const SHADER_FALL := """
-shader_type spatial;
-render_mode blend_mix, depth_draw_never, specular_disabled;
-varying vec3 wp;
-%s
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	float u = UV.x * 9.0 + floor(wp.z * 0.2 + wp.x * 0.1);
-	float y = UV.y * 26.0;
-	float sheet = vnoise(vec2(u * 1.7, y * 0.16 - TIME * 1.5));
-	float thread = vnoise(vec2(u * 9.0, y * 0.35 - TIME * 3.4));
-	float white = smoothstep(0.45, 0.95, sheet * 0.6 + thread * 0.6) * (0.35 + 0.65 * UV.y);
-	vec3 tint = pow(COLOR.rgb, vec3(2.2));
-	ALBEDO = tint * 0.25 + vec3(0.25, 0.32, 0.31) * white;
-	EMISSION = tint * COLOR.a * (exp(-UV.y * 5.0) + white * 0.3);
-	ROUGHNESS = 0.3;
-	ALPHA = clamp(0.25 + white * 0.8 + exp(-UV.y * 6.0) * 0.4, 0.0, 1.0) * smoothstep(0.0, 0.05, UV.x) * smoothstep(1.0, 0.95, UV.x);
-}
-"""
-
-## Cranes and containers round the Yard: plain paint up close, sunk in the haze by the time you stand in the plaza,
-## so each district keeps its own horizon.
-const SHADER_WORKS := """
-shader_type spatial;
-render_mode unshaded, fog_disabled;
-varying vec3 wn;
-void vertex() { wn = normalize((MODEL_MATRIX * vec4(NORMAL, 0.0)).xyz); }
-void fragment() {
-	vec3 col = pow(COLOR.rgb, vec3(2.2)) * (0.5 + 0.5 * abs(dot(wn, normalize(vec3(0.5, 0.35, 0.79)))));
-	col = mix(vec3(dot(col, vec3(0.3, 0.5, 0.2))), col, 0.72) * 0.6;
-	ALBEDO = mix(col, vec3(0.016, 0.012, 0.036), 0.94 * smoothstep(100.0, 165.0, length(VERTEX)));
-}
-"""
-
-## A gas flare burning in the wind, on a card. UV.y 1 at the burner.
-const SHADER_FLAME := """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
-varying float seed;
-%s
-void vertex() { vec3 p = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; seed = floor(p.x * 0.05) + floor(p.z * 0.05) * 7.0; }
-void fragment() {
-	float h = 1.0 - UV.y;
-	float t = TIME * 2.4 + seed;
-	float n = vnoise(vec2(UV.x * 3.0 + seed, h * 3.2 - t));
-	float fine = vnoise(vec2(UV.x * 9.0, h * 8.0 - t * 1.9));
-	float x = UV.x - 0.5 + (n - 0.5) * 0.55 * h;
-	float wide = 0.05 + 0.3 * smoothstep(0.0, 0.3, h) * pow(max(0.0, 1.0 - h), 0.6);
-	float body = 1.0 - smoothstep(0.35, 1.0, abs(x) / wide);
-	body *= 1.0 - smoothstep(0.5, 0.95, h + (fine - 0.5) * 0.7);
-	body *= smoothstep(0.0, 0.05, UV.x) * smoothstep(1.0, 0.95, UV.x) * smoothstep(0.0, 0.03, h);
-	vec3 hot = mix(vec3(1.0, 0.16, 0.02), vec3(1.0, 0.62, 0.2), body * (1.0 - h * 0.8));
-	ALBEDO = hot * body * COLOR.a * 2.0 * (1.0 - 0.85 * smoothstep(100.0, 165.0, length(VERTEX)));
-}
-"""
-
-const SHADER_BEACON := """
-shader_type spatial;
-render_mode unshaded;
-varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	float phase = fract(TIME * 0.6 + floor(wp.x / 3.0) * 0.137 + floor(wp.z / 3.0) * 0.291);
-	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * (phase < 0.25 ? 6.0 : 0.15);
-}
-"""
-
-const SHADER_STREAM := """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
-void fragment() {
-	float x = UV.x * 9.0 - TIME * 0.35;
-	float car = smoothstep(0.55, 1.0, fract(x)) * step(0.4, fract(sin(floor(x) * 91.7) * 4375.5));
-	float core = pow(max(0.0, 1.0 - abs(UV.y - 0.5) * 2.0), 3.0);
-	ALBEDO = pow(COLOR.rgb, vec3(2.2)) * car * core * 2.6;
-}
-"""
-
 const SHADER_SKYLINE := """
 shader_type spatial;
 render_mode unshaded, cull_disabled; // fogged like the towers in front, or it shows between them as black panels
@@ -1090,21 +1016,6 @@ void fragment() {
 }
 """
 
-const SHADER_HOLO := """
-shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_disabled, fog_disabled;
-uniform sampler2D tex : source_color, filter_linear_mipmap;
-varying vec3 wp;
-void vertex() { wp = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz; }
-void fragment() {
-	vec4 t = texture(tex, UV);
-	float scan = 0.6 + 0.4 * step(0.45, fract(wp.y * 3.2 - TIME * 1.7));
-	float flick = 0.9 + 0.1 * sin(TIME * 23.0) * sin(TIME * 7.3);
-	// a sign for people far away: it thins out before it can stand between the rider and the line
-	ALBEDO = t.rgb * t.a * scan * flick * 1.25 * smoothstep(14.0, 40.0, length(VERTEX));
-}
-"""
-
 var kit: MeshKit
 var _mats: Dictionary = {}
 var _text: Dictionary = {}
@@ -1126,6 +1037,12 @@ func _shader(code: String) -> Shader:
 		s.code = code
 		_shaders[code] = s
 	return _shaders[code]
+
+func _veil(kind: Veil) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load("res://look/shaders/veil_mul.gdshader" if kind == Veil.SHADE else "res://look/shaders/veil.gdshader")
+	m.set_shader_parameter("kind", kind)
+	return m
 
 func _shaded(code: String, params: Dictionary) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
@@ -1155,7 +1072,7 @@ func street_material() -> StandardMaterial3D:
 		m.metallic = 0.7
 		m.metallic_texture = m.roughness_texture
 		m.metallic_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_BLUE
-		_mats["street"] = m
+		_mats["street"] = Plain.tidy(m)
 	return _mats["street"]
 
 func _std(color: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
@@ -1244,13 +1161,13 @@ func material(id: String) -> Material:
 		"vface":
 			m = _shaded(SHADER_FACE % NOISE, {})
 		"vland":
-			m = _shaded(SHADER_LAND, {})
+			m = _shaded(SHADER_FAR, {"kind": Far.LAND})
 		"vbeam":
-			m = _shaded(SHADER_BEAM, {})
+			m = _shaded(SHADER_FAR, {"kind": Far.BEAM})
 		"vlift":
-			m = _shaded(SHADER_LIFT, {})
+			m = _shaded(SHADER_LAMP, {"kind": Lamp.LIFT})
 		"lcd":
-			m = _shaded(SHADER_LCD, {"tex": tex(ADS + a[1] + ".png"), "tex2": tex(ADS + a[a.size() - 1] + ".png")})
+			m = _shaded(SHADER_LAMP, {"kind": Lamp.LCD, "tex": tex(ADS + a[1] + ".png"), "tex2": tex(ADS + a[a.size() - 1] + ".png")})
 		"decal":
 			var d := _std(Color(0.85, 0.85, 0.85))
 			d.albedo_texture = tex(ADS + a[1] + ".png")
@@ -1269,33 +1186,33 @@ func material(id: String) -> Material:
 		"vc":
 			m = _shaded(SHADER_WALL % NOISE, {"walls_d": load(CITY_TEX + "walls_d.webp"), "walls_n": load(CITY_TEX + "walls_n.webp")})
 		"vg":
-			m = _shaded(SHADER_GLOW, {})
+			m = _shaded(SHADER_LAMP, {"kind": Lamp.GLOW})
 		"vshade":
-			m = _shaded(SHADER_SHADE, {})
+			m = _veil(Veil.SHADE)
 		"puddle":
-			m = _shaded(SHADER_PUDDLE % [NOISE, WAKE], {})
+			m = _shaded(SHADER_WET % [NOISE, WAKE], {"kind": Wet.PUDDLE})
 		"vcloth":
-			m = _shaded(SHADER_CLOTH % WAKE, {})
+			m = _shaded(SHADER_FLUTTER % WAKE, {"kind": Flutter.CLOTH})
 		"paper":
-			m = _shaded(SHADER_PAPER % WAKE, {})
+			m = _shaded(SHADER_FLUTTER % WAKE, {"kind": Flutter.PAPER})
 		"steam":
-			m = _shaded(SHADER_STEAM % [NOISE, WAKE], {})
+			m = _veil(Veil.STEAM)
 		"bird":
-			m = _shaded(SHADER_BIRD, {})
+			m = _shaded(SHADER_FLUTTER % WAKE, {"kind": Flutter.BIRD})
 		"gutter":
-			m = _shaded(SHADER_GUTTER % NOISE, {})
+			m = _shaded(SHADER_WET % [NOISE, WAKE], {"kind": Wet.GUTTER})
 		"vpool", "vcone":
-			m = _shaded(SHADER_POOL % NOISE, {"cone": a[0] == "vcone"})
+			m = _shaded(SHADER_ADD % NOISE, {"kind": Add.CONE if a[0] == "vcone" else Add.POOL})
 		"vworks":
-			m = _shaded(SHADER_WORKS, {})
+			m = _shaded(SHADER_FAR, {"kind": Far.WORKS})
 		"vflame":
-			m = _shaded(SHADER_FLAME % NOISE, {})
+			m = _shaded(SHADER_ADD % NOISE, {"kind": Add.FLAME})
 		"vfall":
 			m = _shaded(SHADER_FALL % NOISE, {})
 		"vbeacon":
-			m = _shaded(SHADER_BEACON, {})
+			m = _shaded(SHADER_LAMP, {"kind": Lamp.BEACON})
 		"vstream":
-			m = _shaded(SHADER_STREAM, {})
+			m = _shaded(SHADER_ADD % NOISE, {"kind": Add.STREAM})
 		"skyline":
 			m = _shaded(SHADER_SKYLINE, {})
 		_:
@@ -1311,6 +1228,8 @@ func material(id: String) -> Material:
 				m = _look.call("mat", id)
 			else:
 				m = _std(Color(0.15, 0.15, 0.18))
+	if m is StandardMaterial3D:
+		Plain.tidy(m as StandardMaterial3D, true)
 	_mats[id] = m
 	return m
 
@@ -1332,12 +1251,12 @@ func _part_material(kind: String) -> Material:
 	if not _mats.has(key):
 		match kind:
 			"glow":
-				_mats[key] = _shaded(SHADER_LINE, {})
+				_mats[key] = _shaded(SHADER_LAMP, {"kind": Lamp.LINE})
 			"gloss":
 				var m := _std(Color.WHITE, 0.18, 0.75)
 				m.vertex_color_use_as_albedo = true
 				m.vertex_color_is_srgb = true
-				_mats[key] = m
+				_mats[key] = Plain.tidy(m)
 			"win":
 				_mats[key] = _shaded(SHADER_PANE % NOISE, {})
 			"room":
@@ -1347,7 +1266,7 @@ func _part_material(kind: String) -> Material:
 			"cloth":
 				_mats[key] = material("vcloth")
 			"drip":
-				_mats[key] = _shaded(SHADER_DRIP % NOISE, {})
+				_mats[key] = _veil(Veil.DRIP)
 			_:
 				_mats[key] = material("vc")
 	return _mats[key]
@@ -1359,16 +1278,16 @@ func hush(amount: float) -> void:
 			(m as ShaderMaterial).set_shader_parameter("hush", amount)
 
 func spot_material(color: Color) -> ShaderMaterial:
-	return _shaded(SHADER_SPOT, {"tint": color})
+	return _shaded(SHADER_ADD % NOISE, {"kind": Add.SPOT, "tint": color})
 
 func hover_material() -> ShaderMaterial:
-	return _shaded(SHADER_HOVER, {})
+	return _shaded(SHADER_LAMP, {"kind": Lamp.HOVER})
 
 func trail_material() -> ShaderMaterial:
-	return _shaded(SHADER_TRAIL, {})
+	return _shaded(SHADER_ADD % NOISE, {"kind": Add.TRAIL})
 
 func holo_material() -> ShaderMaterial:
-	return _shaded(SHADER_HOLO, {"tex": tex(ADS + "holo_bowl.png")})
+	return _shaded(SHADER_ADD % NOISE, {"kind": Add.HOLO, "tex": tex(ADS + "holo_bowl.png")})
 
 func _text_arrays(text: String, font_path: String) -> Array:
 	var key := font_path + "|" + text

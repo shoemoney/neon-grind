@@ -2,6 +2,7 @@ class_name Car
 extends AnimatableBody3D
 ## One vehicle: model, lights, solid roof to ollie onto, rear bumper to skitch on.
 
+const Plain := preload("res://look/plain.gd")
 const U := preload("ai_util.gd")
 const LENGTHS := {"car_muscle": 4.6, "car_van": 5.6, "car_cop": 4.8, "car_lux": 6.2}
 const SIZES := {"car_muscle": Vector3(2.0, 1.26, 4.6), "car_van": Vector3(2.3, 2.6, 5.6), "car_cop": Vector3(2.1, 1.5, 4.8), "car_lux": Vector3(2.1, 1.7, 6.2)}
@@ -112,6 +113,7 @@ static func _model(t: String) -> Node3D:
 	m.albedo_color = Color(0.05, 0.07, 0.13)
 	m.metallic = 0.7
 	m.roughness = 0.3
+	Plain.tidy(m)
 	U.mesh_node(U.box(Vector3(s.x, s.y * 0.6, s.z)), m, root, Vector3(0, s.y * 0.45, 0))
 	U.mesh_node(U.box(Vector3(s.x * 0.8, s.y * 0.35, s.z * 0.55)), m, root, Vector3(0, s.y * 0.82, s.z * 0.08))
 	U.mesh_node(U.box(Vector3(s.x + 0.02, 0.06, s.z * 0.9)), U.glow(TAIL[t], 2.0), root, Vector3(0, s.y * 0.5, 0))
@@ -147,6 +149,7 @@ static func _cone() -> ArrayMesh:
 	_cone_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_cone_mat.vertex_color_use_as_albedo = true
 	_cone_mat.albedo_color = Color(0.55, 0.7, 1.0, 0.03)
+	Plain.tidy(_cone_mat)
 	return _cone_mesh
 
 

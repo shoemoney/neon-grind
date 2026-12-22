@@ -2,13 +2,18 @@ class_name Flood
 extends Node3D
 ## The storm drain filling up behind the player: a wall of brown-teal water running north through The Cut.
 
+const Plain := preload("res://look/plain.gd")
 const WIDTH := 33.0 ## runs into both banks
 const CX := -125.0
 const FLOOR := -5.0
 const HEIGHT := 4.2
 const TAIL := 70.0
-const PACE := 8.2 ## m/s: slower than a clean push, faster than a sloppy one
-const LEASH := 42.0 ## never further behind than this, so it stays a threat
+const CRUISE := 9.8 ## m/s, a little faster than he rolls when he just pushes
+const SLOW := 8.95 ## with the foam at his heels: a clean line just holds it off, a detour or a fall does not. Touchy: at 8.8 one first try in nine is lost, at 9.0 seven in twelve
+const RUSH := 12.5 ## far behind it comes on like a train
+const FALLEN := 0.5 ## share of its pace while he lies there
+const CLOSE := 7.0 ## metres: from here on it is at his back
+const LEASH := 24.0 ## never further behind than this, so it stays a threat
 
 const SHADER := """
 shader_type spatial;
@@ -46,10 +51,15 @@ void fragment() {
 
 static var _mesh: ArrayMesh
 static var _material: ShaderMaterial
+static var _water: AudioStream
 
 var front := 0.0 ## z of the wall; it runs toward -z
 var grace := 1.5
+var ease := 1.0 ## below 1 for somebody it has already caught
 var _spray: GPUParticles3D
+var _drops: GPUParticles3D ## thrown ahead of it, over his shoulders
+var _roar: Array[AudioStreamPlayer3D] = []
+var _splash_t := 0.0
 
 func _init() -> void:
 	var body := MeshInstance3D.new()
@@ -58,6 +68,20 @@ func _init() -> void:
 	add_child(body)
 	_spray = _mist()
 	add_child(_spray)
+	_drops = _mist(true)
+	add_child(_drops)
+	for side: float in [-1.0, 1.0]: # the drain is wide: water on both sides, and it is behind him
+		var p := AudioStreamPlayer3D.new()
+		p.stream = _noise()
+		p.pitch_scale = 0.42 if side < 0.0 else 0.5
+		p.position = Vector3(side * 7.0, 1.5, 0.0)
+		p.unit_size = 14.0
+		p.max_distance = 90.0
+		p.attenuation_filter_cutoff_hz = 2600.0
+		p.bus = &"Sfx" if AudioServer.get_bus_index(&"Sfx") >= 0 else &"Master"
+		p.volume_db = -30.0
+		add_child(p)
+		_roar.append(p)
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 
 func place(z: float) -> void:
@@ -68,13 +92,34 @@ func place(z: float) -> void:
 func gap(pos: Vector3) -> float:
 	return front - pos.z
 
-func tick(pos: Vector3, delta: float) -> bool:
+## How fast it runs with that much room left: it hunts, but it does not win by itself.
+static func pace(room: float) -> float:
+	if room < 10.0:
+		return lerpf(SLOW, CRUISE, clampf((room - 3.0) / 7.0, 0.0, 1.0))
+	return lerpf(CRUISE, RUSH, clampf((room - 10.0) / 8.0, 0.0, 1.0))
+
+func tick(pos: Vector3, delta: float, fallen := false) -> bool:
 	grace -= delta
-	var pace := PACE if grace <= 0.0 else PACE * 0.4
-	place(minf(front - pace * delta, pos.z + LEASH))
+	var run := pace(gap(pos))
+	if grace > -3.0: # let him get going before it does
+		run = minf(run, CRUISE)
+	run *= ease * (1.0 if grace <= 0.0 else 0.4) * (FALLEN if fallen else 1.0)
+	place(minf(front - run * delta, pos.z + LEASH))
 	var close := clampf(1.0 - gap(pos) / 18.0, 0.0, 1.0)
 	if close > 0.0:
 		Juice.shake(close * delta * 1.4)
+	_drops.amount_ratio = clampf(close * 1.6 - 0.35, 0.0, 1.0)
+	_drops.emitting = _drops.amount_ratio > 0.0
+	for p in _roar:
+		if not p.playing and p.is_inside_tree():
+			p.play(randf() * 2.0)
+		p.volume_db = lerpf(p.volume_db, lerpf(-13.0, 5.0, close), minf(1.0, delta * 4.0))
+	_splash_t -= delta
+	if _splash_t <= 0.0 and gap(pos) < CLOSE + 2.0:
+		_splash_t = randf_range(0.22, 0.5)
+		var sfx := get_node_or_null(^"/root/Sfx")
+		if sfx:
+			sfx.call("play_at", "splash", Vector3(pos.x + randf_range(-4.0, 4.0), pos.y + 0.5, front - 0.5), 2.0, 0.7)
 	return gap(pos) < 0.6 and pos.y < FLOOR + HEIGHT - 0.6
 
 ## Profile from the toe of the wave over the curl and back along the surface. COLOR.r is how wild it is.
@@ -122,7 +167,18 @@ static func _mat() -> ShaderMaterial:
 		_material.set_shader_parameter("grain", tex)
 	return _material
 
-static func _mist() -> GPUParticles3D:
+## Rain, played at under half its speed, is a river.
+static func _noise() -> AudioStream:
+	if _water == null:
+		var wav := load("res://assets/sfx/rain.wav") as AudioStreamWAV
+		if wav:
+			_water = wav.duplicate()
+			(_water as AudioStreamWAV).loop_mode = AudioStreamWAV.LOOP_FORWARD
+			(_water as AudioStreamWAV).loop_end = int(wav.get_length() * wav.mix_rate)
+	return _water
+
+## The crest's own mist, or with `ahead` the heavy drops it throws ten metres in front of itself.
+static func _mist(ahead := false) -> GPUParticles3D:
 	var pm := ParticleProcessMaterial.new()
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	pm.emission_box_extents = Vector3(WIDTH * 0.45, 0.4, 0.4)
@@ -155,7 +211,7 @@ static func _mist() -> GPUParticles3D:
 	mat.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
 	var q := QuadMesh.new()
 	q.size = Vector2(1.1, 1.1)
-	q.material = mat
+	q.material = Plain.tidy(mat, true)
 	var out := GPUParticles3D.new()
 	out.process_material = pm
 	out.draw_pass_1 = q
@@ -164,4 +220,16 @@ static func _mist() -> GPUParticles3D:
 	out.position = Vector3(0, HEIGHT - 0.4, -0.6)
 	out.visibility_aabb = AABB(Vector3(-16, -5, -10), Vector3(32, 12, 20))
 	out.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	if ahead:
+		pm.direction = Vector3(0, 0.55, -1)
+		pm.spread = 16.0
+		pm.initial_velocity_min = 10.0
+		pm.initial_velocity_max = 21.0
+		pm.scale_min = 0.1
+		pm.scale_max = 0.9
+		pm.color = Color(1.6, 1.8, 1.8, 2.4) # white water, not mist
+		out.amount = 360
+		out.lifetime = 1.1
+		out.emitting = false
+		out.visibility_aabb = AABB(Vector3(-16, -5, -20), Vector3(32, 12, 26))
 	return out

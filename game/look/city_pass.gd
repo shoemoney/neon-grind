@@ -6,6 +6,9 @@ const MAX_SHAFTS := 18
 const EMISSION_CAP := 1.3
 const SPILL_LIGHTS := 56 ## coloured fill lights placed where the neon is densest
 const CELL := 7.0
+const DRAIN := Rect2(-152.0, -165.0, 52.0, 330.0) ## The Cut between its two rows of signs
+const DRAIN_LIGHTS := 14 ## its signs hang back from the edge: these reach over it, down onto the wet banks
+const DRAIN_REACH := 17.0
 const HUE := 0.68 ## share of its saturation a city lamp keeps
 
 static func run(city: Node) -> void:
@@ -33,14 +36,16 @@ static func run(city: Node) -> void:
 				if std.emission_enabled and std.emission_energy_multiplier > EMISSION_CAP:
 					std.emission_energy_multiplier = EMISSION_CAP
 			var sm := m as ShaderMaterial
-			if sm and sm.shader and sm.shader.resource_path.ends_with("poster.gdshader"):
+			var file := sm.shader.resource_path if sm and sm.shader else ""
+			var screen: int = sm.get_shader_parameter("kind") if file.ends_with("/screen.gdshader") else (1 if file.ends_with("/merge_neon.gdshader") else -1)
+			if screen == 0: # LCD board
 				var before := boards.size()
 				_panels(mi, i, sm, boards)
 				var shade := _average(sm.get_shader_parameter("tex") as Texture2D)
 				for b in range(before, boards.size()):
 					var board := boards[b]
 					_add(cells, (board.centre as Vector3) + (board.normal as Vector3) * 0.8, shade, float(board.area) * 0.35)
-			elif sm and sm.shader and sm.shader.resource_path.ends_with("neon.gdshader"):
+			elif screen == 1: # tube
 				var hue: Variant = sm.get_shader_parameter("color") # null when left at the shader default
 				_neon(mi, i, hue if hue is Color else Color("19b5ff"), cells)
 	_spill(city, cells)
@@ -48,8 +53,8 @@ static func run(city: Node) -> void:
 	for node: Node in city.find_children("*", "Light3D", true, false):
 		(node as Light3D).light_specular = minf((node as Light3D).light_specular, 0.15)
 	_temper(city)
+	_drain(city, cells)
 	boards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.area) > float(b.area))
-	var shader: Shader = load("res://look/shaders/shaft.gdshader")
 	var tints: Array[Color] = [Color("19b5ff"), Color("ff2e88"), Color("ffb020")]
 	for i in mini(MAX_SHAFTS, boards.size()):
 		var b := boards[i]
@@ -58,9 +63,7 @@ static func run(city: Node) -> void:
 		var out: Vector3 = b.normal
 		var quad := QuadMesh.new()
 		quad.size = Vector2(width, drop)
-		var mat := ShaderMaterial.new()
-		mat.shader = shader
-		mat.set_shader_parameter("color", tints[i % tints.size()])
+		var mat := Look.light("shaft", {"color": tints[i % tints.size()]})
 		var shaft := MeshInstance3D.new()
 		shaft.mesh = quad
 		shaft.material_override = mat
@@ -73,6 +76,30 @@ static func run(city: Node) -> void:
 		var top: Vector3 = b.centre
 		top.y = b.bottom
 		shaft.global_transform = Transform3D(basis, top + out * 0.15 + down * drop * 0.5)
+
+## The hero's own throw-ups on the banks of the drain, one box each, read from the built mesh: when the
+## parks owner moves one, his light follows.
+static func drain_pieces(city: Node) -> Array[AABB]:
+	var out: Array[AABB] = []
+	for node: Node in city.find_children("Cut_tag_tag_shoe*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null or mi.mesh.get_surface_count() == 0:
+			continue
+		var verts: PackedVector3Array = mi.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var xf := mi.global_transform
+		for i in range(0, verts.size() - 2, 3):
+			var box := AABB(xf * verts[i], Vector3.ZERO).expand(xf * verts[i + 1]).expand(xf * verts[i + 2])
+			if box.size.z < 5.0:
+				continue # a small tag does not swallow him
+			var found := false
+			for k in out.size():
+				if out[k].grow(0.5).intersects(box):
+					out[k] = out[k].merge(box)
+					found = true
+					break
+			if not found:
+				out.append(box)
+	return out
 
 ## Neon colours the street, it does not dye it: at full saturation the ground under a pink sign was one
 ## flat magenta sheet, and the pink gang on it had nothing to stand out from.
@@ -137,6 +164,44 @@ static func _neon(mi: MeshInstance3D, surface: int, color: Color, cells: Diction
 		var b := xf * verts[order[base + 1] if not order.is_empty() else base + 1]
 		var c := xf * verts[order[base + 2] if not order.is_empty() else base + 2]
 		_add(cells, (a + b + c) / 3.0, color, (b - a).cross(c - a).length() * 0.5)
+
+## The Cut again, on its own: next to the rest of the city its signs are small, so none of them made the list above
+## and the drain lay grey under coloured letters. Spread along its length, with a mirror image in the wet concrete.
+static func _drain(city: Node, cells: Dictionary) -> void:
+	var list: Array = cells.values().filter(func(c: Array) -> bool:
+		var p: Vector3 = (c[0] as Vector3) / float(c[2])
+		return p.y > 1.0 and absf(p.x + 125.0) > 9.0 and DRAIN.has_point(Vector2(p.x, p.z))) # not the letters on the sluice: a lamp there burns into its own sign
+	list.sort_custom(func(a: Array, b: Array) -> bool: return float(a[2]) > float(b[2]))
+	var placed: Array[Vector3] = []
+	for c: Array in list:
+		if placed.size() >= DRAIN_LIGHTS:
+			break
+		var at: Vector3 = (c[0] as Vector3) / float(c[2])
+		if placed.any(func(o: Vector3) -> bool: return Vector2(o.x - at.x, o.z - at.z).length() < 17.0):
+			continue
+		placed.append(at)
+		var tint: Vector3 = (c[1] as Vector3) / float(c[2])
+		var hue := Color(tint.x, tint.y, tint.z)
+		if placed.size() % 3 == 2: # every third belongs to the pawnshop yellow between the green shop names, or it is all one green
+			hue = Color(1.0, 0.6, 0.16)
+		hue.s = clampf(hue.s * 1.3, 0.0, 0.92)
+		hue.v = 1.0
+		var l := OmniLight3D.new()
+		# out over the water: a sign flat against its wall lights the wall
+		l.position = Vector3(move_toward(at.x, -125.0, 3.0), clampf(at.y, 2.5, 6.0), at.z)
+		l.light_color = hue
+		l.light_energy = 5.0
+		l.light_size = 0.7 # a sign is as wide as a door: so is its glint in the water
+		l.omni_range = DRAIN_REACH
+		l.omni_attenuation = 0.9
+		l.light_specular = 0.5
+		l.light_volumetric_fog_energy = 0.6
+		l.light_cull_mask = 0xFFFFF & ~(1 << 10) # he brings his own light
+		l.distance_fade_enabled = true
+		l.distance_fade_begin = 50.0
+		l.distance_fade_length = 18.0
+		l.add_to_group("look_drain")
+		city.add_child(l)
 
 static func _average(tex: Texture2D) -> Color:
 	if tex == null:

@@ -38,6 +38,7 @@ var _chain_ms := -10000
 var _ground_t := 0.0
 var _grounded := false
 var _hurt: Dictionary = {}
+const PARRY_REACH := 3.6
 const SWING_TIME := 0.3 ## how long a bash stays live after the button
 const LUNGE := 5.5 ## a swing steers onto somebody this far ahead
 var _swing_left := 0.0
@@ -67,21 +68,13 @@ func _coin_visual() -> Node3D:
 	var coin := Node3D.new()
 	coin.name = "Coin"
 	root.add_child(coin)
-	var disc := CylinderMesh.new()
-	disc.top_radius = 0.12
-	disc.bottom_radius = 0.12
-	disc.height = 0.03
-	disc.radial_segments = 16
-	disc.rings = 0
-	U.mesh_node(disc, U.glow(U.GOLD, 0.9), coin).rotation.x = PI * 0.5
-	# a struck rim instead of lettering
-	var rim := TorusMesh.new()
-	rim.inner_radius = 0.055
-	rim.outer_radius = 0.075
-	rim.rings = 16
-	rim.ring_segments = 4
-	for side: float in [1.0, -1.0]:
-		U.mesh_node(rim, U.glow(Color("8a5a10"), 1.0), coin, Vector3(0, 0, 0.018 * side)).rotation.x = PI * 0.5
+	# the coin of the payouts: lit gold with his mark on both faces, and gone before it can fill the lens
+	var body: Node3D = VFX._coin()
+	body.scale = Vector3.ONE * 1.6
+	coin.add_child(body)
+	coin.add_to_group("look_fade")
+	coin.set_meta("fade_wide", 0.35)
+	coin.set_meta("fade_lift", 0.0)
 	U.mesh_node(U.box(Vector3(0.025, 0.025, 0.9)), U.glow(Color(U.BLUE, 0.55), 1.2, true), root, Vector3(0, 0, 0.6))
 	return root
 
@@ -150,10 +143,11 @@ func _heading() -> Vector3:
 	return v.normalized() if v.length_squared() > 0.001 else Vector3.FORWARD
 
 
-## The world holds its breath on a hit, but not on every hit of a flurry: that is a stutter, not weight.
+## The world holds its breath on every blow that lands, 40 to 80 ms by its weight. In a flurry the later ones are
+## shorter, but none goes without: a blow nobody stops for is a blow that missed.
 func _stop(seconds: float) -> void:
 	var now := U.now_ms()
-	Juice.hitstop(seconds if now - _stop_ms > 350 else 0.03)
+	Juice.hitstop(seconds if now - _stop_ms > 250 else maxf(0.04, seconds * 0.65))
 	_stop_ms = now
 
 
@@ -191,6 +185,7 @@ func do_bash() -> void:
 	Fx.swing(_player, _heading(), strike, _chain_n % 2 == 0)
 	_swing_left = SWING_TIME
 	_swing_hit.clear()
+	_parries()
 	_lunge()
 	_swing()
 
@@ -244,6 +239,17 @@ func _lunge() -> void:
 	var dir := fwd.rotated(Vector3.UP, turn)
 	_player.set("velocity", Vector3(dir.x * speed, v.y, dir.z * speed))
 	_player.set("heading", dir)
+
+
+## "A gold ring means swing now": a swing while a man's blow is on its way turns that blow aside, from any side
+## and at any distance it could reach from. Asked before the board hits anybody: head on it used to knock him over
+## first, so that a parry only ever worked on somebody behind.
+func _parries() -> void:
+	for a: Actor in _actors().duplicate():
+		if a.alive and a.has_method("gold") and not _swing_hit.has(a.get_instance_id()) and a.call("gold") and a.global_position.distance_to(U.player_pos()) < PARRY_REACH:
+			_swing_hit[a.get_instance_id()] = true
+			_parry_pays(a)
+			a.call("parried")
 
 
 ## One tick of a live swing; nobody is hit twice by it.
@@ -311,16 +317,18 @@ func _swing() -> void:
 				a.call("break_guard")
 				U.strike("Guard Break", 150)
 				hold_combo(2.0)
-				Juice.hitstop(0.1)
+				Juice.hitstop(0.08)
 				continue
 			# the board rebounds: you feel the door
 			if state == 0 and "velocity" in _player:
 				_player.set("velocity", Vector3(v.x, v.y, v.z) * 0.35 - dir * 3.0)
-			Juice.hitstop(0.07)
+			Juice.hitstop(0.055)
 			Juice.shake(0.4)
 			Juice.rumble(0.7, 0.3, 0.12)
 			continue
 		a.take_hit(damage, impulse, "bash")
+		if crowd and hit == 0:
+			crowd.call("witness", a, impulse)
 		downed = downed or not a.alive
 		if counter:
 			U.strike("Counter", 250, strike)
@@ -357,7 +365,7 @@ func _swing() -> void:
 		hold_combo(2.4 if downed else 1.5)
 		if strike == "air":
 			U.burst(p + fwd * 1.2 + Vector3.DOWN * 0.3, "land")
-		_stop(0.12 if strike == "heavy" else (0.09 if downed else 0.06))
+		_stop(0.08 if strike == "heavy" else (0.065 if downed else 0.045))
 		Juice.shake(0.5 if downed else 0.35)
 		Juice.kick_fov(3.0)
 		Juice.rumble(0.4, 0.8, 0.12)
@@ -438,6 +446,7 @@ func _physics_process(delta: float) -> void:
 	_track_down(delta)
 	_swing_left -= delta
 	if _swing_left > 0.0 and _player and not is_down():
+		_parries()
 		_swing()
 	_hold_combo(delta)
 	for b: Dictionary in _coins:
@@ -588,7 +597,7 @@ func hurt(damage: float, from: Vector3, kind: String = "heavy", by: String = "")
 		return false
 	var v := U.player_vel()
 	var amount := damage
-	# the skater bails at 10 and above
+	# the skater bails at 10 and above; a "light" blow only rocks him
 	if kind == "melee":
 		amount = maxf(damage, 10.0) if Vector2(v.x, v.z).length() < 5.0 else minf(damage, 9.5)
 	elif kind == "heavy":
@@ -614,18 +623,22 @@ func _rampage() -> void:
 
 ## A blow met by the skater's own swing is turned aside.
 func try_parry(attacker: Node3D) -> bool:
-	if _player == null or attacker.global_position.distance_to(U.player_pos()) > 3.6:
+	if _player == null or attacker.global_position.distance_to(U.player_pos()) > PARRY_REACH:
 		return false
 	var swing: Variant = _player.get("attacking_t")
 	if not (swing is float and (swing as float) > 0.0):
 		return false
+	_parry_pays(attacker)
+	return true
+
+
+func _parry_pays(attacker: Node3D) -> void:
 	U.strike("Parry", 150)
 	hold_combo(2.0)
 	G.add_special(0.08)
 	Juice.hitstop(0.07)
 	Juice.shake(0.3)
 	U.sfx_at("board_clang", attacker.global_position)
-	return true
 
 
 func _track_down(delta: float) -> void:

@@ -2,11 +2,12 @@ extends RiderVisual
 ## The hero as an actor: any captured take, at any speed, with weight and small work laid over it by the director.
 ## Without the licensed clips it is RiderVisual as in play, reading the state the director keeps up to date anyway.
 
-const BRIGHT := 0.35 ## of the board's own light: at film range it burns out the wood under it
+const BRIGHT := 0.16 ## of the board's own light: at film range it burns out the wood under it
 
 var take := "" ## clip id; "" leaves him to the game's own logic
 var take_t := 0.0 ## seconds into it
 var soft := 0.0 ## metres the hips hang lower than captured
+var fold_arms := 0.0 ## 0..1: an arm thrown straight up comes down to the shoulder: a flagpole from the side
 var extra: Dictionary = {} ## bone index -> degrees, on top of everything
 
 
@@ -21,7 +22,7 @@ func has_take(id: String) -> bool:
 
 
 func _drive_skate(state: int, velocity: Vector3, delta: float) -> void:
-	var clip := _skate(take) if take != "" else null
+	var clip := _skate(take) if take != "" and _grab <= 0.3 else null
 	if clip == null:
 		super(state, velocity, delta)
 		return
@@ -36,12 +37,37 @@ func _drive_skate(state: int, velocity: Vector3, delta: float) -> void:
 	_sk_tilt = Transform3D.IDENTITY
 	_sk_shift = Vector3.ZERO
 	_sk_soft = soft
-	_sk_w = move_toward(_sk_w, 1.0, delta * 12.0)
+	# a grab is laid over the take: the hand needs its arm back at once
+	_sk_w = move_toward(_sk_w, 1.0 - _grab if _grab > 0.005 else 1.0, delta * (25.0 if _grab > 0.005 else 12.0))
 	_sk_age += delta
 
 
 func _wear_skate(from: Transform3D) -> Transform3D:
 	var to := super(from)
+	if fold_arms > 0.0:
+		_lower(5, fold_arms)
+		_lower(11, fold_arms)
 	for bone: int in extra:
 		hero.add_rotation(bone, extra[bone])
 	return to
+
+
+## An upper arm pointing higher than a little above the shoulder comes down to there.
+func _lower(bone: int, weight: float) -> void:
+	var parent := Quaternion.IDENTITY
+	var chain: Array[int] = []
+	var i: int = Humanoid.PARENTS[bone]
+	while i >= 0:
+		chain.push_front(i)
+		i = Humanoid.PARENTS[i]
+	for n in chain:
+		parent = parent * hero._tgt[n]
+	var now := parent * hero._tgt[bone] * Vector3.DOWN # targets are told from a hanging arm
+	var most := 0.35
+	if now.y <= most:
+		return
+	var flat := Vector3(now.x, 0, now.z)
+	if flat.length() < 0.05:
+		flat = parent * Vector3(signf(hero.rest_position(bone).x), 0, 0)
+	var want := (flat.normalized() * sqrt(1.0 - most * most) + Vector3.UP * most).normalized()
+	hero._tgt[bone] = (hero._tgt[bone] as Quaternion).slerp(parent.inverse() * Quaternion(now, want) * parent * hero._tgt[bone], weight)

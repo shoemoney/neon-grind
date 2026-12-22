@@ -2,6 +2,7 @@ class_name Board
 extends Node3D
 ## Skateboard built in code. Origin is on the ground between the wheels; nose points to -Z.
 
+const Plain := preload("res://look/plain.gd")
 const DECK_Y := 0.108 ## grip tape height at the middle of the deck
 const HALF_LENGTH := 0.40
 const HALF_WIDTH := 0.1025
@@ -119,7 +120,7 @@ static func _material(color: Color, roughness: float, metallic: float) -> Standa
 	m.albedo_color = color
 	m.roughness = roughness
 	m.metallic = metallic
-	return m
+	return Plain.tidy(m)
 
 
 static func _grid_point(i: int, j: int, drop: float) -> Vector3:

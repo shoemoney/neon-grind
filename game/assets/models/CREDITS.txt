@@ -10,4 +10,5 @@ hero.glb          tools/rig.py, hero_collar.py, hero_palm.py (right hand: a scul
 boss.glb, thug, brawler, gunner, brute, rider, enforcer        tools/rig_cast.py
 ped, ped2 ... ped13                                            tools/rig_cast.py
 throne.glb, arena_props.glb                                    tools/throne.py
+chars/heads.glb, crew.json, grain.png, boar.png                tools/crew.py, from the models above and the crew's own tag
 statue.glb                                                     made for this project

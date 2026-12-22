@@ -1091,6 +1091,16 @@ def build(kind, src):
     bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_yup=True, export_animations=False,
                               export_skins=True, export_image_format="WEBP", export_image_quality=90, export_normals=True)
     rig.write_import(dst, kind == "boss")
+    faces = os.path.join(os.path.dirname(os.path.abspath(__file__)), "faces.py")
+    if kind == "boss":
+        subprocess.run([CV, faces, kind, dst, dst], check=True)
+    elif os.path.exists(eye_file):  # the crowd blinks in the shader: tell it where the lids are
+        ppm = RENDER[1] / (H * MARGIN)
+        with open(eye_file) as f:
+            rings = [[((RENDER[0] / 2 - u) / ppm, H / 2 + (RENDER[1] / 2 - v) / ppm) for u, v in e["ring"]] for e in json.load(f)]
+        with open(os.path.join(WORK, kind + "_rings.json"), "w") as f:
+            json.dump(rings, f)
+        subprocess.run([CV, faces, "--blink", kind, f.name], check=True)
     print("  wrote %s (%.1f MB, %d tris)" % (dst, os.path.getsize(dst) / 1e6, rig.tri_count(obj.data)))
 
 
@@ -1203,13 +1213,13 @@ def write_mask_import(name):
                     'compress/mode=2\nmipmaps/generate=true\ndetect_3d/compress_to=0\n')
 
 
-def save_fit(kind, co, tris, j, H, means, names, W):
-    """Sizes a hat, glasses, headphones or a backpack are built to, in Godot model space (y up, -z front)."""
+def save_fit(kind, co, tris, j, H, means, names, W, keep=True):
+    """Sizes a hat, glasses, headphones or a backpack are built to, in Godot model space (y up, -z front). `keep` false only returns them."""
     x, y, z = co[:, 0], co[:, 1], co[:, 2]
     hz = j["head"][2]
     skull = (z > hz + 0.02 * H) & (np.abs(x) < 0.09 * H)
     top = float(z[skull].max())
-    eye = eye_level(kind, H, hz)
+    eye = j["eye"] if "eye" in j else eye_level(kind, H, hz)
 
     def ring(level, half=0.012):
         # the level alone picks the ring: some heads hang low on their neck joint
@@ -1324,12 +1334,15 @@ def save_fit(kind, co, tris, j, H, means, names, W):
     nose = y[level].max()
     wrap = level & (y < nose - 0.035) & (y > nose - 0.075)
     face = round(float(np.percentile(np.abs(x[wrap]), 96)), 4)
+    made = {"mean": means, "height": H, "arm": arm, "map": maps, "face": face, "top": round(top, 4), "eye": ring(eye), "brow": ring(eye + 0.035), "torso": back}
+    if not keep:
+        return made
     path = os.path.join(GAME, "assets", "models", "chars", "fit.json")
     import fcntl
     with open(os.path.join(WORK, "fit.lock"), "w") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         data = json.load(open(path)) if os.path.exists(path) else {}
-        data[kind] = {"mean": means, "height": H, "arm": arm, "map": maps, "face": face, "top": round(top, 4), "eye": ring(eye), "brow": ring(eye + 0.035), "torso": back}
+        data[kind] = made
         with open(path, "w") as f:
             json.dump(data, f, sort_keys=True)
 

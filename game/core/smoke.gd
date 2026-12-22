@@ -2,7 +2,7 @@ extends Node
 ## NG_SMOKE=<seconds>: one whole visit, driven through the real menus with real key events, then the game's own way out.
 ## Title, new game, skate for that long, pause, quit to title, quit. tools/smoke.sh starts builds with it and reads the
 ## SMOKE lines; the last one is "SMOKE bye". A step that takes too long ends the game with exit code 3.
-## With a window it also looks at its own picture at four moments and fails when there is nothing on it.
+## With a window it also looks at its own picture at four moments; an empty one fails the run.
 ## NG_SMOKE_SHOTS=<folder> keeps those pictures. NG_SMOKE_SLOW=1 is for a machine without a graphics card.
 
 const PATIENCE := 240.0 ## seconds for loading; a first launch on a slow machine compiles every shader
@@ -29,13 +29,19 @@ func _go() -> void:
 		return
 	_menus = _main.get("menus")
 	_say("loaded in %.1f s, %s, %s, %s, version %s" % [(Time.get_ticks_msec() - began) / 1000.0, DisplayServer.get_name(), RenderingServer.get_current_rendering_driver_name(), RenderingServer.get_video_adapter_name(), ProjectSettings.get_setting("application/config/version")])
+	if DisplayServer.get_name() != "headless" and RenderingServer.get_current_rendering_method() != "forward_plus":
+		var how := "drawn by %s, not the way players see it" % RenderingServer.get_current_rendering_method()
+		if not _slow:
+			_fail(how)
+			return
+		_say(how)
 	if _menus.page != "title_press": # the opening film: watch a little of it, then skip it as anybody would
 		await _wait(4.0)
 		for i in 5:
 			if _menus.page == "title_press":
 				break
-			if i == 0 and not await _picture("1_intro"):
-				return
+			if i == 0:
+				await _picture("1_intro", false) # it begins in the dark
 			_say("intro, skipped")
 			_tap(KEY_ESCAPE)
 			await _wait(1.5)
@@ -164,7 +170,7 @@ func _wait(s: float) -> void:
 
 
 ## False when the window shows nothing, or one flat colour.
-func _picture(what: String) -> bool:
+func _picture(what: String, must := true) -> bool:
 	if DisplayServer.get_name() == "headless":
 		return true
 	await RenderingServer.frame_post_draw
@@ -184,7 +190,7 @@ func _picture(what: String) -> bool:
 			light += c.get_luminance()
 			shades[(int(c.r * 15.0) << 8) | (int(c.g * 15.0) << 4) | int(c.b * 15.0)] = true
 	_say("picture %s: %d shades, brightness %.3f" % [what, shades.size(), light / (96.0 * 54.0)])
-	if shades.size() < SHADES:
+	if must and shades.size() < SHADES:
 		_fail("nothing to see on %s" % what)
 		return false
 	return true

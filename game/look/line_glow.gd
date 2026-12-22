@@ -17,11 +17,7 @@ func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	mesh = _mesh
 	cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	var m := ShaderMaterial.new()
-	m.shader = load("res://look/shaders/ribbon.gdshader")
-	m.set_shader_parameter("energy", 1.5)
-	m.set_shader_parameter("pulse", 1.0)
-	material_override = m
+	material_override = Look.light("ribbon", {"energy": 1.5, "pulse": 1.0})
 
 func _process(delta: float) -> void:
 	var g := get_node_or_null("/root/G")
@@ -66,7 +62,7 @@ func _process(delta: float) -> void:
 		var along: Vector3 = _rail.call("tangent", d)
 		at.y += 0.05
 		var side := along.cross(eye - at).normalized() * 0.055
-		var fade := smoothstep(from, 0.0, run) * smoothstep(REACH, 5.0, run) * _strength
+		var fade := smoothstep(from, 0.0, run) * smoothstep(REACH, 5.0, run) * _strength * lerpf(1.0, 0.25, Look.fight) # with men about, the lines on the floor are theirs
 		_mesh.surface_set_color(Color(0.42, 0.82, 1.0, fade * 0.6))
 		for v in 2:
 			_mesh.surface_set_uv(Vector2(run, float(v)))

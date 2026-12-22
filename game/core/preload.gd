@@ -43,6 +43,9 @@ static func request() -> void:
 		return
 	for name_ in MODELS:
 		_ask("res://assets/models/%s.glb" % name_)
+	for name_: String in Humanoid.STREET: # asking twice is harmless
+		_ask("res://assets/models/%s.glb" % name_)
+	People.request() # the bought people, 8 MB each: read on the loader's threads
 	for name_ in SONGS:
 		_ask("res://assets/music/%s.ogg" % name_)
 

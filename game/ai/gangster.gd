@@ -10,9 +10,11 @@ enum { IDLE, ALERT, CHASE, WINDUP, RECOVER, AIM, SHOOT, STAGGER, COVER, CHARGE, 
 const CHASE_SPEED := 6.5
 const WINDUP_TIME := 0.45
 const RIDER_WINDUP := 0.3
+const ROOKIE_WINDUP := 1.1 ## a gold ring long enough to read what it is for
+const ROOKIE_SPEED := 4.2
 const AIM_TIME := 0.7
 const POUND_TIME := 0.55
-const POUND_RADIUS := 3.6
+const POUND_RADIUS := 3.0
 const PARRY := Color("ffd05a")
 const HEAVY := U.HOSTILE
 ## Where the crew stands around a slow skater, degrees from the way he faces: mostly where he can see them.
@@ -22,6 +24,10 @@ const INNER := 5
 const RING_R := 3.7
 const RING_BACK := 6.2
 const CLEAR := 1.2 ## nobody stands closer to the skater than this, measured to his middle
+const LANE := 0.95 ## width of the path he will ride or charge along
+const LANE_WIDE := 1.5
+const SIGHT := 4.0 ## the sight shows which way he points, the ring on the ground where it ends
+const LAST := 0.5 ## a path is painted this long before the blow, no longer
 const REACH := U.BLUE ## outline of the man the next bash will find
 ## variant -> [model, accent, scale]
 const LOOKS := {
@@ -43,6 +49,7 @@ static var _lessons := 0
 
 var mode := IDLE
 var mode_t := 0.0
+var rookie := false ## the first men he ever fights: see ROOKIE_*
 var variant := "" ## "" brawler | pistol | rider | brute
 var role := 0 ## 0 straight at him, -1 / 1 flanks
 var activity := "lean" ## lean | taunt | spray | talk
@@ -60,6 +67,8 @@ var slot := 0
 var seat := -1 ## his place in the ring, dealt out by Crowd; -1 = none yet
 var aimed_at := false ## the next bash finds him (Combat)
 var _pace_t := 0.0
+var _company: Moves.Company ## he and the mate he is talking to; the one who leads has it
+var partner: Node3D ## the mate
 var _lit := false
 var color := Color("ff2e88")
 var mounted := false
@@ -73,7 +82,9 @@ var _ring: MeshInstance3D
 var _pound_ring: MeshInstance3D
 var _move := Vector3.ZERO
 var _idle_t := 0.0
-var _flash: MeshInstance3D
+var _glinted := false
+var _wince_t := 0.0 ## starting back from a blow that landed beside him
+var _surge_t := 0.0 ## stepping in for the man who just took one
 var _laser: MeshInstance3D
 var _shield: Node3D
 var _weapon: Node3D
@@ -89,7 +100,7 @@ var _guard: MeshInstance3D
 var _hulls: Array[MeshInstance3D] = []
 var _hull_hit := 0.0
 var _hulls_off := false
-var _lane: Node3D ## rider: the line he will ride through; brute: the line he will charge
+var _lane: MeshInstance3D ## rider: the line he will ride through; brute: the line he will charge
 var _aim_ring: MeshInstance3D ## gunner: the spot he is shooting at
 var _guard_hit := 0.0
 var _splat := false ## already met a wall in this stagger
@@ -108,14 +119,14 @@ func _ready() -> void:
 		radius = 0.5
 		height = 2.2
 	var look: Array = LOOKS.get(variant, LOOKS[""])
-	# every second brawler wears the original thug body: a fifth face in the crew
+	# plain brawlers come in two bodies: whichever this crew has fewer of
 	if kind == "thug":
-		model = "thug" if variant == "" and slot % 2 == 1 else look[0]
+		model = look[0]
+		if variant == "" and crowd and U.has_model("thug") and crowd.call("wearing", "thug", tag) < crowd.call("wearing", model, tag):
+			model = "thug"
 	super()
 	home = global_position
 	var col := U.AMBER if kind == "enforcer" else U.MAGENTA
-	_flash = U.mesh_node(U.sphere(0.07), U.glow(U.AMBER, 1.6), self, Vector3(0, height + 0.3, 0))
-	_flash.visible = false
 	_laser = U.beam(self, U.HOSTILE, 0.022, 1.2)
 	# a small wedge instead of a "!" : spotted, without words in the world
 	var wedge := CylinderMesh.new()
@@ -142,22 +153,25 @@ func _ready() -> void:
 			"brute":
 				_shield = Gear.brute(self, color)
 				_guard = _shield.get_node("Guard")
+				# the shield is in his left hand, whatever the rest of him is doing
+				var arm: SkeletonModifier3D = Recoil.on(vis)
+				if arm:
+					arm.set("hold", _shield.get_node("Grip"))
+					arm.active = true
 			_:
 				_weapon = Gear.pipe(self, vis, color)
 		if activity == "spray":
 			_can = Gear.can(self, vis)
-		_flash.position.y = 1.8 * size + 0.3
 		_marker.position.y = 1.8 * size + 0.5
 	else:
 		color = U.AMBER
 	_outline()
 	match variant:
 		"rider":
-			_lane = U.lane(self, PARRY, Vector3.ZERO, Vector3.FORWARD * 5.0, 1.0)
+			_lane = U.lane(self, PARRY, Vector3.ZERO, Vector3.FORWARD * 4.0, LANE)
 		"brute":
-			_lane = U.lane(self, HEAVY, Vector3.ZERO, Vector3.FORWARD * 10.0, 1.7)
+			_lane = U.lane(self, HEAVY, Vector3.ZERO, Vector3.FORWARD * 7.0, LANE_WIDE)
 	if _lane:
-		_lane.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		_lane.visible = false
 	if gunner or kind == "enforcer":
 		_aim_ring = U.arc(self, HEAVY, 0.7)
@@ -175,11 +189,13 @@ func _rehearse() -> void:
 	set_physics_process(false)
 	U.set_arc(_ring, global_position, 0.5)
 	U.charge_beam(_laser, muzzle(), muzzle() + Vector3(0, 0, -3), 0.5)
-	_flash.visible = true
 	_marker.visible = true
 	if _lane:
-		_lane.global_position = global_position
-		_lane.visible = true
+		U.set_lane(_lane, global_position, Vector3.FORWARD, 3.0, 1.0, 0.5)
+	Fx.glint(global_position + Vector3.UP * 1.5, U.GOLD)
+	var r: SkeletonModifier3D = Recoil.on(vis)
+	if r:
+		r.call("strike", Vector3.RIGHT, 0.5, true)
 	if gunner:
 		aimed_at = true # one of them wears the line, the others the flash
 	else:
@@ -252,8 +268,13 @@ func _tint(c: Color) -> void:
 func _set_fade(t: float) -> void:
 	super(t)
 	if _shield: # a black door at the lens hides more than the man behind it
-		_shield.visible = t < 0.3
+		_shield.visible = t < 0.5
 	_hulls_off = t >= 0.02
+	if t > 0.5:
+		_marker.visible = false
+	for part: Node3D in [_board, _weapon]:
+		if part and is_instance_valid(part):
+			part.visible = t < UNSEEN
 
 
 func _mark_hit(t: float) -> void:
@@ -305,24 +326,36 @@ func _mount() -> void:
 		vis.call("set_pose", "ride", 1.0)
 
 
-## A thin arc under anyone about to hurt you; it closes as the blow winds up.
+## A thin arc under anyone about to hurt you; it closes as the blow winds up. A charge gets a path instead, from
+## him to a step behind the skater, in its last half second and only while fewer than two others lie there.
 func _threat_ring() -> void:
 	var to := U.player_pos() - global_position
 	to.y = 0.0
-	var lined := _lane != null and (mode == WINDUP and (mounted or charging) or mode == CHARGE)
-	if winding() and mode != POUND and not lined and not gunner:
+	var due := strike_at - mode_t
+	var lined := false
+	if _lane:
+		if mode == WINDUP and (mounted or charging) and due < LAST and to.length() > 0.3 and _may_warn():
+			lined = true
+			var wide := LANE_WIDE if charging else LANE
+			var long := clampf(to.length() + 1.8, 3.0, 7.5 if charging else 4.8)
+			U.set_lane(_lane, global_position, to.normalized(), long, wide, clampf(1.0 - due / LAST, 0.0, 1.0))
+		elif mode == CHARGE and _may_warn() and mode_t < 0.2:
+			lined = true # where it was: he has set off along it
+		else:
+			_lane.visible = false
+	if winding() and mode != POUND and mode != CHARGE and not lined and not gunner:
 		U.set_arc(_ring, global_position, urgency())
 	else:
 		_ring.visible = false
-	if _lane:
-		_lane.visible = lined
-		if lined and mode == WINDUP and to.length() > 0.3:
-			_lane.global_transform = Transform3D(Basis.looking_at(to.normalized(), Vector3.UP), global_position + Vector3.UP * 0.045)
 	if _aim_ring:
 		if mode == AIM:
 			U.set_arc(_aim_ring, Vector3(aim_at.x, aim_at.y - 0.85, aim_at.z), urgency())
 		else:
 			_aim_ring.visible = false
+
+
+func _may_warn() -> bool:
+	return crowd == null or crowd.call("may_warn", self)
 
 
 func winding() -> bool:
@@ -349,7 +382,7 @@ func _set_mode(m: int) -> void:
 	mode = m
 	mode_t = 0.0
 	engage_t = -1.0
-	_flash.visible = m == WINDUP
+	_glinted = false
 	if m != STAGGER:
 		_splat = false
 	_laser.visible = false
@@ -389,6 +422,11 @@ func think(dt: float) -> void:
 	if tag == "police" and U.nova_lost and mode != IDLE and mode != STAGGER and mode != ALERT:
 		_search(p)
 		return
+	if vis is Humanoid and not far: # heads: on him in a fight; before it they talk, and look over at him now and then
+		if mode != IDLE or d < 32.0 and fmod(U.clock + slot * 2.3, 7.0) < 2.6:
+			vis.call("set_look", p + Vector3.UP * 1.4)
+		else:
+			vis.call("clear_look")
 	if mode == COVER:
 		return
 	# momentum carries through a swing and its recovery
@@ -481,6 +519,8 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		top = clampf(speed + 3.5, 9.0, 16.0)
 	elif variant == "brute":
 		top = 4.2
+	elif rookie:
+		top = ROOKIE_SPEED
 	if engage_t < 0.0 and d < 9.0 and crowd:
 		# hold the ring until it is his turn, then step out of it: one mover among standing men reads
 		var face_ := _ring_front()
@@ -488,6 +528,8 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		# he prowls: some steps left, some steps right, in and out, never planted like a shop dummy
 		var prowl := sin(U.clock * 0.85 + n * 1.7) * (20.0 if n < INNER else 16.0)
 		var out := (RING_R if n < INNER else RING_BACK) + (0.5 if variant == "brute" else 0.0) + 0.45 * sin(U.clock * 1.3 + n * 2.3)
+		if _surge_t > 0.0:
+			out = maxf(2.0, out - 1.5)
 		var spot := p + face_.rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + prowl)) * out
 		var gap := spot - global_position
 		gap.y = 0.0
@@ -521,6 +563,8 @@ func _pursue(p: Vector3, pv: Vector3, speed: float, d: float, to: Vector3) -> vo
 	var turn := fmod(U.clock + n * 0.85, 2.6)
 	if turn < 0.9 and not gunner and n < 3:
 		r = 1.5
+	elif _surge_t > 0.0 and not gunner:
+		r = maxf(1.8, r - 1.5)
 	if gunner:
 		r = minf(r + 2.5, 6.5)
 	var at := p + ahead.rotated(Vector3.UP, deg_to_rad(s[0] if tag != "boss_wave" or r < 2.0 else _ring_angle(n))) * r
@@ -552,7 +596,7 @@ func _aim(p: Vector3) -> void:
 func _start_combo() -> void:
 	charging = false
 	# strings are for somebody who stands and fights; a rolling skater gets one good swing
-	hits_left = randi_range(2, 3) if variant == "" and kind == "thug" and U.player_vel().length() < 4.0 else 1
+	hits_left = randi_range(2, 3) if variant == "" and kind == "thug" and not rookie and U.player_vel().length() < 4.0 else 1
 	_next_strike(true)
 
 
@@ -564,6 +608,8 @@ func _next_strike(first: bool) -> void:
 	# somebody the player cannot see owes him a longer warning
 	if first and G.camera and not G.camera.is_position_in_frustum(aim_point()):
 		strike_at += 0.2
+	if rookie:
+		strike_at = maxf(strike_at, ROOKIE_WINDUP)
 	_swung = false
 	_set_mode(WINDUP)
 	U.sfx_at("pickup", global_position, -8.0, 0.6 if first else 0.8)
@@ -600,6 +646,8 @@ func _find_cover() -> Vector3:
 
 func _back_off(to: Vector3, d: float) -> void:
 	_move = -Vector3(to.x, 0, to.z).normalized() * 3.5 if d < 6.0 else Vector3.ZERO
+	if d >= 6.0 and not far and not mounted and not _gesturing() and Moves.playing(vis) == "": # he is down: they make the most of it
+		Moves.play(vis, ["roar_a", "wow_b", "roar_b", "wow_a"][slot % 4], {"blend": 0.25})
 
 
 ## Waiting is not idling: he squares up, points, mouths off, weighs the pipe in his hand.
@@ -652,6 +700,8 @@ func _token() -> bool:
 func step(delta: float) -> void:
 	mode_t += delta
 	_vault_cool -= delta
+	_wince_t -= delta
+	_surge_t -= delta
 	open_t = maxf(0.0, open_t - delta)
 	if engage_t >= 0.0:
 		engage_t += delta
@@ -695,11 +745,13 @@ func step(delta: float) -> void:
 				var pv := U.player_vel()
 				pv.y = 0.0
 				if not charging and pv.length() > 3.0 and variant != "brute":
-					_move = (pv + close.normalized() * (4.0 if close.length() > 1.45 else 0.0)).limit_length(13.0)
+					_move = (pv + close.normalized() * (4.0 if close.length() > 1.45 else 0.0)).limit_length(13.0 if not rookie else ROOKIE_SPEED)
 			face(to, delta, 8.0)
-			# small and steady through the wind-up, then a pop as the parry window opens
-			var due := strike_at - mode_t
-			_flash.scale = Vector3.ONE * (0.8 + urgency() * 0.5 if due > 0.18 else 2.6 - (0.18 - due) * 6.0)
+			# light runs over the weapon as the parry window opens
+			if not _glinted and strike_at - mode_t < 0.2:
+				_glinted = true
+				if _fade < 0.5:
+					Fx.glint(_weapon_at(), HEAVY if charging or variant == "brute" else PARRY)
 			if mode_t >= strike_at:
 				if charging:
 					_charge_dir = Vector3(to.x, 0, to.z).normalized()
@@ -721,7 +773,8 @@ func step(delta: float) -> void:
 			if mode_t < AIM_TIME - 0.25:
 				aim_at = p + Vector3.UP * 0.9
 			face(aim_at - global_position, delta, 14.0)
-			U.charge_beam(_laser, muzzle(), aim_at, urgency(), 1.0)
+			var from := muzzle()
+			U.charge_beam(_laser, from, from + (aim_at - from).limit_length(SIGHT), urgency(), 1.0)
 			if mode_t >= AIM_TIME:
 				shots_left = 3
 				_set_mode(SHOOT)
@@ -765,6 +818,7 @@ func step(delta: float) -> void:
 				anim("kick")
 		POUND:
 			_move = Vector3.ZERO
+			_may_warn() # his path was one of the two; the shock takes its place
 			U.set_arc(_pound_ring, global_position, urgency())
 			if mode_t >= POUND_TIME:
 				_pound(to)
@@ -778,6 +832,8 @@ func step(delta: float) -> void:
 				_set_mode(CHASE)
 
 	var want := _move
+	if _wince_t > 0.0 and mode == CHASE and to.length() < 8.0:
+		want = -Vector3(to.x, 0, to.z).normalized() * 2.6 + U.player_vel() * Vector3(0.7, 0, 0.7)
 	if mode != IDLE:
 		want += camera_steer()
 	var grip := 60.0 if mounted or mode == CHARGE else 30.0
@@ -872,11 +928,57 @@ func _reposition() -> void:
 	_set_mode(COVER)
 
 
+## May he be talked to, by captured moves?
+func _free_to_talk() -> bool:
+	return alive and mode == IDLE and activity == "talk" and not mounted and alert_in < 0.0
+
+
+## Two who have nothing to do stroll together and talk with captured moves: one of them leads and does the walking.
+func _keep_company(delta: float) -> bool:
+	if crowd == null or not Moves.ready() or not _free_to_talk():
+		return false
+	if not is_instance_valid(partner) or not partner.call("_free_to_talk") or partner.get("partner") != self:
+		partner = null
+		var near := 6.0
+		for a: Actor in crowd.get("actors"):
+			if a != self and a.get_script() == get_script() and a.tag == tag and a.call("_free_to_talk") and not is_instance_valid(a.get("partner")):
+				var d := a.global_position.distance_to(global_position)
+				if d < near and absf(a.global_position.y - global_position.y) < 0.5:
+					near = d
+					partner = a
+		if partner == null:
+			return false
+		partner.set("partner", self)
+	var mate := partner
+	if get_instance_id() > mate.get_instance_id():
+		var theirs: Moves.Company = mate.get("_company")
+		face(mate.global_position - global_position, delta, 5.0)
+		return theirs != null and theirs.holds(vis as Humanoid)
+	var him := mate.get("vis") as Humanoid
+	if _company == null or not _company.holds(him):
+		_company = Moves.Company.new(vis as Humanoid, him, true)
+		_company.close = false # a pipe in the hand and a pat on the back do not go together
+	var spot := Moves.spot("argue", mate.global_transform.orthonormalized(), 1.25).origin
+	var go := spot - global_position
+	go.y = 0.0
+	if go.length() > 0.3 and go.length() < 5.0 and Moves.playing(vis) == "" and not is_on_wall():
+		home = spot
+		_move = go.limit_length(1.0) * 1.4
+		face(go, delta, 6.0)
+		return true
+	_move = Vector3.ZERO
+	face(mate.global_position - global_position, delta, 5.0)
+	_company.step(delta)
+	return true
+
+
 ## Alive before the fight: leaning, mouthing off, tagging, talking to a mate.
 func _loiter(delta: float) -> void:
 	if far:
 		return
 	_idle_t -= delta
+	if _keep_company(delta):
+		return
 	if activity == "talk" and crowd:
 		var mate: Node3D = crowd.call("nearest_mate", self)
 		if mate:
@@ -902,6 +1004,22 @@ func _loiter(delta: float) -> void:
 			anim(["lean", "smoke", "idle_phone", "crossed"][randi() % 4])
 
 
+## The gold ring is on him: his blow is on its way, and a swing now turns it aside. Red and orange are to be dodged.
+func gold() -> bool:
+	return alive and mode == WINDUP and not charging and variant != "brute"
+
+
+## Turned aside: he reels back and stands open.
+func parried() -> void:
+	var fwd := -global_transform.basis.z
+	Fx.impact(global_position + Vector3.UP * 1.2 + fwd * 0.8, -fwd, U.GOLD, 0.8)
+	knock = -fwd * 7.0
+	give(-fwd, "bash", 20.0)
+	_whiff()
+	if rookie: # time to take the hint and swing again
+		open_t = 2.5
+
+
 ## One strike of a combo lands, misses, is dodged or is parried - and each reads differently.
 func _strike(to: Vector3) -> void:
 	U.sfx_at("whoosh", global_position, -3.0)
@@ -915,20 +1033,18 @@ func _strike(to: Vector3) -> void:
 			_whiff()
 			return
 		if combat.call("try_parry", self):
-			Fx.impact(global_position + Vector3.UP * 1.2 + fwd * 0.8, -fwd, U.GOLD, 0.8)
-			knock = -fwd * 7.0
-			_whiff()
+			parried()
 			return
 	if near:
 		U.sfx_at("punch_heavy" if variant == "brute" else "punch_light", U.player_pos())
-		if U.hurt(14.0 if variant == "brute" else 8.0, global_position, "heavy" if variant == "brute" else "melee", who()):
+		if U.hurt(14.0 if variant == "brute" else (4.0 if rookie else 8.0), global_position, "heavy" if variant == "brute" else ("light" if rookie else "melee"), who()):
 			_show_hit()
 			if crowd:
 				crowd.call("landed")
 	if hits_left > 0 and Vector2(to.x, to.z).length() < reach + 1.5:
 		_next_strike(false)
 	else:
-		cool = randf_range(1.0, 2.0)
+		cool = randf_range(1.0, 2.0) * (1.6 if rookie else 1.0)
 		_set_mode(RECOVER)
 
 
@@ -979,8 +1095,9 @@ func _pound(to: Vector3) -> void:
 	open_t = 0.9
 	Juice.shake(0.45)
 	U.sfx_at("land_hard", global_position, 4.0, 0.5)
-	for i in 8:
-		var a := TAU * i / 8.0
+	U.burst(global_position, "land")
+	for i in 3:
+		var a := TAU * i / 3.0
 		Fx.debris(global_position + Vector3(cos(a), 0.15, sin(a)) * 1.6, Vector3(cos(a), 0.6, sin(a)), color)
 	if Vector2(to.x, to.z).length() < POUND_RADIUS and to.y < 0.6 and to.y > -1.5:
 		var combat := get_tree().get_first_node_in_group("combat")
@@ -988,15 +1105,63 @@ func _pound(to: Vector3) -> void:
 			U.hurt(14.0, global_position, "heavy", who())
 
 
-## Shield up and lit, or dropped to his side while he can be hit: the silhouette tells you which.
+## Shield up in front of his chest, or hanging at his side while he can be hit: the silhouette tells you which.
+## It follows the chest, and the left hand holds its grip (recoil.gd).
 func _show_guard(delta: float) -> void:
 	_guard_hit = maxf(0.0, _guard_hit - delta * 2.6)
-	var up := 0.0 if open_t > 0.0 or mode == RECOVER else 1.0
+	var up := open_t <= 0.0 and mode != RECOVER
+	var chest := Vector3(0, 1.45, 0)
+	if not far and vis.has_method("bone_position"):
+		chest = vis.transform * (vis.call("bone_position", "chest") as Vector3)
+	var at := Vector3(chest.x * 0.6 - 0.06, clampf(chest.y - 0.3, 0.84, 1.2), chest.z - 0.5 + _guard_hit * 0.12)
+	var turn := Vector3(-0.1 + _guard_hit * 0.3, 0.12, 0.03)
+	if not up:
+		at = Vector3(chest.x - 0.62, clampf(chest.y - 0.55, 0.78, 1.0), chest.z - 0.12)
+		turn = Vector3(0.15, 1.25, 0.12)
+	elif mode == CHARGE or charging and mode == WINDUP:
+		turn.x = -0.3 # leaning into it
+		at.y = maxf(0.84, at.y - 0.06)
 	var k := 1.0 - exp(-14.0 * delta)
-	_shield.position = _shield.position.lerp(Vector3(0, 1.0, -0.7 + _guard_hit * 0.25) if up > 0.0 else Vector3(-0.75, 0.62, -0.1), k)
-	_shield.rotation = _shield.rotation.lerp(Vector3(_guard_hit * 0.25, 0, 0) if up > 0.0 else Vector3(0.2, 1.3, 0.35), k)
+	_shield.position = _shield.position.lerp(at, k)
+	_shield.rotation = _shield.rotation.lerp(turn, k)
+	_guard.visible = _guard_hit > 0.02
 	_guard.set_instance_shader_parameter("hit", _guard_hit)
-	_guard.set_instance_shader_parameter("up", up)
+
+
+func _weapon_at() -> Vector3:
+	if _shield:
+		return _shield.global_transform * Vector3(0.3, 0.5, -0.2)
+	if _weapon and _weapon.is_inside_tree():
+		return _weapon.global_transform * Vector3(0, -0.4, 0)
+	return muzzle()
+
+
+## The man beside him just took one: he starts, gives a step, and the rest of what he was doing is forgotten.
+func wince(from: Vector3, push: Vector3) -> void:
+	if not alive or mode == STAGGER:
+		return
+	if mode == IDLE:
+		alert(true)
+	var away := global_position - from
+	away.y = 0.0
+	var r: SkeletonModifier3D = Recoil.on(vis) if not far else null
+	if r:
+		r.call("strike", away if away.length() > 0.3 else push, 0.5, false)
+	if mode == CHASE and engage_t < 0.0:
+		_wince_t = 0.35
+		_pace_t = U.clock + 0.9
+		if not mounted:
+			anim("flinch")
+
+
+## A mate went down: he closes up, fists first.
+func step_in(late: float) -> void:
+	if alive and mode == CHASE and not gunner:
+		_surge_t = 0.9 + late
+		_pace_t = U.clock + 1.2
+		cool = minf(cool, 0.8)
+		if _gesturing() and not mounted and variant != "brute":
+			anim("")
 
 
 func muzzle() -> Vector3:
@@ -1019,6 +1184,9 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		var front := global_position + Vector3.UP * 1.2 - global_transform.basis.z * 0.8
 		Fx.impact(front, -impulse, Color("9db4ff"), 0.9)
 		_guard_hit = 1.0
+		var arm: SkeletonModifier3D = Recoil.on(vis)
+		if arm:
+			arm.call("strike", impulse, 0.45, false)
 		U.sfx_at("shield_clang", global_position)
 		anim("block")
 		knock += Vector3(impulse.x, 0, impulse.z) * 0.12
@@ -1053,7 +1221,6 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 
 
 func _on_death(source: String) -> void:
-	_flash.visible = false
 	_laser.visible = false
 	_marker.visible = false
 	_ring.visible = false
@@ -1071,6 +1238,9 @@ func _on_death(source: String) -> void:
 		Debris.fling(_weapon, throw)
 		_weapon = null
 	if _shield:
+		var arm: SkeletonModifier3D = Recoil.on(vis)
+		if arm:
+			arm.set("hold", null)
 		Debris.fling(_shield, throw * 0.7)
 		U.sfx_at("break_metal", global_position, -6.0)
 		_shield = null

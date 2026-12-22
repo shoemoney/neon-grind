@@ -52,6 +52,8 @@ const LEAN_TAU := 0.03 ## steering shapes in over this, but is non-zero on the v
 const LEAN_TAU_FAST := 0.085 ## at speed the board waits for the weight: he leans, then it bites
 const SWING_FROM := 0.2 ## radians in one tick: more than any stick can do
 const SWING_TAU := 0.07
+const STEP_FROM := 0.12 ## metres up or down in one tick that his speed does not explain
+const STEP_TAU := 0.045
 const WALL_CLOSE := 8.0 ## m/s sideways onto the wall when a wallride catches
 const WEIGHT_TAU := 0.05 ## his weight goes over first
 const CARVE_SCRUB := 3.0 ## m/s2 a full-lock turn costs flat out; nothing near cruising speed, he needs that for the next bank
@@ -75,6 +77,11 @@ const SLIDE_MAX := 1.15
 const SLIDE_BITE := 0.8 ## how much harder the brakes bite with the board fully across
 const PEEL_TIME := 0.34 ## seconds before a square hit that he starts turning along the wall
 const PEEL_RATE := 330.0
+const BANK_KEEP := 0.5 ## share of his forward speed that always survives a landing on a slope
+const PLAIN_OUT := 3.0 ## airs up a wall without a trick, and the next lip lets him out
+const PLAIN_STEER := 0.5 ## one he steered in counts for this much: he may be spinning on purpose, or looking for the way out
+const RIM_TIME := 0.08 ## seconds pushing against a low edge without getting anywhere
+const JAM_TIME := 0.25
 const LEDGE_HOP := 0.42 ## an air that clips an edge by less than this rolls up onto it
 const CORNER_LOCK := 0.25 ## steering is ignored this long after being turned out of a corner
 const WOBBLE_FROM := 13.5
@@ -101,6 +108,7 @@ const SPIN_RATE := 420.0
 const VERT_NORMAL_Y := 0.57
 const VERT_BOOST := 2.2
 const VERT_MAX := 12.5
+const OFF_THE_END := 6.0 ## m/s along a ramp that carry him off its end instead of back onto it
 const VERT_MARGIN := 0.7 ## metres of ramp kept to the side of the landing
 const ASSIST_TIME := 0.2
 const YAW_CLEAN := 35.0
@@ -119,8 +127,13 @@ const GRIND_BUFFER := 0.25
 const GRIND_MIN_SPEED := 8.0
 const GRIND_ACCEL := 1.5
 const GRIND_MAX_SPEED := 17.0
-const GRIND_BLEND := 0.07
-const GRIND_BLEND_MAX := 0.16
+const GRIND_BLEND_MAX := 0.16 ## seconds onto a lip or a post
+## A rail is caught from up to two metres off. He is his own weight's way onto it: the last bit of the air bends into
+## its line, and only when the trucks are on it does it spark, sound and score.
+const REACH_MIN := 0.07 ## seconds
+const REACH_MAX := 0.28
+const REACH_PER_M := 0.1
+const REACH_SHARE := 0.35 ## of what is left of the rail, at most: a short one is still a grind
 const IDLE_DECEL := 5.0 ## coast-to-stop while input is disabled
 const SKITCH_GAP := 0.4 ## from the car's tail to the middle of the board: hand on the boot, nose clear
 const RAIL_COOLDOWN := 0.25
@@ -129,7 +142,7 @@ const WALLRIDE_TIME := 1.1
 const WALLRIDE_REACH := 0.9
 const WALLRIDE_GRAVITY := 6.0
 # Misc
-const BAIL_TIME := 0.88
+const BAIL_TIME := 1.2 ## long enough for the fall to be seen; a tap on ollie gets him up sooner
 const BAIL_MIN := 0.36
 const BAIL_CLEAR := 0.7 ## the sprawled body's radius: keep that far off walls
 const INVULN := 0.8
@@ -154,7 +167,28 @@ const FLIPS := {
 	"back": ["360 Shove-It", "shove", 0.45, 380, Vector3(0, -1, 0)],
 	"fwd": ["Tre Flip", "treflip", 0.55, 700, Vector3(0.0, -0.707, 0.707)],
 	"right": ["Hardflip", "hardflip", 0.50, 500, Vector3(0.707, 0.0, 0.707)],
+	# The same presses, told apart by what the rider does with them (_variant): spinning, or riding switch.
+	"fs_shove": ["FS Pop Shove-It", "fs_shove", 0.45, 380, Vector3(0, 1, 0)],
+	"bigspin": ["Bigspin", "bigspin", 0.45, 550, Vector3(0, -1, 0)],
+	"fs_bigspin": ["FS Bigspin", "bigspin", 0.45, 550, Vector3(0, 1, 0)],
+	"bigflip": ["Big Flip", "bigflip", 0.55, 900, Vector3(0, 0, 1)],
+	"fakie_flip": ["Fakie Flip", "fakie_flip", 0.50, 340, Vector3(0, 0, 1)],
+	"fakie_tre": ["Fakie Tre Flip", "fakie_tre", 0.55, 760, Vector3(0.0, 0.707, 0.707)],
+	"halfcab": ["Halfcab Flip", "halfcab_flip", 0.50, 450, Vector3(0, 0, 1)],
+	# Off the ground with a foot down: hold ollie, tap flip, let go.
+	"no_comply": ["No Comply", "no_comply", 0.42, 250, Vector3(0, 1, 0)],
+	"boneless": ["Boneless", "boneless", 0.50, 350, Vector3(0, 1, 0)],
 }
+const FLIP_BOARD := {"bigspin": 0.5, "fs_shove": 0.5, "no_comply": 0.0, "boneless": 0.0} ## turns of the board as seen from the rider, if not one
+const HALF_TURN: PackedStringArray = ["bigspin", "bigflip", "halfcab_flip", "no_comply"] ## the 180 is part of the trick
+const PLANTS: PackedStringArray = ["no_comply", "boneless"]
+const PLANT_TIME := 0.07 ## seconds the foot is down before he goes
+const BONELESS_WAIT := 0.35
+const BONELESS_POP := 0.35 ## m/s more than an ollie: he jumps off a leg and carries the board in his hand
+const SPIN_MEANT := 15.0 ## degrees with the stick still over: he means to spin
+const SPIN_SET := 50.0 ## and with it let go again
+const VARIANT_BY := 0.55 ## share of a flip by which the spin must have begun to make it another trick
+const SIDE_TAP := 0.3
 const GRABS := {"": "Melon", "right": "Indy", "fwd": "Nosegrab", "back": "Tailgrab", "left": "Method"}
 
 var state: State = State.GROUND
@@ -173,6 +207,10 @@ var balance := 0.0
 var flip_t := 0.0
 var flip_kind := ""
 var flip_axis := Vector3(0, 0, 1)
+var flip_board := 1.0 ## turns the board makes about it, seen from the rider
+var plant_kind := "" ## "no_comply" | "boneless": armed on the ground, he goes when ollie is let go
+var _back_wait := 0.0
+var plant_t := 0.0 ## 0..1 while the foot is down, still on the ground
 var spin_deg := 0.0
 var grab_kind := ""
 var grind_kind := ""
@@ -233,6 +271,10 @@ var _vert_time := 1.0
 var _vert_turn := 1.0
 var _vert_prog := 0.0
 var _vert_out := false
+var _vert_in := INF ## how far inside the lip the wall is, half a metre down; INF: no wall found, nothing to follow
+var _plain_airs := 0.0 ## times he came up a wall in a row without touching a trick button on it
+var _plain_steered := false
+var _plain_at := -99.0
 var _vert_t := 0.0
 var _clock_meter := 0.0 ## the meter as Overclock last left it
 var _clock_refill := 0.0
@@ -251,7 +293,16 @@ var _rail_speed := 0.0
 var _rail_t := 0.0
 var _rail_offset := Vector3.ZERO
 var _rail_blend := 0.0
-var _rail_blend_time := GRIND_BLEND
+var _rail_blend_time := GRIND_BLEND_MAX
+var reach_t := 0.0 ## 0..1 on the way onto a rail he has caught, for the pose; 0 = not on the way to one
+var reach_kind := "" ## and the grind it will be
+var _reach_rail: Rail
+var _reach_d := 0.0 ## where along it he is by now (before its end: the line carried on)
+var _reach_speed := 0.0
+var _reach_time := 0.1
+var _reach_from := Vector3.ZERO
+var _reach_vel := Vector3.ZERO
+var _reach_title := ""
 var _grind_yaw := 0.0
 var _rail_cool := 0.0
 var _last_rail: Rail
@@ -263,6 +314,8 @@ var _wall_n := Vector3.ZERO
 var _wall_t := 0.0
 var _wall_gap := 0.0 ## still to close when a wallride catches the wall from a little way off
 var _seen_fwd := Vector3.ZERO
+var _seen_pos := Vector3.INF
+var step_lag := 0.0 ## metres he is shown under where he stands, dying away: a ledge rolled up in one tick is climbed, not jumped
 var _swing := 0.0 ## radians the board is shown behind his path, dying away
 var _tick := 1.0 / 120.0
 var _wall_used := false
@@ -290,6 +343,10 @@ var _stall := "" ## "" | "lip" | "natas": standing on a coping or a post
 var _flip_p := 0.0
 var _flip_turns := 1
 var _flip_key := ""
+var _spin_goal := 0.0 ## degrees a trick with a half turn in it finishes by itself
+var _spin_left := 0.0 ## seconds it has for that
+var _spin_named := false ## the trick's name already says the half turn
+var _side_t := [9.0, 9.0] ## seconds since the stick was last held left, right
 var _tweaked := false
 var _popped_flat := false
 var _carve_pending := 0.0 ## heading rotation the velocity has not caught up with yet
@@ -317,6 +374,9 @@ var _stumble_at := -9.0
 var _landed_at := -9.0
 var _wall_age := 9.0 ## seconds since the body last met a wall
 var _hang_t := 0.0
+var _rim := Vector3.ZERO ## way off the low edge his shins are against this tick
+var _rim_t := 0.0
+var _jam_t := 0.0
 var _hang_touch := -9.0
 var _hang_n := Vector3.UP
 var _lip_used := false ## grind must be let go before another lip stall
@@ -393,6 +453,7 @@ func teleport(pos: Vector3, facing: Vector3) -> void:
 	wide_shot = false
 	_rail_memory.clear()
 	_used_posts.clear()
+	_plain_airs = 0.0
 	_set_flow(0)
 	_flow_run = 0
 	_recent_speed = 0.0
@@ -400,6 +461,8 @@ func teleport(pos: Vector3, facing: Vector3) -> void:
 	_bank_t = 0.0
 	_seen_fwd = Vector3.ZERO
 	_swing = 0.0
+	_seen_pos = Vector3.INF
+	step_lag = 0.0
 	_wall_gap = 0.0
 	_rebound = 0.0
 	slide_angle = 0.0
@@ -494,6 +557,7 @@ func set_input_enabled(b: bool) -> void:
 		_grind_buffer = 0.0
 		_manual_buffer = 0.0
 		_flip_buffer = 0.0
+		_drop_plant()
 
 
 # --- main step ----------------------------------------------------------------
@@ -516,7 +580,8 @@ func step(delta: float) -> void:
 		State.GROUND, State.MANUAL:
 			_ground(dt)
 		State.AIR:
-			air_pace = _pace()
+			# (on the way onto a rail back to the clock's own pace, or he would brake as he touches it)
+			air_pace = _pace() if _reach_rail == null else lerpf(air_pace, 1.0, 1.0 - exp(-dt / 0.04))
 			_air(dt * air_pace)
 		State.GRIND:
 			_grind(dt)
@@ -581,6 +646,8 @@ func _timers(dt: float, real: float) -> void:
 	_no_land = maxf(0.0, _no_land - dt)
 	_blast_t = maxf(0.0, _blast_t - real)
 	_fwd_tap = 0.0 if _pressed("fwd") else _fwd_tap + dt
+	_side_t[0] = 0.0 if _held("left") else _side_t[0] + dt
+	_side_t[1] = 0.0 if _held("right") else _side_t[1] + dt
 	_corner_t = maxf(0.0, _corner_t - dt)
 	turn_input = lerpf(turn_input, _strength("right") - _strength("left") if _corner_t <= 0.0 else 0.0, 1.0 - exp(-dt / (lerpf(LEAN_TAU, LEAN_TAU_FAST, smoothstep(8.0, 13.0, speed)) if state == State.GROUND else LEAN_TAU)))
 	stumble_t = move_toward(stumble_t, 0.0, dt * 2.0)
@@ -629,6 +696,10 @@ func _actions(dt: float, real: float) -> void:
 			attacking_t = 0.0
 	if state == State.BAIL:
 		return
+	if vert or up_normal.y < 0.9:
+		for a: String in ["ollie", "flip", "grab", "grind", "manual"]:
+			if _held(a):
+				_plain_airs = 0.0
 	var grounded := state == State.GROUND or state == State.MANUAL
 	if not grounded:
 		_grab_tap = -1.0
@@ -666,7 +737,11 @@ func _ground(dt: float) -> void:
 		switch_stance = not switch_stance
 
 	var spd := velocity.length()
-	var braking := not manual and back > 0.3 and spd > 0.4
+	# Pulled back while he is loading a pop it may be a boneless: the brakes wait for that, not for long.
+	# (whichever of the two buttons comes first)
+	var both := back > 0.3 and _held("ollie") and (_pressed("back") or _pressed("ollie") and absf(slide_angle) < 0.6)
+	_back_wait = 0.0 if back <= 0.3 else BONELESS_WAIT if both else maxf(0.0, _back_wait - dt)
+	var braking := not manual and back > 0.3 and spd > 0.4 and _back_wait <= 0.0 and plant_kind != "boneless"
 	var turn := lerpf(TURN_SLOW, TURN_FAST, clampf((spd - 3.0) / 11.0, 0.0, 1.0))
 	if braking:
 		turn *= 1.6
@@ -685,7 +760,7 @@ func _ground(dt: float) -> void:
 		_slide_side = signf(turn_input)
 	if braking and spd > 3.0:
 		slide_angle = move_toward(slide_angle, -_slide_side * SLIDE_MAX * clampf(spd / 8.0, 0.0, 1.0), 9.0 * dt)
-	elif manual or back <= 0.3 or absf(slide_angle) < 0.35: # else he stops, and stands, side on
+	elif manual or back <= 0.3 or absf(slide_angle) < 0.35 or _back_wait > 0.0 or plant_kind == "boneless": # else he stops, and stands, side on
 		slide_angle = lerpf(slide_angle, 0.0, 1.0 - exp(-dt / 0.09))
 
 	# Grip: kill sideways velocity fast (a powerslide drifts a little).
@@ -771,10 +846,42 @@ func _ground(dt: float) -> void:
 	if _ground_extras(dt):
 		return
 
+	_rim = Vector3.ZERO
+	var was := global_position
 	_move(velocity * dt)
 	if state == State.BAIL:
 		return
+	# His shins on the top edge of a low box read as floor: he would ride on the spot against it for ever.
+	var made := (global_position - was).slide(up).length()
+	_rim_t = _rim_t + dt if _rim != Vector3.ZERO and velocity.length() > 2.0 and made < velocity.length() * dt * 0.25 else 0.0
+	_jam_t = _jam_t + dt if velocity.length() > 4.0 and made < velocity.length() * dt * 0.25 else 0.0
+	if _rim_t > RIM_TIME:
+		_off_the_rim(steer)
+	elif _jam_t > JAM_TIME: # wedged some other way: all that speed and going nowhere
+		_jam_t = 0.0
+		_hop_out()
+		return
 	_follow_ground(dt)
+
+
+## Along the face of it, to the side he steers or already goes.
+func _off_the_rim(steer: float) -> void:
+	_rim_t = 0.0
+	var spd := velocity.length()
+	var along := _rim.cross(Vector3.UP)
+	var way := velocity.dot(along) / spd
+	if absf(way) < 0.3 and absf(steer) > 0.2:
+		way = along.dot(heading.cross(Vector3.UP)) * steer
+	elif absf(way) < 0.05:
+		var stand := global_position + _rim * 0.3 + Vector3.UP * 0.4
+		way = _room(stand, along) - _room(stand, -along) + 0.01
+	heading = _tangent(along * (1.0 if way > 0.0 else -1.0) + _rim * 0.25, up_normal)
+	velocity = heading * maxf(4.5, spd * 0.72)
+	_carve_pending = 0.0
+	_last_wall_n = _rim
+	_wall_age = 0.0
+	Juice.shake(0.1)
+	_sfx("bash")
 
 
 func _unstick(dt: float, pushing: bool, braking: bool) -> void:
@@ -884,14 +991,37 @@ func _hop_out() -> void:
 
 ## Crouch, pop and buffered pops. Returns true if the skater left the ground.
 func _ollie_ground(dt: float) -> bool:
-	if _held("ollie"):
-		crouch = minf(1.0, crouch + dt / CROUCH_TIME)
-		return false
-	if _released("ollie") or _jump_buffer > 0.0:
+	if plant_t > 0.0:
+		plant_t = minf(1.0, plant_t + dt / PLANT_TIME)
+		if plant_t < 1.0:
+			return false
 		_pop()
 		return true
+	if _held("ollie"):
+		crouch = minf(1.0, crouch + dt / CROUCH_TIME)
+		if _pressed("flip") and not _held("grab") and up_normal.y > 0.9:
+			plant_kind = "boneless" if _held("back") else "no_comply"
+		return false
+	if _released("ollie") or _jump_buffer > 0.0:
+		# flip tapped just before letting go is still a flip off the pop
+		if plant_kind != "" and _flip_buffer <= dt and up_normal.y > 0.9:
+			plant_t = 0.001
+			_start_flip_key(plant_kind)
+			return false
+		_pop()
+		return true
+	plant_kind = ""
 	crouch = move_toward(crouch, 0.0, dt * 6.0)
 	return false
+
+
+## Something else took him off the ground, or the controls away, with his foot still down.
+func _drop_plant() -> void:
+	if plant_t > 0.0:
+		flip_kind = ""
+		flip_t = 0.0
+	plant_kind = ""
+	plant_t = 0.0
 
 
 ## Manual, revert, grind from the ground, skitch.
@@ -1042,6 +1172,9 @@ func _ground_ray(at: Vector3, up: Vector3) -> Dictionary:
 
 
 func _leave_ground() -> void:
+	if plant_t > 0.0:
+		_pop()
+		return
 	var up := up_normal
 	var manual_was := state == State.MANUAL
 	_start_air()
@@ -1061,7 +1194,17 @@ func _pop() -> void:
 	var power := lerpf(POP_MIN, POP_MAX, crouch) + 0.35 * G.upgrade("pop")
 	var steep := up.y < VERT_NORMAL_Y
 	var tapped := lerpf(PACE_TAP, 1.0, clampf(crouch / 0.5, 0.0, 1.0))
+	var planted := flip_kind if plant_t > 0.0 else ""
+	if planted == "boneless":
+		power += BONELESS_POP
 	_start_air()
+	if planted != "":
+		plant_t = 0.0
+		trick_started.emit(_flip_name)
+	if planted == "no_comply":
+		# he steps off to his heel side and turns with the shoulders: half round, or the way he is told
+		var steer := _strength("right") - _strength("left")
+		_turn_half(signf(steer) if absf(steer) > 0.3 else (1.0 if switch_stance else -1.0))
 	_pop_pace = tapped
 	_popped_flat = up.y > 0.95
 	velocity += heading * (_rebound + _carve_bank) # popping out of a carve springs him as well
@@ -1139,6 +1282,14 @@ func _start_vert(n: Vector3, extra: float) -> void:
 	_vert_out = _held("fwd") and _fwd_tap < 0.3 and not behind.is_empty()
 	# Another transition falling away behind the lip is a spine: go over and ride down it.
 	var spine := _vert_out and (behind.normal as Vector3).dot(-nh) > 0.25
+	# Somebody who only pushes and steers would go up and down for good: before long he rolls out over the top.
+	_plain_airs = _plain_airs + 1.0 if _clock - _plain_at < 8.0 else 1.0
+	_plain_at = _clock
+	_plain_steered = false
+	if _plain_airs >= PLAIN_OUT and _held("fwd") and not spine and not behind.is_empty() and (behind.normal as Vector3).y > 0.9:
+		_plain_airs = 0.0
+		_vert_out = true
+		vy = minf(vy, 4.5)
 	if _vert_out and not spine:
 		velocity = along * lat - nh * 3.5 + Vector3.UP * vy
 		_rotate_frame(up_normal, Vector3.UP)
@@ -1156,7 +1307,15 @@ func _start_vert(n: Vector3, extra: float) -> void:
 	if spine:
 		vert_normal = -nh
 		_vert_point = global_position - nh * 0.5
-	velocity += along * (_hold_drift(along, lat) - lat)
+	var wall := _wall_under(_vert_point)
+	_vert_in = INF if wall.is_empty() else ((wall.position as Vector3) - _vert_point).dot(vert_normal)
+	var held := _hold_drift(along, lat)
+	if absf(lat) > OFF_THE_END and held * signf(lat) < 1.5 and not spine:
+		# Right at the end of the ramp and fast along it: turning him back would stop him dead. He sails off the end.
+		vert = false
+		_vert_lost = true
+		return
+	velocity += along * (held - lat)
 	if spine:
 		_air_add("Spine Transfer", 800)
 		trick_started.emit("Spine Transfer")
@@ -1178,10 +1337,14 @@ func _hold_drift(along: Vector3, lat: float) -> float:
 
 ## Is there ramp to ride down just inside the lip here?
 func _transition_at(lip: Vector3) -> bool:
+	return not _wall_under(lip).is_empty()
+
+
+func _wall_under(lip: Vector3) -> Dictionary:
 	# (from well inside: the lip of a bowl curves in as he drifts along it)
 	var from := lip + vert_normal * 2.2 + Vector3.DOWN * 0.45
 	var hit := _cast(from, from - vert_normal * 2.7)
-	return not hit.is_empty() and (hit.normal as Vector3).dot(vert_normal) > 0.5
+	return hit if not hit.is_empty() and (hit.normal as Vector3).dot(vert_normal) > 0.5 else {}
 
 
 ## Where he will cross lip height again: nothing to ride there means the air is a drop, and he has
@@ -1198,9 +1361,16 @@ func _check_vert(dt: float) -> void:
 	var time := rise / GRAVITY_RISE + (sqrt(fall * fall + 2.0 * GRAVITY_DROP * top) - fall) / GRAVITY_DROP
 	var side := Vector3.UP.cross(vert_normal)
 	var lip := _vert_point + side * ((global_position - _vert_point).dot(side) + velocity.dot(side) * time)
-	if not _transition_at(lip):
+	var wall := _wall_under(lip)
+	if wall.is_empty():
 		vert = false
 		_vert_lost = true
+	elif _vert_in != INF:
+		# the lip of a bowl bends away from a straight drift: bring him down on the wall that is there
+		var n := _flat(wall.normal, vert_normal)
+		var at: Vector3 = (wall.position as Vector3) - n * _vert_in
+		vert_normal = n
+		_vert_point = Vector3(at.x, _vert_point.y, at.z)
 
 
 func _try_skitch() -> bool:
@@ -1332,8 +1502,17 @@ func _move(motion: Vector3) -> void:
 		if floorish or into <= 0.0:
 			if not floorish:
 				continue
+			# the rim of a box caught by his shins on the way down is neither floor nor wall
+			if state == State.AIR and n.y < 0.9 and into > 0.0 and _hop_edge(n):
+				motion = velocity.normalized() * motion.length()
+				continue
+			if (state == State.GROUND or state == State.MANUAL) and n.y < 0.7 and into > 0.0:
+				_rim = _flat(n, Vector3.ZERO)
 			if state != State.GROUND and state != State.MANUAL and into > 0.0:
-				velocity = velocity.slide(Vector3.UP if _is_kerb(n) else n)
+				var kerb := _is_kerb(n)
+				velocity = velocity.slide(Vector3.UP if kerb else n)
+				if state == State.AIR and n.y < 0.7 and not kerb:
+					touched = _flat(n, Vector3.ZERO) # a rim too high to roll up on takes his speed like a wall: see below
 			continue
 		var before := _last_wall_n
 		var since := _wall_age
@@ -1413,7 +1592,7 @@ func _leave_corner(old: Vector3, new: Vector3) -> void:
 
 ## Clipped the edge of something a little higher than the board: roll up onto it.
 func _hop_edge(n: Vector3) -> bool:
-	if vert or absf(n.y) > 0.3 or _no_land > 0.0:
+	if vert or n.y < -0.3 or n.y > 0.9 or _no_land > 0.0:
 		return false
 	var at := global_position - _flat(n, n) * 0.5
 	var hit := _cast(at + Vector3.UP * 0.9, at + Vector3.UP * 0.02)
@@ -1479,6 +1658,9 @@ func _start_air() -> void:
 	_rolled = false
 	_switching = false
 	_popped_flat = false
+	plant_kind = ""
+	_spin_goal = 0.0
+	_spin_named = false
 	wide_shot = false
 	_grab_release = 9.0
 	push_phase = 0.0
@@ -1497,6 +1679,9 @@ func _pace() -> float:
 
 
 func _air(dt: float) -> void:
+	if _reach_rail != null:
+		_reach(dt)
+		return
 	air_time += dt
 	var steer := 0.0 if _switching else _strength("right") - _strength("left")
 	lean = lerpf(lean, steer * 0.6, 1.0 - exp(-8.0 * dt))
@@ -1523,6 +1708,10 @@ func _air(dt: float) -> void:
 	# Spin. Input held over from the carve ramps up gently, fresh presses are instant.
 	if steer == 0.0:
 		_spin_held_over = false
+	# (the stick still over from aiming at something on the way up is not a spin)
+	if vert and absf(steer) > 0.3 and not _spin_held_over and not _plain_steered:
+		_plain_steered = true
+		_plain_airs = maxf(0.0, _plain_airs - PLAIN_STEER)
 	var want := steer * SPIN_RATE * (0.3 if _rolled and air_time < 0.35 else 1.0)
 	var tau := (0.2 if _spin_held_over else SPIN_IN) if steer != 0.0 else SPIN_OUT
 	if steer == 0.0 and _landing_soon:
@@ -1530,6 +1719,8 @@ func _air(dt: float) -> void:
 	_spin_vel += (want - _spin_vel) * (1.0 - exp(-dt / tau))
 	if steer == 0.0 and absf(_spin_vel) < 6.0:
 		_spin_vel = 0.0
+	if _spin_goal != 0.0:
+		_finish_half(dt, steer)
 	if _spin_vel != 0.0:
 		var d := _spin_vel * dt
 		spin_deg += d
@@ -1567,7 +1758,9 @@ func _air(dt: float) -> void:
 		if impact_in.x < ASSIST_TIME:
 			next = _blend_up(up_normal, _predicted, 1.0 - exp(-16.0 * dt))
 		_rotate_frame(up_normal, next)
-	if impact_in.x < ASSIST_TIME and absf(steer) < 0.3:
+	if _spin_goal != 0.0 and absf(spin_deg) < 179.0:
+		_spin_left = minf(_spin_left, impact_in.x - 0.03)
+	elif impact_in.x < ASSIST_TIME and absf(steer) < 0.3:
 		_assist_yaw(dt)
 
 	# Hang at the top, drop harder after. A launch assist keeps the plain arc it was aimed with.
@@ -1589,6 +1782,31 @@ func _air(dt: float) -> void:
 	velocity.y -= g * dt * 0.5
 	_peak_y = maxf(_peak_y, global_position.y)
 	air_height = maxf(air_height, global_position.y - _takeoff_y)
+
+
+## A trick with a half turn in it: from here he brings it round by himself, in time for the landing.
+func _turn_half(way: float) -> void:
+	_spin_goal = 180.0 * way
+	_spin_left = maxf(0.2, _flip_dur * (0.92 - _flip_p))
+	_spin_named = true
+
+
+func _finish_half(dt: float, steer: float) -> void:
+	_spin_left -= dt
+	var way := signf(_spin_goal)
+	var rest := (_spin_goal - spin_deg) * way
+	var pushed := steer * way > 0.3
+	if rest > 0.01:
+		var need := minf(rest / maxf(_spin_left, dt), 900.0)
+		if pushed and not _landing_soon:
+			need = SPIN_RATE # further round is his to ask for, at the pace of any spin
+		_spin_vel = way * lerpf(_spin_vel * way, need, 1.0 - exp(-dt / 0.03))
+		if _landing_soon or not pushed:
+			_spin_vel = way * minf(_spin_vel * way, rest / dt)
+	elif _landing_soon or not pushed:
+		_spin_vel = 0.0 # there, and no room for another half: he stands it
+	else:
+		_spin_goal = 0.0
 
 
 ## Hung on an edge in mid air (not the top of an arc): kick off it.
@@ -1707,6 +1925,12 @@ func _land(n: Vector3) -> void:
 	var drop := _peak_y - global_position.y
 	var mismatch := rad_to_deg(up_normal.angle_to(n))
 	var travel := velocity.slide(n)
+	# Dropped square into a bank that faces him: the knees take the fall, and he rolls on up it instead of stopping dead.
+	if not was_vert and n.y > 0.3 and n.y < 0.999:
+		var flat := Vector3(velocity.x, 0.0, velocity.z)
+		var keep := lerpf(BANK_KEEP, 0.85, smoothstep(0.8, 0.97, n.y)) # ground that hardly rises takes hardly anything
+		if flat.dot(n) < 0.0 and travel.length() < flat.length() * keep:
+			travel = flat.slide(n).normalized() * flat.length() * keep
 	var head := heading.slide(n)
 	var fold := 0.0
 	var reversed := false
@@ -1717,8 +1941,9 @@ func _land(n: Vector3) -> void:
 	# Never spun: the board follows the line of travel (drop-ins, deflections, vert).
 	if absf(spin_deg) < SPIN_COUNTS:
 		fold = 0.0
-	# A flip pressed just before touchdown simply never happened.
-	if flip_kind != "" and _flip_p < 0.2:
+	# A flip pressed just before touchdown simply never happened. Nor did one begun in front of a ramp that came up
+	# to meet him while he was still rising: there was no air to finish it in.
+	if flip_kind != "" and (_flip_p < 0.2 or (velocity.y > 0.0 and n.y < 0.95 and _flip_p < 0.75)):
 		flip_kind = ""
 		flip_t = 0.0
 		_has_queued = false
@@ -1730,7 +1955,7 @@ func _land(n: Vector3) -> void:
 		reason = "tilt"
 	elif fold >= YAW_SKETCHY:
 		reason = "yaw"
-	elif (flip_kind != "" and _flip_p < 0.75) or (body_varial_t > 0.0 and body_varial_t < 0.75):
+	elif (flip_kind != "" and _flip_p < 0.75 and not flip_kind in PLANTS) or (body_varial_t > 0.0 and body_varial_t < 0.75):
 		reason = "flip"
 	elif drop > HARD_DROP and n.y > 0.9:
 		if _held("ollie"):
@@ -1755,7 +1980,7 @@ func _land(n: Vector3) -> void:
 		return
 	sketchy = fold >= YAW_CLEAN or stumble_t == 1.0
 	if flip_kind != "":
-		sketchy = sketchy or _flip_p < FLIP_CAUGHT
+		sketchy = sketchy or (_flip_p < FLIP_CAUGHT and not flip_kind in PLANTS)
 		_finish_flip()
 	if body_varial_t > 0.0:
 		sketchy = true
@@ -1769,7 +1994,7 @@ func _land(n: Vector3) -> void:
 
 	var turns := roundi(absf(spin_deg) / 180.0) if absf(spin_deg) >= 140.0 else 0
 	if turns > 0:
-		tricks.spin(turns * 180, _air_trick_index)
+		_score_spin(turns)
 	if stomped:
 		tricks.add("Stomped It", 500)
 		trick_started.emit("Stomped It")
@@ -1829,9 +2054,19 @@ func _land(n: Vector3) -> void:
 			_start_manual()
 
 
-func _flips(dt: float) -> void:
-	if _pressed("flip") or (_flip_buffer > 0.0 and air_time < 0.1):
+func _score_spin(turns: int) -> void:
+	# a no comply turns him half round for one tap: that half is in its points, not in the multiplier
+	var free: bool = _spin_named and _air_trick_index >= 0 and _air_trick_index < tricks.entries.size() and tricks.entries[_air_trick_index].name == FLIPS.no_comply[0]
+	tricks.spin(turns * 180, _air_trick_index, _spin_named, free)
+
+
+func _flips(dt: float, fresh: bool = true) -> void:
+	if fresh:
+		_change_flip()
+	if fresh and (_pressed("flip") or (_flip_buffer > 0.0 and air_time < 0.1)):
 		_flip_buffer = 0.0
+		if flip_kind in PLANTS:
+			_finish_flip()
 		if G.special >= 0.9 and _held("grab") and flip_kind == "":
 			_start_flip("Diamond Drop", "diamond_drop", 0.7, 4000, Vector3.UP)
 			G.add_special(-0.5)
@@ -1902,11 +2137,74 @@ func _tweak() -> void:
 	trick_started.emit(_grab_name)
 
 
-func _start_flip_key(key: String) -> void:
+## Which side he is turning to on purpose: -1 left, 1 right, 0 neither, or too far round for a half turn.
+func _spin_way() -> float:
+	var steer := _strength("right") - _strength("left")
+	var held := absf(steer) > 0.3
+	var on := steer if held else _spin_vel / SPIN_RATE
+	# the stick rolled from the side to the back leaves him turning a little: that alone is no spin
+	if vert or _switching or _landing_soon or absf(spin_deg) < (SPIN_MEANT if held else SPIN_SET) or absf(spin_deg) > 140.0 or on * spin_deg <= 0.0 or absf(on) < 0.3:
+		return 0.0
+	return signf(spin_deg)
+
+
+## The trick a press becomes. Left is frontside for a regular rider, right for a switch one.
+func _variant(key: String) -> String:
+	var way := _spin_way()
+	var front := 1.0 if switch_stance else -1.0
+	match key:
+		"back":
+			if way != 0.0:
+				return "fs_bigspin" if way == front else "bigspin"
+			var lately: float = _side_t[1 if front > 0.0 else 0]
+			return "fs_shove" if lately < SIDE_TAP and lately < _side_t[0 if front > 0.0 else 1] else key
+		"fwd":
+			return "fakie_tre" if switch_stance else "bigflip" if way == -front else key
+		"":
+			if switch_stance:
+				return "halfcab" if way != 0.0 else "fakie_flip"
+	return key
+
+
+## Left and right with flip are tricks of their own, so the spin mostly comes a moment after the press: until the
+## board is half round it still makes a shove-it a bigspin. Over the ground the board turns the same in both.
+func _change_flip() -> void:
+	if flip_kind == "" or _flip_turns != 1 or _flip_p > VARIANT_BY or _spin_goal != 0.0:
+		return
+	var way := _spin_way()
+	if way == 0.0:
+		return
+	var back := way == (-1.0 if switch_stance else 1.0)
+	var to := ""
+	match flip_kind:
+		"shove": to = "bigspin" if back else ""
+		"fs_shove": to = "" if back else "fs_bigspin"
+		"treflip": to = "bigflip" if back else ""
+		"fakie_flip": to = "halfcab"
+	if to == "":
+		return
+	var f: Array = FLIPS[to]
+	_flip_name = ("Late " if _flip_name.begins_with("Late ") else "") + String(f[0])
+	_flip_points = int(f[3] * (1.4 if _flip_name.begins_with("Late ") else 1.0))
+	flip_kind = f[1]
+	flip_board = FLIP_BOARD.get(flip_kind, 1.0)
+	flip_axis = _stance_axis(f[4])
+	_turn_half(way)
+	trick_started.emit(_flip_name) # it goes by another name now
+
+
+func _stance_axis(axis: Vector3) -> Vector3:
+	return Vector3(axis.x, -axis.y, -axis.z) if switch_stance else axis # seen in a mirror
+
+
+func _start_flip_key(pressed: String) -> void:
+	var key := _variant(pressed)
 	var f: Array = FLIPS[key]
-	var late := air_time > 0.45 and velocity.y < 0.0
+	var late := air_time > 0.45 and velocity.y < 0.0 and state == State.AIR
 	_start_flip("Late " + String(f[0]) if late else String(f[0]), f[1], f[2], int(f[3] * (1.4 if late else 1.0)), f[4])
-	_flip_key = key
+	_flip_key = pressed
+	if state == State.AIR and flip_kind in HALF_TURN:
+		_turn_half(signf(spin_deg))
 
 
 func _start_flip(title: String, kind: String, duration: float, points: int, axis: Vector3) -> void:
@@ -1916,10 +2214,13 @@ func _start_flip(title: String, kind: String, duration: float, points: int, axis
 	flip_kind = kind
 	_flip_dur = duration
 	_flip_points = points
-	flip_axis = Vector3(axis.x, -axis.y, -axis.z) if switch_stance else axis # seen in a mirror
+	flip_axis = _stance_axis(axis)
+	flip_board = FLIP_BOARD.get(kind, 1.0)
 	flip_t = 0.0
 	_flip_p = 0.0
 	_flip_turns = 1
+	if plant_t > 0.0:
+		return # heard and named when he goes
 	_sfx("flip")
 	trick_started.emit(title)
 
@@ -1933,6 +2234,8 @@ func _finish_flip() -> void:
 
 func _grabs(dt: float) -> void:
 	_grab_release += dt
+	if _held("grab") and flip_kind in PLANTS:
+		_finish_flip()
 	if _held("grab") and flip_kind == "":
 		if grab_kind == "":
 			_grab_name = GRABS[_direction()]
@@ -1958,6 +2261,10 @@ func _air_add(title: String, points: int, fill: bool = true) -> void:
 
 
 func _clear_air_tricks() -> void:
+	plant_kind = ""
+	plant_t = 0.0
+	_spin_goal = 0.0
+	_spin_named = false
 	body_varial_t = 0.0
 	_flip_p = 0.0
 	flip_kind = ""
@@ -1976,7 +2283,7 @@ func _magnet_catch() -> bool:
 	var p: Vector3 = c.point
 	if float(c.gap) > 1.1 or global_position.y - p.y > 0.5:
 		return false
-	_enter_grind(_magnet_rail, c.dist)
+	_go_for_rail(_magnet_rail, c.dist)
 	return true
 
 
@@ -2014,13 +2321,13 @@ func _try_grind(from_ground: bool) -> bool:
 		var toward_end := lead.dot(r.tangent(d)) >= 0.0
 		if (toward_end and d > r.length - 0.3) or (not toward_end and d < 0.3):
 			return false
-	_enter_grind(r, found.dist)
+	_go_for_rail(r, found.dist)
 	return true
 
 
-func _enter_grind(r: Rail, d: float) -> void:
+## The rail is his from here on. What is left is the way there.
+func _go_for_rail(r: Rail, d: float) -> void:
 	_mark_held()
-	slide_angle = 0.0
 	var tan := r.tangent(d)
 	var flat := Vector3(velocity.x, 0.0, velocity.z)
 	var lead := flat if flat.length_squared() > 0.25 else heading
@@ -2028,27 +2335,11 @@ func _enter_grind(r: Rail, d: float) -> void:
 	var along := tan * grind_dir
 	var approach := rad_to_deg(lead.angle_to(_flat(along, along))) if flat.length_squared() > 0.25 else 0.0
 
-	# Land whatever was mid-air before locking on.
-	if flip_kind != "":
-		if _flip_p < 0.6:
-			_clear_air_tricks()
-		else:
-			_finish_flip()
-	var payday := _held("grab") and G.special >= 0.9
-	if grab_kind != "":
-		_finish_grab()
-	var turns := roundi(absf(spin_deg) / 180.0) if absf(spin_deg) >= 140.0 else 0
-	if state == State.AIR and turns > 0:
-		tricks.spin(turns * 180, _air_trick_index)
-	spin_deg = 0.0
-	_spin_vel = 0.0
-
 	var title := "50-50"
 	var yaw := 0.0
-	if payday:
+	if _held("grab") and G.special >= 0.9:
 		title = "Payday Slide"
 		yaw = PI * 0.5
-		G.add_special(-0.5)
 	elif approach > 50.0:
 		title = "Boardslide"
 		yaw = PI * 0.5
@@ -2062,23 +2353,106 @@ func _enter_grind(r: Rail, d: float) -> void:
 	elif _held("right"):
 		title = "Feeble"
 		yaw = -0.35
-	grind_kind = "payday" if payday else title.to_lower()
 
+	var speed_on := minf(GRIND_MAX_SPEED, maxf(maxf(flat.length(), velocity.dot(along)), GRIND_MIN_SPEED))
+	var going := velocity
+	if state != State.AIR:
+		_start_air()
+	_reach_rail = r
+	_reach_title = title
+	reach_kind = "payday" if title == "Payday Slide" else title.to_lower()
+	reach_t = 0.001
+	_grind_yaw = yaw
+	_reach_speed = speed_on
+	_grind_buffer = 0.0
+	_coyote = 0.0
+	slide_angle = 0.0
+	vert = false
+	wide_shot = false
+	# Still short of its end: he flies the line it would have, and is on it when it begins.
+	var short := 0.0 if r.closed else maxf(0.0, (r.sample(d) - global_position).dot(along))
+	_reach_d = d - short * grind_dir
+	_reach_from = global_position - _rail_line(r, _reach_d)
+	_reach_vel = going - along * speed_on
+	var until := short / speed_on + 0.01
+	var fall := _reach_from.y / -going.y if going.y < -0.5 and _reach_from.y > 0.05 else 0.0
+	var left := INF if r.closed else (r.length - d if grind_dir > 0.0 else d)
+	_reach_time = clampf(maxf(0.05 + _reach_from.length() * REACH_PER_M, fall), REACH_MIN, REACH_MAX)
+	_reach_time = maxf(minf(_reach_time, until + REACH_SHARE * left / speed_on), maxf(until, REACH_MIN + 0.05 * _reach_from.length()))
+	_reach(_tick * air_pace, false) # this very tick: he must not stand in the air for one
+
+
+## A point of the rail; before its ends, of the line it is on.
+func _rail_line(r: Rail, d: float) -> Vector3:
+	if r.closed:
+		return r.sample(r.wrap_dist(d))
+	var on := clampf(d, 0.0, r.length)
+	return r.sample(on) + r.tangent(on) * (d - on)
+
+
+func _reach(dt: float, tricks_too: bool = true) -> void:
+	air_time += dt
+	lean = lerpf(lean, 0.0, 1.0 - exp(-8.0 * dt))
+	crouch = move_toward(crouch, 0.0, dt * 6.0)
+	if _released("ollie") or _pressed("ollie"):
+		_jump_buffer = JUMP_BUFFER
+	if tricks_too and (flip_kind != "" or body_varial_t > 0.0):
+		_flips(dt, false)
+	if tricks_too and grab_kind != "":
+		_grabs(dt)
+	var u := minf(1.0, reach_t + dt / _reach_time)
+	reach_t = u
+	_reach_d += _reach_speed * grind_dir * dt
+	# starts with the speed he has, ends with the rail's: nothing in it is a jump
+	var off := (1.0 - u) * (1.0 - u) * ((1.0 + 2.0 * u) * _reach_from + u * _reach_time * _reach_vel)
+	if off.y * _reach_from.y < 0.0:
+		off.y = 0.0 # never through it
+	var at := _rail_line(_reach_rail, _reach_d) + off
+	velocity = (at - global_position) / dt
+	global_position = at
+	_peak_y = maxf(_peak_y, at.y)
+	air_height = maxf(air_height, at.y - _takeoff_y)
+	var on := _reach_rail.wrap_dist(_reach_d) if _reach_rail.closed else clampf(_reach_d, 0.0, _reach_rail.length)
+	var frame := _grind_frame(_reach_rail, on)
+	var share := minf(1.0, dt / maxf(dt, (1.0 - u) * _reach_time + dt))
+	_rotate_frame(up_normal, _blend_up(up_normal, frame.y, share))
+	var want := _tangent(-frame.z, up_normal)
+	heading = _rot(heading, up_normal, heading.signed_angle_to(want, up_normal) * share).normalized()
+	if u >= 1.0:
+		_lock_on(_reach_rail, on)
+
+
+## Trucks on the steel.
+func _lock_on(r: Rail, d: float) -> void:
+	# Land whatever was mid-air before locking on.
+	if flip_kind != "":
+		if _flip_p < 0.6 and not flip_kind in PLANTS:
+			_clear_air_tricks()
+		else:
+			_finish_flip()
+	if grab_kind != "":
+		_finish_grab()
+	var turns := roundi(absf(spin_deg) / 180.0) if absf(spin_deg) >= 140.0 else 0
+	if turns > 0:
+		_score_spin(turns)
+	spin_deg = 0.0
+	_spin_vel = 0.0
+
+	var title := _reach_title
+	var payday := reach_kind == "payday"
+	if payday:
+		G.add_special(-0.5)
+	grind_kind = reach_kind
 	rail = r
 	_rail_d = d
-	_rail_speed = minf(GRIND_MAX_SPEED, maxf(maxf(flat.length(), velocity.dot(along)), GRIND_MIN_SPEED))
+	_rail_speed = _reach_speed
 	_rail_t = 0.0
-	_rail_offset = global_position - r.sample(d)
-	# 70 ms for a normal snap; a long reach blends a little longer so it never pops.
-	_rail_blend_time = clampf(_rail_offset.length() * 0.09, GRIND_BLEND, GRIND_BLEND_MAX)
-	_rail_blend = _rail_blend_time
-	_grind_yaw = yaw
-	_grind_buffer = 0.0
-	vert = false
+	_rail_offset = Vector3.ZERO
+	_rail_blend = 0.0
 	crouch = 0.0
 	balance = _rng.randf_range(-0.06, 0.06)
 	_balance_vel = 0.0
-	velocity = along * _rail_speed
+	velocity = r.tangent(d) * grind_dir * _rail_speed
 	_set_state(State.GRIND)
 	_orient_grind()
 	# Straight back onto the rail just left is the same trick carrying on.
@@ -2095,19 +2469,24 @@ func _enter_grind(r: Rail, d: float) -> void:
 	_rail_memory[r.get_instance_id()] = [_clock, tricks.combo_id, _grind_entry]
 	_switching = false
 	_magnet = false
-	wide_shot = false
 	G.grind_started.emit(r.kind)
 	_sfx("grind_start")
 	Juice.shake(0.12)
 
 
+## The board on a rail there: Y up, -Z where it points.
+func _grind_frame(r: Rail, d: float) -> Basis:
+	var along := r.tangent(d) * grind_dir
+	var side := along.cross(Vector3.UP)
+	var up := side.cross(along).normalized() if side.length_squared() > 0.001 else Vector3.UP
+	var ahead := _rot(along, up, _grind_yaw).normalized()
+	return Basis(ahead.cross(up).normalized(), up, -ahead)
+
 
 func _orient_grind() -> void:
-	var along := rail.tangent(_rail_d) * grind_dir
-	var side := along.cross(Vector3.UP)
-	var next := side.cross(along).normalized() if side.length_squared() > 0.001 else Vector3.UP
-	up_normal = next
-	heading = _rot(along, next, _grind_yaw).normalized()
+	var frame := _grind_frame(rail, _rail_d)
+	up_normal = frame.y
+	heading = -frame.z
 
 
 func _grind(dt: float) -> void:
@@ -2121,9 +2500,7 @@ func _grind(dt: float) -> void:
 	var off_end := not rail.closed and (next_d <= 0.0 or next_d >= rail.length)
 	_rail_d = clampf(next_d, 0.0, rail.length) if not rail.closed else rail.wrap_dist(next_d)
 	_orient_grind()
-	_rail_blend = maxf(0.0, _rail_blend - dt)
-	var k := _rail_blend / _rail_blend_time
-	global_position = rail.sample(_rail_d) + _rail_offset * smoothstep(0.0, 1.0, k)
+	global_position = rail.sample(_rail_d)
 	velocity = tan * _rail_speed
 	tricks.accrue((700.0 if grind_kind == "payday" else 350.0) * dt, _grind_entry)
 	var steer := _strength("right") - _strength("left")
@@ -2306,6 +2683,7 @@ func _set_flow(level: int) -> void:
 
 ## Drop rail / car references when leaving a state for any reason.
 func _leave_special_states() -> void:
+	_drop_reach()
 	_stall = ""
 	if rail:
 		_last_rail = rail
@@ -2508,15 +2886,24 @@ func _respawn() -> void:
 # --- helpers ------------------------------------------------------------------
 
 func _set_state(s: State) -> void:
+	_drop_reach()
 	if state == s:
 		return
 	if state == State.AIR and s != State.AIR:
 		_coyote = 0.0
+	if s != State.AIR and s != State.GROUND and s != State.MANUAL:
+		_drop_plant()
 	state = s
 	if s == State.GROUND or s == State.MANUAL:
 		_used_posts.clear()
 	_stuck_t = 0.0
 	state_changed.emit(s)
+
+
+func _drop_reach() -> void:
+	_reach_rail = null
+	reach_t = 0.0
+	reach_kind = ""
 
 
 func _end_overclock() -> void:
@@ -2571,6 +2958,12 @@ func _apply_basis() -> void:
 	var up := up_normal.normalized()
 	var fwd := _tangent(heading, up)
 	heading = fwd
+	if _seen_pos.is_finite() and (state == State.GROUND or state == State.MANUAL or state == State.AIR):
+		var rise := (global_position - _seen_pos - velocity * _tick).dot(up)
+		if absf(rise) > STEP_FROM and absf(rise) < 0.6:
+			step_lag = clampf(step_lag + rise, -0.5, 0.5)
+	_seen_pos = global_position
+	step_lag *= exp(-_tick / STEP_TAU)
 	var shown := slide_angle
 	if (state == State.GROUND or state == State.MANUAL) and speed > WOBBLE_FROM:
 		# trucks getting nervous near the top end: seen, never steering

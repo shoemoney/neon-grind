@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # build.sh [linux] [windows] [macos]   The release builds (all three by default), ready to upload, in build/dist with SHA256SUMS.txt.
-#   PUBLIC=1       without the bought clips and props (what anybody can build from the public repo)
+#   PUBLIC=1       without the bought clips, props and people (what anybody can build from the public repo)
 #   WORK=<dir>     where the build copy lives (default build/work; about 2 GB; keep it and the next build is quick)
 #   PLAIN=1        store textures as they are in the project: quicker first build, bigger download
+#   MAC_ON=<ssh host>  export the Mac package on that Mac, with its shaders baked: a first launch of 20 s instead of 100 to 165 (tools/build_mac.sh, about 7 minutes more, 236 MB more)
 # The version comes from config/version in project.godot and from nowhere else. Needs godot 4.7.2 with its export templates, python3, rsync, zip, xz.
 # Afterwards prove the packages: tools/smoke.sh.
 set -euo pipefail; cd "$(dirname "$(readlink -f "$0")")/.."
@@ -22,7 +23,7 @@ if git rev-parse HEAD >/dev/null 2>&1; then
   dirty="$(git status --porcelain -- . | wc -l)"; commit="$(git rev-parse --short HEAD)$([ "$dirty" = 0 ] || echo " + $dirty uncommitted changes")"
 else commit="a copy without git"; fi
 echo "from $commit"
-if [ $licensed = 1 ]; then python3 - <<'P' || die "the bought files are not all here. Copy both folders from the machine that has them, or build with PUBLIC=1."
+if [ $licensed = 1 ]; then python3 - <<'P' || die "the bought files are not all here. Copy the three folders from the machine that has them, or build with PUBLIC=1."
 import json, os, sys
 bad = []
 clips = "assets/mocap_skate/index.json"
@@ -34,6 +35,9 @@ else:
 for f in ("pieces", "albedo", "normal", "orm"):
     p = f"assets/props_skate/{f}.res"
     if not os.path.exists(p) or not os.path.getsize(p): bad.append(p)
+people = "assets/people_bought/people.json" # the bought people of the street, one file each
+if not os.path.exists(people): bad.append("assets/people_bought (19 people)")
+else: bad += [p for p in (f"assets/people_bought/{n}.scn" for n in json.load(open(people))) if not os.path.exists(p) or not os.path.getsize(p)]
 print("\n".join("  MISSING " + b for b in bad)); sys.exit(bool(bad))
 P
 fi
@@ -42,7 +46,7 @@ work="$(readlink -m "${WORK:-../build/work}")"; dist="$(readlink -m ../build/dis
 say "Build copy in $work"
 mkdir -p "$work/game" "$dist"; : > "$work/game/.build_copy"
 skip=(--exclude .godot --exclude .build_copy --exclude __pycache__ --exclude /tests)
-[ $licensed = 1 ] || skip+=(--exclude '/assets/mocap_skate/*' --exclude '/assets/props_skate/*')
+[ $licensed = 1 ] || skip+=(--exclude '/assets/mocap_skate/*' --exclude '/assets/props_skate/*' --exclude '/assets/people_bought/*')
 rsync -a --delete --delete-excluded --filter 'P .godot' --filter 'P .build_copy' "${skip[@]}" ./ "$work/game/"
 cd "$work/game"
 stamp="$(cat tools/pack_prep.py tools/pack_textures.gd | sha256sum | cut -c1-16)-${PLAIN:-0}" # the importer does not notice when only its script changes
@@ -66,7 +70,8 @@ for w in "${want[@]}"; do say "$w"
       find .godot/imported \( -name '*.etc2.*' -o -name '*.astc.*' \) -size +1c -exec sh -c 'for f; do printf x > "$f"; done' _ {} + ;;
   esac
   rm -rf "../out/$w"; mkdir -p "../out/$w"
-  godot --headless --path . --export-release "$preset" "../out/$w/$bin" > "../export-$w.log" 2>&1 || true
+  if [ $w = macos ] && [ -n "${MAC_ON:-}" ]; then tools/build_mac.sh "$MAC_ON" . "../out/$w/$bin" "$templates" || die "no Mac package from $MAC_ON"; rm -f "../export-$w.log"; mv "../out/$w/$bin.log" "../export-$w.log"
+  else godot --headless --path . --export-release "$preset" "../out/$w/$bin" > "../export-$w.log" 2>&1 || true; fi
   [ -s "../out/$w/$bin" ] || { tail -5 "../export-$w.log"; die "no $w build: $work/export-$w.log"; }
   grep -E '^ERROR|Parse Error|SCRIPT ERROR' "../export-$w.log" | sort -u | head -5 || true
   python3 tools/pck.py check "../out/$w/$bin" "$version" $licensed || fail=1

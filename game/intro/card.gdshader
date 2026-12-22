@@ -6,6 +6,7 @@ uniform float veil = 1.0; // how far the city is held down behind it
 uniform float power = 0.0; // light in the tubes
 uniform float fill = 0.0; // 0 the city through the letters, 1 their own colour
 uniform float aspect = 1.778;
+uniform float open = 1.0; // 0: nothing behind it yet but black
 
 void fragment() {
 	vec2 uv = SCREEN_UV;
@@ -21,11 +22,11 @@ void fragment() {
 	}
 	near /= 16.0;
 	far /= 16.0;
-	vec3 city = textureLod(screen, uv, veil * 1.6).rgb * mix(1.0, 0.30, veil);
+	vec3 city = textureLod(screen, uv, veil * 1.6).rgb * mix(1.0, 0.30, veil) * open;
 	city *= 1.0 - 0.35 * veil * smoothstep(0.25, 0.75, length((uv - 0.5) * vec2(1.0, 0.8)));
 	vec3 blue = vec3(0.05, 0.55, 1.0);
 	vec3 c = city + blue * (near * 0.34 + far * 0.30) * power;
-	vec3 through = textureLod(screen, uv, 2.5).rgb * 2.4 + blue * 0.10;
+	vec3 through = textureLod(screen, uv, 2.5).rgb * 2.4 * open + blue * 0.10;
 	vec3 lit = mix(through * power, s.rgb * (0.12 + 1.02 * power), fill);
 	c = mix(c, lit, s.a * clamp(veil * 1.5, 0.0, 1.0));
 	COLOR = vec4(c, 1.0);

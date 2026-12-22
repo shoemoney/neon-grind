@@ -33,6 +33,7 @@ const HINTS: Dictionary = {
 	"grind": "Roll at a rail, pop, and press [L] or (Y) as you come down on it. Steer against the lean.",
 	"manual": "Let go of [W], then hold [Ctrl] or (RB) as you roll. Tap [W] and [S] to stay level.",
 	"bank": "Flip onto a rail, flip off it, land in a manual. Let it end and roll clean to bank.",
+	"crew": "[E] or a tap of (B) swings the board. A gold ring round him means he is about to hit: swing now.",
 	"tag": "Follow the marker to a pink wall and hold [C] or (L3) beside it.",
 	"race": "Stay in the middle and keep pushing. Every fall costs you ten metres.",
 	"collect": "The blue ramps by the crossings throw you up onto The Loop.",
@@ -62,39 +63,39 @@ static func _gates(spots: Array) -> PackedVector3Array:
 
 static func missions() -> Array[Dictionary]:
 	return [
-		{"id": "m1", "title": "Fresh Grip", "blurb": "Shake off the rust in Diamond Plaza.", "reward": 1000, "mark": "spawn", "safe": true, "stakes": "s_m1", "steps": [
+		{"id": "m1", "title": "Fresh Grip", "blurb": "Shake off the rust in Diamond Plaza.", "reward": 1000, "mark": "spawn", "safe": true, "combo": 4000, "greet": true, "stakes": "s_m1", "steps": [
 			{"say": "m1_intro", "goals": [{"type": "push", "text": "Push   [W]  /  (Left Stick Up)"}]},
 			{"say": "m1_ollie", "goals": [{"type": "ollie", "text": "Ollie   [Space]  /  (A)"}]},
 			{"say": "m1_flip", "goals": [{"type": "flip", "text": "Flip in the air   [J]  /  (X)"}]},
 			{"say": "m1_grind", "line_up": true, "goals": [{"type": "grind", "metres": 8.0, "text": "Grind the long rail   [L]  /  (Y)"}]},
 			{"say": "m1_manual", "goals": [{"type": "manual", "seconds": 0.5, "text": "Manual to link: let go of [W], hold [Ctrl]  /  (RB)"}]},
-			{"say": "m1_bank", "goals": [{"type": "bank", "score": 2000, "text": "Bank a 2,000 combo: flip [J]/(X), grind [L]/(Y), manual [Ctrl]/(RB)"}], "finale": "party"},
+			{"say": "m1_bank", "goals": [{"type": "bank", "score": 2000, "rail": true, "text": "One combo: flip [J]/(X) onto the rail [L]/(Y), flip off, manual [Ctrl]/(RB)"}], "finale": "party"},
 		], "outro": ["m1_done"]},
-		{"id": "m2", "title": "Paint the Town", "blurb": "Cover four Razorback tags, then skate until the whole Plaza flips.", "reward": 1000, "mark": "hq", "stakes": "s_m2", "steps": [
+		{"id": "m2", "title": "Paint the Town", "blurb": "Cover four Razorback tags, then skate until the whole Plaza flips.", "reward": 1000, "combo": 6000, "mark": "hq", "stakes": "s_m2", "steps": [
 			{"say": "m2_intro", "goals": [{"type": "tag", "count": 4, "text": "Tag Razorback walls: hold [C] / (L3) as you roll past"}]},
-			{"finale": "walls", "goals": [{"type": "bank", "score": 2500, "pos": Vector3(0, 0.2, 20), "text": "Sign it: bank a 2,500 combo and the Plaza turns blue"}]},
+			{"say": "m2_sign", "line_up": true, "finale": "walls", "goals": [{"type": "bank", "score": 2500, "rail": true, "text": "Sign it: one big combo turns the Plaza blue"}]},
 		], "outro": ["m2_outro"]},
-		{"id": "m3", "title": "Drainage", "blurb": "Outrun the flood down the courier route.", "reward": 1200, "mark": "cut_south", "stakes": "s_m3", "steps": [
+		{"id": "m3", "title": "Drainage", "blurb": "Outrun the flood down the courier route.", "reward": 1200, "fast": 30.0, "mark": "cut_south", "stakes": "s_m3", "steps": [
 			{"say": "m3_intro", "time": 35.0, "flood": true, "roll": true, "goals": [{"type": "race", "gates": 6, "points": _gates([[-125, 108], [-129.5, 90], [-122, 74], [-120.5, 56], [-122, 36], [-129, 14]]), "text": "Outrun the flood"}]},
 			{"time": 32.0, "flood": true, "roll": true, "finale": "party", "goals": [{"type": "race", "gates": 6, "points": _gates([[-130, -6], [-132.6, -32], [-121, -54], [-121, -76], [-129, -94], [-125, -112]]), "text": "Checkpoint. It is still coming"}]},
 		], "outro": ["m3_outro"]},
-		{"id": "m4", "title": "Sky Tax", "blurb": "Collect Voss's stash from The Loop.", "reward": 1500, "mark": "neon_row", "stakes": "s_m4", "steps": [
+		{"id": "m4", "title": "Sky Tax", "blurb": "Collect Voss's stash from The Loop.", "reward": 1500, "combo": 8000, "mark": "neon_row", "stakes": "s_m4", "steps": [
 			{"say": "m4_intro", "goals": [{"type": "collect", "count": 5, "text": "Bags on The Loop: up a blue ramp, hold [L]/(Y)"}, {"type": "grind", "metres": 150.0, "text": "Metres of grind"}], "finale": "crash"},
 		], "outro": ["m4_outro"]},
 		{"id": "m9", "title": "Rush Hour", "blurb": "Hop a moving convoy and run down Voss's courier.", "reward": 1800, "fast": 35.0, "mark": "plaza", "steps": [
 			{"say": "m9_intro", "goals": [{"type": "hop", "count": 3, "text": "Ride 3 convoy cars: skitch [C]/(L3) or land on the roof"}]},
 			{"say": "m9_mid", "time": 45.0, "roll": true, "finale": "crash", "goals": [{"type": "chase", "seconds": 5.0, "text": "Stay on the courier"}]},
 		], "outro": ["m9_outro"]},
-		{"id": "m5", "title": "Repo Men", "blurb": "Wreck the Razorback Yard.", "reward": 2000, "mark": "yard", "stakes": "s_m5", "steps": [
+		{"id": "m5", "title": "Repo Men", "blurb": "Wreck the Razorback Yard.", "reward": 2000, "combo": 9000, "mark": "yard", "stakes": "s_m5", "steps": [
 			{"say": "m5_intro", "spawn": {"kind": "thug", "count": 8, "at": "yard", "last": "brute"}, "goals": [
 				{"type": "destroy", "count": 6, "text": "Wreck loot crates: ride through at speed or swing [E]"}, {"type": "defeat", "count": 8, "text": "Down gang members"}], "finale": "boom"},
 			{"say": "m5_fuse", "fuse": true, "time": 14.0, "goals": [{"type": "leave", "at": "yard", "metres_out": 48.0, "text": "The crates were full of fuel. Get out of the Yard!"}], "finale": "yard_boom"},
 		], "outro": ["m5_outro"]},
-		{"id": "m10", "title": "Blackout", "blurb": "Grind the power rails dark, then slip past the drones.", "reward": 2800, "fast": 45.0, "mark": "plaza", "steps": [
+		{"id": "m10", "title": "Blackout", "blurb": "Grind the power rails dark, then slip past the drones.", "reward": 2800, "fast": 55.0, "mark": "plaza", "steps": [
 			{"say": "m10_intro", "goals": [{"type": "power", "count": 3, "metres": 4.0, "district": "Diamond Plaza", "text": "Grind the power rails"}]},
 			{"say": "m10_dark", "blackout": "Diamond Plaza", "goals": [{"type": "stealth", "at": "hq", "radius": 5.0, "text": "Get to HQ unseen: stay out of the drone lights"}]},
 		], "outro": ["m10_outro"]},
-		{"id": "m6", "title": "Tailgating", "blurb": "Skitch a limo and steal its data drive.", "reward": 2500, "mark": "hq", "stakes": "s_m6", "steps": [
+		{"id": "m6", "title": "Tailgating", "blurb": "Skitch a limo and steal its data drive.", "reward": 2500, "combo": 5000, "mark": "hq", "stakes": "s_m6", "steps": [
 			{"say": "m6_intro", "goals": [{"type": "skitch", "metres": 150.0, "text": "Skitch the limo: hold [C] / (L3) behind it"}]},
 			{"say": "m6_drive", "goals": [{"type": "escape", "heat": 3, "text": "Lose Nova: break away and hide"}]},
 		], "outro": ["m6_outro"]},
@@ -102,10 +103,10 @@ static func missions() -> Array[Dictionary]:
 			{"goals": [{"type": "goto", "at": "yard", "radius": 5.0, "text": "Pick up at the Yard"}]},
 			{"say": "m7_intro", "time": 60.0, "bail_penalty": 8.0, "trick_time": 3.0, "heat": 2.0, "roll": true, "goals": [{"type": "goto", "pos": Vector3(-60, 0.2, 0), "place": "West Road", "radius": 9.0, "text": "Nova holds the short way. Swing round by the West Road. Combos buy time"}]},
 			{"time": 60.0, "least": 30.0, "bail_penalty": 8.0, "trick_time": 3.0, "roll": true, "goals": [{"type": "goto", "at": "neon_row", "radius": 9.0, "text": "Through Neon Row. Do not stop"}]},
-			{"time": 60.0, "least": 15.0, "bail_penalty": 8.0, "trick_time": 3.0, "roll": true, "combo_bonus": 1000, "goals": [{"type": "goto", "at": "heights", "radius": 6.0, "text": "Up to Chrome Heights"}]},
+			{"time": 60.0, "least": 24.0, "bail_penalty": 8.0, "trick_time": 3.0, "roll": true, "combo_bonus": 1000, "goals": [{"type": "goto", "at": "heights", "radius": 6.0, "text": "Up to Chrome Heights"}]},
 			{"say": "m7_emp", "emp": true, "finale": "party", "goals": [{"type": "survive", "seconds": 4.0, "text": "That was no data drive. Watch the sky"}]},
 		], "outro": ["m7_outro"]},
-		{"id": "m11", "title": "Bad Business", "blurb": "Spring a lieutenant's ambush, then hold the HQ shutter.", "reward": 3500, "mark": "hq", "steps": [
+		{"id": "m11", "title": "Bad Business", "blurb": "Spring a lieutenant's ambush, then hold the HQ shutter.", "reward": 3500, "combo": 12000, "mark": "hq", "steps": [
 			{"say": "m11_intro", "spawn": {"kind": "thug", "count": 4, "at": "yard"}, "goals": [{"type": "takedown", "at": "yard", "kind": "brute", "hp": 240.0, "text": "Take down Lieutenant Gristle"}]},
 			{"say": "m11_mid", "goals": [{"type": "defend", "at": "hq", "text": "Hold the HQ shutter. Combos patch it"}], "finale": "party"},
 		], "outro": ["m11_outro"]},
@@ -116,7 +117,7 @@ static func missions() -> Array[Dictionary]:
 			{"say": "m12_mid", "goals": [{"type": "line", "pos": Vector3(-60, 0.2, -60), "radius": 10.0, "text": "Carry it across town"}]},
 			{"goals": [{"type": "line", "pos": Vector3(-117, -3.5, -33), "radius": 12.0, "combo_min": 5000, "text": "Into The Cut with 5,000 on the combo"}], "finale": "party"},
 		], "outro": ["m12_outro"]},
-		{"id": "m8", "title": "Hostile Takeover", "blurb": "Take the tower back from Baron Voss.", "reward": 8000, "replay": 0.05, "mark": "heights", "stakes": "s_m8", "steps": [
+		{"id": "m8", "title": "Hostile Takeover", "blurb": "Take the tower back from Baron Voss.", "reward": 8000, "combo": 15000, "replay": 0.05, "mark": "heights", "stakes": "s_m8", "steps": [
 			{"goals": [{"type": "goto", "at": "boss_arena", "radius": 12.0, "text": "Reach the top terrace"}]},
 			{"say": "m8_intro", "then": "m8_reply", "duel": true, "spawn": {"kind": "enforcer", "count": 3, "at": "boss_arena"}, "goals": [{"type": "survive", "seconds": 20.0, "text": "Survive Voss's bodyguards"}]},
 			{"duel": true, "goals": [{"type": "boss", "at": "boss_arena", "hp": 600.0, "text": "Take down Baron Voss"}], "finale": "party"},

@@ -1,16 +1,15 @@
-// The brute's guard: a faint lattice on the raised shield that flares where and when it is struck.
+// The brute's shield when it is struck: a wave of light runs out over the plate from the middle and the edge rings.
+// Between blows there is nothing here: the shield itself is steel (gear.gd).
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 instance uniform float hit = 0.0;
-instance uniform float up = 1.0;
 
 void fragment() {
 	vec2 p = (UV - 0.5) * 2.0;
-	vec2 g = abs(fract(vec2(p.x * 2.5 + p.y * 2.5, p.x * 2.5 - p.y * 2.5)) - 0.5);
-	float lattice = step(0.43, max(g.x, g.y));
-	float edge = step(0.9, max(abs(p.x), abs(p.y)));
-	float wave = step(abs(length(p) - (1.0 - hit) * 1.5), 0.16) * step(0.02, hit);
-	vec3 cool = vec3(0.36, 0.44, 0.60); // worn steel, not a goal net: it only lights up when struck
-	ALBEDO = mix(cool * 0.8, vec3(1.5), max(wave, hit * hit * 0.7));
-	ALPHA = up * max(edge * 0.5, max(lattice * (0.10 + hit * 0.86), wave * 0.9)) + hit * 0.3 * up;
+	float r = length(p * vec2(0.8, 1.0));
+	float at = (1.0 - hit) * 1.5;
+	float wave = smoothstep(0.13, 0.0, abs(r - at)) * step(0.02, hit);
+	float edge = smoothstep(0.8, 1.0, max(abs(p.x), abs(p.y))) * hit;
+	ALBEDO = mix(vec3(0.5, 0.66, 1.0), vec3(0.95, 1.05, 1.25), wave);
+	ALPHA = wave * hit * 0.35 + edge * 0.4 + pow(hit, 6.0) * 0.25;
 }

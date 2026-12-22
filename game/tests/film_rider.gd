@@ -18,6 +18,8 @@ var _ticks := 0
 
 
 func _run() -> void:
+	if OS.get_environment("SECS") in ["4", "6"]: # the same as 3, as a public clone without the clips shows it
+		RiderVisual.skate_dir = "res://none/"
 	if not await boot():
 		quit(1)
 		return
@@ -29,6 +31,14 @@ func _run() -> void:
 		hud.visible = false
 	if OS.get_environment("SECS") == "2":
 		await _second_line()
+		quit()
+		return
+	if OS.get_environment("SECS") in ["3", "4"]:
+		await _third_line()
+		quit()
+		return
+	if OS.get_environment("SECS") in ["5", "6"]: # 6: the same without the clips
+		await _fifth_line()
 		quit()
 		return
 	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
@@ -123,6 +133,133 @@ func _second_line() -> void:
 	await wait(4.6)
 	_mark("and on again")
 	await wait(2.2, {"fwd": 1.0})
+	print("FILM done=%.2f" % (t - _from))
+
+
+## The tricks of round 4, each off its own real buttons: SECS=3, with SCENES=x for all or a list of titles. [title, crouch, buttons while crouched, seconds in the
+## air before the flip (-1: tapped in the crouch), buttons with the flip, held after it, seconds of that, rides switch]
+const NEW: Array = [
+	["no comply", 0.5, {}, -1.0, {}, {}, 0.0, false], ["boneless", 0.5, {"back": 1.0}, -1.0, {"back": 1.0}, {}, 0.0, false],
+	["bigspin", 0.42, {}, 0.05, {"back": 1.0}, {"right": 1.0}, 0.3, false], ["big flip", 0.42, {}, 0.05, {"fwd": 1.0}, {"right": 1.0}, 0.3, false],
+	["fs shove-it", 0.4, {"left": 1.0}, 0.05, {"back": 1.0}, {}, 0.0, false], ["fakie flip", 0.4, {}, 0.05, {}, {}, 0.0, true],
+	["fakie tre flip", 0.42, {}, 0.05, {"fwd": 1.0}, {}, 0.0, true], ["halfcab flip", 0.42, {}, 0.05, {}, {"right": 1.0}, 0.3, true],
+	["hardflip", 0.42, {}, 0.05, {"right": 1.0}, {}, 0.0, false], ["diamond drop", 0.45, {}, 0.05, {"grab": 1.0}, {}, 0.0, false]]
+
+
+func _third_line() -> void:
+	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
+	_from = t
+	var names := {}
+	s.connect("trick_started", func(title: String) -> void: names[title] = true)
+	var g := root.get_node("G")
+	for row: Array in NEW:
+		if OS.get_environment("SCENES") != "x" and not String(row[0]) in OS.get_environment("SCENES").split(","):
+			continue
+		put(Vector3(X, -4.9, 18.0), Vector3.BACK)
+		s.set("switch_stance", row[7])
+		s.set("velocity", Vector3(0, 0, 8.5))
+		names.clear()
+		if row[0] == "diamond drop":
+			g.set("special", 1.0)
+		await wait(0.35)
+		_mark(row[0])
+		var load: Dictionary = (row[2] as Dictionary).merged({"ollie": 1.0})
+		if float(row[3]) < 0.0:
+			await wait(0.26, load)
+			await wait(0.04, load.merged({"flip": 1.0}))
+			await wait(float(row[1]) - 0.3, load)
+			await wait(1.15)
+		else:
+			await wait(float(row[1]) - 0.12, {"ollie": 1.0})
+			await wait(0.12, load)
+			await wait(row[3])
+			if row[0] == "fs shove-it" or (row[4] as Dictionary).has("fwd"):
+				s.set("_fwd_tap", 0.0)
+			await wait(0.04, (row[4] as Dictionary).merged({"flip": 1.0}))
+			if float(row[6]) > 0.0:
+				await wait(row[6], row[5])
+			await wait(1.15 - float(row[6]))
+		print("  was ", names.keys(), " state ", s.get("state"), " switch ", s.get("switch_stance"))
+	put(Vector3(X, -4.9, 20.0), Vector3.BACK)
+	s.set("velocity", Vector3(0, 0, 6.0))
+	await wait(0.5)
+	_mark("tap ollie")
+	await wait(0.05, {"ollie": 1.0})
+	await wait(1.0)
+	for speed: float in [5.0, 9.0, 14.0]:
+		put(Vector3(X, -4.9, 14.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, speed))
+		await wait(0.2)
+		_mark("%.0f m/s" % speed)
+		var end := t + 1.3
+		while t < end:
+			s.set("velocity", Vector3(0, 0, speed))
+			await step()
+	print("FILM done=%.2f" % (t - _from))
+
+
+## Weight: falls by direction and speed, blows, two flips, a crooked way onto a rail. SECS=5, with SCENES=x for all or a list
+## of titles. The same inputs in any build, so two builds can be laid side by side.
+func _fifth_line() -> void:
+	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
+	_from = t
+	var all := OS.get_environment("SCENES") == "x"
+	var asked := OS.get_environment("SCENES").split(",")
+	# [title, speed along the board, speed across it, speed up, reason]
+	for row: Array in [["fast", 10.0, 0.0, 0.0, "yaw"], ["side", 6.5, 3.0, 0.0, "balance"], ["slow", 2.5, 0.0, 0.0, "manual"], ["wall", -4.0, 0.5, 1.0, "wall"], ["high", 9.0, 0.0, 3.0, "flip"]]:
+		if not all and not String(row[0]) in asked:
+			continue
+		put(Vector3(X, -4.9, 20.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, maxf(row[1], 5.0)))
+		await wait(0.6, {"fwd": 1.0})
+		_mark("fall " + row[0])
+		s.set("velocity", Vector3(-float(row[2]), row[3], row[1]))
+		s.call("force_bail", row[4])
+		await wait(1.9)
+	if all or "blow" in asked:
+		put(Vector3(X, -4.9, 14.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 8.0))
+		await wait(0.5)
+		_mark("blows")
+		for n in 3:
+			await wait(0.05, {"attack": 1.0})
+			await wait(0.38)
+		await wait(0.5)
+		put(Vector3(X, -4.9, 14.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 10.0))
+		await wait(0.4)
+		_mark("blows on the brakes")
+		await wait(0.25, {"back": 1.0})
+		for n in 2:
+			await wait(0.05, {"back": 1.0, "attack": 1.0})
+			await wait(0.38, {"back": 1.0})
+		await wait(0.4)
+	if all or "flip" in asked:
+		for fwd: float in [0.0, 1.0]:
+			put(Vector3(X, -4.9, 18.0), Vector3.BACK)
+			s.set("velocity", Vector3(0, 0, 8.5))
+			await wait(0.35)
+			_mark("tre flip" if fwd > 0.0 else "kickflip")
+			await wait(0.42, {"ollie": 1.0})
+			await wait(0.05)
+			s.set("_fwd_tap", 0.0)
+			await wait(0.04, {"flip": 1.0, "fwd": fwd} if fwd > 0.0 else {"flip": 1.0})
+			await wait(1.1)
+	if all or "rail" in asked:
+		for aside: float in [0.7, 0.0]:
+			put(Vector3(X + aside, -4.9, 70.0), Vector3.BACK)
+			s.set("velocity", Vector3(-aside * 0.4, 0, 9.0))
+			await wait(0.2)
+			_mark("rail, %.1f m aside" % aside)
+			await wait(0.3, {"ollie": 1.0})
+			var end := t + 2.4
+			while t < end:
+				var v := {}
+				if s.get("state") == GRIND:
+					balance(v)
+				elif pos().z < 84.0:
+					v = {"grind": 1.0}
+				await step(v)
 	print("FILM done=%.2f" % (t - _from))
 
 

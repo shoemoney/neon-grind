@@ -9,6 +9,7 @@ const LoadLog := preload("res://core/load_log.gd")
 const SPOT := Vector3(0, -900, 0)
 const STAMP := "user://shader_cache/swatches" ## lies with the shader cache, so clearing one clears the other
 
+const BATCH := 3
 const COMPILES: Array[int] = [Performance.PIPELINE_COMPILATIONS_MESH, Performance.PIPELINE_COMPILATIONS_SURFACE, Performance.PIPELINE_COMPILATIONS_SPECIALIZATION]
 
 static var busy := false ## lay_rest() is still at it
@@ -36,7 +37,9 @@ static func done() -> void:
 
 ## The ones the city and the hero need, all at once. The rest (fights, police, Voss, anything fading) is for
 ## lay_rest(). Returns the node that holds them. Keep it: a shader nobody uses is thrown away again.
-static func lay_out(parent: Node) -> Node3D:
+## With `step` (done, all) they come in small batches, one a frame, and it is awaited after each: a Mac compiles for one
+## to two minutes on its first launch, and draws nothing until everything that is laid is ready.
+static func lay_out(parent: Node, step := Callable()) -> Node3D:
 	var stage := Node3D.new()
 	stage.name = "Swatches"
 	parent.add_child(stage)
@@ -67,6 +70,8 @@ static func lay_out(parent: Node) -> Node3D:
 	for i in pairs.size() / 3:
 		if i < early:
 			_lay(stage, materials, meshes, pairs, i, false)
+			if step.is_valid() and i % BATCH == BATCH - 1:
+				await step.call(i + 1, early)
 		else:
 			_rest.append([i, false])
 		if pairs[i * 3 + 2]:

@@ -2,6 +2,7 @@ extends SceneTree
 ## The opening cinematic, in the real game.
 ## Film:    SCRIPT=res://tests/film_intro.gd RES=1920x1080 CRF=17 tools/film.sh out.mp4 x 0
 ## Stills:  tools/shot.sh res://tests/film_intro.gd out/x.png STILLS=3,12.5,38   jumps to each time and saves out/i_012.50.png
+## Which:   CUT=skate or CUT=story; without it the one the game plays.
 ## Options: SET=reduce_flash=true,... plays it with those settings.
 ## Scout:   tools/shot.sh res://tests/film_intro.gd out/x.png CAMS="x,y,z,x,y,z,fov;..." [MOOD=skyline]   the city from anywhere: from, to, lens
 
@@ -30,7 +31,7 @@ func _run() -> void:
 			return
 	for pair in OS.get_environment("SET").split(",", false): # SET=reduce_flash=true,sub_size=2   somebody else's settings
 		root.get_node("G").get("settings")[pair.get_slice("=", 0)] = str_to_var(pair.get_slice("=", 1))
-	var intro: Node = (load("res://intro/intro.gd") as GDScript).new()
+	var intro: Node = (load(("res://intro/cut_%s.gd" % OS.get_environment("CUT")) if OS.has_environment("CUT") else "res://intro/intro.gd") as GDScript).new()
 	main.add_child(intro)
 	intro.connect("finished", func() -> void: main.call("_to_title"))
 	if OS.has_environment("STILLS"):
@@ -58,27 +59,44 @@ func _run() -> void:
 	quit()
 
 
-## REAL=1 with shot.sh: plays it live and says how far picture and score drift apart, and the longest frame of every shot.
+## REAL=1 with shot.sh: plays it live. For every shot: average and longest frame, when that one came, what the processor and
+## the card spent on drawing, and how many things were drawn. Then how far picture and score drift apart.
 func _real(intro: Node) -> void:
+	RenderingServer.viewport_set_measure_render_time(root.get_viewport_rid(), true)
+	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
+	var names: Array = intro.get("SHOTS")
 	intro.call("play")
 	var from := Time.get_ticks_usec()
 	var last := from
 	var drift := 0.0
-	var worst := {}
+	var rows := {}
 	var frames := 0
 	while is_instance_valid(intro) and intro.get("playing"):
 		await process_frame
 		var now := Time.get_ticks_usec()
 		if not is_instance_valid(intro):
 			break
-		var n: int = intro.get("shot")
-		worst[n] = maxf(worst.get(n, 0.0), (now - last) / 1000.0)
+		var ms := (now - last) / 1000.0
 		last = now
 		frames += 1
+		var row: Dictionary = rows.get_or_add(intro.get("shot"), {"all": [], "top": 0.0, "at": 0.0, "cpu": 0.0, "gpu": 0.0, "calls": 0.0, "setup": intro.get("cut_ms") if "cut_ms" in intro else 0.0})
+		(row.all as Array).append(ms)
+		if ms > row.top:
+			row.top = ms
+			row.at = intro.get("_t")
+		row.cpu += RenderingServer.viewport_get_measured_render_time_cpu(root.get_viewport_rid()) + RenderingServer.get_frame_setup_time_cpu()
+		row.gpu += RenderingServer.viewport_get_measured_render_time_gpu(root.get_viewport_rid())
+		row.calls += Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME)
 		var score: AudioStreamPlayer = intro.get("_score")
 		if score.playing and float(intro.get("time")) > 1.0:
 			drift = maxf(drift, absf(score.get_playback_position() + AudioServer.get_time_since_last_mix() - AudioServer.get_output_latency() - float(intro.get("time"))))
-	print("REAL took %.2f s, %d frames, worst drift from the score %.3f s, longest frame per shot (ms) %s" % [(last - from) / 1e6, frames, drift, str(worst)])
+	for n: int in rows:
+		var row: Dictionary = rows[n]
+		var all: Array = row.all
+		all.sort()
+		var sum: float = all.reduce(func(a: float, b: float) -> float: return a + b, 0.0)
+		print("REAL %-7s %4d frames  mean %5.1f  p95 %5.1f  longest %5.1f at %.2f s  draw cpu %4.1f gpu %5.1f  calls %5d  setup %5.2f" % [names[n][1], all.size(), sum / all.size(), all[int(all.size() * 0.95)], row.top, row.at, row.cpu / all.size(), row.gpu / all.size(), row.calls / all.size(), row.setup])
+	print("REAL took %.2f s, %d frames, worst drift from the score %.3f s" % [(last - from) / 1e6, frames, drift])
 	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
 	quit()
 

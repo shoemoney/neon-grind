@@ -4,10 +4,12 @@ extends CharacterBody3D
 
 const U := preload("ai_util.gd")
 const Fx := preload("fx.gd")
+const Recoil := preload("recoil.gd")
 const GRAVITY := 22.0
 const LIE := 0.75 ## seconds a beaten man stays on the floor before he clears away
 const GONE := 0.45 ## and how long that takes
 const OURS := Color("7fd4ff") ## a blow of the skater's
+const UNSEEN := 0.93 ## faded this far he is not drawn at all: a ghost at the lens hides as much as a man
 const ELBOW := 1.4 ## bodies come to rest at least this far apart
 
 static var _fallen: Array[Actor] = []
@@ -35,6 +37,7 @@ var _squashed := false
 var _size := 1.0
 var _slammed := false
 var _fade := 0.0
+var _melt := 0.0 ## the fade he is on his way to, before _set_fade() takes it in steps
 var _meshes: Array = []
 var lie := LIE
 var _fold := 0.3 ## seconds from his feet to the loose pose of the flight
@@ -76,7 +79,7 @@ func lod() -> void:
 	if off != far:
 		far = off
 		vis.process_mode = Node.PROCESS_MODE_DISABLED if far else Node.PROCESS_MODE_INHERIT
-	vis.visible = d < 80.0
+	vis.visible = d < 80.0 and _fade < UNSEEN
 	vis.set("update_rate", 1 if d < 18.0 else 3)
 
 
@@ -134,6 +137,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
 	hp -= damage
+	give(impulse, source, damage)
 	U.sfx_at("coin_hit" if source == "coin" else ("punch_heavy" if damage >= 40.0 else "punch_light"), global_position)
 	var at := aim_point() - impulse.normalized() * radius
 	# one burst, for the man the board itself met, in the skater's own blue; the rest shed chips
@@ -154,6 +158,19 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		_lean = Vector2(local.z, -local.x) * 0.35
 		anim(reaction(impulse))
 		_squash()
+
+
+## His body gives way along the blow in the very frame it lands (recoil.gd). A mate falling on him folds nobody.
+func give(impulse: Vector3, source: String, damage: float) -> void:
+	if far or vis == null:
+		return
+	var r: SkeletonModifier3D = Recoil.on(vis)
+	if r == null:
+		return
+	var strength := clampf(0.55 + damage / 110.0, 0.6, 1.15)
+	if source == "coin" or source == "pin":
+		strength *= 0.7
+	r.call("strike", impulse, strength, source == "bash" and (hp <= 0.0 or damage >= 40.0))
 
 
 ## The body gives for a few frames: weight you see before the flinch has even started.
@@ -220,15 +237,15 @@ func _launch_for(impulse: Vector3, source: String) -> Vector3:
 		fling.y = 3.0
 	elif source == "coin":
 		_blow = "folded"
-		_freeze = 0.12
+		_freeze = 0.08
 		fling = Vector3(fling.x * 0.5, 2.4, fling.z * 0.5)
 	elif source == "bash" and impulse.y < 1.6:
 		_blow = "driven"
-		_freeze = 0.05
+		_freeze = 0.035
 		fling = Vector3(fling.x * 0.85, 1.6, fling.z * 0.85)
 	else:
 		_blow = "thrown"
-		_freeze = 0.07
+		_freeze = 0.04
 		fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
 	return fling
 
@@ -434,6 +451,7 @@ func _set_fade(t: float) -> void:
 	if absf(t - _fade) < 0.04 and not (t == 0.0 and _fade != 0.0):
 		return
 	_fade = t
+	vis.visible = t < UNSEEN
 	if _meshes.is_empty():
 		_meshes = find_children("*", "GeometryInstance3D", true, false)
 	# untyped: shields and boards get freed under us, and a typed loop var chokes on that
@@ -477,8 +495,8 @@ func _steer_off(a: Vector3, b: Vector3, room: float, near: float) -> Vector3:
 	return side * (lim - d) * 7.0
 
 
-## Fade anything crowding the lens or standing between it and the skater.
-func _process(_delta: float) -> void:
+## Fade anything crowding the lens or standing between it and the skater: quickly, and all the way.
+func _process(delta: float) -> void:
 	if _clearing():
 		return
 	var cam := get_viewport().get_camera_3d()
@@ -487,18 +505,21 @@ func _process(_delta: float) -> void:
 	var at := cam.global_position
 	var rel := at - global_position
 	if rel.length_squared() > 144.0:
+		_melt = 0.0
 		if _fade > 0.0:
 			_set_fade(0.0)
 		return
 	var near := Vector3(rel.x, rel.y - clampf(rel.y, 0.0, height), rel.z).length() - radius
-	# half gone at two metres and a bit from the lens, all gone at one and a half: nobody looms over the picture
-	var fade := clampf((3.2 - near) / 1.7, 0.0, 1.0)
+	# begins to go at three metres and a bit from the lens, gone at two and a half: nobody looms over the picture
+	var fade := clampf((3.4 - near) / 0.9, 0.0, 1.0)
 	if kind == "boss":
 		fade = clampf((1.6 - near) / 0.6, 0.0, 1.0)
 	if alive and kind != "boss" and is_instance_valid(G.player) and near < at.distance_to(U.player_pos()) - 1.2 and camera_steer() != Vector3.ZERO:
-		fade = maxf(fade, 0.7)
+		fade = maxf(fade, 1.0 if near < 4.5 else 0.7)
 	elif alive and tag == "boss_wave" and crowd:
 		var voss: Node3D = crowd.call("boss")
 		if voss and _steer_off(at, voss.global_position, 0.6, 0.0) != Vector3.ZERO:
 			fade = maxf(fade, 0.65)
-	_set_fade(fade)
+	# by the real clock: he must be out of the way before the stop on impact shows the blow
+	_melt = move_toward(_melt, fade, delta / clampf(Engine.time_scale, 0.02, 1.0) * 6.0)
+	_set_fade(_melt)

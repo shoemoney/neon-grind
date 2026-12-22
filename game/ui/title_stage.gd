@@ -1,14 +1,19 @@
 extends Node3D
 ## Poster shot behind the title menus: the hero in front of the plaza statue, camera swaying slowly.
 
+const Kit := preload("res://ui/ui_kit.gd")
 const HERO_AT := Vector3(0.0, 0.2, 14.0)
 const SWAY := 0.3 ## radians either side of front-on
 const DIST := 2.85
+const LENS := -0.85 ## the lens is shifted so he stands right of the wordmark
+const LENS_ASIDE := -1.12 ## further out while a page of settings covers the middle
 
 var _t := 0.0
 var _key := OmniLight3D.new()
 var _rim := OmniLight3D.new()
 var _active := false
+var _far := 0.0 ## the camera arrives from a little further back
+var _aside := 0.0
 
 
 func _ready() -> void:
@@ -37,6 +42,8 @@ func start() -> void:
 		return
 	_active = true
 	_t = 0.0
+	_far = 0.55 * Kit.motion
+	_aside = 0.0
 	G.player.call("teleport", _level_spot(), Vector3.BACK)
 	_key.visible = true
 	_rim.visible = true
@@ -99,15 +106,20 @@ func _process(delta: float) -> void:
 		return
 	_t += delta
 	var hero := G.player.global_position
-	var yaw := sin(_t * 0.13) * SWAY
-	var at := hero + Vector3(sin(yaw) * DIST, 0.95, cos(yaw) * DIST)
+	# A hand on the camera: a slow walk round him, a breath up and down, and a step in when the page opens.
+	_far *= exp(-1.6 * delta)
+	var page := str(get_parent().get("page"))
+	_aside = lerpf(_aside, 0.0 if page in ["title", "title_press", ""] else 1.0, 1.0 - exp(-7.0 * delta)) if Kit.motion > 0.0 else 0.0
+	var yaw := sin(_t * 0.2) * SWAY
+	var dist := DIST + _far + 0.06 * sin(_t * 0.31) + 0.18 * _aside
+	var at := hero + Vector3(sin(yaw) * dist, 0.95 + 0.025 * sin(_t * 0.73), cos(yaw) * dist)
 	rig.call("cinematic", at, hero + Vector3(0, 1.12, 0), 1.0)
 	if is_instance_valid(G.camera):
-		# Shift the lens so the hero stands right of the wordmark.
-		G.camera.h_offset = -0.85
+		G.camera.h_offset = lerpf(LENS, LENS_ASIDE, _aside)
 		var visual := get_parent().get_parent().get_node_or_null("RiderVisual")
 		if visual and "lens" in visual:
 			# h_offset really moves the lens, and global_position does not show it
 			visual.set("lens", G.camera.get_camera_transform().origin)
 	_key.global_position = hero + Vector3(-2.2, 2.6, 2.6)
+	_rim.light_energy = 2.6 * (1.0 + 0.1 * sin(_t * 1.7) * Kit.flash) # the city behind him flickers a little
 	_rim.global_position = hero + Vector3(1.8, 2.4, -1.6)

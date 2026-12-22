@@ -70,10 +70,11 @@ func _mesh(mesh: Mesh, surface: int) -> int:
 			continue
 		var per: int = a.size() / count
 		arrays[i] = a.slice(0, 3 * per)
+	arrays[Mesh.ARRAY_VERTEX] = PackedVector3Array([Vector3.ZERO, Vector3(0.1, 0, 0), Vector3(0, 0.1, 0)]) # only the layout counts: nobody's sculpt goes into the book
 	if arrays[Mesh.ARRAY_INDEX] != null:
 		arrays[Mesh.ARRAY_INDEX] = PackedInt32Array([0, 1, 2])
 	var small := ArrayMesh.new()
-	small.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, format & (Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS))
+	small.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays, [], {}, format & (Mesh.ARRAY_FLAG_COMPRESS_ATTRIBUTES | Mesh.ARRAY_FLAG_USE_8_BONE_WEIGHTS | (0xFFF << Mesh.ARRAY_FORMAT_CUSTOM_BASE)))
 	_formats.append(format)
 	_meshes.append(small)
 	var now := int(RenderingServer.mesh_get_surface(small.get_rid(), 0).format)

@@ -3,6 +3,7 @@ extends BoneAttachment3D
 ## A phone in somebody's right hand: dark glass, a dim lit screen on the side he looks at, lenses on the
 ## other. It turns its screen to his eyes by itself, whatever the arm is doing.
 
+const Plain := preload("res://look/plain.gd")
 const SIZE := Vector3(0.076, 0.158, 0.0095)
 
 static var _mesh: ArrayMesh
@@ -82,7 +83,7 @@ static func _lit(app: Texture2D) -> StandardMaterial3D:
 	m.emission_enabled = true
 	m.emission_texture = app
 	m.emission_energy_multiplier = 1.1
-	return m
+	return Plain.tidy(m, true)
 
 
 static func _build() -> ArrayMesh:
@@ -130,7 +131,7 @@ static func _build() -> ArrayMesh:
 	glass.metallic = 0.5
 	glass.roughness = 0.22
 	glass.cull_mode = BaseMaterial3D.CULL_DISABLED
-	_mesh.surface_set_material(0, glass)
+	_mesh.surface_set_material(0, Plain.tidy(glass))
 	var face := SurfaceTool.new()
 	face.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var w := Vector2(SIZE.x * 0.5 - 0.004, SIZE.y * 0.5 - 0.005)

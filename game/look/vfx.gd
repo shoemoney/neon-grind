@@ -2,11 +2,15 @@ class_name VFX
 extends RefCounted
 ## Particle effects. sparks() and trail() return nodes the caller keeps; burst() cleans itself up.
 
+const Plain := preload("res://look/plain.gd")
 const BLUE := Color("19b5ff")
 
 static var _meshes: Dictionary = {}
 static var _fire_mats: Dictionary = {} ## shared, so Look can keep the rider clear of every fireball
 static var _kept: Dictionary = {} ## kind -> resources of its first burst
+const STRIKES := 6
+static var _strikes: Array = []
+static var _strike_i := 0
 
 
 ## Grind sparks thrown back (+Z) and up from the node. Starts off: set .emitting while grinding.
@@ -26,11 +30,11 @@ static func spray_emitter(parent: Node3D, amount: int, life: float, spread: floa
 	pm.initial_velocity_min = 1.0
 	pm.initial_velocity_max = 3.4
 	pm.gravity = Vector3(0.0, -10.0, 0.0)
-	pm.color = Color(0.72, 0.82, 1.0, 0.55)
+	pm.color = Color(0.6, 0.72, 0.95, 0.4)
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
 	q.size = Vector2(0.007, 0.06) # fine droplets, not confetti
-	q.material = _shader("streak", {"energy": 0.8, "near_fade": 1.2})
+	q.material = _shader("streak", {"energy": 0.6, "near_fade": 2.4})
 	var p := GPUParticles3D.new()
 	p.process_material = pm
 	p.draw_pass_1 = q
@@ -102,22 +106,23 @@ static func burst(pos: Vector3, kind: String) -> void:
 			life = 2.0
 			Look.impact(1.0)
 			_fire(n, 15, 0.55, 4.4, 1.5, 1.0, Color(0.05, 0.035, 0.04, 1.0), 0.55, 3.0)
-			_fire(n, 14, 1.5, 3.0, 2.0, 0.0, Color(0.2, 0.2, 0.25, 0.9), 0.9, 1.8)
-			_streaks(n, 90, 1.0, Color(1.0, 0.65, 0.2, 1.0), 14.0, 180.0, 0.035, 0.45, 5.0)
+			_smoke(n, 22, 1.5, 4.2, 1.9, Color(0.17, 0.155, 0.17, 0.9), 0.9, 2.6)
+			_chips(n, 70, 1.3, Vector3(0.0, 0.8, 0.0), 0.95, 11.0, 1.8, -1.0)
+			_streaks(n, 24, 0.4, Color(1.0, 0.65, 0.2, 1.0), 16.0, 180.0, 0.03, 0.6, 3.0)
 			_quads(n, 24, 1.6, 0.16, 10.0, 80.0, _debris_mesh())
 			_ring(n, Color(1.0, 0.7, 0.4, 1.0), 12.0, 0.35)
-			_flash(n, Color(1.0, 0.55, 0.2), 6.0, 14.0, 0.5)
+			_flash(n, Color(1.0, 0.62, 0.3), 7.0, 14.0, 0.35)
+			_flash(n, Color(1.0, 0.52, 0.24), 3.0, 9.0, 1.5) # the fire inside lights the smoke from below while it climbs
 		"hit":
 			Look.impact(0.3)
 			life = 0.7
-			_star(n, 0.6, 0.06)
-			_streaks(n, 8, 0.12, Color(1.0, 0.95, 0.86, 0.8), 10.0, 180.0, 0.011, 0.3, 1.3)
-			_streaks(n, 12, 0.32, Color(1.0, 0.62, 0.22, 0.9), 5.0, 120.0, 0.008, 0.08, 2.0)
-			_puffs(n, 4, 0.3, Color(0.4, 0.4, 0.45, 0.2), 1.8, 85.0, 0.24, 0.1)
-			_flash(n, Color(1.0, 0.95, 0.88), 0.7, 2.4, 0.08)
+			_star(n, 0.45, 0.05)
+			_chips(n, 22, 0.55, Vector3.UP * 0.6, 0.9, 6.0, 1.0, -1.2)
+			_smoke(n, 4, 0.5, 1.2, 0.34, Color(0.42, 0.42, 0.46, 0.34), 0.08, 0.5)
+			_flash(n, Color(1.0, 0.9, 0.76), 1.8, 3.4, 0.12)
 		"ricochet":
 			_star(n, 0.55, 0.06)
-			_streaks(n, 14, 0.3, Color(1.0, 0.8, 0.4, 1.0), 9.0, 120.0, 0.012, 0.24, 3.5)
+			_chips(n, 18, 0.45, Vector3.UP * 0.5, 0.9, 7.0, 1.0, -1.2)
 			_flash(n, Color(1.0, 0.7, 0.3), 1.2, 3.0, 0.12)
 		"spray":
 			_puffs(n, 10, 0.7, Color(0.1, 0.6, 0.95, 0.45), 1.4, 35.0, 0.3, 0.05)
@@ -126,6 +131,19 @@ static func burst(pos: Vector3, kind: String) -> void:
 			push_warning("VFX.burst: unknown kind " + kind)
 	_keep(kind, n)
 	tree.create_timer(life + 0.3, false).timeout.connect(n.queue_free)
+
+## A blow that lands: hot chips thrown along it that fall, bounce and cool, a wink of light on both men and the
+## floor, and a breath of dust that takes that light. Warm white whoever is hit: blue is the skater's own, red the
+## warning. From a pool, so a brawl builds nothing.
+static func strike(pos: Vector3, dir: Vector3, size := 1.0) -> void:
+	if _strikes.size() > 0 and not is_instance_valid(_strikes[0]):
+		_strikes.clear()
+	if _strikes.size() < STRIKES:
+		var fresh := Strike.new()
+		(Engine.get_main_loop() as SceneTree).root.add_child(fresh)
+		_strikes.append(fresh)
+	_strike_i = (_strike_i + 1) % _strikes.size()
+	(_strikes[_strike_i] as Strike).play(pos, dir, size)
 
 ## Holds on to the first burst's materials. A particle or surface shader is thrown away with its last
 ## material, so without this every explosion after a quiet spell would compile from scratch and hitch.
@@ -158,6 +176,8 @@ static func clear() -> void:
 # ---------------------------------------------------------------- pieces
 
 static func _shader(name: String, params: Dictionary = {}) -> ShaderMaterial:
+	if Look.LIGHTS.has(name):
+		return Look.light(name, params)
 	var m := ShaderMaterial.new()
 	m.shader = load("res://look/shaders/" + name + ".gdshader")
 	for k: String in params:
@@ -181,7 +201,7 @@ static func _life_ramp() -> GradientTexture1D:
 	t.gradient = g
 	return t
 
-static func _one_shot(n: Node3D, pm: ParticleProcessMaterial, mesh: Mesh, amount: int, life: float) -> GPUParticles3D:
+static func _one_shot(n: Node3D, pm: Material, mesh: Mesh, amount: int, life: float) -> GPUParticles3D:
 	var p := GPUParticles3D.new()
 	p.process_material = pm
 	p.draw_pass_1 = mesh
@@ -226,6 +246,35 @@ static func _fire(n: Node3D, amount: int, life: float, speed: float, size: float
 		(_fire_mats[fire] as ShaderMaterial).set_shader_parameter("energy", 0.8 if Look.gentle() else 2.0)
 	_one_shot(n, pm, q, amount, life)
 
+## Smoke with a lit and a dark side, coloured by whatever burns or shines next to it.
+static func _smoke(n: Node3D, amount: int, life: float, speed: float, size: float, color: Color, radius: float, rise: float) -> GPUParticles3D:
+	var pm := _base(speed, 180.0, rise)
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
+	pm.emission_sphere_radius = radius
+	pm.damping_min = speed * 1.1
+	pm.damping_max = speed * 1.7
+	pm.scale_min = 0.55
+	pm.scale_max = 1.3
+	pm.scale_curve = _ramp([Vector2(0, 0.3), Vector2(0.3, 1.0), Vector2(1, 1.7)])
+	pm.color = color
+	pm.color_ramp = _life_ramp()
+	var q := QuadMesh.new()
+	q.size = Vector2(size, size)
+	q.material = _shader("puff", {"noise_tex": Look.texture("noise.png"), "glow": 0.06, "volume": 1.0})
+	return _one_shot(n, pm, q, amount, life)
+
+## Hot metal thrown out: it arcs, bounces on the ground `drop` metres under it and cools. `wide`: how thick.
+static func _chips(n: Node3D, amount: int, life: float, dir: Vector3, spread: float, speed: float, wide: float, drop: float) -> GPUParticles3D:
+	var pm := _shader("spark", {"hot": Color(1.0, 0.93, 0.78), "tint": Color(1.0, 0.6, 0.2), "ember": Color(0.6, 0.12, 0.03), "direction": dir, "spread": spread, "speed": speed,
+		"floor_y": n.global_position.y + drop})
+	var q := QuadMesh.new()
+	q.size = Vector2(0.011 * wide, 1.0) # the particle shader sets the length from its speed
+	q.material = _shader("streak", {"energy": 2.6, "near_fade": 2.6})
+	var p := _one_shot(n, pm, q, amount, life)
+	p.randomness = 1.0
+	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
+	return p
+
 static func _puffs(n: Node3D, amount: int, life: float, color: Color, speed: float, spread: float, size: float, radius: float) -> void:
 	var pm := _base(speed, spread, 0.3)
 	pm.direction = Vector3(0, 0.12, 0)
@@ -251,7 +300,7 @@ static func _streaks(n: Node3D, amount: int, life: float, color: Color, speed: f
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
 	q.size = Vector2(width, length)
-	q.material = _shader("streak", {"energy": energy, "near_fade": 0.6})
+	q.material = _shader("streak", {"energy": energy, "near_fade": 2.2})
 	var p := _one_shot(n, pm, q, amount, life)
 	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
 
@@ -344,7 +393,7 @@ static func _coin() -> Node3D:
 		gold.emission_enabled = true
 		gold.emission = Color(0.55, 0.42, 0.18)
 		gold.emission_energy_multiplier = 0.2
-		disc.material = gold
+		disc.material = Plain.tidy(gold)
 		var face := QuadMesh.new()
 		face.size = Vector2(0.108, 0.108)
 		var m := StandardMaterial3D.new()
@@ -352,7 +401,8 @@ static func _coin() -> Node3D:
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 		m.albedo_color = Color(0.75, 0.75, 0.75)
-		face.material = m
+		m.disable_fog = true # never far away, and it shares a shader with the big logo this way
+		face.material = Plain.tidy(m, true)
 		_meshes["coin"] = disc
 		_meshes["coin_face"] = face
 	var root := Node3D.new()
@@ -376,8 +426,10 @@ static func _bill_mesh() -> Mesh:
 		m.albedo_texture = Look.texture("bill.png")
 		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 		m.albedo_color = Color(0.85, 0.85, 0.85)
+		m.vertex_color_use_as_albedo = true # a quad has none: shares the shader of painted lamps
+		m.vertex_color_is_srgb = true
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		q.material = m
+		q.material = Plain.tidy(m)
 		_meshes["bill"] = q
 	return _meshes["bill"]
 
@@ -388,6 +440,45 @@ static func _debris_mesh() -> Mesh:
 		b.material = Look.mat("metal_dark")
 		_meshes["debris"] = b
 	return _meshes["debris"]
+
+
+class Strike extends Node3D:
+	var _sparks: GPUParticles3D
+	var _dust: GPUParticles3D
+	var _light: OmniLight3D
+	var _tween: Tween
+
+	func _ready() -> void:
+		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+		_sparks = VFX._chips(self, 26, 0.5, Vector3.FORWARD, 0.5, 8.0, 1.0, -1.2)
+		_dust = VFX._smoke(self, 5, 0.55, 1.1, 0.36, Color(0.44, 0.43, 0.47, 0.32), 0.08, 0.5)
+		_light = OmniLight3D.new()
+		_light.light_color = Color(1.0, 0.88, 0.72)
+		_light.omni_range = 3.6
+		_light.light_specular = 0.4
+		_light.light_volumetric_fog_energy = 0.0
+		_light.visible = false
+		add_child(_light)
+
+	func play(pos: Vector3, dir: Vector3, size: float) -> void:
+		global_position = pos
+		var way := dir.normalized() if dir.length_squared() > 0.0001 else Vector3.UP
+		var pm := _sparks.process_material as ShaderMaterial
+		pm.set_shader_parameter("direction", (way + Vector3.UP * 0.35).normalized())
+		pm.set_shader_parameter("speed", 5.0 + 4.0 * size)
+		pm.set_shader_parameter("floor_y", pos.y - 1.15)
+		_sparks.amount_ratio = clampf(0.35 + 0.65 * size, 0.2, 1.0)
+		_sparks.restart()
+		_dust.amount_ratio = clampf(size, 0.2, 1.0)
+		_dust.restart()
+		if _tween:
+			_tween.kill()
+		_light.position = -way * 0.25 + Vector3.UP * 0.15 # on the near side, so it lights the man who is hit
+		_light.visible = true
+		_light.light_energy = (0.35 if Look.gentle() else 1.3) * clampf(size, 0.3, 1.0) # three men at once stand in three of these
+		_tween = _light.create_tween().set_ignore_time_scale(true)
+		_tween.tween_property(_light, "light_energy", 0.0, 0.3 if Look.gentle() else 0.13).set_ease(Tween.EASE_OUT)
+		_tween.tween_callback(_light.hide)
 
 
 ## Coins that spin and bounce, bills that flutter down.
@@ -498,8 +589,10 @@ class Ribbon extends MeshInstance3D:
 
 	func _process(delta: float) -> void:
 		var head := (get_parent() as Node3D).get_global_transform_interpolated().origin
+		# by the real clock: Overclock slows the world and not him, and the ribbon grew three times as long
+		var real := delta / maxf(Engine.time_scale, 0.05)
 		for i in _ages.size():
-			_ages[i] += delta
+			_ages[i] += real
 		while _ages.size() > 0 and _ages[0] > seconds:
 			_ages.remove_at(0)
 			_points.remove_at(0)

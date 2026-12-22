@@ -103,7 +103,7 @@ func dark() -> void:
 func _mark(node: Node) -> void:
 	var mesh := node as GeometryInstance3D
 	if mesh and mesh.layers & LAYER == 0:
-		mesh.layers |= LAYER
+		Look.set_layers(mesh, mesh.layers | LAYER)
 		_lit.append(weakref(mesh))
 	for c in node.get_children():
 		_mark(c)
@@ -112,7 +112,7 @@ func _unmark() -> void:
 	for w in _lit:
 		var mesh := w.get_ref() as GeometryInstance3D
 		if mesh:
-			mesh.layers &= ~LAYER
+			Look.set_layers(mesh, mesh.layers & ~LAYER)
 	_lit.clear()
 
 func _process(delta: float) -> void:

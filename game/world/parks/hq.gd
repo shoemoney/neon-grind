@@ -29,7 +29,7 @@ static func _course(k: Kit) -> void:
 		k.ledge(PackedVector3Array([Vector3(s * 19, Y, 96), Vector3(s * 19, Y, 114)]), 0.45, 0.8)
 		k.curbs([Vector3(s * 19.4, Y, 129.4), Vector3(s * 21.4, Y, 132.4), Vector3(s * 24.4, Y, 134.8)])
 		k.wedge(Vector3(s * 29, Y, 126), PI, 3.2, 3.5, 0.8, "ramp_ply", "neon_blue")
-		k.planter(Vector3(s * 38, Y, 76), Vector2(8.0, 1.2))
+		k.planter(Vector3(s * 34.6, Y, 76), Vector2(8.0, 1.2)) # clear of the landing bank (x 40 to 47): run into each other, the two held riders fast
 		k.mast(Vector3(s * 46.5, Y, 78), 9.0, Vector3(s * 10, 0, 100), Color(0.85, 0.92, 1.0), 2.4)
 		k.tag(Vector3(s * 8, 1.05, 76.98), Vector3(0, 0, -1), "Diamond Plaza")
 		for z: float in [84.0, 126.0]:

@@ -26,6 +26,7 @@ static func build(k: Kit, access_foot: Vector3, access: PackedVector2Array, rf: 
 	_structure(k, access_foot, PI, 6.0, access, "neon_amber")
 	_sponsors(k, rf, roll, z)
 	_gate(k, z)
+	_deck(k, z)
 	_quarter(k, lf, land, z)
 	_ground(k, lf, z)
 
@@ -110,6 +111,35 @@ static func _sponsors(k: Kit, rf: Vector3, roll: PackedVector2Array, z: float) -
 	k.box(Vector3(lx + 0.12, Y + lip.y * 0.5 - 0.15, z), Vector3(0.1, lip.y - 0.3, 7.8), 0.0, "metal_dark", false)
 	for i in 7:
 		k.box(Vector3(lx + 0.06, Y + lip.y * 0.6, z - 3.3 + i * 1.1), Vector3(0.03, 0.45, 0.5), 0.0, "hazard", false)
+
+
+## The pad at the top: a rail that carries you round the corner from the access ramp to the second kicker, a flat bar into
+## the drop on the other side, paint that says where the edge is, and the crew's kit against the railing.
+static func _deck(k: Kit, z: float) -> void:
+	var top := 16.001
+	var turn := Kit.arc_points(Vector3(152.9, top + 0.48, z - 2.9), 5.6, -0.08, 1.42, 12)
+	k.round_rail(turn, top, "neon_amber")
+	k.flat_rail(Vector3(153.4, top, z - 3.0), Vector3(148.4, top, z - 3.0), 0.4, "neon_red")
+	# the edge, the lane and its height, sprayed on the steel
+	for i in 14: # thin paint: the gate lamp hangs right over it
+		k.box(Vector3(146.4, top + 0.004, z - 3.7 + i * 0.57), Vector3(0.4, 0.006, 0.16), 0.5, "tint_yellow", false)
+	for s: float in [-1.0, 1.0]:
+		k.box(Vector3(149.6, top + 0.003, z + s * 1.75), Vector3(5.2, 0.005, 0.09), 0.0, "paint_white", false)
+	k.label("16 M", Vector3(151.6, top + 0.012, z), Vector3(-PI / 2, PI / 2, 0), 0.01, Color(0.95, 0.62, 0.12))
+	# somebody else's money: a hoarding behind the turn, facing whoever comes up the ramp
+	k.box(Vector3(160.3, 18.35, z + 0.4), Vector3(0.16, 2.7, 6.2), 0.0, "metal_dark", false)
+	k.decal("ad:ad_rodeo", Vector3(160.2, 18.35, z + 0.4), Vector3(-1, 0, 0), Vector3.UP, 4.3, 2.4)
+	for s: float in [-2.7, 2.7]:
+		k.tube(PackedVector3Array([Vector3(160.4, 16.0, z + 0.4 + s), Vector3(160.4, 19.9, z + 0.4 + s)]), 0.06, "ramp_steel", false, 6)
+	# mast with a wind sock on the outer corner, amps and flight cases at its foot outside the railing
+	var mast := Vector3(160.7, 15.6, z + 4.6)
+	k.truss(mast, mast + Vector3(0, 9.0, 0), 0.5, "gold")
+	k.box(mast + Vector3(0, 9.3, 0), Vector3(0.4, 0.4, 0.4), 0.0, "neon_red", false)
+	for i in 5:
+		var r := 0.42 - i * 0.055
+		k.tube(PackedVector3Array([mast + Vector3(-0.5 - i * 0.55, 8.5 - i * 0.07, 0.1 * i), mast + Vector3(-1.05 - i * 0.55, 8.43 - i * 0.07, 0.1 * i + 0.1)]), r, "paint_amber" if i % 2 == 0 else "paint_white", false, 10)
+	for i in 3:
+		k.box(Vector3(150.4 + i * 0.95, top + 0.3 + (0.24 if i == 1 else 0.0), z + 4.35), Vector3(0.85, 0.6 + (0.48 if i == 1 else 0.0), 0.5), 0.0, ["wax", "metal_dark", "wax"][i], false)
 
 
 ## Start gate arch over the drop.

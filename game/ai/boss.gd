@@ -8,6 +8,7 @@ extends "actor.gd"
 ##   Overclock and bash finishes him.
 ## A death in the fight restarts the phase it happened in (static checkpoint).
 
+const Plain := preload("res://look/plain.gd")
 signal boss_defeated
 
 enum { INTRO, THRONE, IDLE, SLAM_WARN, SLAM, DASH_WARN, DASH, STUNNED, LASER, SWIPE, GRAB_WARN, GRAB, FALL }
@@ -15,6 +16,7 @@ enum { INTRO, THRONE, IDLE, SLAM_WARN, SLAM, DASH_WARN, DASH, STUNNED, LASER, SW
 const ArenaT := preload("arena.gd")
 const SeatT := preload("seat.gd")
 const Debris := preload("debris.gd")
+const LensT := preload("lens.gd")
 const HEX := preload("shaders/hex.gdshader")
 
 const TITLE := "BARON VOSS"
@@ -28,7 +30,9 @@ const LIGHT_COIN := 30.0 ## blaster coins below this only scratch the shield
 const STUN_CAP := 40.0 ## most one blow takes while he is open
 const OPENINGS := 3.0 ## openings a phase of the duel is worth: one good read never ends a phase
 const BREATHER := 10.0 ## health back for each phase won
-const BITE := 0.9 ## all his damage at once: set so that an average player loses about half of the first tries
+const BITE := 0.97 ## all his damage at once: set so that an average player loses about half of the first tries
+const KIT := 0.06 ## harder by this much for every upgrade beyond five, up to half as much again
+const BARE := 0.02 ## and softer by this much for every one that is missing
 const RAMP_REST := 12.0 ## seconds before another ramp strike hurts him outside an opening
 const PUNCH_AT: PackedFloat32Array = [0.85, 1.3, 1.8]
 const LEAP := 0.36 ## the first punch leaps: its landing circle locks this long before it hits
@@ -109,6 +113,7 @@ var _ram_len := 0.0
 var _ram_hit := false
 var _leap_to := Vector3.INF
 var _seat: SkeletonModifier3D
+var _sits: Moves.Throne ## how he sits when the captured moves are there; seat.gd is for when they are not
 var _ramp := Vector3.ZERO
 var _ramp_t := 0.0
 var _curve := 0.0 ## how fast the skater is turning, radians a second
@@ -117,8 +122,11 @@ var _slams := 0
 var _far_t := 0.0
 var _lob_cd := 3.0
 var _gesture_t := 2.0
-var _limo_strip: Node3D
-var _strip: Node3D
+var _limo_strip: MeshInstance3D
+var _strip: MeshInstance3D
+var _lens: RefCounted = LensT.new()
+var _hull_parts: Array[MeshInstance3D] = []
+var _hull := 0.0 ## how far the throne has melted because the skater is right under it
 var _ring: MeshInstance3D
 var _ring2: MeshInstance3D
 var _swipe_ring: MeshInstance3D
@@ -128,6 +136,8 @@ var _halo: MeshInstance3D
 var _mark: MeshInstance3D
 var _glow_disc: MeshInstance3D
 var _gauntlet: Node3D
+var _fist_lamp: OmniLight3D
+var _jaw := 0.0
 var _wreck: Node3D
 var _key: OmniLight3D
 var _rim: OmniLight3D
@@ -165,10 +175,12 @@ func _ready() -> void:
 	vis.scale = Vector3.ONE * SIZE
 	_dress()
 	_build_throne()
+	_hull_parts.assign(_throne.find_children("*", "MeshInstance3D", true, false))
 	_build_furniture()
 	arena = ArenaT.new()
 	add_child(arena)
 	arena.build(center)
+	_lens.add(arena)
 	_build_bar()
 	G.player_down.connect(_on_player_down)
 	if checkpoint >= 2:
@@ -246,7 +258,7 @@ func _metal(color: Color, rough: float) -> StandardMaterial3D:
 	m.albedo_color = color
 	m.metallic = 0.85
 	m.roughness = rough
-	return m
+	return Plain.tidy(m)
 
 
 func _cyl(top: float, bottom: float, tall: float, sides: int = 16) -> CylinderMesh:
@@ -270,6 +282,7 @@ func _build_throne() -> void:
 	if sk is Skeleton3D:
 		_seat = SeatT.new()
 		(sk as Skeleton3D).add_child(_seat)
+		_sits = Moves.Throne.new(vis as Humanoid)
 	var belly := _throne.find_child("lamp_belly", true, false) as Node3D
 	_lamp(belly if belly else _throne, Color(1.0, 0.45, 0.12), 0.9, 5.0, Vector3.ZERO if belly else Vector3(0, -1.0, 0))
 	# his shadow on the floor: where he is, without a pool of light over the skater
@@ -367,7 +380,7 @@ static func _flame(size: float, speed: float) -> Array:
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.disable_fog = true
 	m.albedo_color = Color(1.0, 0.45, 0.08, 0.5)
-	q.material = m
+	q.material = Plain.tidy(m, true)
 	return [pm, q]
 
 
@@ -423,8 +436,7 @@ func _build_furniture() -> void:
 	_gauntlet.top_level = true
 	_gauntlet.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	add_child(_gauntlet)
-	U.mesh_node(U.box(Vector3(0.22, 0.2, 0.24)), U.glow(U.GOLD, 1.0), _gauntlet)
-	_lamp(_gauntlet, U.GOLD, 0.7, 2.5, Vector3.ZERO)
+	_fist_lamp = _lamp(_gauntlet, U.GOLD, 0.7, 2.5, Vector3.ZERO) # the gauntlet itself is part of his model
 	_gauntlet.visible = false
 	var coin := _cyl(0.34, 0.34, 0.1, 14)
 	var coin_mat := U.glow(U.GOLD, 1.0)
@@ -497,8 +509,33 @@ func _gloat() -> void:
 		_gloats += 1
 
 
+## He fights the man he meets: whoever has been to the shop is faster, shoots harder and wears armour, and without this
+## he would walk through him. 1 for the five upgrades a careful player owns by then.
+static func bite() -> float:
+	var more := _kit() - 5
+	return BITE * clampf(1.0 + (KIT if more > 0 else BARE) * more, 0.85, 1.5)
+
+
+static func _kit() -> int:
+	var kit := 0
+	for id: String in G.upgrades:
+		kit += int(G.upgrades[id])
+	return kit
+
+
+## He keeps up with a faster skater: his charge, his shockwave, his run and his patience. Never the length of a warning.
+static func pace() -> float:
+	return clampf(1.0 + 0.012 * (_kit() - 5), 0.95, 1.15)
+
+
+## And he takes one or two openings more to bring down: with all that speed and firepower three were over in a minute.
+## One less for somebody who has bought next to nothing.
+static func openings() -> float:
+	return OPENINGS + clampf(roundf((_kit() - 5) / 5.5), -1.0, 2.0)
+
+
 func _hurt(damage: float, from: Vector3, how: String = "heavy") -> void:
-	if U.hurt(damage * BITE, from, how, TITLE_NAME):
+	if U.hurt(damage * bite(), from, how, TITLE_NAME):
 		_gloat()
 
 
@@ -547,6 +584,7 @@ func _breather() -> void:
 
 
 func _enter_phase3() -> void:
+	_clear_bombs() # a new phase starts on a clean floor
 	phase = 3
 	attack_i = -1
 	_set_mode(IDLE)
@@ -601,13 +639,50 @@ func _combat() -> Node:
 
 
 ## Play a move by its motion-capture id; bodies or builds without it get the procedural action.
+## What he does with it in his seat, where there is a captured move for it (Moves.Throne.DEEDS).
+const SEATED := {"laugh": "punch", "taunt_a": "what", "stagger": "mad"}
+
+
 func _do(clip: String, fallback: String) -> void:
+	if phase == 1 and _seat and SEATED.has(clip) and _sits.act(SEATED[clip]):
+		return
 	anim(clip)
 	if vis.has_method("current_action") and vis.call("current_action") != clip:
 		anim(fallback)
 
 
 # --- per frame ----------------------------------------------------------------
+
+func _process(delta: float) -> void:
+	super(delta)
+	var cam := get_viewport().get_camera_3d()
+	if alive and cam and is_instance_valid(G.player):
+		var real := delta / clampf(Engine.time_scale, 0.02, 1.0)
+		_lens.step(cam.global_position, U.player_pos() + Vector3.UP, real)
+		_open_hull(real)
+
+
+## Right under the flying throne its hull is round him on every side: it melts for as long as he is there.
+func _open_hull(real: float) -> void:
+	var off := global_position - U.player_pos()
+	var want := 0.75 if phase == 1 and Vector2(off.x, off.z).length() < 1.9 else 0.0
+	if want == _hull:
+		return
+	_hull = move_toward(_hull, want, real * 8.0)
+	for m in _hull_parts:
+		if is_instance_valid(m):
+			m.transparency = _hull
+
+
+## A path across the arena is painted only where it concerns the skater: some steps before him and a few behind.
+func _paint(lane: MeshInstance3D, from: Vector3, dir: Vector3, length: float, width: float, k: float) -> void:
+	var along := clampf((U.player_pos() - from).dot(dir), 0.0, length)
+	var a := maxf(0.0, along - 6.0)
+	var b := minf(length, maxf(along + 3.5, a + 4.0))
+	if crowd:
+		crowd.call("may_warn", self)
+	U.set_lane(lane, Vector3(from.x, center.y, from.z) + dir * a, dir, maxf(1.0, b - a), width, clampf(k, 0.0, 1.0))
+
 
 func step(delta: float) -> void:
 	mode_t += delta
@@ -637,6 +712,22 @@ func step(delta: float) -> void:
 	_show(delta)
 
 
+## His jaw follows the line he is saying, as loud as it is.
+func _talk(delta: float) -> void:
+	var level := 0.0
+	if U.clock < _threat_end:
+		var bus := AudioServer.get_bus_index(&"VoiceWorld")
+		if bus >= 0:
+			level = clampf(db_to_linear(AudioServer.get_bus_peak_volume_left_db(bus, 0)) * 2.2, 0.0, 0.7)
+	if level <= 0.0 and _jaw <= 0.0:
+		return
+	_jaw = lerpf(_jaw, level, 1.0 - exp(-delta * (38.0 if level > _jaw else 20.0)))
+	if _jaw < 0.01 and level <= 0.0:
+		_jaw = 0.0
+	if vis.has_method("set_jaw"):
+		vis.call("set_jaw", _jaw)
+
+
 ## The things that keep him findable: halo underfoot, chevron overhead, gauntlet, after-images.
 func _show(delta: float) -> void:
 	var floor_at := Vector3(global_position.x, center.y + 0.05, global_position.z)
@@ -652,7 +743,8 @@ func _show(delta: float) -> void:
 	if _gauntlet.visible and vis.has_method("bone_position"):
 		var hand: Vector3 = vis.call("bone_position", "hand.R")
 		_gauntlet.global_transform = Transform3D(vis.global_basis.orthonormalized(), vis.global_transform * hand)
-		_gauntlet.scale = Vector3.ONE * (1.0 + (1.4 * clampf(mode_t / 0.7, 0.0, 1.0) if mode == SLAM_WARN else 0.0))
+		_fist_lamp.light_energy = 0.7 + (5.0 * clampf(mode_t / 0.7, 0.0, 1.0) if mode == SLAM_WARN else 0.0)
+	_talk(delta)
 	_step_ghosts(delta)
 
 
@@ -738,9 +830,17 @@ func _sit(delta: float) -> void:
 	_seat.set("lean", lerpf(float(_seat.get("lean")), 1.0 if coming else 0.0, 1.0 - exp(-(9.0 if coming else 3.0) * delta)))
 	var busy: bool = vis.has_method("current_action") and not str(vis.call("current_action")) in ["", "voss_idle"]
 	_seat.set("arms", move_toward(float(_seat.get("arms")), 0.0 if busy else 1.0, delta * 5.0))
+	var mood := "sour" if shield_down else ("eager" if coming else ("sour" if arena.left() < 3 else "ease"))
+	var held := _sits.step(delta, mood)
+	_seat.influence = move_toward(_seat.influence, 0.0 if held else 1.0, delta * (2.2 if held else 3.5))
+	_seat.active = _seat.influence > 0.0
+	if Moves.ready():
+		vis.call("set_look", Vector3(U.player_pos().x, vis.to_global(vis.call("bone_position", "head")).y - 0.8, U.player_pos().z)) # turns to him without bowing to him
 
 
 func _stand() -> void:
+	if _sits:
+		_sits.leave()
 	if _seat:
 		_seat.queue_free()
 		_seat = null
@@ -765,7 +865,7 @@ func _couple() -> void:
 			Juice.hitstop(0.08)
 			Juice.shake(0.4)
 			_apply(minf(max_hp / 12.0, hp - _bound(1)))
-			anim("stagger")
+			_do("stagger", "stagger")
 			if left == 0:
 				_drop_shield()
 
@@ -799,7 +899,7 @@ func _start_ram(p: Vector3) -> void:
 	_ram = 1
 	_ram_t = 0.0
 	_ram_hit = false
-	_strip = U.lane(self, U.HOSTILE, Vector3(global_position.x, center.y, global_position.z), end, 3.2)
+	_strip = U.lane(self, U.HOSTILE, Vector3(global_position.x, center.y, global_position.z), end, 3.2, true)
 	_do("point", "voss_point")
 	U.sfx_at("horn", global_position, 2.0, 0.6)
 
@@ -807,6 +907,8 @@ func _start_ram(p: Vector3) -> void:
 func _ram_step(delta: float, p: Vector3) -> void:
 	_ram_t += delta
 	if _ram == 1:
+		if _strip:
+			_paint(_strip, global_position, _ram_dir, _ram_len, 3.0, _ram_t / RAM_WARN)
 		if U.player_down_now():
 			_end_ram()
 		elif _ram_t > RAM_WARN:
@@ -936,15 +1038,16 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 			_start_ram(p)
 
 
-## Three gold coins: one where he will be if he holds his line, one short of it, one to the side.
+## Three gold coins: one where he will be if he holds his line, one short of it, one to the side. On foot only two,
+## one after the other: his next attack comes while they fly, and three circles on the floor say nothing.
 func _lob(p: Vector3) -> void:
 	_do("punch_b", "swing_a")
 	U.sfx_at("coin_shot", global_position, 2.0, 0.6)
 	var v := U.player_vel()
 	v.y = 0.0
-	for i in _bombs.size():
+	for i in _bombs.size() if phase == 1 else 2:
 		var b: Dictionary = _bombs[i]
-		var dur := 1.15 + 0.25 * i
+		var dur := 1.15 + (0.3 if phase == 1 else 0.55) * i
 		var to := _will_be(p, dur * (0.95 - 0.35 * (i % 2)))
 		if i == 2:
 			to += Vector3(-v.z, 0, v.x).limit_length(3.2) * (1.0 if randf() < 0.5 else -1.0)
@@ -969,7 +1072,11 @@ func _step_bombs(delta: float, p: Vector3) -> void:
 		var n: Node3D = b.node
 		n.global_position = from.lerp(to, k) + Vector3.UP * sin(k * PI) * 3.5
 		n.rotation += Vector3(delta * 9.0, delta * 5.0, 0)
-		U.set_arc(b.arc, to, k)
+		# each circle in its last half second and a bit: never more than two at once
+		var left := float(b.dur) - float(b.t)
+		var show := 0.6 if phase == 1 else 0.5
+		if left < show:
+			U.set_arc(b.arc, to, 1.0 - left / show)
 		if k >= 1.0:
 			b.t = -1.0
 			n.visible = false
@@ -1035,11 +1142,14 @@ func _wreck_throne(at: Vector3) -> void:
 	var off := Vector3(at.x - center.x, 0, at.z - center.z)
 	at = center + (off.normalized() if off.length() > 1.0 else Vector3.FORWARD) * 12.5
 	_wreck = _throne.duplicate() as Node3D
+	for m: Node in _wreck.find_children("*", "MeshInstance3D", true, false):
+		(m as MeshInstance3D).transparency = 0.0 # it may have been struck from underneath
 	_wreck.visible = true
 	for n: Node in _wreck.find_children("*", "GPUParticles3D", true, false) + _wreck.find_children("*", "Light3D", true, false):
 		n.free()
 	_wreck.top_level = true
 	add_child(_wreck)
+	_lens.add(_wreck)
 	var pods: Array[Node3D] = []
 	for side: String in ["L", "R"]:
 		var pod := _wreck.find_child("pod_" + side, true, false) as Node3D
@@ -1095,7 +1205,7 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 	_lob_cd -= delta
 	if _far_t > 1.5 and _lob_cd <= 0.0 and mode == IDLE and phase == 2:
 		_lob_cd = 5.5
-		mode_t = -0.3
+		mode_t = minf(mode_t, 0.15) # the throw itself, then straight on
 		_lob(p)
 	if down and mode != IDLE and mode != FALL:
 		_set_mode(IDLE)
@@ -1105,18 +1215,20 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 			var k := clampf(mode_t / 0.9, 0.0, 1.0)
 			_walk(dash_dir * 4.0 * (1.0 - k), delta)
 			global_position.y = center.y + (1.0 - k) * DECK + sin(k * PI) * 1.6
-			if mode_t > 1.5:
+			if mode_t > 1.1:
 				global_position.y = center.y
 				_set_mode(IDLE)
-				_do("taunt_b", "voss_laugh")
 		INTRO:
 			_set_mode(IDLE)
 		IDLE:
 			var v := Vector3.ZERO
 			if down:
 				v = -dir * 3.0 if d < 7.0 else Vector3.ZERO
-			elif d > 4.5:
-				v = dir * (6.5 if phase == 3 else 5.0)
+			elif d > 4.0:
+				# he cuts the corner to where the skater is going, and runs when he is far off
+				var cut := _will_be(p, 0.5) - global_position
+				cut.y = 0.0
+				v = cut.normalized() * (clampf(d * 1.5, 6.0, 12.0) if phase == 2 else clampf(d * 1.6, 7.0, 13.0)) * pace()
 			else:
 				v = Vector3(-dir.z, 0, dir.x) * 1.8
 			_walk(v, delta)
@@ -1129,7 +1241,7 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 				_do("block_a", "voss_beckon")
 				G.toast.emit("KEEP MOVING", "bad")
 				U.sfx_at("pickup", global_position, 2.0, 0.4)
-			elif mode_t > (0.75 if phase == 3 else 1.0):
+			elif mode_t > (0.45 if phase == 3 else 0.55) / pace():
 				_next_attack(p)
 		SWIPE:
 			_combo_step(delta, dir, d, to.y)
@@ -1138,6 +1250,8 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 			_ring.visible = true
 			_ring.scale = Vector3(lerpf(3.8, 1.1, k), 0.3, lerpf(3.8, 1.1, k))
 			vis.position.y = sin(k * PI) * 1.7
+			if d > 4.0: # the leap carries him closer
+				_walk(dir * 6.5, delta)
 			if k >= 1.0:
 				_set_mode(SLAM)
 				_slams += 1
@@ -1151,14 +1265,18 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 		SLAM:
 			_shockwave(delta, p, to)
 		DASH_WARN:
+			if _strip:
+				_paint(_strip, global_position, dash_dir, dash_len, 2.2, mode_t / _wind(0.95))
 			if mode_t > _wind(0.95):
 				_set_mode_keep_lane(DASH)
 				_dash_hit = false
 				U.sfx_at("boost", global_position, 2.0, 0.7)
 		DASH:
-			var speed := 24.0 if phase == 3 else 19.0
+			var speed := (24.0 if phase == 3 else 19.0) * pace()
 			var travel := minf(speed * delta, dash_len)
 			dash_len -= travel
+			if _strip and mode_t > 0.25: # he is on his way: he is the warning now
+				_strip.visible = false
 			_walk(dash_dir * travel / delta, delta)
 			pose_move(speed, delta)
 			if not _dash_hit and d < 1.6 and absf(to.y) < 1.8:
@@ -1201,8 +1319,9 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 
 func _next_attack(p: Vector3) -> void:
 	attack_i += 1
-	# only the charge leaves him open. Off his throne he charges at once: whoever broke it gets his chance now
-	var order: Array[int] = [DASH_WARN, SWIPE, SLAM_WARN, DASH_WARN, SWIPE]
+	# only the charge leaves him open. Off his throne he charges at once: whoever broke it gets his chance now.
+	# After that he makes him wait: three openings, one phase, take eight attacks
+	var order: Array[int] = [DASH_WARN, SWIPE, SLAM_WARN, DASH_WARN, SWIPE, SLAM_WARN, SWIPE]
 	if phase == 3:
 		order = [LASER, SLAM_WARN, DASH_WARN, SWIPE, LASER, DASH_WARN]
 	var m: int = order[attack_i % order.size()]
@@ -1232,7 +1351,7 @@ func _next_attack(p: Vector3) -> void:
 			dash_dir = run.normalized()
 			dash_len = maxf(2.0, run.length() - 1.0)
 			arena.raise_pillar(end)
-			_strip = U.lane(self, U.HOSTILE, global_position, end, 2.4)
+			_strip = U.lane(self, U.HOSTILE, global_position, end, 2.2, true)
 			_do("block_a", "voss_point")
 			U.sfx_at("siren_blip", global_position, 0.0, 0.6)
 		LASER:
@@ -1256,7 +1375,7 @@ func _set_mode_keep_lane(m: int) -> void:
 func _crash() -> void:
 	_stun_len = 1.3 if _dash_hit else 3.2
 	open_hits = 0
-	_window = max_hp / 3.0 / OPENINGS * (0.5 if _dash_hit else 1.02)
+	_window = max_hp / 3.0 / openings() * (0.5 if _dash_hit else 1.02)
 	_set_mode(STUNNED)
 	_do("stagger", "cower")
 	Juice.shake(0.6)
@@ -1284,7 +1403,8 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 			var gap := _leap_to - global_position
 			v = Vector3(gap.x, 0, gap.z) / left if gap.length() > 1.2 else Vector3.ZERO
 			vis.position.y = sin(clampf(1.0 - left / LEAP, 0.0, 1.0) * PI) * 1.1
-		U.set_arc(_swipe_ring, _leap_to, clampf(mode_t / lead, 0.0, 1.0))
+		if mode_t > lead - 0.6:
+			U.set_arc(_swipe_ring, _leap_to, clampf(1.0 - (lead - mode_t) / 0.6, 0.0, 1.0))
 	elif _punch < 3 and d > 2.0:
 		# then he surges into each follow-up
 		v = dir * (13.0 if PUNCH_AT[_punch] - mode_t < 0.24 else 4.0)
@@ -1303,13 +1423,13 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 		if d < 3.3 and absf(dy) < 1.2 and not (combat and (combat.call("try_matador", self) or combat.call("try_parry", self))):
 			U.sfx_at("punch_heavy", U.player_pos())
 			_hurt(10.0 if _punch == 3 else 7.5, global_position, "melee")
-	if mode_t > PUNCH_AT[2] + 0.9:
+	if mode_t > PUNCH_AT[2] + 0.55:
 		_set_mode(IDLE)
 
 
 func _shockwave(delta: float, p: Vector3, to: Vector3) -> void:
 	_ring.visible = true
-	ring_r += (15.0 if phase == 3 else 12.0) * delta
+	ring_r += (15.0 if phase == 3 else 12.0) * pace() * delta
 	_ring.scale = Vector3(ring_r, 0.6, ring_r)
 	_ring2.visible = true
 	_ring2.scale = Vector3(ring_r * 0.86, 0.5, ring_r * 0.86)
@@ -1415,7 +1535,7 @@ func _limo_step(delta: float, p: Vector3) -> void:
 		limo_dir = Vector3(p.x - limo_from.x, 0, p.z - limo_from.z).normalized()
 		limo_p = 0.0
 		_limo_hit = false
-		_limo_strip = U.lane(self, U.HOSTILE, limo_from, limo_from + limo_dir * (ARENA * 2.0 + 18.0), 2.8)
+		_limo_strip = U.lane(self, U.HOSTILE, limo_from, limo_from + limo_dir * (ARENA * 2.0 + 18.0), 2.8, true)
 		var path := "res://assets/models/cars/car_lux.glb"
 		limo = (load(path) as PackedScene).instantiate() if ResourceLoader.exists(path) else Node3D.new()
 		limo.top_level = true
@@ -1428,7 +1548,10 @@ func _limo_step(delta: float, p: Vector3) -> void:
 		return
 	limo_p += delta
 	if limo_p < 1.1:
+		_paint(_limo_strip, limo_from, limo_dir, ARENA * 2.0 + 18.0, 2.8, limo_p / 1.1)
 		return
+	if limo_p > 1.7 and _limo_strip:
+		_limo_strip.visible = false
 	limo.visible = true
 	var travel := (limo_p - 1.1) * 30.0
 	limo.global_position = limo_from + limo_dir * travel
@@ -1489,7 +1612,8 @@ static func stock_ghosts(home: Node) -> Array[Node3D]:
 		g.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		home.add_child(g)
 		g.process_mode = Node.PROCESS_MODE_DISABLED
-		var mat := U.glow(Color(U.GOLD, 0.2 - i * 0.05), 1.0, true)
+		var mat := U.glow(Color(U.GOLD, 0.2 - i * 0.05), 1.0, true).duplicate() as StandardMaterial3D
+		mat.vertex_color_use_as_albedo = false # his mantle has colours of its own
 		for m: Node in g.find_children("*", "MeshInstance3D", true, false):
 			(m as MeshInstance3D).material_override = mat
 		g.visible = false
@@ -1583,7 +1707,10 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 			if _window <= 1.0:
 				open_hits = 3
 		_do("hit_front", "hit")
-		Juice.hitstop(0.09)
+		var r: SkeletonModifier3D = Recoil.on(vis)
+		if r:
+			r.call("strike", impulse, 0.8 if source == "bash" else 0.45, source == "bash" and damage >= 30.0)
+		Juice.hitstop(0.08 if source == "bash" else 0.04)
 	if phase == 3 and source == "bash" and not _finish and damage >= hp and not over and not _warned_finish and is_instance_valid(G.player) and "overclock" in G.player:
 		# the first would-be killing blow asks for the finisher; the next one kills regardless
 		_warned_finish = true
@@ -1613,7 +1740,7 @@ func _throne_hit(damage: float, source: String, boosted: bool) -> void:
 		return
 	G.toast.emit("RAMP STRIKE", "good")
 	U.strike("Ramp Strike", 400, "air")
-	Juice.hitstop(0.12)
+	Juice.hitstop(0.08)
 	if not _rocked:
 		# the first one rocks the throne and he limps over to the other ramp; the second brings it down
 		_rocked = true

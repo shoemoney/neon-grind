@@ -3,17 +3,21 @@ extends RefCounted
 ## Goal types behind the bespoke missions: convoy hopping, courier chase, power rails, blackout,
 ## drone stealth, shutter defence and one-combo checkpoint lines.
 
+const Plain := preload("res://look/plain.gd")
 const ROOF_HEIGHT := 1.0
 const RIDE_TIME := 1.0 ## skitch this long for a car to count
 const SPOT_RADIUS := 3.5
 const BLUE := Color("#19B5FF")
 const AMBER := Color("#FFB020")
 const WAVES: Array[int] = [3, 4, 5]
-const SHUTTER_DPS := 0.6 ## per raider at the door
+const SHUTTER_DPS := 1.5 ## per raider at the door
+const SEARCH_PACE := 3.0 ## m/s the drones' beat moves towards him ...
+const SEARCH_WIDE := 24.0 ## ... and how far it goes to either side
 const SHUTTER_FIX := 0.004 ## shutter health per combo point banked near the door
 const FLOOD_START := 24.0
 const COURIER := 11.0 ## m/s
 const COURIER_STUCK := 6.5
+const COURIER_PULL := 1.2 ## m/s more every second when he gets going again
 const DARK := preload("res://story/dark.gdshader")
 const PEOPLE := 24 ## as many as the darkness knows
 const LOOK_BACK := 2.3 ## seconds, on the wall clock
@@ -79,10 +83,12 @@ func setup(g: Dictionary) -> void:
 				d.set_meta("a", mid + side * 9.0)
 				d.set_meta("b", mid - side * 9.0)
 				d.set_meta("phase", i * 0.33)
+				d.set_meta("off", 0.0)
 				d.position = mid + side * 9.0
 				drones.append(d)
 				m.add_step_node(d)
 			g["drones"] = drones
+			g["side"] = side
 			g["alert"] = 0.0
 			g["time"] = 0.0
 		"defend":
@@ -115,6 +121,7 @@ func enter(step: Dictionary, retrying: bool) -> void:
 	if step.get("flood", false) and G.player:
 		flood = Flood.new()
 		var fresh: bool = retrying or m.step_index == 0
+		flood.ease = maxf(0.7, 1.0 - 0.12 * m._fails) # it takes a good third of the first tries, not the second
 		flood.grace = 1.5 if fresh else 0.0
 		m.add_step_node(flood)
 		flood.place(G.player.position.z + (FLOOD_START if fresh else _flood_gap))
@@ -124,8 +131,10 @@ func tick_step(pos: Vector3, delta: float) -> void:
 		_tick_fuse(pos, delta)
 	if flood == null:
 		return
-	var caught := flood.tick(pos, delta)
+	var caught := flood.tick(pos, delta, int(m._pget(G.player, &"state", 0)) == Missions.BAIL)
 	_flood_gap = flood.gap(pos)
+	if _flood_gap < Flood.CLOSE and flood.grace < -1.0:
+		m.bark(["m3_close"] as Array[String], "flood", 14.0)
 	G.boss_hp.emit("FLOOD  %d m" % maxi(0, int(_flood_gap)), clampf(1.0 - _flood_gap / Flood.LEASH, 0.02, 1.0))
 	if caught:
 		m.fail("The flood took you.")
@@ -352,14 +361,18 @@ func tick(g: Dictionary, p: Node3D, pos: Vector3, state: int, moved: float, delt
 			var ahead := car.position.distance_to(pos)
 			if ahead < 7.0:
 				m.advance(g, delta)
-			# out of reach he gets stuck in traffic, until the skater is back on his bumper
-			if ahead > 35.0 and car.speed > COURIER_STUCK:
-				car.speed = COURIER_STUCK
+			# out of reach he gets stuck in traffic until the skater is back on his bumper, and then he has to pull
+			# away from a standstill: that is the moment to stay on him
+			g["behind"] = float(g.get("behind", 0.0)) + delta if ahead > 7.0 else 0.0
+			if (ahead > 32.0 or float(g["behind"]) > 12.0) and not g.get("stuck", false):
+				g["stuck"] = true
 				if not g.get("told", false):
 					g["told"] = true
 					G.toast.emit("He is stuck at a light. Catch up", "info")
-			elif ahead < 14.0:
-				car.speed = COURIER
+			elif ahead < 6.0:
+				g["stuck"] = false
+			var stuck: bool = g.get("stuck", false)
+			car.speed = move_toward(car.speed, COURIER_STUCK if stuck else COURIER, (6.0 if stuck else COURIER_PULL) * delta)
 		"power":
 			var rails: Array = g["rails"]
 			var on_rail: Variant = p.get("rail")
@@ -506,7 +519,7 @@ func _drone() -> Node3D:
 	mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	mat.albedo_color = Color(AMBER.r, AMBER.g, AMBER.b, 0.09)
-	cone.material_override = mat
+	cone.material_override = Plain.tidy(mat)
 	n.add_child(cone)
 	var ring := Markers.side_ring()
 	ring.scale = Vector3(SPOT_RADIUS, 1.0, SPOT_RADIUS)
@@ -518,13 +531,19 @@ func _drone() -> Node3D:
 func _tick_stealth(g: Dictionary, pos: Vector3, delta: float) -> void:
 	g["time"] = float(g["time"]) + delta
 	var seen := false
+	var ease_ := maxf(0.35, 1.0 - 0.5 * m._fails) # the next try is an easier one
 	for d: Node3D in g["drones"]:
 		var t := pingpong(float(g["time"]) * 0.16 + float(d.get_meta("phase")), 1.0)
-		d.position = (d.get_meta("a") as Vector3).lerp(d.get_meta("b"), t)
+		# the whole beat shifts to where he is: riding round the line they hang on is no way past them
+		var beat := (d.get_meta("a") as Vector3).lerp(d.get_meta("b"), 0.5)
+		var there := clampf((pos - beat).dot(g["side"]), -SEARCH_WIDE, SEARCH_WIDE)
+		var off := move_toward(float(d.get_meta("off")), there, SEARCH_PACE * ease_ * delta)
+		d.set_meta("off", off)
+		d.position = (d.get_meta("a") as Vector3).lerp(d.get_meta("b"), t) + (g["side"] as Vector3) * off
 		if Vector2(pos.x - d.position.x, pos.z - d.position.z).length() < SPOT_RADIUS and absf(pos.y - d.position.y) < 4.0:
 			seen = true
 	var fast: bool = G.player != null and float(G.player.get("speed")) > 7.0
-	var alert := clampf(float(g["alert"]) + delta * ((1.5 if fast else 0.9) if seen else -0.6), 0.0, 1.0)
+	var alert := clampf(float(g["alert"]) + delta * ((1.6 if fast else 0.96) * ease_ if seen else -0.6), 0.0, 1.0)
 	if alert != float(g["alert"]):
 		g["alert"] = alert
 		G.boss_hp.emit("DETECTED", alert if alert > 0.0 else -1.0)
@@ -584,7 +603,7 @@ func _tick_defend(g: Dictionary, delta: float) -> void:
 		G.boss_hp.emit("HQ SHUTTER", float(g["hp"]) / 100.0)
 		return
 	if prying > 0:
-		g["hp"] = float(g["hp"]) - SHUTTER_DPS * prying * delta
+		g["hp"] = float(g["hp"]) - SHUTTER_DPS * maxf(0.5, 1.0 - 0.25 * m._fails) * prying * delta
 		G.boss_hp.emit("HQ SHUTTER", maxf(0.0, float(g["hp"])) / 100.0)
 		if float(g["hp"]) <= 0.0:
 			G.boss_hp.emit("", -1.0)

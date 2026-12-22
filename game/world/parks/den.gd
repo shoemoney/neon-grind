@@ -1,5 +1,6 @@
 ## Inside the Razorback warehouse: corrugated walls, trusses, work lights, loot, a mezzanine and the boar.
 ## Two exits (north and west); everything solid sits in the corners or along the back wall.
+const Plain := preload("res://look/plain.gd")
 const Kit := preload("res://world/skate_kit.gd")
 const Y := 0.15
 const WARM := Color(1.0, 0.86, 0.66)
@@ -177,7 +178,7 @@ static func _smoke(k: Kit) -> void:
 	mat.distance_fade_max_distance = 3.0
 	var quad := QuadMesh.new()
 	quad.size = Vector2(2.6, 1.7)
-	quad.material = mat
+	quad.material = Plain.tidy(mat)
 	var proc := ParticleProcessMaterial.new()
 	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	proc.emission_box_extents = Vector3(10.0, 0.5, 8.0)

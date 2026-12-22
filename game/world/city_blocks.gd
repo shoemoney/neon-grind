@@ -3,6 +3,7 @@ extends Node3D
 ## Everything that is not a skate park: streets, sidewalks, buildings, Neon Row market, signage, skyline, lanes.
 
 const Kit := preload("res://world/mesh_kit.gd")
+const Plain := preload("res://look/plain.gd")
 const SignKit := preload("res://world/signs.gd")
 const PROPS := "res://assets/models/props/"
 const WALK := 0.15
@@ -761,6 +762,7 @@ func _canyon() -> void:
 		var mid := Vector3(s * 46.9, 0, (z0 + z1) * 0.5)
 		massing.raise("cliff", mid, Vector3(-s, 0, 0), z1 - z0, 8.6, 6.4, wall[3])
 		_box("c:171a20", Vector3(mid.x - 4.3, 6.0, z0), Vector3(mid.x + 4.3, 6.4, z1))
+		_soffit(s, z0, z1)
 		_solid(Vector3(mid.x - 4.3, 6.0, z0), Vector3(mid.x + 4.3, 40.0, z1))
 		var z := z0 + 3.0
 		while z < z1:
@@ -780,6 +782,28 @@ func _canyon() -> void:
 	_box("concrete_dark", Vector3(-10, WALK, -168), Vector3(10, 6.6, -164.4 - SHOP_DEPTH))
 	shops.front(_face(0, -164.4, Vector3(0, 0, 1)), 20.0, zone, [] as Array[float])
 	_solid(Vector3(-10, WALK, -168), Vector3(10, 7.0, -164.4))
+
+## The underside of the houses over the pavement. It was one black slab: now rusty sheets between joists, a string of
+## paper lanterns, pipes and the light the street throws up at it.
+func _soffit(s: float, z0: float, z1: float) -> void:
+	var tins: Array = ["7a5a44", "5a6a60", "8a4a34", "6a6258", "4f5e66"]
+	var z := z0 + 0.4
+	var i := 0
+	while z < z1 - 2.0:
+		var long := minf(3.5, z1 - z)
+		var f := Transform3D(Basis.IDENTITY, Vector3(s * 48.65, 0, z + long * 0.5))
+		_p(f, 0, 5.985, 0, 4.9, 0.03, long - 0.08, SignKit.wall("sheet" if i % 3 else "shutter", Color(tins[(i * 3) % 5] as String)))
+		_p(f, 0, 5.86, long * 0.5, 4.9, 0.24, 0.2, SignKit.wall("oldiron", Color("8a6a54")))
+		# street light thrown up between the joists: quads that look down
+		var tone: Color = [Color("ff8a4a"), Color("ff4a7a"), Color("ffb870"), Color("38d8c0")][i % 4]
+		var a := Vector3(s * 48.65 - 2.4, 5.95, z)
+		kit.add_quad("pool:%s:0.32" % tone.to_html(false), a + Vector3(0, 0, long), a, a + Vector3(4.8, 0, 0), a + Vector3(4.8, 0, long))
+		if i % 2 == 0:
+			_lantern(Vector3(s * 47.4, 5.4, z + 1.2), "g:%s:1.4" % ["ff3a2a", "ff8a2a", "ff4a6a"][i % 3])
+		z += 3.5
+		i += 1
+	for q in 3:
+		_strut(Vector3(s * (50.0 + q * 0.3), 5.7 - q * 0.08, z0), Vector3(s * (50.0 + q * 0.3), 5.7 - q * 0.08, z1), 0.13, SignKit.wall("plate", Color(["8a5a2a", "5a7a70", "7a7a72"][q])))
 
 ## The bare flank of the ramp up to the west roof (world/parks/rooftops.gd): it fills the alley view, so it gets a wall's
 ## worth of posters, lamps and pipes. Flat on the steel, nothing solid.
@@ -1302,10 +1326,12 @@ func _fade_statue() -> void:
 			continue
 		for i in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(i) as BaseMaterial3D
-			if m != null:
-				m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_OBJECT_DITHER
-				m.distance_fade_min_distance = 6.0
-				m.distance_fade_max_distance = 17.0
+			if m != null: # a copy: every change to the imported one would be translated on its own
+				m = Plain.tidy(m.duplicate() as StandardMaterial3D)
+				m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER
+				m.distance_fade_min_distance = 2.5
+				m.distance_fade_max_distance = 8.0
+				mi.set_surface_override_material(i, m)
 
 func _tag_material(owner: String) -> StandardMaterial3D:
 	if not _tag_mats.has(owner):
@@ -1320,7 +1346,7 @@ func _tag_material(owner: String) -> StandardMaterial3D:
 		m.emission = Color.WHITE
 		m.emission_energy_multiplier = 1.0 if owner == "shoe" else 0.22
 		m.albedo_color = Color(1, 1, 1, 1.0 if owner == "shoe" else 0.82)
-		_tag_mats[owner] = m
+		_tag_mats[owner] = Plain.tidy(m, true)
 	return _tag_mats[owner]
 
 func set_tag(index: int, owner: String) -> void:
@@ -1373,10 +1399,12 @@ func _perimeter_towers() -> void:
 				k += 1
 			t += w + rng.randf_range(3.0, 11.0)
 	massing.raise("pagoda", Vector3(-54, 0, -190), Vector3(0, 0, 1), 34.0, 30.0, -8.0, 98.0)
-	massing.raise("pile", Vector3(54, 0, -190), Vector3(0, 0, 1), 32.0, 26.0, -8.0, 84.0)
+	massing.raise("lantern", Vector3(54, 0, -190), Vector3(0, 0, 1), 34.0, 30.0, -8.0, 94.0)
 	# a second row further back, so the Row has depth
 	massing.raise("twins", Vector3(-22, 0, -240), Vector3(0, 0, 1), 36.0, 26.0, -8.0, 128.0)
-	massing.raise("twins", Vector3(88, 0, -238), Vector3(0, 0, 1), 34.0, 26.0, -8.0, 112.0)
+	massing.raise("pile", Vector3(88, 0, -238), Vector3(0, 0, 1), 34.0, 26.0, -8.0, 112.0)
+	# the street below was laid out from this point of the row of dice: a new form on the skyline must not reshuffle it
+	rng.state = -6221596035029765069
 
 ## One distant building in the forms of the district it stands behind.
 func _tower(c: Vector3, n: Vector3, w: float, h: float, k: int) -> void:
@@ -1471,13 +1499,18 @@ func _place_props() -> void:
 			bm.material = signs.material("metal_dark")
 			mesh = bm
 			fit = Transform3D(Basis.IDENTITY, Vector3(0, size.y * 0.5, 0))
-		var shade: Color = Color(0.42, 0.44, 0.52)
+		var shade: Color = Color(0.95, 0.98, 1.0)
 		var dim: Mesh = mesh.duplicate()
 		for i in dim.get_surface_count():
 			var m := dim.surface_get_material(i)
 			if m is BaseMaterial3D:
 				var copy := (m as BaseMaterial3D).duplicate() as BaseMaterial3D
 				copy.albedo_color = shade
+				# painted steel: as bare metal it mirrored the night and stood there as a black hole
+				copy.metallic = 0.2
+				copy.roughness = 0.85
+				if copy is StandardMaterial3D:
+					Plain.tidy(copy as StandardMaterial3D)
 				dim.surface_set_material(i, copy)
 		mesh = dim
 		var mm := MultiMesh.new()
@@ -1657,7 +1690,7 @@ func _plume(p: Vector3, scale_: float, tone: Color) -> void:
 	mat.albedo_texture = gt
 	var quad := QuadMesh.new()
 	quad.size = Vector2(scale_, scale_)
-	quad.material = mat
+	quad.material = Plain.tidy(mat, true)
 	var pm := ParticleProcessMaterial.new()
 	pm.direction = Vector3.UP
 	pm.spread = 10.0
@@ -1963,7 +1996,7 @@ func _diamond_face(f: Transform3D) -> void:
 	var o := f.origin
 	var faces: Array[Vector3] = [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(-1, 0, 0)]
 	_arch(kit, DIAGRID, Rect2(o.x - 17.0, o.z + 20.0, 34.0, 26.0), -9.0, 176.0, faces, false)
-	for t: Array in [["discs", -42.0, 25.0, 36.0, 118.0], ["sail", 42.0, 26.0, 36.0, 148.0], ["blades", -77.0, 30.0, 32.0, 84.0]]:
+	for t: Array in [["discs", -42.0, 25.0, 36.0, 118.0], ["sail", 42.0, 26.0, 36.0, 148.0], ["blades", -77.0, 30.0, 32.0, 84.0], ["gardens", -112.0, 28.0, 34.0, 112.0]]:
 		massing.raise(t[0], Vector3(o.x + float(t[1]), 0, o.z + float(t[2])), Vector3(0, 0, -1), t[3], 30.0, -9.0, t[4])
 	# podium joining them, with a lit arcade
 	_part("matte", Transform3D(f.basis * Basis.from_scale(Vector3(118.0, 30.0, 12.0)), f * Vector3(0, 6.0, -7.0)), SignKit.wall("marble", Color("4a586e")))
@@ -2023,6 +2056,13 @@ func _yard_works() -> void:
 	massing.raise("turned", Vector3(63.0, 0, 197.0), Vector3(0, 0, -1), 27.0, 24.0, -9.0, 122.0)
 	_portal_crane(Vector3(121.0, 0, 176.0), Vector3(1, 0, 0), 62.0, 46.0, 0.3)
 	_portal_crane(Vector3(177.0, 0, 118.0), Vector3(0, 0, 1), 54.0, 38.0, 0.72)
+	# the Razorbacks' firm, across the whole girder: on their side of town the biggest name is theirs
+	if not SignKit.mute:
+		var girder := _face(125.0, 172.6, Vector3(0, 0, -1))
+		kit.add_box("y:1a0c12", _at(girder, 0, 48.4, 0.1), Vector3(50.0, 6.4, 0.5), 0.05)
+		signs.text(_at(girder, 0, 48.4, 0.5), "RAZORBACK FREIGHT", 4.6, "b:ff2e88:1.7", 47.0, SignKit.FONT_BIG)
+		for s: float in [-3.0, 3.0]:
+			kit.add_box("b:ffb05a:1.6", _at(girder, 0, 48.4 + s, 0.45), Vector3(49.0, 0.16, 0.16))
 	# containers waiting under them, three to five high
 	var tints: PackedStringArray = ["7a2a1c", "1e4a5a", "6a5a24", "4a4a50", "2c5a44", "7a4a1c"]
 	for i in 22:
@@ -3443,14 +3483,15 @@ func _cloth(f: Transform3D, u: float, wide: float, v0: float, w0: float, v1: flo
 
 ## Sagging tarpaulin on poles from the wall, a bulb or two under it.
 func _tarp(f: Transform3D, wide: float, cloth: Color, tone: Color) -> void:
-	_cloth(f, 0.0, wide, 3.35, 0.1, 2.83, 2.58, cloth)
+	# steep and short, fixed under the fascia: seen from down in the Cut the cloth stays clear of the shop's name
+	_cloth(f, 0.0, wide, 3.02, 0.1, 2.36, 1.58, cloth)
 	for u: float in [-wide * 0.5, 0.0, wide * 0.5]:
-		_strut(f * Vector3(u, 3.36, 0.0), f * Vector3(u, 2.84, 2.6), 0.05, Color("2a3032"))
+		_strut(f * Vector3(u, 3.03, 0.0), f * Vector3(u, 2.37, 1.6), 0.05, Color("2a3032"))
 	for n in 9:
 		var hem := (n - 4) * wide / 9.0
-		_cloth(f, hem, wide / 9.0 - 0.06, 2.83, 2.6, 2.56, 2.62, cloth if n % 2 == 0 else Color("a8a494"))
+		_cloth(f, hem, wide / 9.0 - 0.06, 2.36, 1.6, 2.18, 1.62, cloth if n % 2 == 0 else Color("a8a494"))
 	for u: float in [-wide * 0.28, wide * 0.28]:
-		_g(f, u, 2.72, 1.4, 0.12, 0.16, 0.12, tone, 9.0)
+		_g(f, u, 2.5, 0.9, 0.12, 0.16, 0.12, tone, 9.0)
 
 ## Every ledge and low rail of ours lies in its own strip of light, so the next line shows before the obstacle does.
 func _line_lights() -> void:

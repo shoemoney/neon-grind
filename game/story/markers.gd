@@ -2,6 +2,7 @@ class_name Markers
 extends RefCounted
 ## Code-mesh visuals for missions: thin holograms that never fill the screen. Meshes and materials are shared.
 
+const Plain := preload("res://look/plain.gd")
 const LOGO_GLB := "res://assets/models/statue.glb"
 const LOGO_TEX := "res://assets/tex/logo.png"
 const QUIET := Color(0.45, 0.66, 0.72)
@@ -19,7 +20,7 @@ static func holo(c: Color, energy: float = 1.2) -> Material:
 		m.emission = c
 		m.emission_energy_multiplier = energy
 		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_mats[key] = m
+		_mats[key] = Plain.tidy(m, true)
 	return _mats[key]
 
 ## Additive column that is invisible close up and only reads from far away.
@@ -34,7 +35,7 @@ static func _beam_mat(c: Color) -> Material:
 		m.distance_fade_mode = BaseMaterial3D.DISTANCE_FADE_PIXEL_ALPHA
 		m.distance_fade_min_distance = 6.0
 		m.distance_fade_max_distance = 12.0
-		_mats[key] = m
+		_mats[key] = Plain.tidy(m)
 	return _mats[key]
 
 static func _part(parent: Node3D, mesh: Mesh, mat: Material, pos: Vector3 = Vector3.ZERO) -> MeshInstance3D:
@@ -118,17 +119,82 @@ static func ring(c: Color) -> Node3D:
 	_part(n, _cyl(0.05, 9.0, 8, false), _beam_mat(c), Vector3(0, 6.5, 0))
 	return n
 
-## Side activity: quieter colour, hexagon, no column.
-static func side_ring() -> Node3D:
+const SIGN_HEIGHT := 2.25 ## over his head: nothing to ride through, and it never covers him
+const SIGN_WORDS: Dictionary = {"line": "LEGEND LINE", "score": "SCORE ATTACK"}
+
+## Side activity: quieter colour, no column, and a sign that says what it is: a way with an arrow for a Legend Line,
+## a stopwatch for a score attack. turn_sign() keeps it facing the camera and folds it away when he is there.
+static func side_ring(kind := "line") -> Node3D:
 	var n := Node3D.new()
 	var dash := _part(n, _dashes(1.0, 0.04, 6, 0.8), holo(QUIET, 0.6), Vector3(0, 0.06, 0))
 	dash.name = "dash"
-	var token := Node3D.new()
-	token.name = "logo"
-	token.position.y = 1.3
-	n.add_child(token)
-	_part(token, _cyl(0.2, 0.05, 6, true), holo(QUIET, 0.6)).rotation.x = PI * 0.5
+	var plate := Node3D.new()
+	plate.name = "logo"
+	plate.position.y = SIGN_HEIGHT
+	n.add_child(plate)
+	var icon := _part(plate, _icon(kind), holo(QUIET, 2.2), Vector3(0, 0.68, 0))
+	icon.visibility_range_end = 45.0
+	var word := Label3D.new()
+	word.text = SIGN_WORDS[kind]
+	word.font_size = 64
+	word.pixel_size = 0.0058
+	word.outline_size = 22
+	word.outline_modulate = Color(0.0, 0.015, 0.03, 0.92)
+	word.modulate = Color(0.86, 0.97, 1.0)
+	word.visibility_range_end = 32.0
+	plate.add_child(word)
 	return n
+
+## Keeps a sign over its ring whatever the ring's scale, turned to the camera. Gone within two metres of him, and before it fills the lens.
+static func turn_sign(ring_: Node3D, eye: Vector3, him: Vector3) -> void:
+	var plate := ring_.get_node_or_null(^"logo") as Node3D
+	if plate == null:
+		return
+	var k := smoothstep(2.0, 4.0, him.distance_to(ring_.global_position)) * smoothstep(3.5, 6.5, eye.distance_to(ring_.global_position + Vector3.UP * SIGN_HEIGHT))
+	plate.visible = k > 0.02
+	if not plate.visible:
+		return
+	var size := ring_.scale.x
+	plate.position.y = SIGN_HEIGHT / size
+	var to := eye - ring_.global_position
+	plate.basis = Basis(Vector3.UP, atan2(to.x, to.z) - ring_.global_rotation.y).scaled(Vector3.ONE * k / size)
+
+## Thin strokes in the plane that faces +Z, about 0.7 m tall.
+static func _icon(kind: String) -> Mesh:
+	var key := "icon_" + kind
+	if _meshes.has(key):
+		return _meshes[key]
+	var strokes: Array[PackedVector2Array] = []
+	if kind == "score":
+		var dial := PackedVector2Array()
+		for i in 25:
+			dial.append(Vector2.from_angle(TAU * i / 24.0) * 0.27)
+		strokes = [dial, PackedVector2Array([Vector2(0, 0.27), Vector2(0, 0.38)]), PackedVector2Array([Vector2(-0.09, 0.38), Vector2(0.09, 0.38)]),
+			PackedVector2Array([Vector2.ZERO, Vector2(0.11, 0.15)]), PackedVector2Array([Vector2.ZERO, Vector2(0, 0.08)])]
+	else:
+		var way := PackedVector2Array()
+		for i in 21:
+			var u := i / 20.0
+			way.append(Vector2(lerpf(-0.38, 0.3, u), sin(u * TAU * 0.9) * 0.13 + lerpf(-0.16, 0.2, u)))
+		var tip := way[-1]
+		var on := (tip - way[-3]).normalized()
+		var start := PackedVector2Array()
+		for i in 13:
+			start.append(way[0] + Vector2.from_angle(TAU * i / 12.0) * 0.06)
+		strokes = [way, PackedVector2Array([tip + on.rotated(2.5) * 0.2, tip + on * 0.05, tip + on.rotated(-2.5) * 0.2]), start]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	st.set_normal(Vector3.BACK)
+	for line: PackedVector2Array in strokes:
+		for i in line.size() - 1:
+			var along := (line[i + 1] - line[i]).normalized() * 0.032
+			var a := line[i] - along * 0.5
+			var b := line[i + 1] + along * 0.5
+			var side := along.orthogonal()
+			for p: Vector2 in [a - side, a + side, b + side, a - side, b + side, b - side]:
+				st.add_vertex(Vector3(p.x, p.y, 0))
+	_meshes[key] = st.commit()
+	return _meshes[key]
 
 ## Fixer phone for Street Jobs.
 static func phone() -> Node3D:
@@ -165,13 +231,29 @@ static func phone() -> Node3D:
 	_part(n, _dashes(0.8, 0.03, 10, 0.5), holo(c, 0.7), Vector3(0, 0.06, 0)).name = "dash"
 	var l := Label3D.new()
 	l.text = "STREET JOBS"
-	l.font_size = 48
-	l.pixel_size = 0.004
-	l.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	l.name = "word"
+	l.font_size = 64
+	l.pixel_size = 0.0052
+	l.outline_size = 22
+	l.outline_modulate = Color(0.0, 0.03, 0.02, 0.92)
+	l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	l.modulate = c
-	l.position.y = 2.0
-	l.visibility_range_end = 25.0
+	l.position.y = 1.97
+	l.visibility_range_end = 32.0
 	n.add_child(l)
+	return n
+
+## A gold strip on both sides of a rail and arrows on the ground beside it that say which way it runs.
+static func rail_light(r: Rail) -> Node3D:
+	var n := Node3D.new()
+	var steps := maxi(1, ceili(r.length / 2.0))
+	for k in steps:
+		var a := r.sample(r.length * k / steps)
+		var b := r.sample(r.length * (k + 1) / steps)
+		var side := (b - a).cross(Vector3.UP).normalized() * 0.075
+		for s: float in [1.0, -1.0]:
+			var strip := _part(n, _box(Vector3(0.03, 0.05, 1.0)), holo(Color("#FFC93C"), 2.6))
+			strip.transform = Transform3D(Basis.looking_at(b - a).scaled_local(Vector3(1, 1, a.distance_to(b))), (a + b) * 0.5 + side * s + Vector3.DOWN * 0.03)
 	return n
 
 ## Small spinning collectible coin with the logo on both faces.
@@ -205,6 +287,12 @@ static func coin() -> Node3D:
 	for c: GeometryInstance3D in n.get_children():
 		c.visibility_range_end = 90.0
 	return n
+
+## A gold hoop round a coin.
+static func edge(coin_: Node3D) -> void:
+	var hoop := _part(coin_, _dashes(0.36, 0.05, 1, 1.0), holo(Color("#FFC93C"), 2.4))
+	hoop.rotation.x = PI * 0.5
+	hoop.visibility_range_end = 110.0
 
 static func beam(c: Color) -> Node3D:
 	var n := Node3D.new()

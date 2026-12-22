@@ -1,27 +1,88 @@
 #!/usr/bin/env python3
-"""Builds assets/music/intro.ogg, the 48 s score of the opening film, on the grid of its shot list.
+"""Builds the score of an opening film on the grid of its shot list: assets/music/intro.ogg for the cut "story",
+intro_skate.ogg for the cut "skate".
 
-    python3 tools/make_intro_score.py STEMS_DIR [out.wav]
+    python3 tools/make_intro_score.py STEMS_DIR [--cut skate] [--timing FILE] [--out FILE.ogg] [--wav FILE.wav]
 
-90 BPM, E minor, bar 1 at 0.000; 3 s of tail lie over the menu track, which starts on bar 19 in the same key.
+90 BPM, E minor, bar 1 at 0.000. The start of every shot, in beats, comes from intro/timing.gd (see TIMES below for
+what may stretch). 3 s of tail lie over the menu track, which starts on FIN in the same key.
 STEMS_DIR holds Demucs (htdemucs_ft) splits of our own machine-made takes: <take>/{drums,bass,other,vocals}.flac for
 punk, voss, western, march, night and menu (see audio/CREDITS.txt). Drones, hits, brass, strings, the held note, the
-metal ting and the extra guitar are made here. Needs numpy, scipy, soundfile, pyloudnorm, and ffmpeg with rubberband.
+metal ting and the extra guitar are made here. Needs ffmpeg with rubberband, and numpy, scipy, soundfile and pyloudnorm;
+where those are missing it starts itself again through uv, which brings them.
 """
+import argparse
+import ast
+import os
+import re
+import shutil
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-import numpy as np
-import pyloudnorm as pl
-import soundfile as sf
-from scipy.ndimage import maximum_filter1d, uniform_filter1d
-from scipy.signal import butter, fftconvolve, resample_poly, sosfilt, sosfiltfilt
+try:
+    import numpy as np
+    import pyloudnorm as pl
+    import soundfile as sf
+    from scipy.ndimage import maximum_filter1d, uniform_filter1d
+    from scipy.signal import butter, fftconvolve, resample_poly, sosfilt, sosfiltfilt
+except ImportError as missing:
+    uv = shutil.which("uv") or shutil.which("uv", path=str(Path.home() / ".local" / "bin"))
+    if not uv or os.environ.get("NG_SCORE_UV"):
+        sys.exit("make_intro_score: %s. Install numpy scipy soundfile pyloudnorm, or uv." % missing)
+    os.environ["NG_SCORE_UV"] = "1"
+    os.execv(uv, [uv, "run", "--no-project", "--quiet", "--with", "numpy", "--with", "scipy", "--with", "soundfile", "--with", "pyloudnorm", "python", *sys.argv])
 
 SR = 48000
 BEAT = 2 / 3
-OUT = Path(__file__).resolve().parent.parent / "assets" / "music" / "intro.ogg"
-STEMS = Path(sys.argv[1]) if len(sys.argv) > 1 else Path("stems")
+GAME = Path(__file__).resolve().parent.parent
+ARGS = argparse.ArgumentParser(description="Builds the score of the opening film.")
+ARGS.add_argument("stems", type=Path)
+ARGS.add_argument("--cut", choices=("story", "skate"), default="story")
+ARGS.add_argument("--timing", type=Path)
+ARGS.add_argument("--out", type=Path)
+ARGS.add_argument("--wav", type=Path)
+ARGS = ARGS.parse_args()
+SKATE = ARGS.cut == "skate"
+ARGS.timing = ARGS.timing or GAME / "intro" / ("timing_skate.gd" if SKATE else "timing.gd")
+ARGS.out = ARGS.out or GAME / "assets" / "music" / ("intro_skate.ogg" if SKATE else "intro.ogg")
+STEMS = ARGS.stems
+
+# Shot starts in beats. These are used when there is no timing file.
+TIMES = dict(CITY=6, THRONE=14, JAW=20, GANG=22, BRUTE=28, EDGE=30, ABOVE=34, DROP=38, LAP=55, AWAY=60, FIN=66)
+SPANS = [(4.47, 8.53), (9.82, 14.25), (14.97, 18.72), (20.2, 22.09), (22.2, 25.27), (38.0, 40.0), (40.15, 42.03)]  # seconds with a voice
+# from, to, shortest, longest. The music between these is made to fit; the rest keeps its length.
+LENGTHS = [("CITY", "THRONE", 6, 12), ("THRONE", "JAW", 4, 9), ("JAW", "GANG", 2, 2), ("GANG", "BRUTE", 4, 9), ("BRUTE", "EDGE", 2, 2), ("EDGE", "ABOVE", 4, 4),
+           ("ABOVE", "DROP", 3, 9), ("DROP", "LAP", 17, 17), ("LAP", "AWAY", 4, 8), ("AWAY", "FIN", 6, 6)]
+if SKATE:
+    TIMES = dict(RUN=4, THRONE=12, JAW=16, GANG=18, EDGE=24, DROP=26, LAP=36, AWAY=41, TITLE=45, FIN=48)
+    SPANS = [(2.8, 6.9), (7.2, 11.6), (12.1, 15.9), (25.33, 27.3), (27.5, 29.4)]
+    LENGTHS = [("RUN", "THRONE", 8, 14), ("THRONE", "JAW", 4, 6), ("JAW", "GANG", 2, 2), ("GANG", "EDGE", 4, 9), ("EDGE", "DROP", 2, 2), ("DROP", "LAP", 10, 10), ("LAP", "AWAY", 4, 8), ("AWAY", "TITLE", 4, 4), ("TITLE", "FIN", 3, 3)]
+
+
+def read_timing(path):
+    if not path.exists():
+        print("no %s: the default times" % path.name)
+        return TIMES, SPANS
+    text = path.read_text()
+    found = {k: float(v) for k, v in re.findall(r"^const (\w+) := ([\d.]+)\s*$", text, re.M)}
+    spans = re.search(r"^const SPANS\b[^=]*=\s*(\[.*\])\s*$", text, re.M)
+    lost = [k for k in TIMES if k not in found] + ([] if spans else ["SPANS"])
+    if lost:
+        sys.exit("%s has no %s" % (path, ", ".join(lost)))
+    t = {k: found[k] for k in TIMES}
+    wrong = ["%s is %g: whole beats only" % (k, v) for k, v in t.items() if v != int(v)] + ([] if 4 <= t.get("CITY", 4) <= 8 else ["CITY must start on 4 to 8"])
+    wrong += ["%s to %s is %g beats, not %s" % (a, b, t[b] - t[a], lo if lo == hi else "%d to %d" % (lo, hi)) for a, b, lo, hi in LENGTHS if not lo <= t[b] - t[a] <= hi]
+    if wrong:
+        sys.exit("%s:\n  %s" % (path, "\n  ".join(wrong)))
+    return {k: int(v) for k, v in t.items()}, [tuple(map(float, x)) for x in ast.literal_eval(spans.group(1))]
+
+
+TIMES, SPANS = read_timing(ARGS.timing)
+CITY = BRUTE = ABOVE = RUN = TITLE = 0
+globals().update(TIMES)
+LEN = FIN * BEAT + 3.0
 rng = np.random.default_rng(2089)
 NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
 _ir = {}
@@ -205,7 +266,7 @@ def wall(T, beat, fade=.012):
 
 
 class Track:
-    def __init__(self, sec=51.0): self.x = np.zeros((n_(sec), 2))
+    def __init__(self, sec=LEN): self.x = np.zeros((n_(sec), 2))
     def add(self, y, at, db=0.0):
         i = n_(at); y = y[:max(0, len(self.x) - i)]; self.x[i:i + len(y)] += y * 10 ** (db / 20); return self
 
@@ -243,96 +304,171 @@ def droop(x, semis):
     v = 2 ** (-semis / 12 * np.linspace(0, 1, len(x)) ** 1.6); p = np.cumsum(v)
     return np.stack([np.interp(p, np.arange(len(x)), x[:, c]) for c in (0, 1)], 1)
 def harp(beat, beats, tail=.0, hp=420): return filt(clip("voss", "other", beat, beats, .003, .06, tail=tail, nudge=-.004), "high", hp, 3)
+# The state of the generator above at the drop, so that everything after it is the same however long the talking is.
+FROM_DROP = 25380316463880911908330977874625524625
+
+
 def build():
     bed, hit, band, air = Track(), Track(), Track(), Track()
     # 1 card: a low E that swells into the city
-    bed.add(filt(pad(["E1", "B1", "E2"], 5.33, 3.2, .1, 90, 420), "high", 28), 0, -9)
-    bed.add(room(clip("night", "other+bass", 0, 8, .9, .3), 3, .25)[:n_(5.6)] * np.linspace(.25, 1, n_(5.6))[:, None], 0, -10); air.add(swell(2.4, 3500), B(8) - 2.4, -15)
-    bed.add(clip("menu", "bass+other", 0, 8, .5, .1), 0, -9)
-    # 2 city: wide and cold, the menu's guitar far away in it
-    hit.add(boom(2.6, .9), B(8), -8); bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], B(4) + .3, .02, 1.0, 420, 1500), 3.2, .45), B(8), -9); bed.add(room(pad(["C2", "G2", "E3", "G3", "D4", "B4"], B(4), .25, .3, 420, 1500), 3.2, .45), B(12), -9); hit.add(sub(75, 41.2, 2.6), B(8), -7)
-    bed.add(room(clip("menu", "bass+other", 28, 4, .004, .1), 2.8, .3), B(8), -3); bed.add(room(clip("menu", "bass+other", 24, 4, .02, .1), 2.8, .3), B(12), -3)
-    bed.add(clip("night", "other", 28, 4, .004, .25, tail=.2), B(8), -13); bed.add(clip("night", "other", 48, 4, .02, .12), B(12), -13)
-    for k in range(32):  # a neon tube of an arpeggio, far back
-        q = (("E4", "B3", "G4", "D4") if k < 16 else ("C4", "G3", "E4", "B3"))[k % 4]
-        bed.add(room(pan(sweep(saw(hz(q), n_(.3)), 260 + 900 * np.exp(-np.arange(n_(.3)) / SR / .05) * (.4 + .6 * np.sin(np.pi * k / 32))) * decay(.3, .35), .5 * (-1) ** k), 2.4, .5, 5000), B(8 + k / 4), -21)
-    air.add(swell(1.2, 3500), B(16) - 1.2, -17)
-    # 3 Voss: one heavy chord, his harpsichord walking about on top of it
-    hit.add(boom(3), B(16), -11); hit.add(braam(["E1", "E2", "B2"], 3.4, 1000), B(16), -12)
-    bed.add(clip("voss", A, 120, 2, .003, 1.0, tail=.6), B(16), -4); bed.add(clip("voss", A, 24, 6, .003, .04), B(16), 1); bed.add(harp(24, 6), B(16), 3)
-    for b, d in ((18, -9), (20, -8), (21, -10), (21.5, -8)): hit.add(taiko(54, p=.15), B(b), d)
+    bed.add(filt(pad(["E1", "B1", "E2"], B(CITY), .6 * B(CITY), .1, 90, 420), "high", 28), 0, -9)
+    bed.add(room(clip("night", "other+bass", 0, CITY, .9, .3), 3, .25)[:n_(B(CITY) + .27)] * np.linspace(.25, 1, n_(B(CITY) + .27))[:, None], 0, -10); air.add(swell(2.4, 3500), B(CITY) - 2.4, -15)
+    bed.add(clip("menu", "bass+other", 0, CITY, .5, .1), 0, -9)
+    # 2 city: wide and cold, the menu's guitar far away in it. E minor, then C for the last bar or less
+    n = THRONE - CITY; two = 4 if n >= 8 else n - 4; one = n - two; c, m = CITY, CITY + one
+    hit.add(boom(2.6, .9), B(c), -8); bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], B(one) + .3, .02, 1.0, 420, 1500), 3.2, .45), B(c), -9); bed.add(room(pad(["C2", "G2", "E3", "G3", "D4", "B4"], B(two), .25, .3, 420, 1500), 3.2, .45), B(m), -9); hit.add(sub(75, 41.2, 2.6), B(c), -7)
+    if one > 4: bed.add(room(clip("menu", "bass+other", 28 - one, one - 4, .004, .1), 2.8, .3), B(c), -3)
+    bed.add(room(clip("menu", "bass+other", 28, 4, .004, .1), 2.8, .3), B(m - 4), -3); bed.add(room(clip("menu", "bass+other", 24, two, .02, .1), 2.8, .3), B(m), -3)
+    bed.add(clip("night", "other", 28, one, .004, .25, tail=.2), B(c), -13); bed.add(clip("night", "other", 48, two, .02, .12), B(m), -13)
+    for k in range(4 * n):  # a neon tube of an arpeggio, far back
+        q = (("E4", "B3", "G4", "D4") if k < 4 * one else ("C4", "G3", "E4", "B3"))[k % 4]
+        bed.add(room(pan(sweep(saw(hz(q), n_(.3)), 260 + 900 * np.exp(-np.arange(n_(.3)) / SR / .05) * (.4 + .6 * np.sin(np.pi * k / (4 * n)))) * decay(.3, .35), .5 * (-1) ** k), 2.4, .5, 5000), B(c + k / 4), -21)
+    air.add(swell(1.2, 3500), B(THRONE) - 1.2, -17)
+    # 3 Voss: one heavy chord, his harpsichord walking about on top of it. The phrase is six beats and must end on the jaw:
+    # a longer shot holds the chord first, a shorter one joins the phrase later
+    n = JAW - THRONE; own = min(n, 6)
+    hit.add(boom(3), B(THRONE), -11); hit.add(braam(["E1", "E2", "B2"], min(3.4, B(n) - .3), 1000), B(THRONE), -12)
+    bed.add(clip("voss", A, 120, 2 + n - own, .003, 1.0, tail=.6), B(THRONE), -4); bed.add(clip("voss", A, 30 - own, own, .003, .04), B(JAW - own), 1); bed.add(harp(30 - own, own), B(JAW - own), 3)
+    for b, d in ((4, -9), (2, -8), (1, -10), (.5, -8)): hit.add(taiko(54, p=.15), B(JAW - b), d)
     # 4 jaw: his phrase ends on the metal
-    bed.add(filt(pad(["C1", "C2", "G2", "B2"], B(2), .01, .06, 160, 500), "low", 900), B(22), -7); hit.add(taiko(48, hard=.4), B(22), -7); bed.add(room(harp(30, 1.6), 2.4, .5, 6000), B(22), 2); hit.add(ting(), B(23), -5)
+    bed.add(filt(pad(["C1", "C2", "G2", "B2"], B(2), .01, .06, 160, 500), "low", 900), B(JAW), -7); hit.add(taiko(48, hard=.4), B(JAW), -7); bed.add(room(harp(30, 1.6), 2.4, .5, 6000), B(JAW), 2); hit.add(ting(), B(JAW + 1), -5)
     # 5 gang: the band, held back; a boot on every beat
-    band.add(clip("punk", A, 152, 6, .003, .02), B(24), 0); bed.add(clip("march", "bass+other", 24, 6, .02, .05), B(24), -4)
-    for i in range(6): hit.add(taiko(50, p=(-.25, .25)[i % 2]), B(24 + i), -8 + i * .4)
+    n = BRUTE - GANG
+    band.add(clip("punk", A, 152, n, .003, .02), B(GANG), 0); bed.add(clip("march", "bass+other", 24, min(n, 8), .02, .05), B(GANG), -4)
+    for i in range(n): hit.add(taiko(50, p=(-.25, .25)[i % 2]), B(GANG + i), -8 + i * .4)
     # 6 the neck
-    hit.add(boom(1.3, .7), B(30), -6); hit.add(braam(["E1", "E2", "A#2", "E3"], B(3.2), 1700, fall=-1), B(30), -8); band.add(clip("punk", "drums+bass+other", 166, 2.2, .003, .03), B(30), -1); band.add(gtr("E2", B(2.4)), B(30), -8); air.add(swell(B(2.05), 6000, .01), B(30), -13)
-    for t in (bed, hit, air, band): wall(t, 32)
-    for t in (bed, hit, band): ring(t, 32, -21, .35, 2.4)
+    hit.add(boom(1.3, .7), B(BRUTE), -6); hit.add(braam(["E1", "E2", "A#2", "E3"], B(3.2), 1700, fall=-1), B(BRUTE), -8); band.add(clip("punk", "drums+bass+other", 166, 2.2, .003, .03), B(BRUTE), -1); band.add(gtr("E2", B(2.4)), B(BRUTE), -8); air.add(swell(B(2.05), 6000, .01), B(BRUTE), -13)
+    for t in (bed, hit, air, band): wall(t, EDGE)
+    for t in (bed, hit, band): ring(t, EDGE, -21, .35, 2.4)
     # 7 nothing, 8 one held note, and the guitar breathing in
-    hit.add(taiko(41, hard=.1), B(32), -24)
-    bed.add(filt(pad(["E1", "E2"], B(8) - .1, .02, .08, 120, 380, 7, .003), "high", 28), B(36), -5); hit.add(taiko(41, hard=.1), B(36), -10)
-    air.add(clip("night", "other", 4, 8, 3.5, .06), B(36), -13); air.add(swell(2.4, 8000, .02), B(44) - 2.46, -10)
-    back = room(gtr("E2", 1.6), 2.2, .5, 5000)[:n_(2.6)][::-1]; back = back * (np.linspace(0, 1, len(back)) ** 2.2)[:, None]; back[-n_(.03):] *= np.linspace(1, 0, n_(.03))[:, None]; air.add(back, B(44) - .06 - 2.6, -9)
+    n = DROP - ABOVE; breath = min(2.4, B(n) - .1)
+    hit.add(taiko(41, hard=.1), B(EDGE), -24)
+    bed.add(filt(pad(["E1", "E2"], B(n) - .1, .02, .08, 120, 380, 7, .003), "high", 28), B(ABOVE), -5); hit.add(taiko(41, hard=.1), B(ABOVE), -10)
+    air.add(clip("night", "other", 4, n, min(3.5, B(n) * .65), .06), B(ABOVE), -13); air.add(swell(breath, 8000, .02), B(DROP) - .06 - breath, -10)
+    back = room(gtr("E2", 1.6), 2.2, .5, 5000)[:n_(min(2.6, B(n) - .06))][::-1]; back = back * (np.linspace(0, 1, len(back)) ** 2.2)[:, None]; back[-n_(.03):] *= np.linspace(1, 0, n_(.03))[:, None]; air.add(back, B(DROP) - .06 - len(back) / SR, -9)
+    # from here to the end nothing depends on what came before, not even the random phases
+    rng.bit_generator.state = {**rng.bit_generator.state, "state": {**rng.bit_generator.state["state"], "state": FROM_DROP}}
     # 9 the drop
-    hit.add(boom(3), B(44), -5); hit.add(sub(115, 41.2, 2.0), B(44), -8)
-    band.add(clip("punk", A, 8, 6, .003, .02), B(44), 0); band.add(gtr("E2", B(1)), B(44), -5)
+    hit.add(boom(3), B(DROP), -5); hit.add(sub(115, 41.2, 2.0), B(DROP), -8)
+    band.add(clip("punk", A, 8, 6, .003, .02), B(DROP), 0); band.add(gtr("E2", B(1)), B(DROP), -5)
     # 10 his chin: the same riff, heard from his chair, far off and coming closer, with his low brass under it
-    a, b = n_(B(48)), n_(B(50)); far = np.concatenate([band.x[a - n_(.3):a], band.x[a:b]]); u = np.linspace(0, 1, len(far))
+    a, b = n_(B(DROP + 4)), n_(B(DROP + 6)); far = np.concatenate([band.x[a - n_(.3):a], band.x[a:b]]); u = np.linspace(0, 1, len(far))
     band.x[a:b] = room(sweep(far, 900 + 2600 * u ** 2, 2), 1.6, .3, 4000)[n_(.3):n_(.3) + b - a]
     band.x[a - n_(.006):a] *= np.linspace(1, .5, n_(.006))[:, None]
-    hit.add(braam(["E1", "E2", "B2"], 2.0, 1000), B(48), -9); hit.add(boom(1.6, .8), B(48), -11); air.add(swell(B(2), 5000, .02), B(48), -14)
-    for t in (band, hit): wall(t, 50)
+    hit.add(braam(["E1", "E2", "B2"], 2.0, 1000), B(DROP + 4), -9); hit.add(boom(1.6, .8), B(DROP + 4), -11); air.add(swell(B(2), 5000, .02), B(DROP + 4), -14)
+    for t in (band, hit): wall(t, DROP + 6)
     # 11 the floor goes; his guitar goes up with him, strings only behind it
-    hang = room(gtr("E2", B(6)) * decay(B(6), 3.2)[:, None], 3.2, .8, 4500)[:n_(B(6) - .06)]; band.add(hang, B(50), -5)
-    hit.add(sub(95, 27, 2.0, .35), B(50), -4); hit.add(boom(2.2, .8), B(50), -8); air.add(strings_up(NOTES, B(6)), B(50), -9)
-    lift = clip("western", "other", 42, 6, 1.0, .05); lift = room(lift, 3, .6)[:n_(B(6) - .06)] * np.linspace(.35, 1.1, n_(B(6) - .06))[:, None]; air.add(lift, B(50), 6)
-    for k, q in enumerate(("E2", "G2", "A2", "B2")): band.add(room(gtr(q, B(1) - (.06 if k == 3 else 0)), 2.4, .5, 5000)[:n_(B(5.92 - 2 - k))], B(52 + k), -15 + 2.5 * k)
-    for b, d in ((51, -16), (52, -14), (53, -12), (54, -10), (54.5, -11), (55, -8), (55.25, -10), (55.5, -7), (55.75, -8)): hit.add(taiko(46, hard=.3), B(b), d)
+    hang = room(gtr("E2", B(6)) * decay(B(6), 3.2)[:, None], 3.2, .8, 4500)[:n_(B(6) - .06)]; band.add(hang, B(DROP + 6), -5)
+    hit.add(sub(95, 27, 2.0, .35), B(DROP + 6), -4); hit.add(boom(2.2, .8), B(DROP + 6), -8); air.add(strings_up(NOTES, B(6)), B(DROP + 6), -9)
+    lift = clip("western", "other", 42, 6, 1.0, .05); lift = room(lift, 3, .6)[:n_(B(6) - .06)] * np.linspace(.35, 1.1, n_(B(6) - .06))[:, None]; air.add(lift, B(DROP + 6), 6)
+    for k, q in enumerate(("E2", "G2", "A2", "B2")): band.add(room(gtr(q, B(1) - (.06 if k == 3 else 0)), 2.4, .5, 5000)[:n_(B(5.92 - 2 - k))], B(DROP + 8 + k), -15 + 2.5 * k)
+    for b, d in ((DROP + 7, -16), (DROP + 8, -14), (DROP + 9, -12), (DROP + 10, -10), (DROP + 10.5, -11), (DROP + 11, -8), (DROP + 11.25, -10), (DROP + 11.5, -7), (DROP + 11.75, -8)): hit.add(taiko(46, hard=.3), B(b), d)
     # 12 everything, his world and the band's at once
-    hit.add(boom(2.6), B(56), -5); band.add(clip("punk", A, 104, 4, .003, .02), B(56), .5); band.add(clip("voss", "other+vocals", 144, 4, .003, .02), B(56), -3)
-    for k in range(4): hit.add(snare(), B(58.5 + k / 4), -10 + 2 * k)
-    wall(band, 59.5); wall(hit, 59.5); ring(band, 59.5, -14, .2, 1.2)
+    hit.add(boom(2.6), B(DROP + 12), -5); band.add(clip("punk", A, 104, 4, .003, .02), B(DROP + 12), .5); band.add(clip("voss", "other+vocals", 144, 4, .003, .02), B(DROP + 12), -3)
+    for k in range(4): hit.add(snare(), B(DROP + 14.5 + k / 4), -10 + 2 * k)
+    wall(band, DROP + 15.5); wall(hit, DROP + 15.5); ring(band, DROP + 15.5, -14, .2, 1.2)
     # 13 the biggest hit
-    hit.add(boom(3.4, 1.3), B(60), 1); hit.add(sub(140, 41.2, 1.4), B(60), -5); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.5, 3400), B(60), 0)
-    band.add(gtr("E2", 1.34), B(60), 0); band.add(clip("punk", "drums", 104, .7, .002, .2), B(60), 3); band.add(clip("voss", A, 144, 2, .003, .02), B(60), 3)
-    for t in (band, hit, air): wall(t, 62)
-    ring(band, 62, -23, .2, 1.4)
+    hit.add(boom(3.4, 1.3), B(DROP + 16), 1); hit.add(sub(140, 41.2, 1.4), B(DROP + 16), -5); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.5, 3400), B(DROP + 16), 0)
+    band.add(gtr("E2", 1.34), B(DROP + 16), 0); band.add(clip("punk", "drums", 104, .7, .002, .2), B(DROP + 16), 3); band.add(clip("voss", A, 144, 2, .003, .02), B(DROP + 16), 3)
+    for t in (band, hit, air): wall(t, DROP + 18)
+    ring(band, DROP + 18, -23, .2, 1.4)
     # his phrase again, alone, in a hurry, and it does not hold its pitch. Then his line has the room to itself
-    for b, src, n, d in ((62, 28.51, .30, 0), (62.25, 29.26, .30, 0), (62.5, 30.0, 1.3, 1.6)):
+    for b, src, n, d in ((DROP + 18, 28.51, .30, 0), (DROP + 18.25, 29.26, .30, 0), (DROP + 18.5, 30.0, 1.3, 1.6)):
         x = harp(src, n); bed.add(room(droop(x, d) if d else x, 1.8, .45, 6000), B(b), -4)
     # 14 home: C, D and the chord the menu starts on; band, harpsichord and the menu's own guitar
-    for b, src in ((66, 226), (68, 230)): band.add(clip("western", "bass+other", src, 2, .004, .06), B(b), -4); hit.add(taiko(52), B(b), -7)
-    band.add(clip("punk", "drums", 110, 3.95, .003, .05), B(66), -8); air.add(swell(B(2), 6000, .02), B(68), -11)
-    band.add(gtr("C2", B(2)), B(66), -8); band.add(gtr("D2", B(2) - .05), B(68), -7)
-    hit.add(boom(3.4, 1.1), B(70), -4); hit.add(sub(90, 41.2, 3), B(70), -9); band.add(clip("western", A, 48, 1.8, .003, 1.0, tail=.2), B(70), -5); band.add(clip("punk", "drums", 104, .8, .002, .4), B(70), -3)
-    bed.add(clip("menu", "other", 32, 6, .01, 2.5), B(70), 0); band.add(room(gtr("E2", 3.2) * decay(3.2, 4)[:, None], 3, .4), B(70), -7)
-    bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], 4.0, .01, 3.3, 600, 1400), 3, .4), B(70), -5)
+    for b, src in ((AWAY, 226), (AWAY + 2, 230)): band.add(clip("western", "bass+other", src, 2, .004, .06), B(b), -4); hit.add(taiko(52), B(b), -7)
+    band.add(clip("punk", "drums", 110, 3.95, .003, .05), B(AWAY), -8); air.add(swell(B(2), 6000, .02), B(AWAY + 2), -11)
+    band.add(gtr("C2", B(2)), B(AWAY), -8); band.add(gtr("D2", B(2) - .05), B(AWAY + 2), -7)
+    hit.add(boom(3.4, 1.1), B(AWAY + 4), -4); hit.add(sub(90, 41.2, 3), B(AWAY + 4), -9); band.add(clip("western", A, 48, 1.8, .003, 1.0, tail=.2), B(AWAY + 4), -5); band.add(clip("punk", "drums", 104, .8, .002, .4), B(AWAY + 4), -3)
+    bed.add(clip("menu", "other", 32, 6, .01, 2.5), B(AWAY + 4), 0); band.add(room(gtr("E2", 3.2) * decay(3.2, 4)[:, None], 3, .4), B(AWAY + 4), -7)
+    bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], 4.0, .01, 3.3, 600, 1400), 3, .4), B(AWAY + 4), -5)
+    return {"bed": bed.x, "hit": hit.x, "band": band.x, "air": air.x}
+
+
+def voss_on(bed, hit):
+    """His chord, his harpsichord on top of it, and the metal: the shots of the throne and the jaw."""
+    n = JAW - THRONE; own = min(n, 6)
+    hit.add(boom(3), B(THRONE), -9); hit.add(braam(["E1", "E2", "B2"], min(3.4, B(n) - .3), 1000), B(THRONE), -10)
+    bed.add(clip("voss", A, 120, 2 + n - own, .003, 1.0, tail=.6), B(THRONE), -4); bed.add(clip("voss", A, 30 - own, own, .003, .04), B(JAW - own), 1); bed.add(harp(30 - own, own), B(JAW - own), 3)
+    for b, d in ((2, -8), (1, -10), (.5, -8)): hit.add(taiko(54, p=.15), B(JAW - b), d)
+    bed.add(filt(pad(["C1", "C2", "G2", "B2"], B(2), .01, .06, 160, 500), "low", 900), B(JAW), -7); hit.add(taiko(48, hard=.4), B(JAW), -7); bed.add(room(harp(30, 1.6), 2.4, .5, 6000), B(JAW), 2); hit.add(ting(), B(JAW + 1), -5)
+
+
+def build_skate():
+    """The band is there from the first frame, stops for Voss, and has the ramp to itself."""
+    bed, hit, band, air = Track(), Track(), Track(), Track()
+    # the card: the riff from under the street, coming up through it
+    far = clip("punk", A, 40, RUN, .003, .004); u = np.linspace(0, 1, len(far))
+    band.add(sweep(far, 260 + 1500 * u ** 1.6) * (.6 + .5 * u)[:, None], 0); hit.add(boom(2.2, .8), 0, -9); hit.add(sub(70, 41.2, 2.2), 0, -10); air.add(swell(1.6, 5000), B(RUN) - 1.6, -12)
+    # the city: all of it
+    band.add(clip("punk", A, 40 + RUN, THRONE - RUN, .003, .02), B(RUN)); band.add(gtr("E2", B(1.5)), B(RUN), -7); hit.add(boom(2.6), B(RUN), -7); hit.add(sub(110, 41.2, 1.6), B(RUN), -9)
+    for b in range(RUN + 2, THRONE, 2): hit.add(taiko(46, p=(-.2, .2)[b // 2 % 2]), B(b), -9)
+    air.add(swell(1.2, 5000), B(THRONE) - 1.2, -13)
+    for t in (band, hit): wall(t, THRONE)
+    ring(band, THRONE, -13, .3, 2.0)
+    voss_on(bed, hit)
+    # the Razorbacks: the band again, held back, waiting
+    n = EDGE - GANG
+    band.add(clip("punk", A, 152, n, .003, .02), B(GANG), 0); bed.add(clip("march", "bass+other", 24, min(n, 8), .02, .05), B(GANG), -4); hit.add(boom(1.6, .7), B(GANG), -10)
+    for i in range(n): hit.add(taiko(50, p=(-.25, .25)[i % 2]), B(GANG + i), -8 + i * .5)
+    hit.add(ting(2637.0, 1.6, -.3), B(EDGE - 2), -9); air.add(swell(B(2), 6000, .01), B(EDGE - 2), -13)
+    for t in (bed, hit, air, band): wall(t, EDGE)
+    for t in (bed, hit, band): ring(t, EDGE, -19, .35, 2.4)
+    # nothing, and somebody breathing in
+    hit.add(taiko(41, hard=.1), B(EDGE), -16); hit.add(taiko(41, hard=.1), B(EDGE + 1), -14); bed.add(filt(pad(["E1", "E2"], B(2) - .08, .02, .06, 120, 380, 7, .003), "high", 28), B(EDGE), -9)
+    air.add(swell(1.0, 8000, .02), B(DROP) - 1.06, -10); back = room(gtr("E2", 1.2), 2.2, .5, 5000)[:n_(1.1)][::-1]; back = back * (np.linspace(0, 1, len(back)) ** 2.2)[:, None]; back[-n_(.03):] *= np.linspace(1, 0, n_(.03))[:, None]; air.add(back, B(DROP) - .06 - len(back) / SR, -9)
+    # the drop
+    hit.add(boom(3), B(DROP), -3); hit.add(sub(115, 41.2, 2.0), B(DROP), -6); band.add(clip("punk", A, 8, 6, .003, .02), B(DROP), 0); band.add(gtr("E2", B(1)), B(DROP), -5)
+    for b in (1, 2, 3): hit.add(taiko(48, p=(-.2, .2)[b % 2]), B(DROP + b), -7)
+    # the catch: the world goes under water for one beat, and what comes out of it is louder
+    a, b = n_(B(DROP + 4)), n_(B(DROP + 5)); u = np.linspace(0, 1, b - a); band.x[a:b] = room(sweep(band.x[a:b], 420 + 500 * u ** 2, 2), 2.2, .5, 3000)[:b - a]; hit.add(sub(95, 30, 1.2, .3), B(DROP + 4), -6); wall(hit, DROP + 5)
+    band.add(gtr("B2", B(1)), B(DROP + 5), -7)
+    for k in range(4): hit.add(snare(), B(DROP + 5 + k / 4), -13 + 2 * k)
+    # on the horn: his world and the band's at once
+    hit.add(boom(2.6), B(DROP + 6), -3); band.add(clip("punk", A, 104, 4, .003, .02), B(DROP + 6), 1); band.add(clip("voss", "other+vocals", 144, 4, .003, .02), B(DROP + 6), -3); hit.add(taiko(48), B(DROP + 7), -6)
+    hit.add(boom(1.6, .8), B(DROP + 8.5), -4); hit.add(ting(3520.0, 1.2, .2), B(DROP + 8.5), -4)
+    for t in (band, hit): wall(t, DROP + 9.25); ring(t, DROP + 9.25, -14, .2, 1.2)
+    # wheels on wood
+    hit.add(boom(3.0, 1.3), B(DROP + 9.5), 1); hit.add(sub(140, 41.2, 1.2), B(DROP + 9.5), -5); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.0, 3400), B(DROP + 9.5), 0); band.add(gtr("E2", .5), B(DROP + 9.5), 0); band.add(clip("punk", "drums", 104, .5, .002, .1), B(DROP + 9.5), 3)
+    for t in (band, hit, air): wall(t, LAP)
+    ring(hit, LAP, -14, .3, 1.8); ring(band, LAP, -20, .2, 1.4)
+    # his phrase again, alone, in a hurry, and it does not hold its pitch
+    for b, src, n, d in ((LAP, 28.51, .30, 0), (LAP + .25, 29.26, .30, 0), (LAP + .5, 30.0, 1.3, 1.6)):
+        x = harp(src, n); bed.add(room(droop(x, d) if d else x, 1.8, .45, 6000), B(b), -4)
+    # home, with the band this time
+    band.add(clip("punk", A, 104, 4, .003, .02), B(AWAY), -5); band.add(gtr("C2", B(2)), B(AWAY), -7); band.add(gtr("D2", B(2) - .05), B(AWAY + 2), -6); air.add(swell(B(2), 7000, .02), B(AWAY + 2), -9)
+    for k in range(4): hit.add(snare(), B(TITLE - 1 + k / 4), -12 + 2 * k)
+    for t in (band, hit): wall(t, TITLE - .12)
+    hit.add(boom(3.4, 1.2), B(TITLE), -1); hit.add(sub(90, 41.2, 3), B(TITLE), -7); band.add(clip("western", A, 48, 1.8, .003, 1.0, tail=.2), B(TITLE), -5); band.add(clip("punk", "drums", 104, .8, .002, .4), B(TITLE), 0)
+    bed.add(clip("menu", "other", 32, 6, .01, 2.5), B(TITLE), 0); band.add(room(gtr("E2", 3.2) * decay(3.2, 4)[:, None], 3, .4), B(TITLE), -5)
+    bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], 4.0, .01, 3.3, 600, 1400), 3, .4), B(TITLE), -5)
     return {"bed": bed.x, "hit": hit.x, "band": band.x, "air": air.x}
 
 
 # ---------------------------------------------------------------- levels
 
 # picture cut -> loudness of that shot (RMS dBFS). This is the shape of the film.
-SHAPE = [(0, -32), (5.333, -20.5), (10.667, -19.5), (14.667, -22), (16, -20.5), (20, -17.5), (21.333, -42), (24, -26), (29.333, -14.5), (32, -16), (33.333, -20.5), (37.333, -14.2), (39.667, -31), (40, -10.5), (41.333, -30), (44, -24.5), (46.667, -18.5)]
+# shot start in beats, loudness, and how many beats of it are measured (0: all of it)
+SHAPE = [(0, -32, 0), (CITY, -20.5, 0), (THRONE, -19.5, 0), (JAW, -22, 0), (GANG, -20.5, 0), (BRUTE, -17.5, 0), (EDGE, -42, 0), (ABOVE, -27.1, 2), (DROP, -14.5, 0), (DROP + 4, -16, 0), (DROP + 6, -20.5, 0),
+         (DROP + 12, -14.2, 0), (DROP + 15.5, -31, 0), (DROP + 16, -10.5, 0), (DROP + 18, -30, 4), (AWAY, -24.5, 0), (AWAY + 4, -18.5, 0)]
+if SKATE:
+    SHAPE = [(0, -21, 0), (RUN, -16.5, 0), (THRONE, -19.5, 0), (JAW, -22, 0), (GANG, -20, 0), (EDGE, -34, 0), (DROP, -13.8, 0), (DROP + 4, -20.5, 0), (DROP + 5, -15, 0), (DROP + 6, -13.2, 0), (DROP + 9.25, -28, 0), (DROP + 9.5, -10.5, 0),
+             (LAP, -29, 4), (AWAY, -19, 0), (TITLE, -16.5, 0)]
 f = lambda z: 20 * np.log10(np.sqrt((z ** 2).mean()) + 1e-9)
 def shape(x):
     g = np.ones(len(x)); r = n_(.008); prev = None; info = []
-    for i, (a, want) in enumerate(SHAPE):
-        i0 = n_(a); i1 = n_(SHAPE[i + 1][0]) if i + 1 < len(SHAPE) else n_(51)
-        k = 10 ** ((want - f(x[i0:i1])) / 20); g[i0:i1] = k; info.append("%g:%+.0f" % (a, 20 * np.log10(k)))
+    for i, (a, want, part) in enumerate(SHAPE):
+        i0 = n_(a * BEAT); i1 = n_(SHAPE[i + 1][0] * BEAT) if i + 1 < len(SHAPE) else len(x)
+        k = 10 ** ((want - f(x[i0:min(i1, i0 + n_(part * BEAT)) if part else i1])) / 20); g[i0:i1] = k; info.append("%g:%+.0f" % (a * BEAT, 20 * np.log10(k)))
         if prev: g[i0 - r:i0] = np.linspace(prev, k, r)
         prev = k
     print("   shot gain", " ".join(info)); return x * g[:, None]
 
 
-VOICE = [(5.8, 10.5), (11.0, 15.5), (16.3, 20.9), (22.0, 23.8), (25.0, 29.0), (42.0, 44.1), (44.3, 47.3)]
-LEN = 51.0
 def master(x, target=-14.5, dip=7, thr=.80):
     x = filt(x[:n_(LEN)], "high", 26)
     g = np.zeros(len(x))
-    for a, b in VOICE: g[n_(a):n_(b)] = 1
+    for a, b in SPANS: g[n_(a):n_(b)] = 1
     k = n_(.12); g = np.convolve(np.pad(g, k), np.hanning(k) / np.hanning(k).sum(), "same")[k:-k]
     band = sosfiltfilt(butter(1, (1000, 3000), "band", fs=SR, output="sos"), x, axis=0)
     x = x - band * (g * (1 - 10 ** (-dip / 20)))[:, None]
@@ -353,14 +489,27 @@ def master(x, target=-14.5, dip=7, thr=.80):
     i = int(rel.argmin()); print("   deepest limiting at %.2f s, over 3 dB for %.2f s in all" % (i / SR, (rel < .708).sum() / SR)); return y
 
 
+PARTS = [(song, part) for song, parts in (("punk", "drums bass other vocals"), ("voss", "drums bass other vocals"), ("western", "drums bass other vocals"), ("march", "bass other"),
+                                          ("night", "bass other"), ("menu", "bass other")) for part in parts.split()]
+
+
 def main():
-    x = sum(build().values())
+    missing = [str(STEMS / a / (b + ".flac")) for a, b in PARTS if not (STEMS / a / (b + ".flac")).exists()]
+    if missing:
+        sys.exit("missing stems:\n  " + "\n  ".join(missing))
+    with ThreadPoolExecutor(6) as pool:
+        list(pool.map(lambda p: stem(*p), PARTS))
+    x = sum((build_skate() if SKATE else build()).values())
     y = master(shape(x + .09 * (room(x, 2.4, 1, 4500)[:len(x)] - x)), -16)
-    if len(sys.argv) > 2:
-        sf.write(sys.argv[2], y, SR, "PCM_24")
-    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "6", str(OUT)],
+    if ARGS.wav:
+        sf.write(str(ARGS.wav), y, SR, "PCM_24")
+    new = ARGS.out.with_name(ARGS.out.stem + ".new.ogg")  # the old file stays whole until the new one is
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "6", str(new)],
                    input=y.astype("<f4").tobytes(), check=True)
-    print("wrote", OUT.name)
+    new.replace(ARGS.out)
+    cues = (("city", RUN), ("throne", THRONE), ("jaw", JAW), ("gang", GANG), ("stop", EDGE), ("DROP", DROP), ("under", DROP + 4), ("horns", DROP + 6), ("HIT", DROP + 9.5), ("sag", LAP), ("home", AWAY), ("title", TITLE), ("menu", FIN)) if SKATE else (
+        ("stop", EDGE), ("held note", ABOVE), ("DROP", DROP), ("muffled", DROP + 4), ("floor", DROP + 6), ("horns", DROP + 12), ("HIT", DROP + 16), ("sag", DROP + 18), ("resolve", AWAY), ("title", AWAY + 4), ("menu", FIN))
+    print("wrote %s, %.3f s: %s" % (ARGS.out.name, len(y) / SR, ", ".join("%s %.3f" % (n, b * BEAT) for n, b in cues)))
 
 
 if __name__ == "__main__":

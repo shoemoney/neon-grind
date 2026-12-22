@@ -10,6 +10,7 @@ const Secrets := preload("res://world/parks/secrets.gd") ## for the count
 const SHOT := 3.6 ## seconds over each district
 const SKIP_AFTER := 1.0
 
+var picked := "" ## what the marker is called when he goes for a row that is no mission
 var missions: Missions
 var t := 0.0
 var page := false
@@ -28,7 +29,7 @@ static func what_is_left(m: Missions) -> Array[Dictionary]:
 		if foreign == "" and not m.turf.owned(d):
 			foreign = d
 	out.append({"name": "Districts", "done": StreetJobs.districts_owned(), "all": G.DISTRICTS.size(), "note": "Bank combos and paint walls in %s" % foreign,
-		"pos": m.mark(Missions.DISTRICT_MARKS[foreign]) if foreign != "" else Vector3.INF})
+		"label": foreign, "pos": m.mark(Missions.DISTRICT_MARKS[foreign]) if foreign != "" else Vector3.INF})
 	var lines := LegendLines.LINES.size()
 	var open := range(lines).filter(func(i: int) -> bool: return LegendLines.best(i) <= 0)
 	out.append({"name": "Legend Lines", "done": lines - open.size(), "all": lines, "note": "Next: %s" % (LegendLines.LINES[open[0]]["name"] if not open.is_empty() else ""),
@@ -40,7 +41,7 @@ static func what_is_left(m: Missions) -> Array[Dictionary]:
 	var spots := m.logo_points()
 	var spot := range(spots.size()).filter(func(i: int) -> bool: return not logos.has(str(i)))
 	out.append({"name": "Diamond logos", "done": spots.size() - spot.size(), "all": spots.size(), "note": "$100 each, $5,000 for all of them",
-		"pos": spots[spot[0]] if not spot.is_empty() else Vector3.INF})
+		"label": "Diamond logo", "pos": spots[spot[0]] if not spot.is_empty() else Vector3.INF})
 	var medals := 0
 	var short := ""
 	for row in m.list():
@@ -173,6 +174,7 @@ func _choose(i: int) -> void:
 	if t < 0.4:
 		return # the press that skipped the flight
 	missions.play_sfx("ui_ok")
+	picked = rows[i].get("label", "")
 	closed.emit(rows[i]["pos"])
 	queue_free()
 

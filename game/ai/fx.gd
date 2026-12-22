@@ -48,12 +48,10 @@ static func _make(color: Color, size: float) -> GPUParticles3D:
 	pm.scale_max = 1.2
 	p.process_material = pm
 	var q := QuadMesh.new()
-	q.size = Vector2(0.05, 0.05) * size
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.billboard_mode = BaseMaterial3D.BILLBOARD_PARTICLES
-	m.albedo_color = Color(color.r * 2.0, color.g * 2.0, color.b * 2.0)
-	q.material = m
+	q.size = Vector2(0.012, 0.11) * size
+	q.material = Look.light("streak", {"energy": 1.6, "near_fade": 2.6})
+	pm.color = color
+	p.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
 	p.draw_pass_1 = q
 	return p
 
@@ -144,41 +142,22 @@ static func impact(pos: Vector3, dir: Vector3, color: Color, size: float = 1.0) 
 	if heavy and now - _ring_ms > 500:
 		_ring_ms = now
 		_quad(color, 1, Vector2(1.5, 1.5) * size, pos, angle, 0.2)
-	debris(pos, dir, color)
+	debris(pos, dir, color, clampf(size, 0.4, 1.4))
 
 
-static func debris(pos: Vector3, dir: Vector3, color: Color) -> void:
-	var key := "debris" + color.to_html()
-	var pool: Array = _pools.get(key, [])
-	if pool.size() > 0 and not is_instance_valid(pool[0]):
-		pool.clear()
-	if pool.size() < 5:
-		var p := _make(color, 1.0)
-		p.amount = 14
-		p.lifetime = 0.55
-		var box := BoxMesh.new()
-		box.size = Vector3(0.035, 0.018, 0.06)
-		var m := StandardMaterial3D.new()
-		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		m.albedo_color = color
-		box.material = m
-		p.draw_pass_1 = box
-		var pm: ParticleProcessMaterial = p.process_material
-		pm.spread = 38.0
-		pm.initial_velocity_min = 5.0
-		pm.initial_velocity_max = 11.0
-		pm.angle_min = -180.0
-		pm.angle_max = 180.0
-		(Engine.get_main_loop() as SceneTree).root.add_child(p)
-		pool.append(p)
-		_pools[key] = pool
-	var i := int(_next.get(key, 0)) % pool.size()
-	_next[key] = i + 1
-	var n: GPUParticles3D = pool[i]
-	n.global_position = pos
-	(n.process_material as ParticleProcessMaterial).direction = (dir.normalized() + Vector3.UP * 0.45).normalized()
-	n.restart()
-	n.emitting = true
+## Light running over the weapon as the blow is about to come: now.
+static func glint(pos: Vector3, color: Color) -> void:
+	var cam := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
+	var far := cam.global_position.distance_to(pos) if cam else 6.0
+	if far > 1.8:
+		_quad(color, 2, Vector2.ONE * clampf(far * 0.12, 0.45, 1.3), pos, 0.35, 0.24)
+
+
+## Hot chips off something solid: they bounce, cool and light the dust (look/vfx.gd). None right at the lens.
+static func debris(pos: Vector3, dir: Vector3, _color: Color, size: float = 0.55) -> void:
+	var cam := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
+	if cam == null or cam.global_position.distance_to(pos) > 2.2:
+		VFX.strike(pos, dir, size)
 
 
 const SWING := preload("shaders/swing.gdshader")

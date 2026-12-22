@@ -18,24 +18,24 @@ PICS = "docs/images/v11/"
 
 # clip -> (where it plays, picture). Checked against the code below: an id the rider never asks for is not "used".
 WHERE = {
-    "ollie": ("Every plain ollie and every landing", "ollie.jpg"), "kickflip": ("Kickflip", "kickflip.jpg"), "tre_flip": ("Tre Flip", "treflip.jpg"),
+    "ollie": ("Every plain ollie and every landing", "ollie.jpg"), "kickflip": ("Kickflip. Also the Hardflip, with half a board turn added, and the Diamond Drop, with a full one", "kickflip.jpg"), "tre_flip": ("Tre Flip", "treflip.jpg"),
     "nollie_heel": ("Heelflip, played backwards", ""), "shove": ("360 Shove-It, with an extra half turn of the board", ""),
     "bs_flip": ("Kickflip while spinning", ""), "bs_180": ("Spins without a flip", ""), "fs_5050": ("50-50 grind", "grind.jpg"),
     "fs_boardslide": ("Boardslide", ""), "manual_loop": ("Manual", "manual.jpg"), "nose_manual_loop": ("Nose Manual", ""),
     "push_loop": ("Pushing", "steer.jpg"),
+    "bigspin": ("Bigspin and FS Bigspin: shove-it while spinning", ""), "bigflip": ("Big Flip: tre flip while spinning backside", ""),
+    "boneless": ("Boneless: hold ollie and back, tap flip, let go", ""), "no_comply": ("No Comply: hold ollie, tap flip, let go", ""),
+    "half_cab_flip": ("Halfcab Flip: kickflip in switch while spinning", ""), "fakie_flip": ("Fakie Flip: kickflip in switch", ""),
+    "fakie_tre": ("Fakie Tre Flip: tre flip in switch", ""), "fs_shove": ("FS Pop Shove-It: tap to the front side, then back and flip", ""),
+    "cruise_loop": ("Long rolling with no input: comes and goes over the game's own stance", ""), "stand_loop": ("Standing still for a while, both feet on the board", ""),
+    "mount": ("Getting on after a respawn or at the start of a mission", ""), "dismount": ("Getting off after a mission is won", ""),
+    "tic_tac": ("Turning on the spot below 2.6 m/s", ""),
 }
 WHY_NOT = {
-    "bigspin": "A bigspin turns the body as well; the game's shove-it keeps him facing forward, so pop-shove-it fits better.",
-    "bigflip": "Planned for a tre flip while spinning. The single tre flip covers it so far.",
-    "boneless": "The game has no boneless trick yet.", "no_comply": "The game has no no-comply trick yet.",
-    "tic_tac": "The game has no tic-tac move yet.", "frankenstein": "Ten seconds long and ends 44 degrees off his line: too slow for a combo.",
-    "half_cab_flip": "The backside kickflip covers a spinning kickflip.", "fakie_flip": "Riding switch mirrors the kickflip clip instead.",
-    "fakie_tre": "Riding switch mirrors the tre flip clip instead.", "fs_shove": "The game has one shove-it, and pop-shove-it plays it.",
-    "mount": "Nothing in the game steps onto the board on foot.", "dismount": "Nothing in the game steps off the board on foot.",
-    "cruise": "Rolling uses the game's own stance, which leans with the speed and the ground.", "stand": "Standing uses the game's own idle.",
+    "frankenstein": "Ten seconds long, he stands still for most of it, and the board ends 44 degrees off his line: it cannot be done while rolling.",
 }
 LOOP_OF = {"cruise_loop": "cruise", "stand_loop": "stand"}
-SOURCE_OF_LOOP = {"manual": "manual_loop", "nose_manual": "nose_manual_loop", "push": "push_loop"}
+SOURCE_OF_LOOP = {"cruise": "cruise_loop", "stand": "stand_loop", "manual": "manual_loop", "nose_manual": "nose_manual_loop", "push": "push_loop"}
 PROPS = {  # folder -> (piece, where, picture)
     "a-frame": ("a_frame", "Diamond Plaza, beside the spawn run, and Chrome Heights, by the Mega Ramp", "prop_aframe.jpg"),
     "funbox-ramp": ("funbox", "Diamond Plaza, the other side of the spawn run", "prop_funbox.jpg"),

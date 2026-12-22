@@ -4,6 +4,16 @@
 cutoff_hz = 800.0
 resonance = 0.6
 
+[sub_resource type="AudioEffectEQ6" id="talk"]
+
+[sub_resource type="AudioEffectEQ6" id="baron"]
+band_db/32_hz = -4.0
+band_db/100_hz = -7.0
+band_db/320_hz = -8.0
+band_db/1000_hz = -1.0
+band_db/3200_hz = 3.5
+band_db/10000_hz = 0.0
+
 [sub_resource type="AudioEffectLowPassFilter" id="indoors"]
 cutoff_hz = 1300.0
 
@@ -146,6 +156,8 @@ bus/1/volume_db = 0.0
 bus/1/send = &"Master"
 bus/1/effect/0/effect = SubResource("lowpass")
 bus/1/effect/0/enabled = false
+bus/1/effect/1/effect = SubResource("talk")
+bus/1/effect/1/enabled = false
 bus/2/name = &"Sfx"
 bus/2/solo = false
 bus/2/mute = false
@@ -164,6 +176,8 @@ bus/3/effect/0/effect = SubResource("voice_low")
 bus/3/effect/0/enabled = true
 bus/3/effect/1/effect = SubResource("voice_level")
 bus/3/effect/1/enabled = true
+bus/3/effect/2/effect = SubResource("baron")
+bus/3/effect/2/enabled = false
 bus/4/name = &"Ambient"
 bus/4/solo = false
 bus/4/mute = false

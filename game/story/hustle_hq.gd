@@ -3,6 +3,7 @@ extends Node3D
 ## 2 two lit rails from the roof down to the plaza under a neon sign, 3 a wall of medals and two beams over the roof.
 ## And the rent, in bundles on a pallet by the door. The pictures are drawn by a script of our own.
 
+const Plain := preload("res://look/plain.gd")
 const Kit := preload("res://world/skate_kit.gd")
 const Goods := preload("res://story/hustle_goods.gd")
 const Y := 0.15
@@ -227,7 +228,7 @@ func _trophies(k: Kit, root: Node3D) -> void:
 		light.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		light.cull_mode = BaseMaterial3D.CULL_DISABLED
 		light.albedo_color = Color(0.1, 0.71, 1.0, 0.055)
-		tube.material = light
+		tube.material = Plain.tidy(light)
 		beam.mesh = tube
 		beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		beam.position = Vector3(s * 15.0, Y + 7.4, 149.0)
@@ -340,6 +341,7 @@ func _build_pile() -> void:
 	paper.roughness = 0.34 # it has been out in the rain
 	paper.metallic_specular = 0.6
 	paper.cull_mode = BaseMaterial3D.CULL_DISABLED
+	Plain.tidy(paper)
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 5
 	var most := PILE[PILE.size() - 1]

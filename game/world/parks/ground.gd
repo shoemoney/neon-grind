@@ -21,6 +21,13 @@ static func build(k: Kit) -> void:
 	_hatch(k, Rect2(106, 127, 11, 8))
 	for p: Vector2 in [Vector2(96, 110), Vector2(115, 92), Vector2(148, 92)]:
 		_arrow(k, p, Vector2(1, 0))
+	# a container terminal, painted: numbered bays, and the crane's own rails let into the floor
+	_slots(k, Vector2(90.0, 98.0), Vector2(1, 0), 2, 3, "A")
+	_slots(k, Vector2(140.6, 126.4), Vector2(0, 1), 2, 4, "C")
+	_slots(k, Vector2(76.0, 145.0), Vector2(1, 0), 1, 4, "D")
+	_slots(k, Vector2(119.0, 86.8), Vector2(1, 0), 2, 1, "F")
+	_track(k, Vector2(73.0, 90.4), Vector2(159.0, 90.4))
+	_track(k, Vector2(73.0, 125.0), Vector2(124.0, 125.0))
 	k.commit()
 	k.begin("GroundHeights")
 	_wear(k, Rect2(72, -108, 88, 36), 303)
@@ -114,6 +121,33 @@ static func _bays(k: Kit, at: Vector2, width: float, depth: float, count: int) -
 		k.label("%02d" % (i + 1), Vector3(at.x + (i + 0.5) * width, Y + 0.012, at.y + depth - 0.9), Vector3(-PI / 2, 0, 0), 0.0045, Color(0.55, 0.56, 0.6, 0.7))
 
 
+## Bays for twelve-metre containers: yellow corners and centre ticks, a number at the head. along = the way they lie.
+static func _slots(k: Kit, at: Vector2, along: Vector2, count: int, rows: int, block: String) -> void:
+	var across := Vector2(-along.y, along.x)
+	for r in rows:
+		for c in count:
+			var o := at + along * c * 12.9 + across * r * 3.0
+			for q: Array in [[0.0, 0.0, 1.0, 1.0], [12.2, 0.0, -1.0, 1.0], [0.0, 2.5, 1.0, -1.0], [12.2, 2.5, -1.0, -1.0]]:
+				var corner := o + along * float(q[0]) + across * float(q[1])
+				_stripe(k, corner, corner + along * float(q[2]) * 2.2, 0.14, "tint_yellow", 0.0091)
+				_stripe(k, corner, corner + across * float(q[3]) * 0.8, 0.14, "tint_yellow", 0.0093)
+			_stripe(k, o + along * 5.6, o + along * 6.6, 0.1, "tint_yellow", 0.0091)
+			_stripe(k, o + along * 5.6 + across * 2.5, o + along * 6.6 + across * 2.5, 0.1, "tint_yellow", 0.0091)
+			var mid := o + along * 1.5 + across * 1.25
+			k.label("%s%02d" % [block, r * count + c + 1], Vector3(mid.x, Y + 0.012, mid.y), Vector3(-PI / 2, atan2(along.x, along.y), 0), 0.006, Color(0.75, 0.55, 0.12, 0.8))
+
+
+## A crane rail flush with the ground: bright head, dark grooves, steel plates either side every few metres. Paint-thin.
+static func _track(k: Kit, a: Vector2, b: Vector2) -> void:
+	_stripe(k, a, b, 0.34, "wax", 0.0085)
+	_stripe(k, a, b, 0.09, "ramp_steel", 0.0098)
+	var d := (b - a).normalized()
+	var n := int(a.distance_to(b) / 3.0)
+	for i in n:
+		var p := a + d * (1.0 + i * 3.0)
+		_stripe(k, p, p + d * 0.32, 0.8, "ramp_steel", 0.0082)
+
+
 static func _hatch(k: Kit, r: Rect2) -> void:
 	for p: Array in [[r.position, Vector2(r.end.x, r.position.y)], [Vector2(r.position.x, r.end.y), r.end], [r.position, Vector2(r.position.x, r.end.y)], [Vector2(r.end.x, r.position.y), r.end]]:
 		_stripe(k, p[0], p[1], 0.14, "tint_yellow")
@@ -125,8 +159,12 @@ static func _hatch(k: Kit, r: Rect2) -> void:
 		x += 1.2
 
 
+## One outline, cut into triangles that share their edges: as three crossing stripes it showed the overlaps and square ends.
 static func _arrow(k: Kit, p: Vector2, d: Vector2) -> void:
 	var s := Vector2(-d.y, d.x)
-	_stripe(k, p - d * 1.6, p + d * 0.9, 0.28, "tint_paint", 0.0101)
-	for sgn: float in [-1.0, 1.0]:
-		_stripe(k, p + d * 0.2 + s * sgn * 0.75, p + d * 1.55, 0.26, "tint_paint", 0.0103 + sgn * 0.0001)
+	var at := func(along: float, across: float) -> Vector3:
+		var q := p + d * along + s * across
+		return Vector3(q.x, Y + 0.0101, q.y)
+	var tris: Array = [[-1.6, -0.14, 0.3, -0.14, 0.3, 0.14], [-1.6, -0.14, 0.3, 0.14, -1.6, 0.14], [0.3, -0.72, 1.6, 0.0, 0.3, 0.72]]
+	for t: Array in tris:
+		k.tri("tint_paint", at.call(t[0], t[1]), at.call(t[2], t[3]), at.call(t[4], t[5]), Vector3.UP, Vector3.UP, Vector3.UP, false)

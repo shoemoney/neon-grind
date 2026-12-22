@@ -413,5 +413,140 @@
   "id": "voss_turf_4",
   "speaker": "VOSS",
   "text": "Keep your streets. I'll see you at my tower."
+ },
+ {
+  "id": "m2_fight",
+  "speaker": "DELLA",
+  "text": "Two Razorbacks, sugar. Swing that board when the ring turns gold."
+ },
+ {
+  "id": "m2_clear",
+  "speaker": "DELLA",
+  "text": "That's both of them. Now finish your walls."
+ },
+ {
+  "id": "m2_sign",
+  "speaker": "DELLA",
+  "text": "Last thing. Sign it. One big combo, and the whole Plaza turns."
+ },
+ {
+  "id": "m2_chain",
+  "speaker": "DELLA",
+  "text": "Try this one. Flip onto the rail, flip off it, land in a manual."
+ },
+ {
+  "id": "m2_near",
+  "speaker": "DELLA",
+  "text": "Close enough for me, sugar. Do that once more and it's yours."
+ },
+ {
+  "id": "m3_way",
+  "speaker": "DELLA",
+  "text": "Follow the coins down to The Cut. And listen. That's water."
+ },
+ {
+  "id": "m3_close",
+  "speaker": "DELLA",
+  "text": "It's right behind you! Push!"
+ },
+ {
+  "id": "combo_4",
+  "speaker": "DELLA",
+  "text": "Somebody frame that one and hang it in my shop."
+ },
+ {
+  "id": "combo_5",
+  "speaker": "DELLA",
+  "text": "Sugar, I felt that landing from over here."
+ },
+ {
+  "id": "combo_6",
+  "speaker": "DELLA",
+  "text": "I'd clap, but I'm holding a wrench."
+ },
+ {
+  "id": "combo_7",
+  "speaker": "DELLA",
+  "text": "There's the kid I remember. Less hair, more rent."
+ },
+ {
+  "id": "combo_8",
+  "speaker": "DELLA",
+  "text": "Do that again and I'm selling tickets."
+ },
+ {
+  "id": "bail_4",
+  "speaker": "DELLA",
+  "text": "That one's coming out of your deposit, hotshot."
+ },
+ {
+  "id": "bail_5",
+  "speaker": "DELLA",
+  "text": "The street won that round. Get up and argue."
+ },
+ {
+  "id": "bail_6",
+  "speaker": "RAZORBACK",
+  "text": "Somebody mop that up!"
+ },
+ {
+  "id": "near_3",
+  "speaker": "DELLA",
+  "text": "That was paint, sugar. Leave it on the car."
+ },
+ {
+  "id": "near_4",
+  "speaker": "DELLA",
+  "text": "Bumpers bite, hotshot. Give 'em room."
+ },
+ {
+  "id": "idle_3",
+  "speaker": "DELLA",
+  "text": "Take your time. Voss only owns half of everything."
+ },
+ {
+  "id": "idle_4",
+  "speaker": "DELLA",
+  "text": "I could rebuild a transmission while you think."
+ },
+ {
+  "id": "gap_2",
+  "speaker": "DELLA",
+  "text": "Most folks just take the stairs."
+ },
+ {
+  "id": "gap_3",
+  "speaker": "DELLA",
+  "text": "Gravity called, sugar. You didn't pick up."
+ },
+ {
+  "id": "heat_1b",
+  "speaker": "NOVA",
+  "text": "Wheels detected on a public surface. This has been noted."
+ },
+ {
+  "id": "heat_2b",
+  "speaker": "NOVA",
+  "text": "You are now a matter for several departments."
+ },
+ {
+  "id": "heat_3b",
+  "speaker": "NOVA",
+  "text": "Drones are airborne. Please hold still for the invoice."
+ },
+ {
+  "id": "heat_off_b",
+  "speaker": "NOVA",
+  "text": "Suspect lost. The weather has been blamed."
+ },
+ {
+  "id": "fail_2",
+  "speaker": "DELLA",
+  "text": "Call that one a rehearsal, sugar."
+ },
+ {
+  "id": "medal_2",
+  "speaker": "DELLA",
+  "text": "Another one for the shelf. I'm running out of shelf."
  }
 ]

@@ -1,15 +1,18 @@
 extends SceneTree
 ## The opening cinematic: plays to its end, can be left at any moment, and leaves the game as it found it.
 ##   godot --headless --fixed-fps 120 --path . --script res://tests/test_intro.gd
+## Both cuts are tested, whichever the game plays; the whole list runs on each.
 
 const TOUCHED: PackedStringArray = ["state", "money", "heat", "hp", "max_hp", "special", "best_combo", "total_score", "missions_done", "upgrades", "turf", "collectibles", "settings"]
-const LOOPS: PackedStringArray = ["wind", "siren", "throne_loop", "roll_wood", "grind", "grind_neon"]
+const LOOPS: PackedStringArray = ["wind", "siren", "throne_loop", "roll_wood", "grind", "grind_neon", "roll_wet", "roll_asphalt"]
 
 var checks := 0
 var bad := 0
 var main: Node
 var g: Node
 var ends := 0
+var cut := "" ## the script under test
+var tables: Dictionary = {}
 
 
 func _initialize() -> void:
@@ -39,13 +42,33 @@ func _run() -> void:
 	await _wait(4.0)
 	(main.get("menus") as Node).call("close_all")
 	await _wait(0.5)
-	_script_facts()
-	await _whole()
-	await _skips()
-	await _keys()
-	await _paused()
-	await _torn()
-	await _alone()
+	var plays := (load("res://intro/intro.gd") as GDScript).get_base_script().resource_path
+	ok("the game plays one of the two cuts (%s)" % plays, plays in ["res://intro/cut_story.gd", "res://intro/cut_skate.gd"])
+	for which: String in ["res://intro/cut_story.gd", "res://intro/cut_skate.gd"]:
+		cut = which
+		print("-- ", cut)
+		var film := (load(cut) as GDScript).new() as Node
+		tables = {}
+		for key: String in ["SHOTS", "LINES", "SOUNDS", "LENGTH", "SCORE", "T"]:
+			tables[key] = film.get(key)
+		tables.BEAT = 60.0 / 90.0
+		film.free()
+		_script_facts()
+		# each cut starts from the title, as in the game
+		main.call("_to_title")
+		await _wait(4.0)
+		(main.get("menus") as Node).call("close_all")
+		await _wait(0.5)
+		await _whole()
+		if cut.ends_with("skate.gd"):
+			await _staging_skate()
+		else:
+			await _staging()
+		await _skips()
+		await _keys()
+		await _paused()
+		await _torn()
+		await _alone()
 	print("test_intro: %d checks, %d failed" % [checks, bad])
 	quit(1 if bad else 0)
 
@@ -79,7 +102,7 @@ func _wait(seconds: float) -> void:
 
 func _begin() -> Node:
 	(main.get("menus") as Node).call("close_all")
-	var intro: Node = (load("res://intro/intro.gd") as GDScript).new()
+	var intro: Node = (load(cut) as GDScript).new()
 	main.add_child(intro)
 	ends = 0
 	intro.connect("finished", func() -> void:
@@ -100,15 +123,19 @@ func _facts() -> String:
 
 ## Numbers the script, the score and the picture agree on.
 func _script_facts() -> void:
-	var I: Dictionary = (load("res://intro/intro.gd") as GDScript).get_script_constant_map()
+	var I: Dictionary = tables
 	var length: float = I.LENGTH
-	ok("35 to 60 seconds", length >= 35.0 and length <= 60.0)
+	ok("30 to 60 seconds", length >= 30.0 and length <= 60.0)
 	var last := -1.0
 	for s: Array in I.SHOTS:
 		var beats: float = float(s[0]) / float(I.BEAT)
 		ok("shot %s is on the half beat" % s[1], absf(beats * 2.0 - roundf(beats * 2.0)) < 0.001)
 		ok("shot %s comes after the one before" % s[1], float(s[0]) > last)
 		last = s[0]
+	var shortest := INF
+	for i in (I.SHOTS as Array).size() - 1:
+		shortest = minf(shortest, float(I.SHOTS[i + 1][0]) - float(I.SHOTS[i][0]))
+	ok("no shot is shorter than half a second (%.2f s)" % shortest, shortest >= 0.5)
 	var free := 0.0
 	for l: Array in I.LINES:
 		ok("line %s waits for the one before" % l[1], float(l[0]) >= free)
@@ -120,6 +147,27 @@ func _script_facts() -> void:
 			long = real
 		free = float(l[0]) + long
 	ok("the last line ends before the film does", free <= length)
+	# retime.py moves all of this at once: what must hold for any recordings
+	var T: Dictionary = (tables.T as GDScript).get_script_constant_map()
+	if cut.ends_with("skate.gd"):
+		ok("the ramp and the title keep their length", is_equal_approx(T.LAP - T.DROP, 10.0) and is_equal_approx(T.FIN - T.AWAY, 7.0))
+	else:
+		ok("the fall and the grind keep their length", is_equal_approx(T.LAP - T.DROP, 17.0) and is_equal_approx(T.FIN - T.AWAY, 6.0))
+		ok("the drop comes on the heels of the good plan", absf(float(T.SPANS[4][1]) - float(T.DROP) * float(I.BEAT)) < 0.15)
+	var when := -1.0
+	for row: Array in I.SOUNDS:
+		ok("sound %s comes in its turn" % row[1], float(row[0]) >= when)
+		when = row[0]
+	ok("the cut to the jaw falls on the word", absf(float(I.LINES[1][0]) + float(I.LINES[1][5][-1]) + 0.3 - float(T.JAW) * float(I.BEAT)) < 0.12)
+	for l: Array in I.LINES:
+		ok("%s: as many times as caption parts" % l[1], (l[3] as String).split("|").size() == (l[5] as Array).size() + 1)
+		var before := 0.0
+		for t: float in l[5]:
+			ok("%s: part at %.2f s comes in order" % [l[1], t], t > before and t < float(l[4]))
+			before = t
+	if ResourceLoader.exists(I.SCORE):
+		var score := (load(I.SCORE) as AudioStream).get_length()
+		ok("the score is as long as the film and its tail (%.2f s, %.2f + 3)" % [score, length], absf(score - length - 3.0) < 0.35)
 
 
 func _whole() -> void:
@@ -132,7 +180,8 @@ func _whole() -> void:
 	var lit := false
 	while is_instance_valid(intro) and intro.get("playing") and gone < 70.0:
 		lit = lit or bool((intro.get("titles") as Node).call("lit"))
-		seen[intro.get("shot")] = true
+		if int(intro.get("shot")) >= 0:
+			seen[intro.get("shot")] = true
 		if gone > 10.0 and not looked:
 			looked = true
 			ok("the HUD is away during the film", not (main.get("hud") as CanvasLayer).visible)
@@ -141,8 +190,9 @@ func _whole() -> void:
 		gone += root.get_process_delta_time()
 	ok("it ends by itself (%.1f s)" % gone, ends == 1)
 	ok("the wordmark is lit before the title screen takes over", lit)
-	ok("it takes 48 seconds", absf(gone - 48.0) < 0.6)
-	ok("every shot was shown", seen.size() == ((load("res://intro/intro.gd") as GDScript).get_script_constant_map().SHOTS as Array).size())
+	var length: float = tables.LENGTH
+	ok("it takes %.1f seconds" % length, absf(gone - length) < 0.6)
+	ok("every shot was shown", seen.size() == (tables.SHOTS as Array).size())
 	ok("the game's camera has the picture back", root.get_viewport().get_camera_3d() == g.get("camera"))
 	main.call("_to_title")
 	await _wait(0.2)
@@ -156,13 +206,204 @@ func _whole() -> void:
 	ok("no nodes left behind: " + _more(nodes), _more(nodes) == "")
 
 
+## The first frames, then the start and the middle of every shot, then the last frame.
+func _moments() -> Array[float]:
+	var I: Dictionary = tables
+	var out: Array[float] = [0.0, 0.4]
+	for i in (I.SHOTS as Array).size():
+		var from: float = I.SHOTS[i][0]
+		var to: float = I.SHOTS[i + 1][0] if i + 1 < (I.SHOTS as Array).size() else I.LENGTH
+		if i > 0:
+			out.append(from + 0.02)
+		out.append((from + to) * 0.5)
+	out.append(float(I.LENGTH) - 0.08)
+	return out
+
+
+func _start(shot: String) -> float:
+	for row: Array in tables.SHOTS:
+		if row[1] == shot:
+			return row[0]
+	return -1.0
+
+
+## What the picture has to show, whoever moves the cuts.
+func _staging() -> void:
+	var T: Dictionary = (tables.T as GDScript).get_script_constant_map()
+	var beat := 60.0 / 90.0
+	ok("the company card lasts 6 beats", is_equal_approx(T.CITY, 6.0) and is_equal_approx(_start("city"), 4.0))
+	var intro := _begin()
+	# he goes over the edge in one shot, on the beat, and all of it is seen
+	var from := _start("dropin")
+	var drop := float(T.DROP) * beat
+	intro.call("seek", from + 0.05)
+	var steepest := 0.0
+	var before := 0.0
+	var after := 0.0
+	while float(intro.get("time")) < _start("drop") - 0.02:
+		await process_frame
+		var hero := intro.get("hero") as Node3D
+		steepest = maxf(steepest, rad_to_deg(asin(clampf(-hero.global_basis.z.y, -1.0, 1.0))))
+		if float(intro.get("time")) < drop - 0.45:
+			before = hero.global_position.x
+		after = hero.global_position.x
+	ok("before he drops in, the nose is up (%.0f degrees)" % steepest, steepest > 12.0)
+	ok("the drop-in is one shot: from behind the edge to %.1f m down it" % (before - after), before > 146.0 and after < 142.5)
+	# the horn: whole, bent, broken, with the root left on the throne
+	intro.call("seek", _start("snap") + 0.02)
+	await process_frame
+	var voss := intro.get("voss") as Node3D
+	var piece := (voss.get("halves") as Array)[1] as Node3D
+	ok("he comes to it whole", float(voss.get("lost")) == 0.0)
+	var low := 0.0
+	while float(voss.get("lost")) == 0.0 and float(intro.get("time")) < _start("leave"):
+		await process_frame
+		low = maxf(low, float(voss.get("bent")))
+	ok("it bends under him, then breaks in the close shot", low > 0.5 and intro.get("shot") == _index("snap") and float(voss.get("lost")) > 0.0)
+	var gone := piece.global_position
+	await _wait(0.9)
+	ok("the end is in the air while he is", (piece.global_transform.origin - gone).length() > 0.3 and piece.is_visible_in_tree())
+	# nobody marches
+	intro.call("seek", float(T.GANG) * beat + 0.05)
+	var turned := 0.0
+	var at := []
+	for g: Node3D in intro.get("gang"):
+		at.append(g.global_position.z)
+	var began: float = intro.get("time")
+	while float(intro.get("time")) < float(T.BRUTE) * beat - 0.05:
+		await process_frame
+		for n: Object in intro.get("_necks"):
+			turned = maxf(turned, absf(float(n.get("yaw"))))
+	var paces := []
+	for i in at.size():
+		paces.append((float(at[i]) - (intro.get("gang")[i] as Node3D).global_position.z) / (float(intro.get("time")) - began))
+	paces.sort()
+	ok("one of them looks behind him (%.0f degrees)" % turned, turned > 60.0)
+	ok("five men, five paces: %.2f to %.2f m/s" % [paces[0], paces[-1]], float(paces[-1]) - float(paces[0]) > 0.25)
+	if FileAccess.file_exists("res://assets/mocap/walk_a.res"):
+		var walks: Array = []
+		for g: Object in intro.get("gang"):
+			var his: Variant = (g.get("_base") as Array)[1] if (g.get("_base") as Array).size() == 3 else null
+			if not walks.any(func(w: Variant) -> bool: return is_same(w, his)):
+				walks.append(his)
+		ok("and five ways of walking (%d)" % walks.size(), walks.size() == 5)
+	# from the diamond on his back to the one on his chest
+	intro.call("seek", _start("title") - 0.06)
+	var cam := intro.get("cam") as Camera3D
+	var last := cam.global_transform
+	var titles := intro.get("titles") as Node
+	var light := 0.0
+	while intro.get("shot") != _index("title"):
+		light = maxf(light, float(titles.get("flare")))
+		last = cam.global_transform
+		await process_frame
+	ok("the light of the diamond covers that cut (%.2f, %.2f)" % [light, float(titles.get("flare"))], light > 0.6 and float(titles.get("flare")) > 0.9)
+	await _wait(0.6)
+	ok("and is gone again", float(titles.get("flare")) == 0.0)
+	intro.call("seek", _start("title") + 0.001)
+	var off := cam.global_position - last.origin
+	var turn := rad_to_deg(last.basis.get_rotation_quaternion().angle_to(cam.global_basis.get_rotation_quaternion()))
+	ok("the cut to the title keeps the picture: %.2f m aside, %.0f degrees" % [Vector2(off.x, off.y).length(), turn], Vector2(off.x, off.y).length() < 0.1 and absf(off.z) < 0.8 and turn < 4.0)
+	intro.call("skip")
+	await _wait(0.3)
+	(main.get("menus") as Node).call("close_all")
+
+
+func _staging_skate() -> void:
+	var intro := _begin()
+	ok("it is made ready behind black before the clock starts", intro.get("shot") == -1)
+	await _wait(0.6)
+	ok("and then he is on his board in the first shot", intro.get("shot") == 0 and (intro.get("hero") as Node3D).visible)
+	var on_him := 0.0
+	var T: Dictionary = (tables.T as GDScript).get_script_constant_map()
+	var beat := 60.0 / 90.0
+	var speeds := {}
+	while float(intro.get("time")) < float(T.THRONE) * beat - 0.05:
+		var hero := intro.get("hero") as Node3D
+		var x := hero.global_position
+		var shot: int = intro.get("shot")
+		var at: float = intro.get("time")
+		await process_frame
+		if intro.get("shot") == shot and float(intro.get("time")) > at:
+			speeds[shot] = maxf(float(speeds.get(shot, 0.0)), Vector2(hero.global_position.x - x.x, hero.global_position.z - x.z).length() / (float(intro.get("time")) - at))
+			on_him += float(intro.get("time")) - at if hero.visible else 0.0
+	ok("he is in the picture up to Voss (%.1f s)" % on_him, on_him > float(T.THRONE) * beat - 1.2)
+	ok("and at real speed in all five shots (%s)" % str(speeds.values().map(func(v: float) -> String: return "%.1f" % v)), speeds.size() == 5 and speeds.values().all(func(v: float) -> bool: return v > 6.0 and v < 14.0))
+	# the Razorbacks stand
+	intro.call("seek", float(T.GANG) * beat + 0.1)
+	var from := []
+	for g: Node3D in intro.get("gang"):
+		from.append(g.global_position)
+	await _wait(1.0)
+	var moved := 0.0
+	var turned := 0.0
+	for i in from.size():
+		moved = maxf(moved, (intro.get("gang")[i] as Node3D).global_position.distance_to(from[i]))
+	while intro.get("shot") == _index("crew"):
+		for n: Object in intro.get("_necks"):
+			turned = maxf(turned, absf(float(n.get("yaw"))))
+		await process_frame
+	ok("nobody of the gang walks (%.2f m), and one turns his head (%.0f degrees)" % [moved, turned], moved < 0.05 and turned > 40.0)
+	ok("one has lit his weapon", ((intro.get("_blade") as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier > 5.0)
+	# the rail he rides is there, under his wheels
+	var a: Vector3 = (intro.get_script() as GDScript).get_script_constant_map().RAIL[0]
+	var near := INF
+	for r: Object in g.get("city").get("rails"):
+		near = minf(near, (r.call("sample", 0.0) as Vector3).distance_to(a))
+		near = minf(near, (r.call("sample", float(r.get("length"))) as Vector3).distance_to(a))
+	ok("the rail in the city is still where he rides one (%.2f m)" % near, near < 0.15)
+	# he goes over the edge, breaks the horn, and is at the lens when the title is
+	intro.call("seek", float(T.EDGE) * beat + 0.4)
+	var up := 0.0
+	while intro.get("shot") == _index("foot"):
+		await process_frame
+		up = maxf(up, rad_to_deg(asin(clampf(-(intro.get("hero") as Node3D).global_basis.z.y, -1.0, 1.0))))
+	ok("the nose comes up at the edge (%.0f degrees)" % up, up > 12.0)
+	intro.call("seek", _start("snap") + 0.02)
+	await process_frame
+	ok("the horn is whole when the shot begins", float((intro.get("voss") as Node3D).get("lost")) == 0.0)
+	await _wait(0.45)
+	ok("and gone before it ends", float((intro.get("voss") as Node3D).get("lost")) > 0.0 and intro.get("shot") == _index("snap"))
+	intro.call("seek", _start("title") - 0.05)
+	var gap := ((intro.get("hero") as Node3D).global_position - (intro.get("cam") as Camera3D).global_position).length()
+	ok("he is at the lens on the last beat (%.2f m)" % gap, gap < 1.0)
+	# nothing solid stands where he rides
+	var space := root.get_viewport().find_world_3d().direct_space_state
+	for shot: String in ["wheels", "push", "ollie", "rail", "tre", "through"]:
+		var length: float = (tables.SHOTS[_index(shot) + 1][0] if _index(shot) + 1 < (tables.SHOTS as Array).size() else tables.LENGTH) - _start(shot)
+		intro.call("seek", _start(shot) + 0.02)
+		await process_frame
+		var here: Vector3 = (intro.get("hero") as Node3D).global_position
+		while intro.get("shot") == _index(shot) and float(intro.get("_t")) < length - 0.05:
+			await process_frame
+		var there: Vector3 = (intro.get("hero") as Node3D).global_position
+		var hit := {}
+		for high: float in [0.35, 0.9, 1.5]:
+			for aside: float in [-0.22, 0.22]:
+				var off := (there - here).normalized().cross(Vector3.UP) * aside
+				if hit.is_empty():
+					hit = space.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(here.x, maxf(here.y, there.y) + high, here.z) + off, Vector3(there.x, maxf(here.y, there.y) + high, there.z) + off, 1))
+		ok("nothing stands in his way in the shot %s: %s" % [shot, hit.get("position", "")], hit.is_empty())
+	intro.call("skip")
+	await _wait(0.3)
+	(main.get("menus") as Node).call("close_all")
+
+
+func _index(shot: String) -> int:
+	var rows: Array = tables.SHOTS
+	for i in rows.size():
+		if rows[i][1] == shot:
+			return i
+	return -1
+
+
 func _skips() -> void:
 	(main.get("hud") as CanvasLayer).visible = true
 	(main.get("crowd") as Node3D).visible = true
 	await _wait(0.5)
 	var before := _facts()
 	var nodes := _count()
-	for at: float in [0.0, 0.4, 4.7, 8.0, 12.0, 15.0, 18.0, 20.5, 22.0, 26.0, 30.5, 32.5, 35.0, 38.0, 40.2, 42.5, 44.1, 46.9, 47.95]:
+	for at: float in _moments():
 		var intro := _begin()
 		if at > 0.0:
 			intro.call("seek", at)
@@ -178,7 +419,7 @@ func _skips() -> void:
 		ok("skipped at %.1f: gone" % at, not is_instance_valid(intro) and main.get_node_or_null("IntroLast") == null)
 		(main.get("menus") as Node).call("close_all")
 	await _wait(3.5)
-	ok("no nodes pile up over 19 skips: " + _more(nodes), _more(nodes) == "")
+	ok("no nodes pile up over all these skips: " + _more(nodes), _more(nodes) == "")
 
 
 func _press(e: InputEvent) -> void:
@@ -263,7 +504,7 @@ func _paused() -> void:
 func _torn() -> void:
 	var before := _facts()
 	var intro := _begin()
-	intro.call("seek", 31.0)
+	intro.call("seek", 22.5)
 	await _wait(0.2)
 	intro.free()
 	await process_frame
@@ -286,7 +527,9 @@ func _alone() -> void:
 	var was: Variant = R.get("skate_dir")
 	R.set("skate_dir", "")
 	var intro := _begin()
-	for at: float in [22.0, 26.0, 30.0, 34.0, 35.0, 36.0, 37.0, 38.0, 39.5, 45.0]:
+	for row: Array in (tables.SHOTS as Array).filter(func(r: Array) -> bool: return r[4] == "hero"):
+		var shot: String = row[1]
+		var at := _start(shot) + 0.2
 		intro.call("seek", at)
 		await _wait(0.3)
 		ok("plays without the skate clips at %.0f" % at, intro.get("playing") == true)

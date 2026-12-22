@@ -2,23 +2,23 @@ class_name CityMassing
 extends RefCounted
 ## The shapes of the skyline. Every district has its own forms and its own way of making a window (signs.gd SHADER_FACE),
 ## so it can be told apart with every sign switched off:
-##   Diamond Plaza   curved glass: sails, shifted discs, paired blades under a halo        curtain wall
-##   Neon Row        piled up: pagodas, leaning shop stacks, twins laced with bridges      shutters
-##   The Cut         waterworks: cooling towers, silos, spillways, water towers            slots
-##   Razorback Yard  open steel: frames with rooms hung in them, furnaces, turned stacks   portholes
-##   Chrome Heights  stepped stone and gilt: ziggurats, obelisks, portals                  fins
+##   Diamond Plaza   curved glass: sails, shifted discs, paired blades, hanging gardens    curtain wall
+##   Neon Row        piled up: pagodas, leaning shop stacks, laced twins, a lantern        shutters, loggias
+##   The Cut         waterworks: cooling towers, silos, spillways, a lift gate             slots
+##   Razorback Yard  open steel: frames with rooms, furnaces, turned stacks, a gas holder  portholes, works windows
+##   Chrome Heights  stepped stone and gilt: ziggurats, obelisks, portals, organ pipes     fins
 ## Local frame of a building: x along the street, z towards the city, y up from 0.
 
 const SignKit := preload("res://world/signs.gd")
 const KINDS: Dictionary = {
-	"Diamond Plaza": ["sail", "discs", "blades"],
-	"Neon Row": ["pagoda", "pile", "twins", "pile", "cliff"],
-	"The Cut": ["cooler", "silos", "spillway", "watertower", "silos"],
-	"Razorback Yard": ["frame", "furnace", "turned", "frame"],
-	"Chrome Heights": ["ziggurat", "obelisk", "portal"],
+	"Diamond Plaza": ["sail", "gardens", "discs", "blades"],
+	"Neon Row": ["pagoda", "pile", "twins", "lantern", "cliff"],
+	"The Cut": ["cooler", "liftgate", "spillway", "watertower", "silos"],
+	"Razorback Yard": ["frame", "gasholder", "furnace", "turned"],
+	"Chrome Heights": ["ziggurat", "organ", "obelisk", "portal"],
 }
 ## Tallest each form may be; wide low forms next to thin tall ones make the roof line.
-const LIMIT: Dictionary = {"cooler": 58.0, "watertower": 50.0, "spillway": 66.0, "silos": 74.0, "furnace": 80.0, "pagoda": 92.0}
+const LIMIT: Dictionary = {"cooler": 58.0, "watertower": 50.0, "spillway": 66.0, "silos": 74.0, "furnace": 80.0, "pagoda": 92.0, "gasholder": 52.0, "liftgate": 88.0, "lantern": 96.0}
 const BAY: Array[Vector2] = [Vector2(1.7, 3.9), Vector2(3.0, 3.4), Vector2(4.0, 4.4), Vector2(3.6, 3.6), Vector2(1.5, 4.0)]
 const GLASS := 0
 const SHUTTER := 1
@@ -104,6 +104,10 @@ func _loop(ring: PackedVector3Array, thick: float, tone: String, power: float) -
 
 func _dot(p: Vector3, size: float, tone: String, power: float) -> void:
 	b._part("glow", Transform3D(Basis.from_scale(Vector3.ONE * size), x * p), b._lin(Color(tone), power))
+
+## A point on the front edge of a block, left (-1) to right (1).
+func x_front(c: Vector2, hx: float, hz: float, y: float, side: float) -> Vector3:
+	return Vector3(c.x + side * hx, y, c.y + hz)
 
 func _tree(p: Vector3, size: float) -> void:
 	b._card(x * (p + Vector3(0, size * 0.5, 0)), size, rng.randf() * PI, Color("5a9a68"))
@@ -195,6 +199,41 @@ func _blades(w: float, d: float, y0: float, y1: float) -> void:
 		var a := TAU * i / 32.0
 		halo.append(x * Vector3(cos(a) * w * 0.46, y1 * 0.93 + sin(a) * w * 0.2, d * 0.1 + sin(a) * d * 0.3))
 	_loop(halo, 0.7, "19b5ff", 1.8)
+
+## A slab with every other flat pushed out as a garden: trays at uneven heights, a tree or two on each, planted roof.
+func _gardens(w: float, d: float, y0: float, y1: float) -> void:
+	var hx := w * 0.4
+	var hz := d * 0.26
+	var top := lerpf(y0, y1, 0.86)
+	_slab(_face(GLASS, "5a6f86", 0.42), Vector2.ZERO, hx, hz, y0, top - y0, 1.6)
+	_slab(_face(GLASS, "7d93b0", 0.5), Vector2(-hx * 0.36, 0), hx * 0.5, hz * 0.9, top, y1 - top, 1.2)
+	for s: float in [-1.0, 1.0]:
+		_wallbar(Vector3(s * hx, y0, hz * 0.2), Vector3(s * hx, top + 3.0, hz * 0.2), 2.2, "marble", "8fa0b6")
+	var y := y0 + 7.0
+	var i := 0
+	while y < top - 5.0:
+		for face: float in ([1.0] if backed else [1.0, -1.0]):
+			for q in 3:
+				if (i * 5 + q * 3) % 4 == 3:
+					continue
+				var u := (q - 1) * hx * 0.66 + rng.randf_range(-0.7, 0.7)
+				var out := rng.randf_range(1.5, 3.2)
+				var v := y + ((q * 2 + i) % 3) * 1.3
+				var half := hx * rng.randf_range(0.2, 0.3)
+				_slab("t:marble:a8b6cc", Vector2(u, face * (hz + out * 0.5)), half, out * 0.5 + 0.2, v, 0.45)
+				_slab("t:marble:6c7c94", Vector2(u, face * (hz + out)), half, 0.16, v + 0.45, 0.8)
+				_tree(Vector3(u + half * rng.randf_range(-0.6, 0.6), v + 0.6, face * (hz + out * 0.6)), rng.randf_range(2.4, 3.6))
+				if (i + q) % 3 == 0:
+					_line(Vector3(u - half, v - 0.1, face * (hz + out + 0.1)), Vector3(u + half, v - 0.1, face * (hz + out + 0.1)), 0.16, "dff0ff", 1.3)
+		y += rng.randf_range(5.6, 7.4)
+		i += 1
+	# roof: a grove, a pergola, the lift house
+	for q in 5:
+		_tree(Vector3(hx * (0.2 + q * 0.18), top + 0.2, rng.randf_range(-0.5, 0.5) * hz), 4.2)
+	_slab("t:marble:a8b6cc", Vector2(hx * 0.5, 0), hx * 0.48, hz * 0.96, top + 5.4, 0.35)
+	for s: Vector2 in [Vector2(0.08, -0.8), Vector2(0.92, -0.8), Vector2(0.92, 0.8), Vector2(0.08, 0.8)]:
+		_bar(Vector3(hx * s.x, top, hz * s.y), Vector3(hx * s.x, top + 5.4, hz * s.y), 0.4, "9fb0c8")
+	_loop(_rect(Vector2(-hx * 0.36, 0), hx * 0.5 + 0.1, hz * 0.9 + 0.1, y1, 1.2), 0.3, "8fdcff", 1.6)
 
 # ------------------------------------------------------------------ Neon Row
 
@@ -311,10 +350,23 @@ func _cliff(w: float, d: float, y0: float, y1: float) -> void:
 		if w * 0.5 - u - bw < 3.0:
 			bw = w * 0.5 - u
 		var top := lerpf(y0, y1, [1.0, 0.62, 0.84, 0.55, 0.93, 0.7, 0.78][i % 7] * rng.randf_range(0.92, 1.0))
-		var c := Vector2(u + bw * 0.5, rng.randf_range(-0.05, 0.05) * d)
-		var hx := bw * 0.5 - 0.06
-		var hz := d * rng.randf_range(0.42, 0.48)
-		_slab(_face(SHUTTER, tints[i % 7], rng.randf_range(0.26, 0.46)), c, hx, hz, y0, top - y0)
+		# every third house stands well back, and the tall ones step in half way up with a terrace on the step
+		var hz := d * (rng.randf_range(0.44, 0.49) if i % 3 != 1 else rng.randf_range(0.27, 0.32))
+		var c := Vector2(u + bw * 0.5, rng.randf_range(-0.03, 0.03) * d)
+		var hx := bw * 0.5 - 0.06 - (0.45 if i % 4 == 2 else 0.0)
+		var lit: float = [0.42, 0.12, 0.3, 0.2, 0.36, 0.08, 0.26][i % 7]
+		if top - y0 > 34.0 and i % 2 == 0:
+			var step := lerpf(y0, top, rng.randf_range(0.5, 0.66))
+			_slab(_face(SHUTTER, tints[i % 7], lit), c, hx, hz, y0, step - y0)
+			_slab("t:damaged:7a6a5a", c, hx + 0.3, hz + 0.3, step, 0.5)
+			_bar(x_front(c, hx, hz, step + 1.5, -1.0), x_front(c, hx, hz, step + 1.5, 1.0), 0.09, "a87c34")
+			for q in 3:
+				_tree(Vector3(c.x + (q - 1) * hx * 0.6, step + 0.4, c.y + hz * 0.86), 1.7)
+			hz *= 0.72
+			hx *= 0.9
+			_slab(_face(SHUTTER, tints[(i + 4) % 7], lit * 0.7), c, hx, hz, step, top - step)
+		else:
+			_slab(_face(SHUTTER, tints[i % 7], lit), c, hx, hz, y0, top - y0)
 		_slab("t:damaged:7a6a5a", c, hx + 0.25, hz + 0.25, top, 0.6)
 		# corner pipes and a drain
 		for q: float in [-1.0, 1.0]:
@@ -362,6 +414,34 @@ func _cliff(w: float, d: float, y0: float, y1: float) -> void:
 				_dot(Vector3(c.x, top + 7.1, c.y), 0.4, "ff3040", 3.0)
 		u += bw
 		i += 1
+
+## A paper lantern the size of a hotel: ribbed bellies between tiled collars, on a street block, lit from inside.
+func _lantern(w: float, d: float, y0: float, y1: float) -> void:
+	var r := minf(w, d) * 0.42
+	var foot := lerpf(y0, y1, 0.34)
+	_slab(_face(SHUTTER, "7a3c2e", 0.4), Vector2(-w * 0.06, 0), w * 0.42, d * 0.36, y0, foot - y0 - 3.0, 1.0)
+	_slab(_face(SHUTTER, "2f5e54", 0.35), Vector2(w * 0.24, d * 0.06), w * 0.2, d * 0.4, y0, (foot - y0) * 0.6)
+	_eave(Vector2(-w * 0.06, 0), w * 0.42, d * 0.36, foot - 3.0, 2.2, 3.0, "2a5a6a")
+	var y := foot
+	for i in 3:
+		var tall: float = (y1 - foot) * [0.42, 0.33, 0.25][i] - 2.6
+		var k: float = [1.0, 0.78, 0.55][i]
+		var rings: Array[PackedVector3Array] = []
+		for l in 9:
+			var t := l / 8.0
+			rings.append(_round(Vector2.ZERO, r * k * (0.58 + 0.42 * sin(t * PI)), r * k * (0.58 + 0.42 * sin(t * PI)), y + tall * t, 20))
+		_shell(_face(SHUTTER, ["9a3024", "a8502a", "8a2a3a"][i], 0.66), rings)
+		for q in 20: # bamboo ribs
+			if q % 2 == 0:
+				for l in 8:
+					b._strut(rings[l][q], rings[l + 1][q], 0.4, SignKit.wall("tile", Color("3a1812")))
+		for l: int in [2, 6]:
+			_loop(rings[l], 0.22, "ff7a30", 1.5)
+		_drum("t:tile:2a7a62", Vector2.ZERO, r * k * 0.72, r * k * 0.72, y + tall, 0.7, 20)
+		_drum("c:1c100e", Vector2.ZERO, r * k * 0.46, r * k * 0.46, y + tall + 0.7, 1.9, 14)
+		y += tall + 2.6
+	_bar(Vector3(0, y, 0), Vector3(0, y + 9.0, 0), 0.5, "c8963c", "gloss")
+	_dot(Vector3(0, y + 9.4, 0), 1.3, "ffb020", 2.2)
 
 func _tank(p: Vector3, r: float) -> void:
 	for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
@@ -472,6 +552,44 @@ func _spillway(w: float, d: float, y0: float, y1: float) -> void:
 	_slab(_face(SLOT, "7a857e", 0.75), Vector2(-w * 0.12, -d * 0.2), w * 0.3, d * 0.16, crest + 10.0, (y1 - crest) * 0.45)
 	_slab(_face(SLOT, "6a756e", 0.6), Vector2(-w * 0.26, -d * 0.2), w * 0.12, d * 0.13, crest + 10.0, y1 - crest - 10.0)
 	_line(Vector3(-hx, crest + 9.5, d * 0.02), Vector3(hx, crest + 9.5, d * 0.02), 0.3, "2effd0", 1.3)
+
+## A lift gate: two shafts with the wheel house across their heads and tonnes of steel hanging between them.
+func _liftgate(w: float, d: float, y0: float, y1: float) -> void:
+	var hx := w * 0.5
+	var leg := w * 0.13
+	var house := lerpf(y0, y1, 0.82)
+	for s: float in [-1.0, 1.0]:
+		var c := Vector2(s * (hx - leg), 0)
+		_slab(_face(SLOT, "78847c", 0.5), c, leg, d * 0.24, y0, house - y0, leg * 0.3)
+		for q: float in [-1.0, 1.0]:
+			_wallbar(Vector3(c.x + q * leg * 0.7, y0, d * 0.25), Vector3(c.x + q * leg * 0.7, house, d * 0.25), 1.3, "ribbed", "8a958d")
+		_line(Vector3(s * (hx - leg * 2.0 - 0.4), y0 + 6.0, d * 0.2), Vector3(s * (hx - leg * 2.0 - 0.4), house - 4.0, d * 0.2), 0.3, "2effd0", 1.3)
+		# buttress at the foot, stairs zigzagging up the outside
+		_shell("t:concrete:6d7871", [_rect(c, leg * 1.5, d * 0.46, y0), _rect(c, leg * 1.05, d * 0.27, lerpf(y0, y1, 0.3))] as Array[PackedVector3Array])
+		var y := lerpf(y0, y1, 0.32)
+		var side := 1.0
+		while y < house - 5.0:
+			_bar(Vector3(c.x - side * leg * 0.8, y, d * 0.31), Vector3(c.x + side * leg * 0.8, y + 5.0, d * 0.31), 0.5, "39443e")
+			_bar(Vector3(c.x - leg, y + 5.0, d * 0.31), Vector3(c.x + leg, y + 5.0, d * 0.31), 0.35, "4a5a52")
+			side = -side
+			y += 5.0
+	_slab(_face(SLOT, "8a958d", 0.8), Vector2.ZERO, hx + 1.5, d * 0.3, house, (y1 - house) * 0.7, 1.0)
+	_slab("t:plate:3c4843", Vector2.ZERO, hx + 2.4, d * 0.34, house - 0.7, 0.8)
+	_loop(_rect(Vector2.ZERO, hx + 2.5, d * 0.34 + 0.1, house - 0.2), 0.24, "8dffc4", 1.2)
+	for i in 3: # sheaves on the roof
+		var u := (i - 1) * hx * 0.62
+		b.kit.add_cyl("t:plate:5f7a70", x * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(u, lerpf(house, y1, 0.86), 1.2)), 3.0, 3.0, 2.4, 16)
+	# the gate, half way up, ribbed and striped, dripping light on its lower lip
+	var low := lerpf(y0, y1, 0.36)
+	var inner := hx - leg * 2.0 - 0.8
+	_slab("t:plate:3f7a6c", Vector2.ZERO, inner, 1.0, low, (house - low) * 0.46)
+	for i in 5:
+		_slab("t:plate:2e5a50", Vector2(0, 1.2), inner, 0.4, low + 1.5 + i * (house - low) * 0.1, 0.9)
+	_slab("hazard", Vector2(0, 0.3), inner, 1.2, low - 0.8, 1.0)
+	for s: float in [-0.7, 0.7]:
+		_bar(Vector3(inner * s, lerpf(low, house, 0.46), 0), Vector3(inner * s, house, 0), 0.35, "1c2422")
+	for i in 5:
+		_dot(Vector3((i - 2) * inner * 0.45, low - 1.4, 1.4), 0.7, "bfffe0", 2.4)
 
 ## A bulb on stilts.
 func _watertower(w: float, d: float, y0: float, y1: float) -> void:
@@ -584,6 +702,42 @@ func _furnace(w: float, d: float, y0: float, y1: float) -> void:
 		_bar(Vector3(g.x + cos(a) * gr * 1.05, y0, g.z + sin(a) * gr * 1.05), Vector3(g.x + cos(a) * gr * 0.97, g.y, g.z + sin(a) * gr * 0.97), 0.5, "6a4434")
 	_truss(Vector3(-w * 0.55, y0 + 10.0, d * 0.4), Vector3(hop.x - w * 0.1, hy + 24.0, d * 0.2), 3.2, "8a4a2a", "ffb060")
 
+## A gas holder: a bell of riveted plate riding up and down in a cage of columns. Low, wide and round where the rest is tall.
+func _gasholder(w: float, d: float, y0: float, y1: float) -> void:
+	var r := minf(w, d) * 0.5
+	var bell := lerpf(y0, y1, 0.7)
+	for i in 3: # telescoped lifts
+		var k := 0.92 - i * 0.045
+		_drum("t:%s:%s" % [["rust", "plate", "rust"][i], ["7a4634", "8a7a6a", "93543a"][i]], Vector2.ZERO, r * k, r * k, lerpf(y0, bell, i / 3.0), (bell - y0) / 3.0, 30)
+		_drum("t:plate:3a302a", Vector2.ZERO, r * k + 0.5, r * k + 0.5, lerpf(y0, bell, (i + 1) / 3.0) - 0.9, 0.9, 30)
+	var dome: Array[PackedVector3Array] = []
+	for l in 5:
+		var a := l / 4.0 * PI * 0.46
+		dome.append(_round(Vector2.ZERO, r * 0.83 * cos(a), r * 0.83 * cos(a), bell + sin(a) * r * 0.2, 30))
+	_shell("t:sheet:a08a78", dome)
+	var n := 14
+	for i in n:
+		var a := TAU * i / n
+		var c := TAU * (i + 1) / n
+		var p := Vector3(cos(a) * r * 1.04, 0, sin(a) * r * 1.04)
+		var q := Vector3(cos(c) * r * 1.04, 0, sin(c) * r * 1.04)
+		_wallbar(p + Vector3(0, y0, 0), p + Vector3(0, y1, 0), 0.8, "rust", STEEL)
+		for v: float in [0.4, 0.7, 0.99]:
+			_wallbar(p + Vector3(0, lerpf(y0, y1, v), 0), q + Vector3(0, lerpf(y0, y1, v), 0), 0.55, "rust", STEEL)
+		for v: float in [0.4, 0.7]:
+			_bar(p + Vector3(0, lerpf(y0, y1, v), 0), q + Vector3(0, lerpf(y0, y1, v + 0.29), 0), 0.2, "5a3424")
+			_bar(q + Vector3(0, lerpf(y0, y1, v), 0), p + Vector3(0, lerpf(y0, y1, v + 0.29), 0), 0.2, "5a3424")
+		if i % 2 == 0:
+			_dot(p + Vector3(0, y1 + 0.8, 0), 0.8, "ffb060", 2.4)
+	_loop(_round(Vector2.ZERO, r * 0.95, r * 0.95, lerpf(y0, bell, 0.66) + 0.5, 30), 0.26, "ff2e88", 1.4)
+	# a stair winding up the bell, and the valve house at its foot
+	for i in 12:
+		var a := PI * 0.3 + i * 0.13
+		var c := a + 0.13
+		_bar(Vector3(cos(a) * r * 0.97, lerpf(y0, bell, i / 12.0), sin(a) * r * 0.97), Vector3(cos(c) * r * 0.97, lerpf(y0, bell, (i + 1) / 12.0), sin(c) * r * 0.97), 0.5, "c86a20")
+	_slab(_face(PORT, "6a5a50", 0.8), Vector2(-r * 0.5, d * 0.52), r * 0.34, r * 0.2, y0, (y1 - y0) * 0.34)
+	_truss(Vector3(-r * 0.5, lerpf(y0, y1, 0.34), d * 0.5), Vector3(r * 0.7, bell, r * 0.4), 2.6, "8a4a2a", "ffb060")
+
 ## Storeys of tin turned a little further each time round one mast, some left out.
 func _turned(w: float, d: float, y0: float, y1: float) -> void:
 	_slab("t:oldiron:4a3028", Vector2.ZERO, w * 0.13, d * 0.13, y0, y1 - y0 + 5.0)
@@ -631,6 +785,37 @@ func _ziggurat(w: float, d: float, y0: float, y1: float) -> void:
 		y += tall
 	_shell("t:marble:c8963c", [_rect(Vector2.ZERO, w * 0.08, d * 0.08, y, w * 0.02), _rect(Vector2.ZERO, w * 0.012, d * 0.012, y + 15.0, w * 0.003)])
 	_dot(Vector3(0, y + 15.5, 0), 1.0, "ffe0a0", 3.0)
+
+## A bundle of pipes, no two the same height, like an organ: the tallest in the middle, each with a lit mouth.
+func _organ(w: float, d: float, y0: float, y1: float) -> void:
+	var r := minf(w * 0.17, d * 0.24)
+	var tops: Array[float] = [1.0, 0.86, 0.72, 0.8, 0.58, 0.66, 0.44]
+	var spots: Array[Vector2] = [Vector2(0, 0), Vector2(1.72, 0.3), Vector2(-1.72, 0.3), Vector2(0.86, -1.4), Vector2(-0.86, -1.4), Vector2(-0.86, 1.6), Vector2(0.86, 1.6)]
+	for i in 7:
+		var c := spots[i] * r
+		var top := lerpf(y0, y1, tops[i])
+		var tone: String = ["1c1a20", "2a2430", "241e1a"][i % 3]
+		var neck := top - 7.0
+		_shell(_face(FIN, tone, 0.4 - 0.03 * i), [_round(c, r, r, y0, 8), _round(c, r, r, neck, 8)] as Array[PackedVector3Array])
+		# belts tie the bundle together
+		for v: float in [0.3, 0.62]:
+			var y := lerpf(y0, neck, v)
+			_drum("t:marble:4a3e2c", c, r + 0.4, r + 0.4, y, 2.2, 8)
+		# the mouth: a slanted gold lip over a lit throat
+		_drum(_face(FIN, "5a3e18", 0.95), c, r * 0.78, r * 0.78, neck, 3.4, 8)
+		var lip := _round(c, r * 1.06, r * 1.06, neck + 3.4, 8)
+		var cut := PackedVector3Array()
+		for q in 8:
+			var a := TAU * q / 8.0
+			cut.append(x * Vector3(c.x + cos(a) * r * 1.06, neck + 5.2 + sin(a) * 2.4, c.y + sin(a) * r * 1.06))
+		_shell("t:marble:6a5430", [lip, cut] as Array[PackedVector3Array])
+		_loop(lip, 0.24, "ffc24a", 1.7)
+		_loop(cut, 0.3, "ffc24a", 1.2)
+		for q in 8:
+			if q % 2 == i % 2:
+				b._strut(x * Vector3(c.x + cos(TAU * q / 8.0) * r * 1.02, y0, c.y + sin(TAU * q / 8.0) * r * 1.02), x * Vector3(c.x + cos(TAU * q / 8.0) * r * 1.02, neck, c.y + sin(TAU * q / 8.0) * r * 1.02), 0.5, Color("b08434"), "gloss")
+	_bar(Vector3(0, y1, 0), Vector3(0, y1 + 16.0, 0), 0.6, "c8963c", "gloss")
+	_dot(Vector3(0, y1 + 16.4, 0), 1.1, "ff3040", 3.0)
 
 ## Tapering shaft with gilded edges, split by one open storey, a glass point.
 func _obelisk(w: float, d: float, y0: float, y1: float) -> void:

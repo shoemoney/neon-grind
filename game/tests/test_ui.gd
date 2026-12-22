@@ -24,6 +24,9 @@ class FakeMissions extends Node:
 	var started := ""
 	var retried := false
 	var waypoint_label := ""
+	var waypoint_foe: Node3D = null
+	var combo_goal := 0
+	var combo_row := 0
 	var shop: GDScript = load("res://story/missions.gd")
 	func list() -> Array[Dictionary]:
 		var out: Array[Dictionary] = [{"id": "m1", "title": "Homecoming", "blurb": "Get your legs back.", "reward": 500, "done": true, "unlocked": true, "pos": Vector3(0, 0, 20)}, {"id": "m2", "title": "Redecorate", "blurb": "Paint over it.", "reward": 900, "done": false, "unlocked": true, "pos": Vector3(116, 0, 116)}]
@@ -49,6 +52,10 @@ class FakeMissions extends Node:
 		return shop.call("shop_items")
 	func buy(id: String) -> bool:
 		return shop.call("buy", id)
+
+
+class FakeMan extends Node3D:
+	var alive := true
 
 
 class FakeMain extends Node:
@@ -216,6 +223,11 @@ func _run() -> void:
 	await _test_device(missions)
 	await _test_score_page(missions)
 	await _test_marker()
+	await _test_zone()
+	await _test_banners()
+	await _test_foe()
+	await _test_goal()
+	await _test_cheer()
 	await _test_style()
 	await frames(5)
 	check(_strays().is_empty(), "nor after every page was opened and closed: %s" % str(_strays()))
@@ -251,7 +263,9 @@ func _test_menus(missions: FakeMissions) -> void:
 	check(menus.page == "title_press", "Esc goes back to press any key")
 	await press("ui_accept")
 	await pick("howto")
-	check(menus.page == "howto", "how to play opens")
+	check(menus.page == "howto" and menus.howto_tab == 0, "how to play opens on the basics")
+	menus.set_tab(1)
+	check(menus.howto_tab == 1 and menus.tab_names()[1] == "TRICKS", "and has the tricks one tab on")
 	focus_ok("howto")
 	await press("ui_cancel")
 	check(menus.page == "title" and menus.selected_id() == "howto", "back returns to the same title row")
@@ -1063,6 +1077,15 @@ func _test_combo_line() -> void:
 	check(line.segs.size() == 3 and line.hidden == 3 and line.size >= 30, "usual names leave room for three: %s" % line)
 	c.set_combo("Reverse Triple Corkscrew Payday Slide + Reverse Triple Corkscrew Diamond Drop + Upside Down Backwards Barrel Roll", 1000, 3)
 	line = c.trick_line()
+	var sizes := {}
+	for n in 400:
+		c.points = n * n
+		c.mult = 1
+		sizes[c._big_size()] = true
+	check(sizes.keys() == [66, 76, 86, 96], "the score has four sizes, all made before play: %s" % str(sizes.keys()))
+	var kids: int = root.get_child_count()
+	Kit.warm_glyphs(root)
+	check(root.get_child_count() == kids + 1, "letters are made behind the loading screen")
 	check(line.width <= c.SLOT_W - 60.0 and line.segs.size() >= 1, "long names fit the slot: %.0f" % line.width)
 	c.mode = "idle"
 	for pair: Array in [[0, "0"], [999, "999"], [1000, "1,000"], [18494, "18,494"], [100000, "100,000"], [1234567, "1,234,567"]]:
@@ -1136,6 +1159,9 @@ func _test_style() -> void:
 	menus.activate()
 	check(G.money == 4000 and menus.items[0].row.worn and menus.selected_id() == "good:lone_star", "bought, worn, and still chosen")
 	menus.activate()
+	check(menus.items[0].row.worn, "a hasty second press does not take the new board off")
+	menus.fresh_until = 0
+	menus.activate()
 	check(G.money == 4000 and menus.items[0].row.owned and not menus.items[0].row.worn, "the same press takes it off, for free")
 	menus.sel = 8
 	await frames(3)
@@ -1162,6 +1188,119 @@ func _test_style() -> void:
 	G.collectibles = kept
 	G.money = cash
 	G.set_state("play")
+
+
+## In a fight the marker stays: on the man the goal is about, fainter on a place, and never on somebody who is down.
+func _test_foe() -> void:
+	menus.close_all()
+	G.set_state("play")
+	hud.reset()
+	var m: Node = get_first_node_in_group("missions")
+	var before: Node3D = G.player
+	var had: Camera3D = G.camera
+	var skater := Node3D.new()
+	var man := FakeMan.new()
+	var cam := Camera3D.new()
+	for n: Node3D in [skater, man, cam]:
+		root.add_child(n)
+	G.player = skater
+	G.camera = cam
+	cam.make_current()
+	cam.position = Vector3(0, 2.4, 4.8)
+	G.mission_started.emit("m2", "Paint the Town")
+	G.mission_objective.emit("Drop the crew", 0.0)
+	G.waypoint_changed.emit(true, Vector3(0, 0, -40))
+	hud._fight_t = 9.0
+	await frames(60)
+	check(is_equal_approx(hud._way_a, 0.6) and hud.boxes.has("waypoint"), "a place stays marked in a fight, fainter: %.2f" % hud._way_a)
+	m.waypoint_foe = man
+	m.waypoint_label = "3 left"
+	man.position = Vector3(1.5, 0, -7)
+	hud._fight_t = 9.0
+	await frames(60)
+	check(hud._way_a == 1.0 and not hud.way.edge and hud.way.lines == PackedStringArray(["3 LEFT"]), "the man is marked, with how many are left: %.2f %s" % [hud._way_a, hud.way])
+	man.position = Vector3(0, 0, 14)
+	hud._fight_t = 9.0
+	await frames(3)
+	check(hud.way.edge and hud.way.behind and hud.minimap.waypoint == man.position, "it follows him without a signal, also behind the player: %s" % [hud.way])
+	man.alive = false
+	await frames(2)
+	check(hud.foe == null, "nobody who is down is marked")
+	man.free()
+	await frames(2)
+	check(hud.foe == null, "a man taken away does no harm")
+	m.waypoint_foe = null
+	m.waypoint_label = ""
+	hud._fight_t = 0.0
+	G.waypoint_changed.emit(false, Vector3.ZERO)
+	G.player = before
+	G.camera = had
+	skater.queue_free()
+	cam.queue_free()
+	hud.reset()
+	await frames(2)
+
+
+## "Bank a 2,500 combo": the row runs with the combo, says how much was missing and keeps the best try.
+func _test_goal() -> void:
+	var m: Node = get_first_node_in_group("missions")
+	hud.reset()
+	G.mission_started.emit("m2", "Paint the Town")
+	G.mission_objective.emit("Bank a combo and the Plaza turns blue", 0.0)
+	m.combo_goal = 2500
+	await frames(3)
+	check(hud.goal.get("need") == 2500 and hud.goal_line(hud.goal) == "In one line", "before the first try: %s" % [hud.goal])
+	var tall: float = (hud.boxes.card as Rect2).size.y
+	G.combo_updated.emit("Kickflip + 50-50", 917, 2)
+	await frames(3)
+	check(hud.goal.now == 1834 and hud.goal_line(hud.goal) == "666 to go", "the number runs with the combo: %s" % [hud.goal])
+	G.combo_banked.emit(1834, "Kickflip + 50-50")
+	await frames(3)
+	check(hud.goal_line(hud.goal) == "1,834. 666 short", "a miss says by how much: " + hud.goal_line(hud.goal))
+	check(is_equal_approx((hud.boxes.card as Rect2).size.y, tall), "the card keeps its height")
+	hud._miss_t = 0.01
+	await frames(3)
+	check(hud.goal_line(hud.goal) == "Your best" and hud.goal_sum(hud.goal) == "1,834 / 2,500", "then the best try stays: " + hud.goal_sum(hud.goal))
+	m.combo_goal = 2000
+	await frames(3)
+	check(hud.goal.need == 2000 and hud.goal.best == 1834, "a lower goal keeps the best try")
+	G.combo_updated.emit("Kickflip + 50-50 + Heelflip", 700, 3)
+	await frames(3)
+	check(hud.goal_line(hud.goal) == "Land it clean", "enough: land it")
+	G.combo_lost.emit()
+	await frames(3)
+	check(hud.goal.now == 0 and hud.goal.best == 1834, "a lost line counts for nothing")
+	menus.set_value("text_size", 2)
+	for g: Array in [[0, 0, 0], [9999, 0, 0], [0, 9999, 9999], [0, 9999, 0], [12850, 0, 0]]:
+		var full := {"need": 10000, "row": 0, "now": g[0], "best": g[1], "missed": g[2]}
+		var wide: float = Kit.text_size(hud.goal_line(full), 22, Kit.BODY).x + Kit.text_size(hud.goal_sum(full), 24, Kit.NUM).x
+		check(wide <= 470.0 - 74.0 - 12.0, "largest text, 10,000 to bank: \"%s\" and \"%s\" fit side by side: %d" % [hud.goal_line(full), hud.goal_sum(full), wide])
+	menus.set_value("text_size", 0)
+	m.combo_goal = 0
+	await frames(3)
+	check(hud.goal.is_empty() and hud._goal_best == 0, "closed: the row is plain again")
+	hud.reset()
+
+
+## A first ollie: the goal is ticked and stands half a second, the word stands where the score does, a combo takes its place.
+func _test_cheer() -> void:
+	hud.reset()
+	G.mission_started.emit("m1", "Homecoming")
+	G.mission_objective.emit("Ollie: hold, then let go", 0.0)
+	await frames(2)
+	hud.cheer("OLLIE", "Back on the board")
+	G.mission_objective.emit("Flip it in the air", 0.0)
+	await frames(2)
+	check(hud.card_rows[0].done and str(hud.card_rows[0].text).begins_with("Ollie"), "the old goal stands, ticked: %s" % [hud.card_rows])
+	check(hud.combo.mode == "cheer" and hud.combo.bounds.size.x > 0.0, "the word is there")
+	await create_timer(0.8).timeout
+	check(str(hud.card_rows[0].text).begins_with("Flip") and not hud.card_rows[0].done, "then the next one comes: %s" % [hud.card_rows])
+	G.combo_updated.emit("Kickflip", 300, 1)
+	await frames(2)
+	check(hud.combo.mode == "live", "a combo takes the place")
+	hud.cheer("AGAIN")
+	check(hud.combo.mode == "live", "and is never covered")
+	hud.reset()
 
 
 ## The wanted stars empty bit by bit, the last lit one blinks while he gets away, and the row stays until all are out.
@@ -1275,6 +1414,153 @@ func _test_marker() -> void:
 	G.camera = null
 	cam.free()
 	skater.free()
+
+
+## The corner of the score is nobody else's: with a line, without one, while it starts and while he turns, at every text
+## size and on every shape of screen. The marker is measured where it is drawn, not where it wants to be.
+func _test_zone() -> void:
+	menus.close_all()
+	G.set_state("play")
+	hud.reset()
+	var was: Vector2i = root.size
+	var before: Node3D = G.player
+	var skater := Node3D.new()
+	var cam := Camera3D.new()
+	root.add_child(skater)
+	root.add_child(cam)
+	cam.fov = 70.0
+	cam.position = Vector3(0, 2.4, 4.8)
+	cam.current = true
+	G.player = skater
+	G.camera = cam
+	hud._fight_t = 0.0
+	hud.threats = []
+	var fighter := get_first_node_in_group("combat")
+	fighter.threats.clear()
+	var line := "360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + 180 Air"
+	var measured := 0
+	for text in 3:
+		menus.set_value("text_size", text)
+		for res: Vector2i in [Vector2i(1280, 720), Vector2i(1280, 800), Vector2i(1920, 1080), Vector2i(2560, 1080), Vector2i(3440, 1440), Vector2i(1024, 768), Vector2i(3840, 2160)]:
+			root.size = res
+			await frames(2)
+			var name := "%dx%d, text %d" % [res.x, res.y, text]
+			var bad := ""
+			G.waypoint_changed.emit(true, Vector3(0, 0, 30))
+			hud.waypoint_name = "RAZORBACK YARD"
+			hud._manual_prompt = ["interact", "Legend Line: Spawn Statement"]
+			# Once round him in 64 frames, a line starting, growing, banked and gone meanwhile.
+			for i in 64:
+				var a := TAU * i / 64.0
+				hud.minimap.waypoint = Vector3(sin(a), 0, cos(a)) * 30.0
+				hud.waypoint_name = "RAZORBACK YARD"
+				match i:
+					6: G.combo_updated.emit("Kickflip + 50-50", 1850, 2)
+					14: G.combo_updated.emit(line, 88888, 14)
+					30: G.combo_banked.emit(1244432, line)
+					42: G.combo_updated.emit(line, 9000, 9)
+					46: G.combo_lost.emit()
+				fighter.threats.assign([{"pos": Vector3(sin(a + 0.6), 0, cos(a + 0.6)) * 30.0, "urgency": 1.0}] if i % 2 == 0 else [])
+				await frames(1)
+				var zone: Rect2 = hud.combo.zone()
+				if hud.combo.bounds.has_area() and not zone.encloses(hud.combo.bounds):
+					bad += "%d: the score leaves its corner %s of %s; " % [i, hud.combo.bounds, zone]
+				for id: String in ["waypoint", "tip", "threat1", "map", "card", "callout"]:
+					var r: Rect2 = hud.way.get("drawn", Rect2()) if id == "waypoint" else hud.boxes.get(id, Rect2())
+					measured += int(id == "waypoint" and r.has_area())
+					if r.has_area() and r.intersects(zone):
+						bad += "%d: %s %s; " % [i, id, r]
+			check(bad.is_empty(), name + ": " + bad)
+	check(measured > 21 * 50, "the marker was up nearly all the time: %d of %d" % [measured, 21 * 64])
+	hud._manual_prompt = []
+	fighter.threats.clear()
+	# In a fight the line before the newest three is only a count, and the badge goes once it is read.
+	menus.set_value("text_size", 2)
+	root.size = Vector2i(1280, 720)
+	hud._fight_t = 9.0
+	G.combo_updated.emit(line, 9000, 9)
+	await frames(90)
+	var strip: float = hud.combo.bounds.end.y
+	check(hud.combo.fight and hud.combo._past_a == 0.0, "the history folds up in a fight")
+	hud._fight_t = 0.0
+	hud.threats = []
+	await frames(90)
+	check(hud.combo._past_a == 1.0 and hud.combo.bounds.end.y > strip, "and comes back after it")
+	G.combo_lost.emit()
+	menus.set_value("text_size", 0)
+	G.waypoint_changed.emit(false, Vector3.ZERO)
+	hud.reset()
+	root.size = was
+	G.player = before
+	G.camera = null
+	cam.free()
+	skater.free()
+
+
+## Two announcements at once at most. The rest waits its turn or lets it be; warnings never wait.
+func _test_banners() -> void:
+	hud.reset()
+	hud.hints.current = ""
+	hud._fight_t = 0.0
+	hud.threats = []
+	hud.minimap.district_t = 0.0
+	hud._peak = 0
+	await frames(30)
+	check(hud.banners("") == 0, "quiet to begin with: %d" % hud.banners(""))
+	G.subtitle.emit("VOSS", "Half my city thinks it is yours.", 1.2)
+	G.toast.emit("Turf income +$50", "money")
+	var best: int = G.best_combo
+	G.best_combo = 1 << 40
+	G.combo_updated.emit("Kickflip + 50-50", 12000, 1)
+	G.best_combo = best
+	check(hud.callout_t == 0.0 and hud._praise.get("text", "") == "SOLID", "praise waits behind a voice and a note: %s" % hud._praise)
+	hud.minimap.district_t = 3.4
+	var most := 0
+	var said := false
+	hud.combo.mode = "idle"
+	for i in 420:
+		await frames(1)
+		most = maxi(most, hud.banners(""))
+		said = said or hud.callout_t > 0.0
+	check(most == 2, "never more than two: %d" % most)
+	check(said, "it is said once there is room")
+	G.subtitle.emit("VOSS", "Half my city thinks it is yours.", 3.0)
+	hud.callout_t = 1.0
+	G.toast.emit("AIR 2.0s   3.0 m", "info")
+	check(hud.toast.is_empty() and hud.has_toast("AIR 2.0s   3.0 m"), "a third one waits")
+	G.toast.emit("Bail! -8 seconds", "bad")
+	check(hud.toast.get("text", "") == "Bail! -8 seconds", "a warning does not")
+	# Money or stars coming up over a note: the note moves first, and they never share a pixel.
+	hud.reset()
+	hud._cash_t = 0.0
+	hud._money_delta_t = 0.0
+	G.heat = 0.0
+	G.heat_changed.emit(0)
+	hud._heat_flash = 0.0
+	await frames(150)
+	check(hud._cash_a == 0.0 and hud._heat_a == 0.0, "the corner is empty")
+	G.toast.emit("LEGEND  3 / 12", "good")
+	await frames(20)
+	var high: float = (hud.boxes.toast as Rect2).position.y
+	var hit := ""
+	for i in 150:
+		if i == 2:
+			G.add_money(426)
+		if i == 30:
+			G.heat = 2.0
+			G.heat_changed.emit(2)
+		if i == 100:
+			G.heat = 0.0
+			G.heat_changed.emit(0)
+			hud._heat_flash = 0.0
+		hud.toast_t = 1.0
+		await frames(1)
+		for pair: Array in [["toast", "money"], ["toast", "heat"], ["money", "heat"]]:
+			if hud.boxes.has(pair[0]) and hud.boxes.has(pair[1]) and (hud.boxes[pair[0]] as Rect2).intersects(hud.boxes[pair[1]]):
+				hit += "%d %s on %s; " % [i, pair[0], pair[1]]
+	check(hit.is_empty(), "note, money and stars keep apart in every frame: " + hit)
+	check((hud.boxes.toast as Rect2).position.y > high and hud.boxes.has("money"), "and the note made room")
+	hud.reset()
 
 
 ## A score attack tells the score and the marks it is measured by, won or lost.
@@ -1408,6 +1694,7 @@ func _test_layout(skater: FakeSkater) -> void:
 	skater.position = Vector3.ZERO
 	menus.set_value("text_size", 2)
 	menus.set_value("subtitle_size", 2)
+	hud.banner_max = 9 # everything at once: more than play ever shows
 	var fighter := get_first_node_in_group("combat")
 	for res: Vector2i in [Vector2i(1280, 720), Vector2i(1600, 900), Vector2i(3840, 2160)]:
 		root.size = res
@@ -1487,13 +1774,21 @@ func _test_layout(skater: FakeSkater) -> void:
 			await frames(20)
 			bad = _touching(cam, skater)
 			check(bad.is_empty(), "%s, district: %s" % [name, bad])
-	# A locked enemy replaces the waypoint, so their labels cannot meet.
+	# On a mission the waypoint stays beside a locked enemy, and their labels never meet; without one it gives way.
 	var enemy := Node3D.new()
 	root.add_child(enemy)
 	enemy.position = Vector3(2, 0, -50)
 	fighter.aim_target = enemy
 	await frames(40)
-	check(hud.boxes.has("reticle") and not hud.boxes.has("waypoint"), "the waypoint yields to the reticle")
+	for x: float in [-6.0, 0.0, 2.0, 5.0]:
+		enemy.position.x = x
+		await frames(3)
+		check(hud.boxes.has("reticle") and hud.boxes.has("waypoint") and not (hud.boxes.reticle as Rect2).intersects(hud.boxes.waypoint), "the waypoint steps aside for the reticle: %s %s" % [hud.boxes.get("reticle"), hud.boxes.get("waypoint")])
+	var title: String = hud.mission_title
+	hud.mission_title = ""
+	await frames(40)
+	check(hud.boxes.has("reticle") and not hud.boxes.has("waypoint"), "with no mission it yields to the reticle")
+	hud.mission_title = title
 	fighter.aim_target = null
 	await frames(40)
 	check(hud.boxes.has("waypoint") and not hud.boxes.has("reticle"), "and comes back")
@@ -1516,6 +1811,7 @@ func _test_layout(skater: FakeSkater) -> void:
 	hud._manual_prompt = []
 	menus.set_value("text_size", 0)
 	menus.set_value("subtitle_size", 0)
+	hud.banner_max = 2
 	root.size = was
 	skater.state = 0
 	skater.position = Vector3.ZERO
@@ -1533,10 +1829,11 @@ func _test_every_page(missions: FakeMissions) -> void:
 	menus.set_value("text_size", 0)
 	for text in [0, 2]:
 		menus.set_value("text_size", text)
-		for page: String in ["title", "confirm_new", "setup", "confirm_quit", "confirm_title", "binds", "pause", "settings", "howto", "map", "mission", "shop", "style", "photo", "results", "down"]:
+		for page: String in ["title", "confirm_new", "setup", "confirm_quit", "confirm_title", "binds", "pause", "settings", "howto", "tricks", "map", "mission", "shop", "style", "photo", "results", "down"]:
 			menus.close_all()
 			menus.shop_tab = int(page == "style")
-			page = "shop" if page == "style" else page
+			menus.howto_tab = int(page == "tricks")
+			page = {"style": "shop", "tricks": "howto"}.get(page, page)
 			if page in ["mission", "binds"]:
 				menus._open("map" if page == "mission" else "settings")
 				menus.map_pick = menus.mission_rows[1] if page == "mission" else {}
@@ -1603,7 +1900,7 @@ func _test_every_page(missions: FakeMissions) -> void:
 	root.push_input(move, true)
 	check(menus.selected_id() == "mission:m3", "pointing at a pin chooses its row: %s" % menus.selected_id())
 	missions.lock_third = false
-	# Page changes are a cross-fade: no frame is empty, no two pages compete, and nothing of the old one is left on the new.
+	# Page changes are a sequence: the old page out, then the new one in. Never two readable at once, dark for two frames at most.
 	var view: Control = menus.view
 	view.set_process(false)
 	for way: Array in [["pause", "map"], ["map", "pause"], ["pause", "shop"], ["pause", "settings"]]:
@@ -1614,18 +1911,20 @@ func _test_every_page(missions: FakeMissions) -> void:
 		view.pressed(menus.sel)
 		menus._open(way[1])
 		var both := 0.0
-		var least := 1.0
+		var dark := 0
 		var shared := 0
-		for i in 14:
+		var half := 0
+		for i in 20:
 			view._process(1.0 / 60.0)
 			var old: float = view._ghost.modulate.a if view._ghost.visible else 0.0
 			var now: float = view._ui.modulate.a
 			both = maxf(both, minf(old, now))
-			least = minf(least, maxf(old, now))
+			dark += int(maxf(old, now) < 0.3)
 			shared += int(minf(old, now) > 0.0)
-		check(both < 0.4 and shared <= 3, "%s to %s: one page always leads (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
-		check(least >= 0.45, "%s to %s: no frame is empty (%.2f)" % [way[0], way[1], least])
-		check(view._ui.modulate.a == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within 14 frames" % [way[0], way[1]])
+			half += int(now < 0.5)
+		check(both == 0.0 and shared == 0, "%s to %s: one page at a time (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
+		check(dark <= 2 and half <= 5, "%s to %s: dark for %d frames, readable after %d" % [way[0], way[1], dark, half])
+		check(view._ui.modulate.a == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within 20 frames" % [way[0], way[1]])
 	# The logo is one thing on both title pages: it glides up and back, never twice on screen, never dimmer.
 	menus.close_all()
 	menus._open("title_press")

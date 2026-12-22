@@ -53,11 +53,7 @@ func _ready() -> void:
 	add_child(_key)
 	_bounce = _make(Color(1.0, 0.72, 0.52), BOUNCE, 3.5)
 	_rim = _make(Color(0.35, 0.72, 1.0), 2.6, 4.5)
-	_edge = ShaderMaterial.new()
-	_edge.shader = load("res://look/shaders/hero_edge.gdshader")
-	_edge.set_shader_parameter("color", Color(0.45, 0.8, 1.0))
-	_edge.set_shader_parameter("strength", 0.5)
-	_edge.set_shader_parameter("fill", 0.012)
+	_edge = Look.light("hero_edge", {"color": Color(0.45, 0.8, 1.0), "strength": 0.5, "fill": 0.012})
 	_pool = SpotLight3D.new()
 	_pool.light_color = Color(0.82, 0.9, 1.0)
 	_pool.light_energy = POOL
@@ -71,14 +67,38 @@ func _ready() -> void:
 	_pool.rotation_degrees.x = -90.0
 	add_child(_pool)
 
+const EDGE := Color(0.45, 0.8, 1.0)
+const APART := Color(1.0, 0.93, 0.82)
+var _pieces: Array[AABB] = [] ## his own blue graffiti in the drain, as wide as his jacket is blue
+var _apart := 0.0 ## 1 while he rides in front of one: his rim goes warm white, so he does not sink into it
 var _over := 0.0
 var _kick := 0.0
+
+func set_pieces(list: Array[AABB]) -> void:
+	_pieces = list
+
+## True when the line from the lens through his chest runs on into one of the pieces.
+static func before_piece(eye: Vector3, chest: Vector3, pieces: Array[AABB]) -> bool:
+	if pieces.is_empty() or eye.is_equal_approx(chest):
+		return false
+	var end := chest + (chest - eye).normalized() * 16.0
+	for box in pieces:
+		if box.intersects_segment(chest, end):
+			return true
+	return false
+
+func _set_apart(real: float, eye: Vector3, chest: Vector3) -> void:
+	_apart = move_toward(_apart, 1.0 if before_piece(eye, chest, _pieces) else 0.0, real / 0.3)
+
+## Overclock has its own colours.
+func _apart_now() -> float:
+	return smoothstep(0.0, 1.0, _apart) * (1.0 - clampf(maxf(_over, _kick), 0.0, 1.0))
 
 ## Overclock lives on him, not on the city: a bright blue-white rim and more back light.
 func set_overclock(k: float, kick: float) -> void:
 	_over = k
 	_kick = kick
-	_edge.set_shader_parameter("color", Color(0.45, 0.8, 1.0).lerp(Color(0.2, 0.75, 1.0), k))
+	_edge.set_shader_parameter("color", EDGE.lerp(Color(0.2, 0.75, 1.0), k).lerp(APART, _apart_now()))
 	_edge.set_shader_parameter("around", maxf(k, kick))
 	_rim.light_energy = 2.6 * (1.0 + 0.6 * k + kick) * _share
 
@@ -87,7 +107,7 @@ func set_heat(k: float) -> void:
 	_key.light_energy = KEY * (1.0 + 0.3 * k) * _share
 	_pool.light_energy = POOL * (1.0 + 1.6 * k) * _share # the arena floor is black: he carries his own patch of light
 	_edge.set_shader_parameter("fill", lerpf(0.012, 0.006, k)) # dark cloth against flame reads by its edge
-	_edge.set_shader_parameter("strength", lerpf(0.5, 0.8, k) + 0.75 * _over + 0.8 * _kick)
+	_edge.set_shader_parameter("strength", lerpf(lerpf(0.5, 0.8, k), 0.9, _apart_now()) + 0.75 * _over + 0.8 * _kick)
 
 ## The counter rim takes the district's colour, so he belongs to the place he is lit against.
 func set_accent(color: Color) -> void:
@@ -109,7 +129,7 @@ func _make(color: Color, energy: float, reach: float) -> OmniLight3D:
 func _tag(node: Node) -> void:
 	var mesh := node as MeshInstance3D
 	if mesh:
-		mesh.layers = LAYER | (mesh.layers & Cinema.LAYER) # only this layer, so ground decals skip the hero
+		Look.set_layers(mesh, LAYER | (mesh.layers & Cinema.LAYER)) # only this layer, so ground decals skip the hero
 		if mesh.material_overlay == null:
 			mesh.material_overlay = _edge
 		# the board's own lights must not outshine his face
@@ -140,6 +160,7 @@ func _process(delta: float) -> void:
 	to_cam.y = 0.0
 	to_cam = to_cam.normalized()
 	var right := cam.global_basis.x
+	_set_apart(delta / maxf(Engine.time_scale, 0.01), cam.global_position, base + Vector3(0.0, 1.2, 0.0))
 	_key.look_at_from_position(base + to_cam * 1.5 - right * 2.5 + Vector3(0.0, 3.0, 0.0), base + Vector3(0.0, 0.95, 0.0), Vector3.UP)
 	_bounce.global_position = base + to_cam * 1.0 + right * 0.9 + Vector3(0.0, 0.25, 0.0)
 	_pool.global_position = base - to_cam * 0.5 + Vector3(0.0, 4.6, 0.0)

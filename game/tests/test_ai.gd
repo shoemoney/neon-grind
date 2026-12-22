@@ -97,6 +97,7 @@ func _run() -> void:
 	await _test_flow()
 	await _test_stock()
 	await _test_economy()
+	await _test_weight()
 	await _test_readable()
 	await _test_settling()
 	await _test_no_orphans()
@@ -480,6 +481,34 @@ func _test_traffic() -> void:
 		shortest = minf(shortest, car.global_position.distance_to(player.global_position) - car.half_length())
 		still = still and car.speed < 0.5
 	check(still and shortest >= 1.8, "brakes for the player in 16 places, bends included (nearest %.2f m short)" % shortest)
+	# the first mission is a lesson: whoever rolls off the kerb across a driver's bow is not run over in it
+	var teacher := GDScript.new()
+	teacher.source_code = "extends Node\nvar active := \"m1\"\nvar _def := {\"safe\": true}\n"
+	teacher.reload()
+	var lesson: Node = teacher.new()
+	lesson.add_to_group("missions")
+	root.add_child(lesson)
+	var room_left := INF
+	launched = player.launched
+	for trial in 8:
+		car = traffic.cars[(trial * 7) % traffic.cars.size()]
+		player.global_position = Vector3(400, 0, 400)
+		for step in 120:
+			traffic._physics_process(1.0 / 60.0)
+		var from: Vector3 = car.global_position + car.forward * 24.0 + Vector3(-car.forward.z, 0, car.forward.x) * 12.0
+		for step in 150: # in from the side at 5 m/s, right across the lane
+			player.velocity = Vector3(car.forward.z, 0, -car.forward.x) * 5.0
+			player.global_position = from + player.velocity * step / 60.0
+			traffic._physics_process(1.0 / 60.0)
+			room_left = minf(room_left, car.global_position.distance_to(player.global_position) - car.half_length())
+	player.velocity = Vector3.ZERO
+	check(player.launched == launched and room_left > 4.0, "in the first lesson no car comes near him (%.1f m)" % room_left)
+	lesson.free()
+	traffic._physics_process(0.2)
+	check(traffic.get("_lesson"), "they still wait for him when it is over")
+	for step in 720:
+		traffic._physics_process(1.0 / 60.0)
+	check(not traffic.get("_lesson"), "and then drive as always")
 	# far cars think four times less often, but every frame still moves them by the same amount
 	player.global_position = Vector3(400, 0, 400)
 	var far_car: Node3D = traffic.cars[3]
@@ -634,6 +663,27 @@ func _test_crowd() -> void:
 	check(walked > 20 and sunk < 0.12, "and they walk on the ramp's foot, not in it (%.2f m deep, %d frames)" % [sunk, walked])
 	plate.free()
 	crowd.clear("")
+	# the same way at nearly the same pace: he overtakes briskly and does not walk at her shoulder
+	pair.clear()
+	for i in 2:
+		var one: Node3D = crowd.spawn("ped", Vector3(-10 + i, 0.1, 0), {"tag": "civ"})
+		one.set("walk", line)
+		one.set("dist", 2.0 + i)
+		one.set("walk_dir", 1.0)
+		one.set("_habit", 0)
+		one.set("pace", 1.5 - 0.05 * i)
+		pair.append(one)
+	apart = 99.0
+	var beside := 0.0
+	for i in 1200:
+		await physics_frame
+		apart = minf(apart, pair[0].global_position.distance_to(pair[1].global_position))
+		if absf(pair[0].global_position.x - pair[1].global_position.x) < 0.7:
+			beside += Engine.time_scale / Engine.physics_ticks_per_second
+		if pair[0].global_position.x > 9.0:
+			break
+	check(apart > 0.5 and beside < 2.6, "overtaking is brisk (%.1f s side by side, closest %.2f m)" % [beside, apart])
+	crowd.clear("")
 	# trouble: the near ones run
 	_reset_player(Vector3(20, 0, 0))
 	var scared: Node3D = crowd.spawn("ped", Vector3(48, 0, 0), {"tag": "civ"})
@@ -674,6 +724,52 @@ func _test_wave1() -> void:
 	player.attacking_t = 0.5
 	check(await until(func() -> bool: return has.call("Parry"), 5.0), "swinging into a blow parries it")
 	player.attacking_t = 0.0
+	crowd.clear("")
+	# "a gold ring means swing now": from every side, and before the board knocks the man in front over
+	var turned: Array[int] = []
+	for i in 8:
+		_reset_player()
+		combat.set("_swing_ms", -100000)
+		combat.set("_swing_left", 0.0)
+		var way := Vector3(sin(i * TAU / 8.0), 0, -cos(i * TAU / 8.0))
+		var foe: Node3D = crowd.spawn("thug", way * 1.8 + Vector3.UP * 0.1, {"tag": "w", "variant": ""})
+		await wait(0.05)
+		foe._start_combo()
+		await until(func() -> bool: return foe.gold(), 1.0)
+		tricks.clear()
+		player.attacked.emit()
+		if has.call("Parry") and foe.alive and foe.open_t > 1.0 and foe.hp >= 40.0:
+			turned.append(i * 45)
+		crowd.clear("")
+	_reset_player()
+	combat.set("_immune", 0.0)
+	crowd.set("_tokens", [])
+	crowd.set("_next_ms", 0)
+	var pupils: Array = []
+	for i in 2:
+		pupils.append(crowd.spawn("thug", Vector3(-1.2 + 2.4 * i, 0.1, -3.0), {"tag": "w", "rookie": true}))
+	await wait(0.1)
+	var ring_t := 0.0
+	var both := false
+	g.hp = g.max_hp
+	for i in 900:
+		await physics_frame
+		both = both or pupils[0].winding() and pupils[1].winding()
+		for a: Node3D in pupils:
+			if a.gold():
+				ring_t = maxf(ring_t, a.strike_at)
+	check(pupils.all(func(a: Node3D) -> bool: return a.variant == "" and not a.mounted) and ring_t >= 1.1 and not both, "a first fight: brawlers, one at a time, gold for %.1f s" % ring_t)
+	check(g.hp < g.max_hp and fmod(g.max_hp - g.hp, 4.0) < 0.01, "their blows rock him and do not throw him off the board (%.0f lost)" % (g.max_hp - g.hp))
+	crowd.clear("")
+	check(turned.size() == 8, "a swing at a gold ring is a parry from all eight sides %s" % [turned])
+	_reset_player()
+	combat.set("_swing_ms", -100000)
+	combat.set("_swing_left", 0.0)
+	var idle: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -1.6), {"tag": "w", "variant": ""})
+	await wait(0.05)
+	tricks.clear()
+	player.attacked.emit()
+	check(not has.call("Parry") and idle.hp < 40.0, "no ring, no parry: the board hits him")
 	crowd.clear("")
 	_reset_player()
 	var r: Node3D = crowd.spawn("thug", Vector3(6, 0.1, -6), {"tag": "w", "variant": "rider"})
@@ -1062,6 +1158,139 @@ func _test_economy() -> void:
 	crowd.clear("")
 
 
+## Wave 5: a blow you see land, warnings that stay small, a shield that is held, a crew that keeps its distance.
+func _test_weight() -> void:
+	print("a blow has weight")
+	crowd.clear("")
+	crowd.auto_variants = false
+	_reset_player()
+	await wait(1.0)
+	combat._swing_ms = -10000
+	combat._chain_n = 0
+	# his trunk is out of line along the blow on the first frame after it, and the blow stops the world by its weight
+	var stops: Array[float] = []
+	for weight: String in ["light", "heavy"]:
+		_reset_player()
+		var man: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -1.7), {"tag": "w", "hp": 500.0})
+		man.set_physics_process(false)
+		var mates: Array = []
+		for at: Vector3 in [Vector3(1.6, 0.1, -3.4), Vector3(-2.2, 0.1, -4.6)]:
+			var mate: Node3D = crowd.spawn("thug", at, {"tag": "w"})
+			mate.mode = 2
+			mate.cool = 9.0
+			mates.append(mate)
+		await wait(0.3)
+		man.rotation.y = PI
+		if weight == "heavy":
+			combat._chain_n = 2
+			combat._swing_ms = U.now_ms()
+		combat._stop_ms = -10000
+		juice._stop_left = 0.0
+		player.attacked.emit()
+		check(combat.strike == weight, "the blow is %s" % weight)
+		stops.append(juice._stop_left)
+		var arm: Node = man.vis.skeleton.get_node_or_null("Recoil")
+		# what is drawn, after every layer
+		var drawn: Skeleton3D = man.vis.skeleton
+		var leans := [0.0]
+		var look := func() -> void:
+			var up := drawn.get_bone_global_pose(drawn.find_bone("head")).origin - drawn.get_bone_global_pose(drawn.find_bone("hips")).origin
+			leans.append(rad_to_deg(up.angle_to(Vector3.UP)))
+		drawn.skeleton_updated.connect(look)
+		check(arm != null and arm.active and arm.give() > 0.55, "he gives way in the frame it lands (%.2f)" % (arm.give() if arm else 0.0))
+		await process_frame
+		await process_frame
+		await process_frame
+		check(arm._way.z > 0.7, "backwards: he was hit from the front %s" % arm._way)
+		check(mates[0]._wince_t > 0.0 and mates[1]._surge_t > 0.0, "the mate beside him starts back, the other steps in")
+		check(leans.max() > (12.0 if weight == "light" else 20.0), "and it is drawn: his trunk leans %.0f degrees within three frames" % leans.max())
+		crowd.clear("w")
+		await wait(0.8)
+	check(stops[0] >= 0.04 and stops[1] <= 0.081 and stops[1] > stops[0] + 0.02, "light stops the world for %.0f ms, heavy for %.0f" % [stops[0] * 1000.0, stops[1] * 1000.0])
+	# the brute's left hand is on the grip while the shield is up
+	_reset_player(Vector3(0, 0, 0))
+	combat.set("_immune", 1000.0)
+	var wall_man: Node3D = crowd.spawn("brute", Vector3(0, 0.1, -9), {"tag": "w"})
+	wall_man.alert(false)
+	wall_man.cool = 9.0
+	var off := [0.0, 0]
+	var frame: Skeleton3D = wall_man.vis.skeleton
+	var grip: Node3D = wall_man._shield.get_node("Grip")
+	var hand := func() -> void:
+		if off[1] >= 0 and not wall_man.far:
+			off[1] += 1
+			if off[1] > 60:
+				off[0] = maxf(off[0], (frame.global_transform * frame.get_bone_global_pose(frame.find_bone("hand.L"))).origin.distance_to(grip.global_position))
+	frame.skeleton_updated.connect(hand)
+	for i in 240:
+		await process_frame
+	check(off[1] > 100 and off[0] < 0.12, "his left hand is on the grip of his shield (%.2f m off at most, %d frames)" % off)
+	crowd.clear("w")
+	# six chargers at once: never more than two big warnings, none longer than it has to be
+	_reset_player(Vector3(0, 0, 0))
+	for i in 6:
+		var a := TAU * i / 6.0
+		crowd.spawn("brute" if i % 2 == 0 else "rider", Vector3(cos(a) * 8.0, 0.1, sin(a) * 8.0), {"tag": "w"}).alert(false)
+	var most := 0
+	var longest := 0.0
+	var seen := 0
+	var t := 0.0
+	while t < 14.0:
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		var big := 0
+		for m: Node3D in crowd.actors:
+			if m.get("_lane") and m._lane.visible:
+				big += 1
+				longest = maxf(longest, m._lane.global_basis.z.length())
+			if m.get("_pound_ring") and m._pound_ring.visible:
+				big += 1
+		most = maxi(most, big)
+		seen += 1 if big > 0 else 0
+	check(seen > 20 and most <= 2, "at most two big warnings at a time (%d, in %d frames)" % [most, seen])
+	check(longest <= 7.6, "and none across the yard (%.1f m)" % longest)
+	crowd.clear("w")
+	combat.set("_immune", 0.0)
+	# a crew of six in a loose ring, no two of one body side by side
+	_reset_player(Vector3(0, 0, 0))
+	combat.set("_immune", 1000.0)
+	crowd.auto_variants = true
+	var crew: Array = crowd.spawn_wave("thug", 6, Vector3(0, 0, -5), 5.0, "w")
+	var bodies := {}
+	for m: Node3D in crew:
+		bodies[m.model] = int(bodies.get(m.model, 0)) + 1
+		m.alert(false)
+	check(bodies.size() >= 5, "six men, %d bodies %s" % [bodies.size(), bodies])
+	await wait(4.0)
+	var close := 0
+	var pairs := 0
+	var twins := 0
+	t = 0.0
+	while t < 8.0:
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		for i in crew.size():
+			for j in range(i + 1, crew.size()):
+				if not is_instance_valid(crew[i]) or not is_instance_valid(crew[j]):
+					continue
+				pairs += 1
+				var gap: float = crew[i].global_position.distance_to(crew[j].global_position)
+				close += 1 if gap < 1.3 else 0
+				twins += 1 if gap < 1.8 and crew[i].model == crew[j].model else 0
+	check(close < pairs * 0.02, "they stand in a loose ring (%.1f %% of pairs shoulder to shoulder)" % (100.0 * close / maxi(1, pairs)))
+	check(twins < pairs * 0.01, "and no twins side by side (%.1f %%)" % (100.0 * twins / maxi(1, pairs)))
+	crowd.clear("")
+	crowd.auto_variants = false
+	combat.set("_immune", 0.0)
+	# whatever stands at the lens or on the line to the skater melts
+	var Lens: GDScript = load("res://ai/lens.gd")
+	var eye := Vector3(0, 2, 8)
+	var hero := Vector3(0, 1, 0)
+	check(Lens.in_the_way(AABB(Vector3(-0.5, 0, 3), Vector3(1, 3, 1)), eye, hero), "a wreck on the line of sight is in the way")
+	check(Lens.in_the_way(AABB(Vector3(1.5, 0, 8), Vector3(1, 3, 1)), eye, hero), "so is one at the lens")
+	check(not Lens.in_the_way(AABB(Vector3(4, 0, 0), Vector3(1, 3, 1)), eye, hero) and not Lens.in_the_way(AABB(Vector3(-1, 0, -1), Vector3(2, 0.9, 2)), eye, hero), "one beside him, or the ramp he stands on, is not")
+
+
 ## Round 2: a fight you can read. Who is lit, what is printed, where they stand and how they fall.
 func _test_readable() -> void:
 	print("a fight you can read")
@@ -1191,6 +1420,8 @@ func _test_readable() -> void:
 	for speed: float in [7.0, 10.0, 14.0]:
 		_reset_player(Vector3(0, 0, -60))
 		combat.set("_finish_ms", U.now_ms())
+		combat.set("_swing_left", 0.0)
+		combat.set("_swing_ms", -100000) # each a first swing, not the third of a row
 		var hit_: Node3D = crowd.spawn("thug", Vector3(0.1, 0.1, -62.4), {"tag": "clear"})
 		hit_.set_physics_process(false)
 		await wait(0.05)
@@ -1216,7 +1447,7 @@ func _test_readable() -> void:
 			t += dt
 			player.global_position += player.velocity * dt
 		var sideways := absf(hit_.global_position.x - player.global_position.x)
-		check(sideways > 1.5, "and out of the way 0.45 s later (%.1f m to the side)" % sideways)
+		check(sideways > 1.5, "and out of the way 0.45 s later (%.1f m to the side; %s, he is at %s, %d others)" % [sideways, combat.get("strike"), hit_.global_position.snappedf(0.1), crowd.actors.size()])
 		crowd.clear("")
 	# bodies: head away from the blow whatever way he faced, varied, apart, and gone soon
 	var falls := {}

@@ -24,6 +24,7 @@ func _run() -> void:
 	root.get_node("G").set("save_enabled", false)
 	root.get_node("G").set("state", "play")
 	stem = OS.get_environment("MIX_STEM")
+	(sfx.get("_efforts") as Dictionary).clear() # grunts share the voice bus: without this the check counts a landing as speech
 	var record := AudioEffectRecord.new()
 	AudioServer.add_bus_effect(0, record)
 	# A stem is the full mix with the other buses sent to a muted one, so ducking and faders behave as in the game.

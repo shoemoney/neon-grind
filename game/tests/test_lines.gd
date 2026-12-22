@@ -50,7 +50,7 @@ func _run() -> void:
 		await physics_frame
 	var only := OS.get_environment("LINE")
 	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_mega_quarter, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
-			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_specials, l_crossings, l_contact, l_boss_frame, l_fight_frame]:
+			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_plain, l_marker, l_low_box, l_specials, l_crossings, l_contact, l_boss_frame, l_fight_frame]:
 		var name := line.get_method().trim_prefix("l_")
 		if only != "" and only != name:
 			continue
@@ -408,8 +408,9 @@ func l_halfpipe() -> void:
 	place(Vector3(132, 0.2, 112), Vector3.RIGHT)
 	var airs: Array = []
 	var peak := [0.0, false]
+	# a grab in every air: somebody who only pushes is let out over the top after two (l_plain)
 	var drive := func() -> Dictionary:
-		return {"fwd": 1.0}
+		return {"fwd": 1.0, "grab": 1.0} if s.get("vert") and vel().y > 0.0 else {"fwd": 1.0}
 	play(30.0, drive, func() -> bool:
 		if s.get("vert"):
 			peak[1] = true
@@ -578,6 +579,76 @@ func l_bowl() -> void:
 		check(seen.in, "drops in from %s" % str(from[0]))
 		check(seen.slow < 0.3 and pos().y < 0.3, "carves 10 s without stalling (slow %.2f, %s)" % [seen.slow, str(pos())])
 		no_bails("bowl")
+
+
+## A beginner holds forward and nothing else: from anywhere in a bowl or the pipe he must get out by himself, on his feet.
+func l_plain() -> void:
+	for hole: Array in [["big bowl", Vector3(0, -2.2, -28), 6.0], ["kidney pool", Vector3(-28.5, -1.0, -29.5), 3.5], ["halfpipe", Vector3(132, 0.5, 112), 3.0]]:
+		var middle: Vector3 = hole[1]
+		var slowest := 0.0
+		for n in 10:
+			place(middle + Vector3.RIGHT.rotated(Vector3.UP, n * 0.63 + 0.13) * float(hole[2]) * (0.3 + 0.7 * (n % 4) / 3.0), Vector3.FORWARD.rotated(Vector3.UP, n * 2.4))
+			var free := [0.0]
+			var out := play(15.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool:
+				var clear := pos().distance_to(middle) > 14.0 if hole[0] == "halfpipe" else pos().y > -0.05
+				free[0] = free[0] + DT if clear and st() == GROUND and (s.get("up_normal") as Vector3).y > 0.95 else 0.0
+				return free[0] > 0.15)
+			slowest = maxf(slowest, t)
+			check(out and bails.is_empty(), "%s, start %d, only forward held: %s after %.1f s at %s %s" % [hole[0], n, "out" if out else "still in", t, pos().snappedf(0.1), bails])
+		if trace:
+			print("    %s: slowest %.1f s" % [hole[0], slowest])
+
+
+## The same beginner looking for the way out: he holds forward and steers at a marker outside, up the walls as well.
+## (The scout's player sat in here for six minutes: the stick still over at the lip had counted as a spin on purpose.)
+func l_marker() -> void:
+	var middle := Vector3(0, -2.2, -23)
+	for hands: String in ["lets go in the air", "steers on in the air", "presses anew in the air", "hops on the flat"]:
+		var slowest := 0.0
+		for n in 8:
+			place(middle + Vector3.RIGHT.rotated(Vector3.UP, n * 1.7) * float(n % 3) * 2.0, Vector3.FORWARD.rotated(Vector3.UP, n * 2.4 + 0.4))
+			var goal: Vector3 = [Vector3(-10.4, 0.7, 40.0), Vector3(-125, 0, 100), Vector3(13, 0.2, 137.5), Vector3(60, 0.2, -60)][n % 4]
+			var was := [{"fwd": 1.0}]
+			var free := [0.0]
+			var drive := func() -> Dictionary:
+				var v := {}
+				if st() != AIR:
+					v = steer({"fwd": 1.0}, goal)
+				elif hands.begins_with("steers"):
+					v = was[0]
+				elif hands.begins_with("presses"):
+					v = {"left": 1.0} if float(s.get("air_time")) > 0.3 and float(s.get("air_time")) < 0.7 else {}
+				if hands.begins_with("hops") and st() == GROUND and (s.get("up_normal") as Vector3).y > 0.97 and fmod(t, 1.2) < 0.15:
+					v["ollie"] = 1.0
+				var late: Dictionary = was[0] # his thumb is a tick behind: the turn he was in goes on into the air
+				was[0] = v
+				return late
+			var out := play(30.0, drive, func() -> bool:
+				free[0] = free[0] + DT if pos().y > -0.05 and st() == GROUND and (s.get("up_normal") as Vector3).y > 0.95 else 0.0
+				return free[0] > 0.15)
+			slowest = maxf(slowest, t)
+			check(out, "bowl, start %d, marker at %s, %s: %s after %.1f s at %s" % [n, goal, hands, "out" if out else "still in", t, pos().snappedf(0.1)])
+		if trace:
+			print("    %s: slowest %.1f s" % [hands, slowest])
+
+
+## A box as high as his shins, ridden at square with something wanted behind it: he used to roll on the spot against it.
+func l_low_box() -> void:
+	var worst := 0.0
+	for n in 12:
+		var goal: Vector3 = [Vector3(41, 0, 75), Vector3(39, 0, 72), Vector3(37, 0, 66)][n / 4]
+		var from := Vector3(41.0 + n % 4, 0.2, 85.8)
+		place(from, Vector3(goal.x - from.x, 0, goal.z - from.z), 5.0)
+		var held := [0.0, 0.0, pos()]
+		play(4.0, func() -> Dictionary: return steer({"fwd": 1.0}, goal), func() -> bool:
+			held[0] = held[0] + DT if pos().distance_to(held[2]) < spd() * DT * 0.25 and spd() > 2.0 else 0.0
+			held[1] = maxf(held[1], held[0])
+			held[2] = pos()
+			return false)
+		worst = maxf(worst, held[1])
+		check(held[1] < 0.2, "low box from %s to %s: %.2f s on the spot, ends at %s" % [from, goal, held[1], pos().snappedf(0.1)])
+	if trace:
+		print("    worst %.2f s" % worst)
 
 
 ## The moves nothing else reaches: Diamond Drop, Payday Slide, balance tip-over, on_hit, launch.

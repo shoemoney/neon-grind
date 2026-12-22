@@ -786,5 +786,48 @@ def finish(obj, ao, j, H, work):
     jaw(obj, ao, work)
 
 
+# ------------------------------------------------------------------ fur (system python + cv2)
+
+def fur(out):
+    """Four tufts side by side, roots at the bottom: fine hairs that taper and part, pale at the tips."""
+    import cv2
+    big, n = 4, 512
+    rng = np.random.default_rng(11)
+    w = n // 4 * big
+    sheet = np.zeros((n * big, n * big, 2), np.float32)  # shade, cover
+    for tuft in range(4):
+        shade, cover = np.zeros((n * big, w), np.float32), np.zeros((n * big, w), np.float32)
+        order = rng.permutation(np.linspace(0, 1, 64))
+        for depth, k in enumerate(order):
+            root = w * (0.34 + 0.32 * k)
+            long = rng.uniform(0.5, 0.97) * (1 - 0.35 * abs(k - 0.5) ** 1.5 * 2)
+            drift = (k - 0.5) * w * 0.55 + rng.normal(0, w * 0.06)
+            wave, turn = rng.normal(0, w * 0.022), rng.uniform(0, 6.28)
+            t = np.linspace(0, 1, 40)
+            x = root + drift * t ** 0.8 + wave * np.sin(turn + t * 5.0) * t
+            y = n * big * (1 - rng.uniform(0.0, 0.16) - (long - 0.16) * t * 0.985) - 1
+            tone = rng.uniform(0.62, 1.0) * (0.6 + 0.4 * depth / 64)
+            for i in range(39):
+                wide = max(1, int(round(big * 2.7 * (1 - t[i]) ** 0.7 * rng.uniform(0.9, 1.1))))
+                a, b = (int(x[i] * 8), int(y[i] * 8)), (int(x[i + 1] * 8), int(y[i + 1] * 8))
+                level = tone * (0.5 + 0.5 * min(1.0, t[i] * long * 1.6))
+                cv2.line(shade, a, b, float(level), wide, cv2.LINE_AA, 3)
+                cv2.line(cover, a, b, 1.0, wide, cv2.LINE_AA, 3)
+        sheet[:, tuft * w:(tuft + 1) * w, 0], sheet[:, tuft * w:(tuft + 1) * w, 1] = shade, cover
+    small = cv2.resize(sheet, (n, n), interpolation=cv2.INTER_AREA)
+    cover = small[..., 1]
+    shade = np.where(cover > 0.02, small[..., 0] / np.maximum(cover, 0.02), 0)
+    for _ in range(24):  # the colour runs on under the clear parts, or the edges turn dark in the distance
+        spread = cv2.blur((cover > 0.02).astype(np.float32) * shade, (5, 5)) / np.maximum(cv2.blur((cover > 0.02).astype(np.float32), (5, 5)), 1e-3)
+        shade = np.where(cover > 0.02, shade, np.where(spread > 0, spread, shade))
+        cover = np.where((cover <= 0.02) & (spread > 0), 0.021, cover)
+    a = np.clip(np.where(cover <= 0.0211, 0, cover) * 1.25, 0, 1)
+    a *= np.clip((n - 1 - np.arange(n)) / (n * 0.2), 0, 1)[:, None] ** 0.7  # no hard foot
+    v = np.clip(shade, 0.15, 1)
+    cv2.imwrite(out, np.round(np.dstack((v * 1.0, v * 0.985, v * 0.975, a)) * 255).astype(np.uint8))
+
+
 if __name__ == "__main__" and sys.argv[1:2] == ["--engrave"]:
     engrave(sys.argv[2])
+if __name__ == "__main__" and sys.argv[1:2] == ["--fur"]:
+    fur(sys.argv[2])

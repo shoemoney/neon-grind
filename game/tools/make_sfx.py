@@ -43,14 +43,16 @@ ONE_SHOTS = {
     "gunshot": ("impact", 4), "laser": ("action", 4), "explosion": ("big", 4), "drone_down": ("impact", 2),
     "glass": ("impact", 5), "spray": ("foley", 4), "pickup": ("ui", 1), "push": ("foley", 6), "powerslide": ("action", 4),
     "wallride": ("impact", 4), "heat_up": ("cue", 1), "boost": ("action", 2), "horn": ("action", 3),
-    "joint_click": ("foley", 8), "whoosh": ("foley", 7), "punch_light": ("impact", 6), "punch_heavy": ("big", 5),
-    "punch_arm": ("big", 4), "body_wall": ("big", 4), "body_container": ("big", 4), "ko": ("big", 3),
-    "shield_clang": ("impact", 4), "board_clang": ("impact", 4), "rampage_1": ("cue", 1), "rampage_2": ("cue", 1),
+    "joint_click": ("foley", 8), "whoosh": ("foley", 7), "punch_light": ("impact", 6), "punch_heavy": ("big", 6),
+    "punch_arm": ("big", 4), "body_wall": ("big", 4), "body_container": ("big", 4), "ko": ("big", 5),
+    "shield_clang": ("impact", 6), "board_clang": ("impact", 4), "rampage_1": ("cue", 1), "rampage_2": ("cue", 1),
     "rampage_3": ("stinger", 1), "rampage_4": ("impact", 1), "couple_short": ("impact", 2), "gauntlet_slam": ("big", 2),
     "crowd_gasp": ("crowd", 3), "crowd_cheer": ("crowd", 3), "crowd_whoa": ("crowd", 3), "crowd_boo": ("crowd", 3),
     "thunder": ("impact", 4), "car_pass": ("action", 5), "sting_bank": ("stinger", 1), "sting_ko": ("impact", 1),
     "sting_win": ("stinger", 1), "grunt": ("action", 5), "combo_lost": ("cue", 1), "lock_on": ("cue", 1), "turn_hit": ("impact", 1), "turn_rise": ("action", 1),
     "comms_open": ("ui", 2), "comms_close": ("ui", 2), "grind_neon_start": ("impact", 3), "splash": ("action", 6),
+    "land_hard_wood": ("impact", 4), "land_hard_metal": ("impact", 4), "grind_ledge_end": ("action", 4), "grind_tick": ("foley", 6), "grind_tick_ledge": ("foley", 6), "step": ("foley", 6),
+    "board_wood": ("impact", 6), "fall_body": ("big", 6), "fall_hands": ("action", 6), "fall_drag": ("action", 5), "fall_knees": ("impact", 5), "board_drop": ("impact", 6),
     "break_wood": ("impact", 6), "break_metal": ("impact", 5), "break_plastic": ("impact", 5), "break_glass": ("impact", 5),
 }
 LOOPS = {
@@ -748,9 +750,27 @@ def s_land_wood(v):
     return mix((dry, 0, 0.5), (panel(v, tilt(dry, 600, 0, -6)), 0, 0.9), (panel(v + 1, run_on(v)), 0.035, 0.45))
 
 
+def plate(v, size):
+    """A sheet of steel under a weight: it clangs, wobbles and rings on. `size` 1 is a manhole cover, 0.6 a truck bed."""
+    ring = modes([310 * size, 517 * size, 846 * size, 1290 * size, 1930 * size, 2870 * size], [0.34, 0.3, 0.26, 0.2, 0.15, 0.1], [0.5, 0.8, 1.0, 0.8, 0.6, 0.35], secs(1.1))
+    return mix((unit(ring), 0, 0.9), (anvil(v, 0.35, 0.8 * size + 0.1), 0, 0.5), (cut(414848, 0.03, 0.7, False, size, 150, 8000), 0.002, 0.9), (tilt(pipe(v, 0.8, 1.2 * size), 300, -5, 1), 0.001, 0.6))
+
+
 def s_land_metal(v):
-    return mix((touchdown(v), 0, 0.9), (dip(pipe(v, 0.7, 1.15), 900, 2, -4), 0.002, 0.4), (thud(v, 1.1), 0, 0.4),
-               (cut(414848, 0.03, 0.45, False, 1.1, 150, 7000), 0.004, 0.22), (run_on(v), 0.05, 0.25))
+    """Steel first, board second."""
+    return mix((plate(v, 1.0), 0, 1.0), (touchdown(v, 0.2), 0, 0.5), (plate(v + 1, 1.12), 0.045, 0.35), (run_on(v), 0.05, 0.15))
+
+
+def s_land_hard_wood(v):
+    """A drop onto a ramp: the hollow deck booms like a box and its boards knock."""
+    hit = knock(touchdown(v + 1, 0.3, 0.9))
+    box = modes([118, 187, 262, 395, 560], [0.07, 0.065, 0.05, 0.035, 0.025], [1.0, 0.9, 0.7, 0.5, 0.35], secs(0.4))
+    return mix((panel(v, tilt(hit, 600, 0, -6)), 0, 1.0), (unit(box), 0, 0.55), (hit, 0, 0.25), (panel(v + 2, tilt(pop(v, 0.15, 0.7), 700, 2, -8)), 0.055, 0.5), (panel(v + 1, run_on(v + 3, 0.7, 0.25)), 0.05, 0.45))
+
+
+def s_land_hard_metal(v):
+    """A drop onto plate: the whole sheet takes it with a clang and goes on ringing."""
+    return mix((plate(v, 0.72), 0, 1.0), (touchdown(v + 1, 0.3, 0.88), 0, 0.45), (thud(v, 0.95), 0, 0.3), (plate(v + 2, 0.85), 0.05, 0.45), (run_on(v + 3, 0.7, 0.25), 0.05, 0.15))
 
 
 def s_flip(v):
@@ -808,6 +828,29 @@ def s_grind_end(v):
                (swell(391752, [3.1, 0.8, 5.3, 0.2][v % 4], [3.35, 1.05, 5.55, 0.45][v % 4], 0.004, 0.18, True, 400, 7000), 0, 0.3))
 
 
+def s_grind_ledge_end(v):
+    """Off the stone: the pop and a last drag of grit. Nothing rings."""
+    grit = swell(391752, [3.1, 0.8, 5.3, 0.2][v % 4], [3.35, 1.05, 5.55, 0.45][v % 4], 0.004, 0.18, True, 250, 5000)
+    return mix((pop(v + 2, 0.14, 1.0), 0, 0.9), (touchdown(v + 1, 0.12, 1.1), 0, 0.4), (grit, 0, 0.4))
+
+
+def s_grind_tick(v):
+    """A weld or a joint passes under steel trucks: a small bright knock, and the rail answers."""
+    return mix((anvil(v, 0.12, 0.95 + 0.06 * v), 0, 0.7), (tilt(pipe(v, 0.28, 1.6 + 0.1 * v), 500, -6, 1), 0.002, 0.7), (s_joint_click(v), 0, 0.5))
+
+
+def s_grind_tick_ledge(v):
+    """A joint in stone under the trucks: dull, gritty, over at once."""
+    grit = swell(391752, *[(0.8, 0.9), (3.0, 3.11), (5.3, 5.4), (0.2, 0.3), (3.2, 3.31), (5.5, 5.6)][v % 6], 0.003, 0.07, True, 250, 5000)
+    return mix((s_joint_click(v), 0, 1.0), (grit, 0.003, 0.7), (tilt(thud(v, 1.8), 200, -6, 0), 0, 0.25))
+
+
+def s_step(v):
+    """One boot on wet ground, heavy: heel, then sole."""
+    k, t = [(431902, 1.15), (431902, 1.69), (166509, 0.01), (431902, 2.22), (431902, 2.79), (166509, 0.105)][v % 6]
+    return mix((cut(k, t, 0.2, True, 0.8, 60, 6000), 0, 1.0), (tilt(thud(v, 1.5), 200, -4, 0), 0, 0.35), (jacket(v, 0.22), 0.03, 0.25))
+
+
 def s_bail(v):
     k, a, length = CLATTERS[v % len(CLATTERS)]
     board = swell(k, a, a + length, 0.004, 0.4, True, 90, 11000)
@@ -826,14 +869,35 @@ def s_whoosh(v):
     return air(v, 1.0 + 0.06 * (v % 3))
 
 
+KICKS = [2.56, 4.56, 6.56, 8.54, 10.58, 12.55]  # seven real kicks into a body, recorded for a film
+FISTS = [(753427, 0.96), (460509, 0.38), (753427, 5.79), (753427, 3.93), (460509, 2.96), (753427, 4.79), (753427, 0.50), (348241, 0.0)]
+SLAPS = [(341723, 1.27), (209764, 0.21), (341723, 4.08), (539163, 0.17), (341723, 3.45), (341723, 7.74)]
+CLOTH = [(481921, 0.83), (481921, 1.09), (481921, 0.35), (481921, 1.38), (481921, 1.57), (481921, 0.19)]
+
+
+def skin(v, length=0.09, pitch=0.8):
+    """A slap with the snap taken off: bare, it is heard as a plank."""
+    return unit(tilt(even_out(cut(*SLAPS[v % len(SLAPS)], length, False, pitch, 180, 6000), 4.0), 1100, 2, -9))
+
+
+def body_blow(v, weight):
+    """Three things meet: cloth and skin on top, the fist or boot in the middle, the body underneath. `weight` 0 a jab, 1 the last blow."""
+    k, t = FISTS[v % len(FISTS)]
+    c, w = CLOTH[v % len(CLOTH)]
+    mid = tilt(cut(k, t, 0.16 + 0.16 * weight, False, 1.1 - 0.3 * weight, 45, 7000), 700, 2 + 3 * weight, -5 - 3 * weight)
+    deep = cut(586841, KICKS[(v + int(3 * weight)) % 6], 0.2 + 0.3 * weight, False, 1.2 - 0.5 * weight, 32, 2200)
+    return mix((unit(mid), 0, 0.9), (skin(v * 5 + 2, 0.07 + 0.05 * weight, 0.9 - 0.25 * weight), 0.001, 0.4), (unit(deep), 0.002, 0.35 + 0.95 * weight),
+               (unit(swell(c, w, w + 0.25 + 0.2 * weight, 0.01, 0.18, True, 200, 7000)), 0.015, 0.25))
+
+
 def s_punch_light(v):
-    return mix((air(v, 0.55), 0, 0.12), (slap(v, 0.85 + 0.03 * v), 0.04, 0.55), (cut(348243, 0.02, 0.18, False, 1.1 + 0.05 * v, 60, 6000), 0.04, 0.8),
-               (thud(v, 1.3), 0.04, 0.8), (jacket(v, 0.16), 0.05, 0.25))
+    """A jab: a dry smack on cloth, hardly any body."""
+    return body_blow(v, 0.0)
 
 
 def s_punch_heavy(v):
-    return mix((air(v + 2, 0.9), 0, 0.25), (slap(v + 1, 0.68 + 0.03 * v), 0.09, 0.55), (cut(348243, 0.02, 0.24, False, 0.85 + 0.04 * v, 45, 5000), 0.09, 1.0),
-               (thud(v + 1, 0.85), 0.09, 1.2), (fall(v, 0.25, 1.1), 0.095, 0.3), (kimpact("impactPunch_heavy", v, 0.9), 0.09, 0.4), (jacket(v + 3, 0.3), 0.11, 0.3))
+    """The same with a shoulder behind it: twice as deep, and the body gives."""
+    return mix((body_blow(v + 1, 0.8), 0, 1.0), (sub_drop(0.22, 105 - 4 * v, 45), 0, 0.35))
 
 
 def s_punch_arm(v):
@@ -854,16 +918,17 @@ def s_board_clang(v):
     return mix((pop(v + 1, 0.2, 0.85), 0, 1.0), (cut(414848, 0.03, 0.5, False, 1.0 + 0.05 * v, 120, 6500), 0, 0.45), (pipe(v, 0.4, 1.2), 0, 0.35), (thud(v, 1.1), 0, 0.6))
 
 
+MESH = [(189220, 2.37), (571421, 1.04), (189220, 6.23), (189224, 2.51), (571421, 2.19), (189220, 7.79)]
+FRAME = [(494823, 0.45, 0.8), (345070, 3.17, 0.6), (494823, 0.45, 0.68), (448919, 2.06, 0.5), (494823, 0.45, 0.9), (345070, 3.17, 0.5)]
+
+
 def s_shield_clang(v):
-    """A plate of steel takes it: pot lid and pan slowed down to the size of a door, a hammer edge on top. It is all ring and hardly any
-    thud: in a fight the bass belongs to the bodies, and a clang that lives down there is not heard as metal."""
-    lid, t = [(33923, 0.01), (33925, 0.01), (33921, 0.01), (33919, 0.01)][v % 4]
-    pan, u = [(164573, 0.18), (164579, 0.18), (164578, 0.07), (164581, 0.10)][v % 4]
-    ring = mix((cut(lid, t, 1.1, False, 0.8 + 0.05 * v, 350, 11000), 0, 1.0), (cut(pan, u, 0.8, False, 0.75, 400, 11000), 0, 0.9),
-               (anvil(v, 0.7, 0.8), 0, 1.0), (anvil(v + 1, 0.7, 0.53), 0.004, 0.7))
-    n = np.arange(len(ring)) / SR
-    ring = np.tanh(unit(tilt(ring, 900, -9, 2)) * (1 + 2.2 * np.minimum(n / 0.25, 1.0)) * 0.8)  # hold the ring up as it dies away
-    return mix((ring, 0, 1.0), (cut(400866, [1.72, 3.5, 5.26, 7.12][v % 4], 0.4, False, 1.1, 150, 6000), 0, 0.3), (thud(v, 1.3), 0, 0.12))
+    """A riot shield of wire mesh in a steel frame: the frame knocks once, the mesh shivers on. No thud in it: that is what a body sounds like."""
+    k, t = MESH[v % 6]
+    j, u, slow = FRAME[v % 6]
+    mesh = unit(swell(k, t, t + 0.55, 0.003, 0.35, False, 400, 9000))
+    return mix((tilt(unit(cut(j, u, 0.35, False, slow, 250, 8000)), 1500, 3, -3), 0, 1.0), (anvil(v, 0.25, 0.6), 0, 0.35),
+               (np.interp(np.arange(0, len(mesh) - 1, 0.8), np.arange(len(mesh)), mesh), 0.004, 0.9), (tilt(mesh, 2500, 2, -8), 0.11, 0.4))
 
 
 def s_body_wall(v):
@@ -882,10 +947,54 @@ def s_body_container(v):
 
 
 def s_ko(v):
-    return mix((s_punch_heavy(v + 1), 0, 1.0), (sub_drop(0.7, 100 - 6 * v, 30), 0.09, 0.7), (fall(v + 1, 0.5, 0.9), 0.42, 0.7), (jacket(v, 0.5), 0.36, 0.3))
+    """The blow that ends it: the deepest one, something gives, and he drops half a second later."""
+    crack = unit(cut(504626, [0.41, 0.57][v % 2], 0.14, False, 0.8 + 0.04 * v, 150, 7000))
+    down = unit(cut(*[(417994, 0.42), (172413, 1.59), (82027, 0.02), (504626, 0.90), (417994, 0.70)][v % 5], 0.4, False, 0.9, 35, 6000))
+    return mix((body_blow(v + 3, 1.0), 0, 1.0), (crack, 0.004, 0.35), (sub_drop(0.6, 90 - 5 * v, 30), 0, 0.8), (down, 0.4 + 0.02 * v, 0.4))
 
 
 # ---- city, weapons, weather, crowd
+
+def s_board_wood(v):
+    """The deck across somebody: seven plies of maple on cloth. Its steel is not in it."""
+    k, t = [(243767, 3.92), (740122, 0.23), (243767, 12.21), (243767, 6.57), (740122, 0.67), (243767, 10.86)][v % 6]
+    return mix((tilt(unit(cut(k, t, 0.13, False, 0.95 + 0.03 * v, 120, 5000)), 1800, 1, -7), 0, 1.0), (unit(cut(586841, KICKS[v % 6], 0.15, False, 1.2, 60, 2500)), 0.002, 0.3))
+
+
+def s_fall_body(v):
+    """A man meets the road: chest or hip, all of his weight, his jacket with it."""
+    k, t, pitch = [(417994, 0.42, 1.0), (172413, 4.72, 1.0), (417994, 0.26, 1.1), (417994, 0.42, 0.85), (172413, 4.72, 0.85), (417994, 0.70, 0.95)][v % 6]
+    return mix((unit(cut(k, t, 0.4, False, pitch, 35, 8000)), 0, 1.0), (unit(cut(586841, KICKS[v % 6], 0.35, False, 0.75, 35, 2500)), 0.002, 0.7),
+               (skin(v, 0.1, 0.7), 0.004, 0.3), (unit(swell(481863, 0.3 + 0.35 * v, 0.6 + 0.35 * v, 0.01, 0.2, True, 200, 7000)), 0.03, 0.25))
+
+
+def s_fall_hands(v):
+    """Both palms, one after the other, on wet concrete: skin, a little water, grit."""
+    wet = unit(cut(249930, [0.30, 0.66, 1.35, 1.60, 2.06, 2.40][v % 6], 0.16, False, 1.1, 300, 6000))
+    return mix((skin(v, 0.12, 0.85), 0, 1.0), (skin(v + 2, 0.12, 0.92), 0.05 + 0.008 * v, 0.7), (wet, 0.003, 0.35), (unit(swell(481863, 0.3 + 0.3 * v, 0.55 + 0.3 * v, 0.02, 0.2, True, 300, 8000)), 0.04, 0.3))
+
+
+def s_fall_drag(v):
+    """Denim and leather sliding to a stop on gritty concrete: one long rub that dies away, nothing in it that knocks."""
+    a = 0.2 + 0.35 * v
+    rub = even_out(band(src(481863, a, a + 1.1), 200, 8000, 2), 2.0)
+    grit = even_out(band(src(535762, 4.45, 5.3), 500, 9000, 2), 2.0)
+    n = min(len(rub), secs(1.0))
+    shape = np.minimum(1.0, np.arange(n) / secs(0.05)) * (1 - np.arange(n) / n) ** (0.9 + 0.2 * (v % 3))
+    return mix((unit(rub[:n]) * shape, 0, 1.0), (unit(grit) * np.linspace(1, 0, len(grit)), 0, 0.45))
+
+
+def s_fall_knees(v):
+    """Bone on stone, left and right."""
+    k, t = [(504626, 0.41), (504626, 0.57), (447922, 0.01), (172413, 12.94), (504626, 1.15)][v % 5]
+    return mix((unit(cut(k, t, 0.16, False, 1.05, 70, 7000)), 0, 1.0), (unit(cut(504626, [0.57, 0.41][v % 2], 0.15, False, 1.15, 90, 7000)), 0.07 + 0.01 * v, 0.7), (unit(cut(586841, KICKS[v % 6], 0.15, False, 1.1, 50, 2000)), 0, 0.4))
+
+
+def s_board_drop(v):
+    """A loose board comes down on concrete: deck, then trucks and wheels."""
+    k, t, length = [(717547, 0.04, 0.5), (515231, 0.50, 0.6), (262081, 0.33, 0.4), (740122, 0.23, 0.55), (717547, 1.19, 0.4), (262081, 1.17, 0.45)][v % 6]
+    return unit(cut(k, t, length, False, 0.96 + 0.02 * v, 90, 11000))
+
 
 def s_gunshot(v):
     k, t = [(427592, 0.115), (427598, 0.03), (368805, 0.065), (368805, 0.925)][v % 4]
@@ -1247,26 +1356,26 @@ def stereo(left, right):
 
 
 def l_rain():
-    """The far wash of the rain, a different stretch of it in each ear, with the music's room (2 to 6 kHz) kept clear."""
+    """Rain on a whole street: an even downpour, a different stretch of it in each ear, over the hiss of a wet yard. The room of voices and leads (2 to 5 kHz) is eased."""
     def side(o):
-        yard = seamless(band(np.roll(src(392980, 0.1, 9.6), secs(o)), 250, 12000, 2), 8.0, 1.3)
-        puddle = seamless(band(np.roll(src(202898, 0.2, 18.4), secs(o)), 250, 12000, 2), 16.0, 2.0)
-        n = secs(16.0)
-        return np.resize(unit(yard), n) * 0.8 + unit(puddle) * 0.5
-    x = stereo(side(0.0), side(4.3))
-    return np.stack([dip(tilt(x[:, c], 1300, -5, 0), 3600, 2.2, -6) for c in range(2)], axis=1)
+        down = seamless(band(src(680156, 2.0 + o, 21.0 + o), 180, 12000, 2), 16.0, 2.5)
+        puddle = seamless(band(np.roll(src(202898, 0.2, 18.4), secs(o * 0.3)), 250, 12000, 2), 16.0, 2.0)
+        return unit(down) * 0.9 + unit(puddle) * 0.35
+    x = stereo(side(0.0), side(22.0))
+    return np.stack([dip(tilt(x[:, c], 1300, -2, -1), 3200, 1.6, -4) for c in range(2)], axis=1)
 
 
 def l_rain_drops():
-    """The near rain, which is what tells it from hiss: a tin roof, water running off a wall, fat drops on a metal sill. All recorded."""
+    """The near rain, which is what tells it from hiss: single drops on sheet metal and a railing, water running off a wall on to concrete. All recorded."""
     n = secs(24.0)
     def side(o):
-        roof = np.resize(seamless(band(np.roll(src(415236, 0.1, 9.9), secs(o)), 250, 11000, 2), 8.0, 1.5), n)
-        runoff = seamless(band(np.roll(src(394792, 0.2, 26.4), secs(o * 2)), 200, 11000, 2), 24.0, 2.0)
-        sill = np.resize(seamless(band(np.roll(src(394934, 0.2, 13.5), secs(o)), 250, 9000, 2), 12.0, 1.2), n)
-        return unit(roof) * 0.5 + unit(runoff) * 0.7 + unit(sill) * 0.9
-    x = stereo(side(0.0), side(3.1))
-    return np.stack([dip(x[:, c], 3600, 1.8, -3) for c in range(2)], axis=1)
+        roof = seamless(band(src(239939, 3.0 + o, 30.0 + o), 300, 12000, 2), 24.0, 2.0)
+        drops = seamless(band(src(322579, 2.0 + o, 29.0 + o), 350, 11000, 2), 24.0, 2.0)
+        runoff = seamless(band(np.roll(src(394792, 0.2, 26.4), secs(o * 0.2)), 200, 11000, 2), 24.0, 2.0)
+        sill = np.resize(seamless(band(np.roll(src(394934, 0.2, 13.5), secs(o * 0.1)), 250, 9000, 2), 12.0, 1.2), n)
+        return unit(roof) * 0.8 + unit(drops) * 1.0 + unit(runoff) * 0.6 + unit(sill) * 0.5
+    x = stereo(side(0.0), side(30.0))
+    return np.stack([dip(x[:, c], 3200, 1.6, -3) for c in range(2)], axis=1)
 
 
 def s_splash(v):
@@ -1412,6 +1521,29 @@ def build_music(stems):
     BEATS.write_text("## Built by tools/make_sfx.py --music: track -> (bpm, first beat in seconds).\nconst TRACKS: Dictionary = {\n%s\n}\n"
                      "## Track -> (first downbeat, loop start, place to join from other music), in seconds.\nconst CUES: Dictionary = {\n%s\n}\n"
                      % ("\n".join('\t"%s": Vector2(%s, %s),' % r[:3] for r in rows), "\n".join('\t"%s": Vector3(%.4f, %.4f, %.4f),' % (r[0], *r[3:]) for r in rows)))
+    lifts()
+
+
+def lifts():
+    """Write into beats.gd how many dB each four bars of a track fall short of its usual level, with and without drums.
+
+    A song may whisper for eight bars; under wheels and rain that is silence, so sfx.gd adds this back.
+    """
+    rows = []
+    for track, (bpm, first, phase, _start, _end, _join) in SONGS.items():
+        layers = []
+        for name in ("bed", "bass", "drums"):
+            x = decode(MUSIC / ("%s_%s.ogg" % (track, name)), SR)
+            size = 2 ** int(np.ceil(np.log2(len(x))))
+            layers.append(k_weight(np.concatenate((x, np.zeros(size - len(x)))))[:len(x)])
+        n, bar, at = min(map(len, layers)), 240 / bpm, first + phase * 60 / bpm
+        out = []
+        for y, usual in ((layers[0][:n] + layers[1][:n], -17.0), (sum(y[:n] for y in layers), -14.0)):
+            steps = [y[secs(at + b * bar):secs(at + (b + 4) * bar)] for b in range(0, int((n / SR - at) / bar), 4)]
+            out.append([round(float(np.clip(usual - (2.3 + 10 * np.log10(np.mean(p * p) + 1e-9)), 0.0, 5.0)), 1) for p in steps if len(p) > SR])
+        rows.append('\t"%s": [%s, %s],' % (track, out[0], out[1]))
+    text = BEATS.read_text().split("## Track -> what each")[0]
+    BEATS.write_text(text + "## Track -> what each four bars from the first downbeat fall short of the track's usual level, in dB: bed and bass, then all.\nconst LIFTS: Dictionary = {\n%s\n}\n" % "\n".join(rows))
 
 
 # ---------------------------------------------------------------- mix check
@@ -1555,8 +1687,11 @@ def pack(raw, meta):
         info.update(json.loads((Path(meta) / ("%s_clips_info_FSD50K.json" % split)).read_text()))
     SRC.mkdir(parents=True, exist_ok=True)
     (SRC / ".gdignore").write_text("")
-    rows = {}
+    rows, kept = {}, json.loads((SRC / "index.json").read_text())
     for k, (a, b) in sorted(_used.items(), key=lambda kv: int(kv[0])):
+        if k not in info:  # came straight from its page (CC0 checked there); keep the excerpt we have
+            rows[k] = kept[k]
+            continue
         m = info[k]
         if m["license"] != "http://creativecommons.org/publicdomain/zero/1.0/":
             raise SystemExit("not CC0: " + k)

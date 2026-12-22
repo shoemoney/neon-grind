@@ -45,6 +45,7 @@ var _seat_ms := 0
 func _ready() -> void:
 	add_to_group("crowd")
 	G.combo_banked.connect(_on_combo)
+	G.bailed.connect(_on_bail)
 
 
 ## Body names double as kinds: a "gunner" is a thug with the pistol variant, so missions, heat and
@@ -83,6 +84,9 @@ static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
 		var full := "res://assets/models/%s.glb" % path
 		if ResourceLoader.exists(full):
 			_kept[full] = load(full)
+	if People.ready():
+		for who: String in People.WHO:
+			People.scene(who)
 	# the tracks a fight switches to, which would otherwise be read from disk as it starts
 	for track: String in ["boss", "chase"]:
 		for layer: String in ["bed", "bass", "drums"]:
@@ -176,18 +180,22 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 			a.set("guard", opts.get("guard", false))
 			a.set("guard_radius", opts.get("radius", 14.0))
 			a.set("shield", opts.get("shield", false))
+			a.set("rookie", opts.get("rookie", false)) # for a first fight: one slow blow at a time, a long gold ring
 			if opts.has("gunner"):
 				a.set("gunner", opts.gunner)
 			_assign(a, kind, opts)
 	a.kind = kind
 	if a is PedT:
-		a.model = _next_body(pos)
+		a.model = _next_body(pos, opts.has("post"))
 		var ped := a as PedT
 		if opts.has("post"):
 			ped.loiter = true
 			ped.post = opts.post
 			ped.set_meta("cluster", opts.cluster)
 			ped.rotation.y = opts.yaw
+			for key: String in ["pair", "lead", "beside", "yaw"]:
+				if opts.has(key):
+					ped.set_meta(key, opts[key])
 		elif opts.has("walk"):
 			ped.walk = opts.walk
 			ped.dist = opts.dist
@@ -212,12 +220,14 @@ static var _deck: Array = []
 
 ## Deal the street cast like a deck, so nobody comes back before everybody has been out, and never two of one
 ## sculpt close together.
-func _next_body(pos: Vector3) -> String:
+func _next_body(pos: Vector3, at_stall: bool = false) -> String:
 	if _deck.size() < 4:
 		var more := Array(Humanoid.STREET).filter(func(k: String) -> bool: return U.has_model(k) and not _deck.has(k))
 		more.shuffle()
 		_deck = more + _deck
 	for i in range(_deck.size() - 1, -1, -1):
+		if People.ready() and (_deck[i] in People.STAFF) != (at_stall and randf() < 0.45): # cooks and waiters wait at a counter
+			continue
 		var twin := false
 		for a: Actor in actors:
 			if a is PedT and a.model == _deck[i] and a.global_position.distance_squared_to(pos) < 900.0:
@@ -243,7 +253,7 @@ func _assign(a: Actor, kind: String, opts: Dictionary) -> void:
 	if kind != "thug":
 		return
 	var variant: String = opts.get("variant", MIX[n % MIX.size()] if auto_variants and not opts.has("gunner") else "")
-	variant = ALIASES.get(variant, variant)
+	variant = ALIASES.get(variant, variant) if not opts.get("rookie", false) else ""
 	if opts.get("gunner", false) and variant == "":
 		variant = "pistol"
 	a.set("variant", variant)
@@ -262,6 +272,15 @@ func alert_crew(who: Actor) -> void:
 			if mate.mode == 0 and mate.alert_in < 0.0:
 				mate.alert_in = delay
 				delay += 0.12
+
+
+## How many of this crew wear that body.
+func wearing(body: String, tag: String) -> int:
+	var n := 0
+	for a: Actor in actors:
+		if a.alive and a.tag == tag and a.model == body:
+			n += 1
+	return n
 
 
 func nearest_mate(who: Actor) -> Node3D:
@@ -384,6 +403,8 @@ func request_token(a: Node, ranged: bool = false) -> bool:
 			_tokens.remove_at(i)
 	if a in _tokens:
 		return true
+	if a.get("rookie") == true and not _tokens.is_empty():
+		return false # they take turns, one man at a time
 	var now := U.now_ms()
 	var id := a.get_instance_id()
 	var ask: Array = _queue.get(id, [now, now, ranged])
@@ -411,6 +432,37 @@ func request_token(a: Node, ranged: bool = false) -> bool:
 	return true
 
 
+## At most two big warnings lie on the ground at once, whoever paints them. Whoever has one keeps it.
+const BIG := 2
+var _warns: Dictionary = {} ## instance id -> clock of the last request
+
+
+func may_warn(a: Node) -> bool:
+	var id := a.get_instance_id()
+	for other: int in _warns.keys():
+		if U.clock - float(_warns[other]) > 0.12:
+			_warns.erase(other)
+	if not _warns.has(id) and _warns.size() >= BIG:
+		return false
+	_warns[id] = U.clock
+	return true
+
+
+## A blow landed on `man`: the mate next to him starts back from it, the next two step in for him. Nobody watches.
+func witness(man: Actor, push: Vector3) -> void:
+	var near: Array[GangsterT] = []
+	for a: Actor in actors:
+		if a != man and a.alive and a is GangsterT and a.global_position.distance_squared_to(man.global_position) < 49.0:
+			near.append(a as GangsterT)
+	near.sort_custom(func(a: GangsterT, b: GangsterT) -> bool:
+		return a.global_position.distance_squared_to(man.global_position) < b.global_position.distance_squared_to(man.global_position))
+	for i in mini(near.size(), 3):
+		if i == 0:
+			near[i].wince(man.global_position, push)
+		else:
+			near[i].step_in(0.08 * i)
+
+
 func release_token(a: Node) -> void:
 	if a in _tokens:
 		_tokens.erase(a)
@@ -434,6 +486,7 @@ func seat_ring() -> void:
 			else:
 				g.seat = -1
 	var front := U.player_facing()
+	var sits: Dictionary = {} ## angle in the ring -> the body that stands there
 	for n in GangsterT.RING.size():
 		if free.is_empty():
 			return
@@ -444,13 +497,21 @@ func seat_ring() -> void:
 		for g in free:
 			# gunners belong at the back; whoever has the place keeps it unless somebody is clearly nearer
 			var cost := g.global_position.distance_to(spot) - (1.5 if g.seat == n else 0.0) + (4.0 if g.gunner and n < GangsterT.INNER else 0.0)
+			# never two of one sculpt side by side
+			for at: float in sits:
+				if sits[at] == g.model and absf(wrapf(at - GangsterT.RING[n], -180.0, 180.0)) < 65.0:
+					cost += 3.0
 			if cost < low:
 				low = cost
 				best = g
 		best.seat = n
+		sits[GangsterT.RING[n]] = best.model
 		free.erase(best)
 	for g in free:
 		g.seat = GangsterT.INNER + g.slot % (GangsterT.RING.size() - GangsterT.INNER)
+
+
+const ROOM := 2.9 ## metres a crew keeps between its own men: a loose ring, not a queue
 
 
 func separation(who: Actor) -> Vector3:
@@ -460,10 +521,10 @@ func separation(who: Actor) -> Vector3:
 			var d := who.global_position - a.global_position
 			d.y = 0.0
 			var l2 := d.length_squared()
-			if l2 < 4.0 and l2 > 0.001:
+			if l2 < ROOM * ROOM and l2 > 0.001:
 				var l := sqrt(l2)
-				push += d / l * (2.0 - l) * 3.0
-	return push.limit_length(4.0)
+				push += d / l * (ROOM - l) * 3.2
+	return push.limit_length(5.5)
 
 
 func enemy_shot(from: Vector3, to: Vector3, damage: float, speed: float, color: Color, by: String = "") -> void:
@@ -569,6 +630,13 @@ func notify_bump(_ped: Actor) -> void:
 		_bumps = 0
 
 
+## He came off: those who saw it feel it.
+func _on_bail() -> void:
+	for a: Actor in actors.duplicate():
+		if a is PedT and a.global_position.distance_to(U.player_pos()) < 16.0:
+			(a as PedT).pity()
+
+
 func _on_combo(total: int, _line: String) -> void:
 	if total >= 3000:
 		for a: Actor in actors:
@@ -663,6 +731,17 @@ func _keep_clusters(walks: Array) -> void:
 		var d := at.distance_to(p)
 		if taken.has(i) or d < 14.0 or d > 60.0 or taken.size() >= 3:
 			continue
+		if Moves.ready(): # they are out in twos: most face each other and talk, some look at the same phone
+			for n in cluster_size / 2:
+				var beside := (i + n) % 3 == 2
+				var turn := Transform3D(Basis(Vector3.UP, i * 1.3 + n * 2.4), at + Vector3(1.5 * (n * 2 - 1), 0, 0.5 * (n * 2 - 1)))
+				var there := Moves.spot("phone" if beside else "chat", turn)
+				for k in 2:
+					var who := turn if k == 0 else there
+					var q := who.origin
+					q.y = U.ground_y(self, q)
+					arrive("ped" if k == 0 else "ped2", q, {"tag": "civ", "post": q, "cluster": i, "yaw": who.basis.get_euler().y, "pair": i * 10 + n, "lead": k == 0, "beside": beside})
+			return
 		for n in cluster_size:
 			var ang := TAU * n / cluster_size + i
 			var q := at + Vector3(cos(ang), 0, sin(ang)) * 1.1

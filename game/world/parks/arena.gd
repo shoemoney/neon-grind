@@ -9,6 +9,9 @@ static func build(k: Kit) -> void:
 	_transitions(k)
 	for x: float in [90.0, 106.0]:
 		_plinth(k, Vector3(x, 6.0, -156.4))
+	_corner_rails(k)
+	for x: float in [79.6, 116.4]:
+		_beacon(k, Vector3(x, 6.0, -156.2))
 	k.commit()
 
 
@@ -29,6 +32,30 @@ static func _transitions(k: Kit) -> void:
 	k.quarter_pipe(Vector3(115.4, 6.0, -127.0), -PI / 2, 5.5, 1.6, 1.2, 0.5, "ramp_ply", "neon_red")
 	k.arc_ledge(C, 14.6, PI - 0.3, PI + 0.3, 0.42, 0.6, "neon_red")
 	k.arc_ledge(C, 14.6, -0.3, 0.3, 0.42, 0.6, "neon_red")
+
+
+## A bow of rail in each diagonal, on the edge of the ring: it takes you round a corner and lets go of you TOWARD the middle,
+## whichever way you ride it. (A bow that followed the ring let him go along the tangent: over the edge of the terrace and out
+## of the fight.) Rails have no body, so nothing stands in the way of a charge; Voss turns back 14 m out, about where they
+## begin, and the ledges at three and nine o'clock, where a coupling goes, stay well clear.
+static func _corner_rails(k: Kit) -> void:
+	for a: float in [0.785, PI - 0.785, PI + 0.785, -0.785]:
+		var pts: PackedVector3Array = []
+		for i in 13:
+			var t := i / 12.0
+			var b := a + lerpf(-0.96, 0.96, t)
+			pts.append(C + Vector3(cos(a), 0, sin(a)) * 10.4 + Vector3(cos(b) * 5.0, 0.36 + 0.24 * sin(t * PI), sin(b) * 5.0)) # low at both ends, to step on and off
+		k.round_rail(pts, C.y, "neon_red")
+
+
+## A gilded mast with a caged lamp at each back corner: the terrace shows from across the district.
+static func _beacon(k: Kit, at: Vector3) -> void:
+	k.box(at + Vector3(0, 0.35, 0), Vector3(1.5, 0.7, 1.5), 0.0, "graphite_dark", false)
+	k.truss(at + Vector3(0, 0.7, 0), at + Vector3(0, 7.2, 0), 0.6, "gold")
+	k.box(at + Vector3(0, 7.7, 0), Vector3(0.5, 0.9, 0.5), 0.0, "neon_red", false)
+	for y: float in [7.2, 8.25]:
+		k.box(at + Vector3(0, y, 0), Vector3(0.95, 0.12, 0.95), 0.0, "gold", false)
+	k.solid_box_only(at + Vector3(0, 2.0, 0), Vector3(1.5, 4.0, 1.5))
 
 
 ## A knee-high brushed-gold V on a dark marble block: under 1.2 m, so the boss camera sees over it.

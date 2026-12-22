@@ -102,7 +102,7 @@ func _run() -> void:
 			if seen.has(form) and seen[form] != zone:
 				shared += 1
 			seen[form] = zone
-	_check(shared == 0 and seen.size() >= 14, "%d building forms, none shared between districts" % seen.size())
+	_check(shared == 0 and seen.size() >= 21, "%d building forms, none shared between districts" % seen.size())
 	var raised: Dictionary = blocks.massing.raised
 	var missing: Array[String] = []
 	for zone: String in massing.KINDS:
@@ -455,7 +455,7 @@ func _run() -> void:
 		if statue.mesh != null and statue.mesh.resource_path.contains("statue"):
 			for i in statue.mesh.get_surface_count():
 				var m := statue.get_active_material(i) as BaseMaterial3D
-				if m != null and m.distance_fade_mode == BaseMaterial3D.DISTANCE_FADE_OBJECT_DITHER:
+				if m != null and m.distance_fade_mode in [BaseMaterial3D.DISTANCE_FADE_OBJECT_DITHER, BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER]:
 					fades += 1
 	_check(fades > 0, "plaza logo dithers away close to the camera (%d surfaces)" % fades)
 	print("lanes %d walks %d rails %d tags %d marks %s" % [full.get("lanes").size(), full.get("walks").size(), full.get("rails").size(), full.get("tag_spots").size(), str(full.get("marks").keys())])

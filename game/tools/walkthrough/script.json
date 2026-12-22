@@ -66,7 +66,7 @@
    {"id": "i2", "text": "Press New Game, and let Della insult you. It is how she says hello.", "shots": ["new_game"], "tail": 0.3}
   ]},
   {"id": "end", "title": "", "name": "Go skate", "music": ["skate", 96], "lines": [
-   {"id": "e1", "text": "Go take the streets back. | I will be right behind you, picking up the coins.", "shots": ["last_ride", "endcard"], "tail": 2.2}
+   {"id": "e1", "text": "Go take the streets back. | I will be right behind you, picking up the coins.", "shots": ["last_ride", "endcard"], "tail": 1.4}
   ]}
  ]
 }

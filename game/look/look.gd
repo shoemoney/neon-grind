@@ -3,6 +3,7 @@ extends Node3D
 ## The wet neon night: material library, sky, lights, fog, rain, moods and the post pass.
 ## Add one Look node to the world; Look.mat()/neon()/poster()/hero_light() are static and work without it.
 
+const Plain := preload("res://look/plain.gd")
 const SHADERS := "res://look/shaders/"
 const TEX := "res://assets/tex/look/"
 const MATERIAL_IDS: PackedStringArray = ["asphalt_wet", "concrete", "concrete_dark", "metal_dark", "chrome", "plaza_tile", "brick", "container_blue", "container_rust", "facade_a", "facade_b", "facade_c", "facade_d", "glass", "gold", "neon_blue", "neon_magenta", "neon_amber", "neon_teal", "neon_red", "neon_white", "rail_metal", "ramp_ply", "ramp_steel", "water", "hazard", "curb"]
@@ -102,6 +103,7 @@ var floods: Node3D
 var _cinema: Node3D ## lamps and moods for film scenes, look/cinema.gd
 var _cine: Dictionary = {} ## the scene being lit; empty in play
 var _dof_cam: Camera3D
+var _pieces: Array[AABB] = [] ## his own graffiti in The Cut, see hero_light.gd
 var _hidden := 0.0 ## how far the hole in front of him is open
 var _hidden_for := 0.0
 
@@ -144,9 +146,61 @@ static func texture(file: String) -> Texture2D:
 		_textures[file] = ImageTexture.create_from_image(img)
 	return _textures[file]
 
+## Change what a mesh in the world counts as. Out of sight while it happens: the engine lets go of the lamps
+## on a mesh by its layers of now, not of then, so a lamp would keep hold of the mesh for ever, complain when
+## it is freed ("indexing did not unpair") and now and then crash the game while closing.
+static func set_layers(mesh: VisualInstance3D, layers: int) -> void:
+	if mesh.layers == layers:
+		return
+	var shown := mesh.is_inside_tree() and mesh.is_visible_in_tree()
+	if shown:
+		RenderingServer.instance_set_visible(mesh.get_instance(), false)
+	mesh.layers = layers
+	if shown:
+		RenderingServer.instance_set_visible(mesh.get_instance(), true)
+
+## The additive shapes by name: shader file, what sets it apart from the others in there, what it starts from.
+const LIGHTS: Dictionary = {
+	"streak": ["light", {"kind": 0}],
+	"ribbon": ["light", {"kind": 1, "energy": 2.5}],
+	"shaft": ["light", {"kind": 2}],
+	"ghost": ["light", {"kind": 3, "color": Color(0.15, 0.72, 1.0)}],
+	"hero_edge": ["light", {"kind": 4, "strength": 0.13}],
+	"star": ["light_front", {"kind": 5, "color": Color(0.85, 0.93, 1.0)}],
+	"rim": ["light", {"kind": 6, "near_fade": 4.0, "strength": 1.1}],
+	"rain": ["drop", {"ring": false}],
+	"splash": ["drop", {"ring": true}],
+	"fire": ["veil", {"kind": 3}],
+}
+
+## The same for surfaces: shader_mat() looks here first.
+const SURFACES: Dictionary = {
+	"metal": ["solid", {"kind": 0, "base_color": Color(0.3, 0.3, 0.33)}],
+	"paving": ["solid", {"kind": 1, "base_color": Color(0.4, 0.4, 0.4), "wet": 0.35, "wear": 1.0}],
+	"birch": ["solid", {"kind": 2, "wood": Color(0.6, 0.45, 0.32)}],
+	"prop": ["solid", {"kind": 3}],
+	"merge_paint": ["solid", {"kind": 4}],
+	"slab": ["stone", {"kind": 0}],
+	"brick": ["stone", {"kind": 1}],
+	"poster": ["screen", {"kind": 0, "energy": 1.5}],
+	"neon": ["screen", {"kind": 1, "energy": 3.0}],
+}
+
+## One of LIGHTS. They share a shader: never load one by file name.
+static func light(what: String, params: Dictionary = {}) -> ShaderMaterial:
+	var m := ShaderMaterial.new()
+	m.shader = load(SHADERS + LIGHTS[what][0] + ".gdshader")
+	var first: Dictionary = LIGHTS[what][1]
+	for k: String in first:
+		m.set_shader_parameter(k, first[k])
+	for k: String in params:
+		m.set_shader_parameter(k, params[k])
+	return m
+
 static func shader_mat(shader: String, params: Dictionary = {}) -> ShaderMaterial:
 	var m := ShaderMaterial.new()
-	m.shader = load(SHADERS + shader + ".gdshader")
+	var own: Array = SURFACES.get(shader, [shader, {}])
+	m.shader = load(SHADERS + own[0] + ".gdshader")
 	if shader == "metal":
 		cut_away_material(m)
 	m.set_shader_parameter("noise_tex", texture("noise.png"))
@@ -154,6 +208,8 @@ static func shader_mat(shader: String, params: Dictionary = {}) -> ShaderMateria
 	if shader == "slab" or shader == "asphalt":
 		m.set_shader_parameter("detail_tex", texture("detail.png"))
 		m.set_shader_parameter("agg_tex", texture("agg_n.png"))
+	for k: String in own[1]:
+		m.set_shader_parameter(k, own[1][k])
 	for k: String in params:
 		m.set_shader_parameter(k, params[k])
 	return m
@@ -198,8 +254,7 @@ static func _make(id: String) -> Material:
 			g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 			g.metallic = 0.7
 			g.roughness = 0.04
-			g.cull_mode = BaseMaterial3D.CULL_DISABLED
-			return g
+			return Plain.tidy(g)
 	push_warning("Look.mat: unknown id " + id)
 	return _metal(Color(0.2, 0.2, 0.24), 0.0, 0.6)
 
@@ -217,11 +272,7 @@ static func poster(tex: Texture2D, energy: float) -> Material:
 static func rim_material(color: Color) -> Material:
 	var key := "rim " + color.to_html()
 	if not _cache.has(key):
-		var m := ShaderMaterial.new()
-		m.shader = load(SHADERS + "hero_edge.gdshader")
-		m.set_shader_parameter("color", color)
-		m.set_shader_parameter("strength", 0.1)
-		_cache[key] = m
+		_cache[key] = light("hero_edge", {"color": color, "strength": 0.1})
 	return _cache[key]
 
 ## Scale a glowing colour so it keeps its hue: past `cap` in luminance the tonemapper and the bloom turn
@@ -451,7 +502,7 @@ func apply_quality() -> void:
 	e.ssil_enabled = t.ssil
 	# High: real bounce light from lamps, windows and neon. Lower tiers keep the district-tinted ambient.
 	e.sdfgi_enabled = t.sdfgi
-	moon.light_angular_distance = 1.4 if _quality == 2 else 0.0
+	moon.light_angular_distance = 0.0 # a wider moon softens its shadows with distance: 0.44 ms in the plaza for something shadow_blur does as well at night
 	RenderingServer.gi_set_use_half_resolution(true)
 	# 16 rays and half-size reflections: 0.8 ms off the median and the slowest frames, same picture in play
 	RenderingServer.environment_set_sdfgi_ray_count(RenderingServer.ENV_SDFGI_RAY_COUNT_16)
@@ -481,7 +532,7 @@ func apply_quality() -> void:
 	rain.call("apply_quality", _quality)
 	street.call("apply_quality", _quality)
 	for c in get_children():
-		if c.has_method("role"):
+		if c != rain and c != street and c.has_method("apply_quality"):
 			c.call("apply_quality", _quality)
 	_apply()
 
@@ -713,6 +764,7 @@ func _city_once() -> void:
 		return
 	_city_done = true
 	(load("res://look/city_pass.gd") as GDScript).call("run", city)
+	_pieces.assign((load("res://look/city_pass.gd") as GDScript).call("drain_pieces", city))
 	street.call("adopt", city)
 	floods.call("adopt", city)
 	apply_quality()
@@ -734,6 +786,7 @@ func _boot() -> void:
 		var at := cam.global_position - cam.global_basis.z * 7.0
 		for kind in VFX.KINDS:
 			VFX.burst(at, kind)
+		VFX.strike(at, Vector3.UP)
 		for child in get_children():
 			if child.has_method("warm"):
 				child.call("warm", at)
@@ -899,6 +952,7 @@ func _grade(real: float, over: float, at: Vector3) -> void:
 		if hero and is_instance_valid(hero):
 			_hero = hero
 			hero.call("set_accent", _accent)
+			hero.call("set_pieces", _pieces)
 	_post.set_shader_parameter("shadow_tone", Vector3(_shadow_tone.r, _shadow_tone.g, _shadow_tone.b))
 	_post.set_shader_parameter("high_tone", Vector3(_high_tone.r, _high_tone.g, _high_tone.b))
 	# embers drift up through the boss fight
@@ -930,11 +984,11 @@ func _make_embers() -> GPUParticles3D:
 	pm.color_ramp = ramp
 	var q := QuadMesh.new()
 	q.size = Vector2(0.034, 0.085)
-	q.material = shader_mat("streak", {"energy": 6.0, "near_fade": 2.0})
+	q.material = light("streak", {"energy": 4.0, "near_fade": 4.0})
 	var p := GPUParticles3D.new()
 	p.process_material = pm
 	p.draw_pass_1 = q
-	p.amount = 260
+	p.amount = 150 # a few to say the place burns; more were a haze of red over the warnings
 	p.lifetime = 3.5
 	p.preprocess = 2.0
 	p.emitting = false

@@ -67,6 +67,7 @@ func commit() -> void:
 	_birds.instance_count = flocks.size() * FLOCK
 	var node := MultiMeshInstance3D.new()
 	node.name = "Birds"
+	node.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF # they move every frame, not every physics step
 	node.multimesh = _birds
 	node.material_override = _signs.material("bird")
 	node.custom_aabb = AABB(Vector3(-170, -8, -170), Vector3(340, 60, 340))

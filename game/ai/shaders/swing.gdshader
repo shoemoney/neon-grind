@@ -18,5 +18,5 @@ void fragment() {
 	float body = step(d, w * 0.5) * in_arc;
 	float core = step(d, w * 0.18) * in_arc;
 	ALBEDO = mix(tint.rgb * 1.1, vec3(1.5), core);
-	ALPHA = body * (1.0 - smoothstep(0.45, 1.0, age)) * 0.75;
+	ALPHA = body * (1.0 - smoothstep(0.3, 0.85, age)) * 0.6 * smoothstep(0.8, 2.4, -VERTEX.z); // a hint of the path; gone at the lens
 }

@@ -1,8 +1,8 @@
 extends SceneTree
-## Every menu page over the real city, then every transition as a strip of 12 frames at an exact 60 fps.
-## Run: RES=1920x1080 tools/shot.sh res://tests/shot_menus.gd DIR/last.png OUTDIR=DIR   STRIPS=0 leaves the strips out, ONLY=strips the single pages, PAD=1 draws pad buttons, TEXT=2 the largest text.
+## Every menu page over the real city, then every transition as a strip of 20 frames at an exact 60 fps.
+## Run: RES=1920x1080 tools/shot.sh res://tests/shot_menus.gd DIR/last.png OUTDIR=DIR   STRIPS=0 leaves the strips out, ONLY=strips the single pages, MOVES=b,p only the strips whose name starts with one of these letters, PAD=1 draws pad buttons, TEXT=2 the largest text.
 
-const CELL := Vector2i(640, 360)
+const CELL := Vector2i(512, 288)
 const Play := preload("res://tests/play.gd")
 
 var G: Node
@@ -41,23 +41,23 @@ func pick(id: String) -> void:
 
 
 func strip(name: String, act: Callable) -> void:
-	if OS.get_environment("STRIPS") == "0":
+	if OS.get_environment("STRIPS") == "0" or OS.has_environment("MOVES") and not name.left(1) in OS.get_environment("MOVES").split(","):
 		act.call()
 		return
 	menus.view.set_process(false)
 	for i in 40:
 		menus.view._process(1.0 / 60.0)
-	var sheet := Image.create(CELL.x * 4, CELL.y * 3, false, Image.FORMAT_RGB8)
+	var sheet := Image.create(CELL.x * 5, CELL.y * 4, false, Image.FORMAT_RGB8)
 	await process_frame
 	act.call()
-	for i in 12:
+	for i in 20:
 		if i > 0:
 			menus.view._process(1.0 / 60.0)
 		await RenderingServer.frame_post_draw
 		var img := root.get_texture().get_image()
 		img.convert(Image.FORMAT_RGB8)
 		img.resize(CELL.x, CELL.y, Image.INTERPOLATE_BILINEAR)
-		sheet.blit_rect(img, Rect2i(Vector2i.ZERO, CELL), Vector2i(i % 4, i / 4) * CELL)
+		sheet.blit_rect(img, Rect2i(Vector2i.ZERO, CELL), Vector2i(i % 5, i / 5) * CELL)
 		await process_frame
 	sheet.save_jpg("%s/move_%s.jpg" % [dir, name], 0.9)
 	menus.view.set_process(true)
@@ -86,6 +86,7 @@ func _go() -> void:
 	await shot("01_press", 2.0)
 	await strip("a_press_to_title", func() -> void: menus.activate())
 	await shot("02_title")
+	await strip("z_select_down", func() -> void: menus.move(0, 1))
 	pick("new")
 	await strip("m_title_to_new_game", func() -> void: menus.activate())
 	await shot("03_new_game")

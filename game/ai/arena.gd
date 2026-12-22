@@ -3,6 +3,7 @@ extends Node3D
 ## charge pillar, the banners of Voss's throne room and a leash ring. All of it is built when Voss
 ## arrives and taken away when he goes.
 
+const Plain := preload("res://look/plain.gd")
 const U := preload("ai_util.gd")
 const LEASH := 16.5
 const KICK_AT := 10.0
@@ -147,10 +148,12 @@ func _build_ramp() -> void:
 	_frame_mat.albedo_color = Color("7b8494")
 	_frame_mat.metallic = 0.25
 	_frame_mat.roughness = 0.5
+	Plain.tidy(_frame_mat)
 	_lip_mat = StandardMaterial3D.new()
 	_lip_mat.albedo_color = Color("b9c2cf")
 	_lip_mat.metallic = 0.7
 	_lip_mat.roughness = 0.3
+	Plain.tidy(_lip_mat)
 	var toe := Vector3(0, TOE.y, TOE.x)
 	var top := Vector3(0, TOP.y, TOP.x)
 	var along := (top - toe).normalized()
@@ -348,6 +351,7 @@ func _throne_room() -> void:
 	iron.albedo_color = Color("1a1014")
 	iron.metallic = 0.8
 	iron.roughness = 0.4
+	Plain.tidy(iron)
 	var bowl := CylinderMesh.new()
 	bowl.top_radius = 0.3
 	bowl.bottom_radius = 0.14
@@ -364,6 +368,7 @@ func _throne_room() -> void:
 	fire.disable_fog = true
 	fire.albedo_texture = soft_dot()
 	fire.albedo_color = Color(1.0, 0.32, 0.06)
+	Plain.tidy(fire, true)
 	for i in 12:
 		var a := TAU * (i + 0.5) / 12.0
 		var at := center + Vector3(cos(a), 0, sin(a)) * (LEASH + 1.8)
@@ -409,6 +414,7 @@ func raise_pillar(at: Vector3) -> void:
 	stone.albedo_color = Color("2c2c38")
 	stone.metallic = 0.5
 	stone.roughness = 0.35
+	Plain.tidy(stone)
 	var made := prop("pillar")
 	if made:
 		pillar.add_child(made)

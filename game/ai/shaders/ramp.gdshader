@@ -39,9 +39,12 @@ void fragment() {
 	// four chevrons pointing uphill, and a line down either side
 	float y = p.y + abs(p.x) * 0.62 - 0.42;
 	float k = y / 0.8;
-	float arm = step(abs(p.x), 1.12) * step(0.0, k) * step(k, 3.999) * step(fract(k), 0.36);
-	float side = step(1.42, abs(p.x)) * step(abs(p.x), 1.52);
-	float worn = step(0.20 + track * 0.12, grime + h * 0.06);
+	vec2 px = max(fwidth(p), vec2(1e-4));
+	float kw = max(fwidth(k), 1e-4);
+	float f = fract(k);
+	float arm = (1.0 - smoothstep(1.12 - px.x, 1.12 + px.x, abs(p.x))) * smoothstep(-kw, kw, k) * (1.0 - smoothstep(4.0 - kw, 4.0 + kw, k)) * (smoothstep(0.0, kw * 1.5, f) - smoothstep(0.36 - kw * 0.75, 0.36 + kw * 0.75, f));
+	float side = smoothstep(1.42 - px.x, 1.42 + px.x, abs(p.x)) * (1.0 - smoothstep(1.52 - px.x, 1.52 + px.x, abs(p.x)));
+	float worn = smoothstep(0.17, 0.23, grime + h * 0.06 - track * 0.12);
 	float ink = max(arm, side) * worn;
 	ALBEDO = mix(steel, paint.rgb * 0.7, ink);
 	METALLIC = mix(0.55, 0.0, ink);

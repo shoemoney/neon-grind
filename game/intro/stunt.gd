@@ -58,6 +58,7 @@ func place(at: Vector3, along: Vector3, up: Vector3 = Vector3.UP, as_state: int 
 	visual.soft = 0.0
 	visual.extra = {}
 	visual.presenting = false
+	visual.fold_arms = 0.0
 	_stand(at, along, up)
 
 
@@ -69,6 +70,12 @@ func go(at: Vector3, along: Vector3, up: Vector3, dt: float) -> void:
 	_stand(at, along, up)
 
 
+## Have a take in memory, turned to the side he rides in the film.
+func warm(take: String) -> void:
+	visual._side = -1.0
+	visual.has_take(take)
+
+
 ## The take he plays, and where in it he is.
 func act(take: String, at: float, soft: float = 0.0, extra: Dictionary = {}) -> void:
 	visual.take = take
@@ -77,15 +84,31 @@ func act(take: String, at: float, soft: float = 0.0, extra: Dictionary = {}) -> 
 	visual.extra = extra
 
 
+## His face, as far as this build has one: eyes (degrees to his left and up), lids 0..1, brows and mouth -1..1.
+func face(gaze: Vector2, lids: float = 0.0, brows: float = 0.0, mouth: float = 0.0) -> void:
+	show_face(visual.hero, gaze, lids, Vector2(brows, brows), mouth)
+
+
+static func show_face(who: Humanoid, gaze: Vector2, lids: float, brows: Vector2, mouth: float) -> void:
+	if who and who.has_method("set_gaze"):
+		who.call("set_gaze", gaze.x, gaze.y)
+		who.call("set_lids", lids)
+		who.call("set_brows", brows.x, brows.y)
+		who.call("set_mouth", mouth)
+
+
 func pose(dt: float) -> void:
 	if dt > 0.0:
 		visual.step(dt)
 
 
-## Let springs and cross-fades settle where he stands.
+## Fade everything over to what he does now, then drop the springs onto it: a cut shows him in the middle of it. Four long
+## steps instead of thirty short ones, because all this happens in the frame of the cut.
 func settle(seconds: float) -> void:
-	for i in int(seconds * 30.0):
-		visual.step(1.0 / 30.0)
+	for i in 4:
+		visual.step(maxf(seconds / 4.0, 0.15))
+	visual.hero.snap()
+	visual.step(1.0 / 60.0)
 
 
 func pop(power: float = 1.0) -> void:

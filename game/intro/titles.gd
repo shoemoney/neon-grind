@@ -10,6 +10,8 @@ const TAKE_OVER := 18.0 ## how fast the title page brings its own shade in (ui/m
 
 var bars := 0.0
 var hint := 0.0
+var big := 1.0 ## how much larger than the player's own size the words are set
+var flare := 0.0 ## 0..1: the light of the diamond over the whole picture; with reduced flashes it dips to dark instead
 var _who := ""
 var _words := ""
 var _say_t := 0.0
@@ -94,6 +96,8 @@ func advance(dt: float) -> void:
 func _draw() -> void:
 	var w := size.x
 	var h := size.y
+	if flare > 0.0:
+		draw_rect(Rect2(0, 0, w, h), Color(INK, 0.95 * flare) if G.settings.get("reduce_flash", false) else Color(0.62, 0.86, 1.0, 0.92 * flare))
 	if _mark_t > -0.5:
 		_wordmark(w, h)
 	if bars > 0.0:
@@ -115,10 +119,10 @@ func _draw() -> void:
 
 
 func _speech(w: float, h: float) -> void:
-	var fs: int = [32, 40, 48][clampi(int(G.settings.get("subtitle_size", 0)), 0, 2)]
+	var fs := int([32, 40, 48][clampi(int(G.settings.get("subtitle_size", 0)), 0, 2)] * big)
 	var back: float = [0.55, 0.96, 0.0][clampi(int(G.settings.get("subtitle_back", 0)), 0, 2)]
 	var a := clampf(minf(_say_t / 0.12, (_say_for - _say_t) / 0.2), 0.0, 1.0)
-	var lines := Kit.wrap(_words, w * 0.74, fs, Kit.BODY)
+	var lines := Kit.wrap(_words, w * 0.8, fs, Kit.BODY)
 	var step := Kit.fs(fs) * 1.24
 	var y := h * (1.0 - BAR) - 24.0 - step * (lines.size() - 1)
 	var col := Kit.faction_color(_who)

@@ -177,8 +177,18 @@ static func _statue(k: Kit) -> void:
 		if doc.append_from_file(path, state) == OK:
 			node = doc.generate_scene(state) as Node3D
 	if node != null:
+		# the model's back is a bare black plate: a second face, turned round, sits on it
+		# (its plate is there already: only the face of it is doubled)
+		var behind := node.duplicate() as Node3D
+		for part: String in ["diamond", "rim_001"]:
+			var spare := behind.find_child(part, true, false)
+			if spare != null:
+				spare.get_parent().remove_child(spare)
+				spare.free()
 		node.position = at
+		behind.transform = Transform3D(Basis(Vector3.UP, PI), at + Vector3(0, 0, -0.04))
 		k.add_node(node)
+		k.add_node(behind)
 	k.light(Vector3(0, 6.6, 4.5), WHITE, 0.45, 9.0)
 
 

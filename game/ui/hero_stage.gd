@@ -34,6 +34,7 @@ func _build() -> void:
 	_vp.own_world_3d = true
 	_vp.transparent_bg = true
 	_vp.size = _pixels()
+	_vp.scaling_3d_scale = 2.0
 	add_child(_vp)
 	var cam := Camera3D.new()
 	cam.fov = 32.0
@@ -60,13 +61,16 @@ func _build() -> void:
 	_hero = load("res://player/humanoid.gd").call("create", "hero")
 	_hero.rotation.y = 0.35
 	_vp.add_child(_hero)
+	load("res://player/rider_visual.gd").call("dress", _hero) # the skin and leather he wears in the city
 	_board = Board.new()
 	_vp.add_child(_board)
 
 
-## Drawn at twice the size and scaled down: smooth edges without a set of MSAA shaders used nowhere else.
+## As many pixels as he covers on the screen. The scene in it is drawn at twice that and averaged by the engine: smooth
+## edges without a set of MSAA shaders used nowhere else. Done here at the end instead, half the page positions miss
+## the grid and his outline turns to steps.
 func _pixels() -> Vector2i:
-	return Vector2i(size.max(Vector2(64, 64))) * 2
+	return Vector2i((size.max(Vector2(64, 64)) * get_viewport().get_final_transform().get_scale()).round())
 
 
 func tick(delta: float) -> void:

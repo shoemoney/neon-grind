@@ -203,7 +203,7 @@ func _run() -> void:
 	_test_side()
 	_test_map_pages()
 	_test_followup()
-	_test_restart()
+	await _test_restart()
 	_test_loops()
 	_test_scout()
 	_test_onboarding()
@@ -224,7 +224,7 @@ func _test_lines() -> void:
 	for l: Dictionary in lines:
 		ids[l["id"]] = true
 		short = short and String(l["text"]).split(" ", false).size() <= 16 and l["speaker"] in ["SHOEMONEY", "DELLA", "RAZORBACK", "VOSS", "NOVA"]
-	check(lines.size() >= 56 and lines.size() <= 90 and ids.size() == lines.size() and short, "%d unique lines, valid speakers, <= 16 words" % lines.size())
+	check(lines.size() >= 56 and lines.size() <= 130 and ids.size() == lines.size() and short, "%d unique lines, valid speakers, <= 16 words" % lines.size())
 	var missing: Array = []
 	for d: Dictionary in load("res://story/mission_data.gd").missions():
 		var used: Array = d["outro"].duplicate()
@@ -335,7 +335,8 @@ func _test_m2() -> void:
 	tick(0.5)
 	check(m.targets().size() == 4, "0.5 s hold is not enough")
 	tick(0.5)
-	check(m.targets().size() == 3 and crowd.actors.size() == 3, "tagged; first thugs attack")
+	check(m.targets().size() == 3 and crowd.actors.size() == 2, "tagged; the first two attack")
+	check(m._goals.size() == 2 and m._goals[1]["type"] == "crew" and m.waypoint_foe != null and m.waypoint_label == "2 LEFT", "the card has a row for them and the marker is on the nearest (%s)" % m.waypoint_label)
 	G.player_down.emit()
 	check(lost("m2"), "fails when dropped")
 	m.retry()
@@ -343,6 +344,16 @@ func _test_m2() -> void:
 	put(m.targets()[0], 0, 9.0)
 	tick(0.3)
 	check(m.targets().size() == 2, "at speed a wall takes under a third of a second")
+	tick(0.2)
+	check(m._goals.size() == 2 and m.waypoint_foe != null, "they come back at the next wall after a knockout")
+	m._goals[0]["done"] = true
+	tick(11.0)
+	check(not m._goals[1]["done"] and m.step_index == 0, "with the walls done they still get their fight ...")
+	m._goals[0]["done"] = false
+	for a in crowd.actors:
+		a.queue_free()
+	tick(0.2)
+	check(m._goals[1]["done"] and m.waypoint_foe == null and m.waypoint_label == "Pink wall", "both down: the row is ticked and the marker goes back to the walls")
 	for i in 6:
 		if m.step_index != 0:
 			break
@@ -351,9 +362,22 @@ func _test_m2() -> void:
 	p.virtual_input = {}
 	check(m.step_index == 1, "four walls lead to the sign-off")
 	put(Vector3(0, 0.2, 20))
-	G.bank(2600, "x")
+	tick(0.2)
+	check(m.combo_goal == 2500 and m.combo_row == 0, "the HUD knows what the combo has to reach")
+	G.bank(1400, "x")
+	check("m2_chain" in m._queued, "a miss: Della names a chain")
+	tick(0.2)
+	check(m._prompt != "" and m.combo_goal == 2000 and m.active == "m2", "he is offered another go, and the goal comes down a step (%d)" % m.combo_goal)
+	G.bank(1834, "x")
+	tick(0.2)
+	check(m.combo_goal == 1500 and "m2_near" in m._queued, "another: now it asks for what he has done already (%d)" % m.combo_goal)
+	tick(11.0)
+	check(m.combo_goal == 1000 and m.active == "m2", "nothing at all for ten seconds counts as a try (%d)" % m.combo_goal)
+	tick(40.0)
+	check(m.combo_goal == 600 and m.active == "m2", "the last step is one long grind, and there it stays (%d)" % m.combo_goal)
+	G.bank(620, "x")
 	tick()
-	check(won("m2"), "a 2,500 combo in the Plaza wins")
+	check(won("m2") and m.combo_goal == 0 and m._prompt == "", "and that wins")
 	check(m._tags.all(func(t: Dictionary) -> bool: return t["done"] or t["district"] != "Diamond Plaza"), "and every wall there is ours")
 	check(float(G.turf["Diamond Plaza"]) >= 0.25 and fmod(float(G.turf["Diamond Plaza"]), 0.25) == 0.0, "tags raise turf in quarter steps")
 
@@ -498,7 +522,7 @@ func _test_m7() -> void:
 	check(m.step_index == 3 and m.time_left > 35.0, "that leg again, with the time he came in with")
 	m.time_left = 1.0
 	m._begin_step(3)
-	check(m.time_left == 15.0, "never less than it takes")
+	check(m.time_left == 24.0, "never less than it takes")
 	var drone := Hunter.new()
 	crowd.actors.append(drone)
 	crowd.add_child(drone)
@@ -651,12 +675,26 @@ func _test_m9() -> void:
 	check(m.step_index == 1 and m.time_left == 45.0, "two skitched and a roof landing start the chase")
 	var courier: Node3D = _convoy()[0]
 	put(courier.position + Vector3(0, 0, 60), 0, 9.0)
-	tick()
+	tick(1.0)
 	check(courier.speed < 7.0, "far behind: the courier gets stuck")
-	put(courier.position + Vector3(0, 0, 10), 0, 9.0)
-	tick()
-	check(courier.speed == 11.0, "and makes a run for it when he is close")
-	tick(46.0, 0.5)
+	put(courier.position + Vector3(0, 0, 12), 0, 9.0)
+	tick(1.0)
+	check(courier.speed < 7.0, "and stays stuck until he is on the bumper")
+	put(courier.position + Vector3(0, 0, 4), 0, 9.0)
+	tick(1.0)
+	check(courier.speed > 6.6 and courier.speed < 8.5, "then he has to pull away from a standstill (%.1f m/s)" % courier.speed)
+	for i in 4: # near him, but not near enough for it to count
+		put(courier.position + Vector3(0, 0, 12), 0, 9.0)
+		tick(1.0)
+	check(courier.speed == 11.0, "and makes a run for it")
+	put(courier.position + Vector3(0, 0, 60), 0, 9.0)
+	put(courier.position + Vector3(0, 0, 20), 0, 9.0)
+	for i in 13:
+		put(courier.position + Vector3(0, 0, 20), 0, 9.0)
+		tick(1.0)
+	check(courier.speed < 7.0, "twelve seconds behind him without reaching him: he gets stuck as well")
+	put(courier.position + Vector3(0, 0, 60), 0, 9.0)
+	until_lost(46.0) # no further: a second later he is rolling again
 	check(lost("m9"), "courier gets away")
 	m.retry()
 	for i in 60:
@@ -683,6 +721,14 @@ func _test_m10() -> void:
 		tick()
 		ride(2, 5.0)
 	check(m.step_index == 1 and not lamp.visible, "grinding all three kills the district lights")
+	var way: Vector3 = m._goals[0]["side"]
+	var beat: Vector3 = m._goals[0]["drones"][0].position
+	put(beat + way * 60.0)
+	tick(2.0)
+	var moved_to: float = m._goals[0]["drones"][0].get_meta("off")
+	check(moved_to > 5.0 and moved_to < 7.0, "the drones search where he is (%.1f m in 2 s)" % moved_to)
+	tick(12.0, 0.5)
+	check(float(m._goals[0]["drones"][0].get_meta("off")) <= 24.0 and m.active == "m10", "but not all over town")
 	var drone: Vector3 = m._goals[0]["drones"][0].position
 	for i in 30:
 		if m.active == "":
@@ -909,8 +955,22 @@ func _test_restart() -> void:
 	tick(1.5)
 	m.fail("x")
 	check(menu_calls == 1 and not m.restarting(), "the third failure in a row offers the way out")
+	# lost by being slammed: getting up is "play" for a moment, then the results page opens
+	G.set_state("play")
+	G.set_state("pause")
+	await process_frame
+	G.set_state("play")
 	m.retry()
-	check(m.active == "m9", "which can still retry")
+	check(m.active == "m9", "which can still retry, also after getting up from a slam")
+	for i in 3:
+		m.fail("x")
+		tick(1.5)
+	G.set_state("pause")
+	G.set_state("play") # "continue"
+	await process_frame
+	await process_frame
+	m.retry()
+	check(m.active == "", "and closing the page lets it go")
 	m.abort()
 
 func _test_loops() -> void:
@@ -966,7 +1026,7 @@ func _test_loops() -> void:
 	m._best_combo = 12000
 	m._slammed = false
 	m._save_medals("m1")
-	check(m.medal_labels("m1")[2] == "10,000 COMBO" and m.medal_labels("m10")[2] == "UNDER 45 SECONDS", "the third medal is the clock where there is no room for a combo")
+	check(m.medal_labels("m1")[2] == "4,000 COMBO" and m.medal_labels("m10")[2] == "UNDER 55 SECONDS", "the third medal is the clock where there is no room for a combo")
 	G.missions_done["m10"] = true
 	m._run_t = 60.0
 	m._save_medals("m10")

@@ -8,6 +8,8 @@ const LoadLog := preload("res://core/load_log.gd")
 const Swatches := preload("res://core/swatches.gd")
 const Preload := preload("res://core/preload.gd")
 const Rehearsal := preload("res://core/rehearsal.gd")
+const Shelf := preload("res://core/shelf.gd")
+const Kit := preload("res://ui/ui_kit.gd")
 const INTRO := "res://intro/intro.gd"
 const INTRO_LIMIT := 90.0 ## seconds; an intro that never ends must not keep anybody from the title
 const PRESENT := preload("res://assets/tex/logo.png")
@@ -34,6 +36,7 @@ var _push_wait := 0.0
 var _foot_was_down := false
 var _shop_hint := false
 var _since_hit := 99.0
+var _floor := 0.0 ## where the bar stood after the batches of a first launch on a Mac: it never runs back
 var _city_share := 0.9 ## how much of the loading bar the building takes; the rest is the rehearsal
 
 func _ready() -> void:
@@ -62,7 +65,13 @@ func _ready() -> void:
 	get_viewport().scaling_3d_scale = 0.4
 	await _step(0.2, "Pouring wet asphalt") # draws the sky once, which settles what every material needs
 	if fresh and OS.get_environment("NG_SWATCH") != "0":
-		swatches = Swatches.lay_out(self)
+		if OS.get_name() == "macOS" or OS.has_environment("NG_BATCH"):
+			swatches = await Swatches.lay_out(self, func(done: int, all: int) -> void:
+				menus.show_loading(lerpf(0.2, 0.6, float(done) / all) * _city_share, "First launch only: mixing the paint, %d of %d" % [done, all])
+				await get_tree().process_frame)
+			_floor = 0.6
+		else:
+			swatches = await Swatches.lay_out(self)
 		await _step(0.22, "Pouring wet asphalt")
 		if swatches.has_node(^"eye"):
 			swatches.get_node(^"eye").queue_free()
@@ -199,9 +208,14 @@ func _warm_up() -> void:
 	rig.follow()
 	for i in 3:
 		await get_tree().process_frame
+	Shelf.take()
 	Outfit.warm()
+	Shelf.put()
 	var ahead := skater.global_position + Vector3(0, 0.2, -7)
 	LoadLog.mark("outfits")
+	await visual.warm_clips() # the first use of each would cost up to 12 ms in the middle of a trick
+	await Moves.warm(self) # the captured moves, when they are there
+	await Kit.warm_glyphs(self)
 	await Crowd.warm_up(self, ahead) # models, motion clips and a shelf of finished bodies
 	crowd.spawn_wave("thug", 6, ahead + Vector3(0, 0, -3), 4.0, "warm")
 	for kind in VFX.KINDS:
@@ -228,7 +242,7 @@ func _warm_up() -> void:
 
 func _step(p: float, tip: String) -> void:
 	LoadLog.mark("before: " + tip)
-	menus.show_loading(p * _city_share, tip)
+	menus.show_loading(lerpf(_floor, 1.0, p) * _city_share if _floor > 0.0 else p * _city_share, tip)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	LoadLog.mark("drawn")
@@ -395,9 +409,11 @@ func leave() -> void:
 		await get_tree().process_frame
 	if WorkerThreadPool.is_task_completed(last):
 		WorkerThreadPool.wait_for_task_completion(last)
-		get_tree().quit()
-	else:
-		OS.kill(OS.get_process_id()) # saved already; better than a window that never closes
+		# On some Macs Core Audio takes 30 s to let go of the sound device, with the window still up. All is saved: end there and then.
+		if OS.get_name() != "macOS" or OS.has_environment("NG_SMOKE"): # tools/smoke.sh reads the exit code
+			get_tree().quit()
+			return
+	OS.kill(OS.get_process_id()) # saved already; better than a window that never closes
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:

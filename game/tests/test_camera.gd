@@ -18,6 +18,7 @@ var hero: Node3D ## the real body, for its real size in the picture
 var sizes := {} ## kind of moment -> share of the picture's height he takes, every picture
 var kind := ""
 var kind_t := 0.0
+var by_hand := false
 var cam: Camera3D
 var crowd: Node3D
 var space: PhysicsDirectSpaceState3D
@@ -70,17 +71,19 @@ func _run() -> void:
 		await physics_frame
 	space = s.get_world_3d().direct_space_state
 	var only := OS.get_environment("ONLY")
-	for route: Callable in [r_cut_weave, r_cut_edge, r_wallride, r_halfpipe, r_bowl, r_mega, r_yard_fight, r_wall_slam, r_alley_roof, r_plaza, r_vert_grabs, r_cut_flips]:
+	for route: Callable in [r_cut_weave, r_cut_edge, r_wallride, r_halfpipe, r_bowl, r_mega, r_yard_fight, r_wall_slam, r_alley_roof, r_plaza, r_vert_grabs, r_stick, r_wall_end, r_cut_flips]:
 		var name := route.get_method().trim_prefix("r_")
 		if only != "" and only != name:
 			continue
-		run = {"n": 0, "whole": 0, "clear": 0, "near": 0, "room": 0, "wall": 0, "worst": 0.0, "inside": 0, "jumps": 0, "air": 0, "air_bad": 0}
+		run = {"n": 0, "whole": 0, "clear": 0, "near": 0, "room": 0, "wall": 0, "worst": 0.0, "inside": 0, "behind": 0, "jumps": 0, "air": 0, "air_bad": 0}
 		bad.clear()
 		wall_t = 0.0
 		await route.call()
 		_verdict(name)
 	if only == "" or only == "speed":
 		await _speed()
+	if only == "" or only == "company":
+		await _company()
 	_size_verdict(only == "")
 	print("%d checks, %d failed" % [checks, fails])
 	print("ALL PASS" if fails == 0 else "FAILED")
@@ -106,6 +109,7 @@ func _verdict(name: String) -> void:
 	if run.air > 20:
 		check(run.air_bad <= run.air * 0.03, "%s: in the air head, board and landing are in the picture, with room (%d of %d not)" % [name, run.air_bad, run.air])
 	check(run.inside == 0, "%s: lens inside something in %d" % [name, run.inside])
+	check(run.behind == 0, "%s: lens behind a wall or in a ramp's hollow in %d" % [name, run.behind])
 
 
 ## Drive for up to `limit` seconds, looking at every picture (60 a second).
@@ -125,6 +129,8 @@ func film(limit: float, drive: Callable, done: Callable = Callable()) -> void:
 
 ## How tall he really is on screen, sole to crown, by what he is doing. Only settled moments count.
 func _judge_size() -> void:
+	if by_hand: # somebody is turning the lens: not the picture we chose
+		return
 	var now := ""
 	var up: Vector3 = s.get("up_normal")
 	var near_foe: bool = rig.get("_hostile_near")
@@ -213,6 +219,13 @@ func _judge() -> void:
 	if not whole:
 		why.append("cropped")
 	run.clear += 1 if seen >= 2 else 0
+	# one-sided shells (ramps, cladding): only a ray from his side meets the face the lens has gone behind
+	var walled := 0
+	for h: float in [0.9, 1.3, 1.6]:
+		walled += 1 if not _hit(pos() + up * h, eye).is_empty() and _hit(eye, pos() + up * h).is_empty() else 0
+	if walled == 3:
+		run.behind += 1
+		why.append("behind a wall")
 	if seen < 2:
 		why.append("hidden")
 	# how much of the picture is one steep face close by
@@ -400,6 +413,69 @@ func r_vert_grabs() -> void:
 	check(lips[0] > 60 and lips[1] >= lips[0] * 0.95, "vert_grabs: the lip under him is in the picture (%d of %d)" % [lips[1], lips[0]])
 
 
+## The right stick turns the lens wherever he is: on the flat, up a wall and high over the ramp.
+func r_stick() -> void:
+	by_hand = true
+	for where: String in ["flat", "wall", "air"]:
+		for way: String in ["cam_left", "cam_right"]:
+			var turned: Array[float] = []
+			for push: float in [0.0, 1.0]:
+				if where == "flat":
+					begin(mark("cut_south") + Vector3(0, 0, 10), Vector3.FORWARD, 9.0)
+				else:
+					begin(Vector3(132, 0.2, 112), Vector3(1, 0, 0.2).normalized(), 9.0)
+				var held := [0.0, 0.0]
+				await film(5.0, func() -> Dictionary:
+					var up: float = (s.get("up_normal") as Vector3).y
+					var on: bool = {"flat": t > 0.5, "wall": st() == GROUND and up < 0.7, "air": bool(s.get("vert")) and float(s.get("air_time")) > 0.15}[where]
+					if (on or held[0] > 0.0) and held[0] < 0.35:
+						held[0] += DT
+						if push > 0.0:
+							Input.action_press(way, push)
+						var look := -cam.global_basis.z
+						held[1] = atan2(-look.x, -look.z)
+					else:
+						Input.action_release(way)
+					return {"fwd": 1.0, "grab": 1.0 if s.get("vert") and vel().y > 0.0 else 0.0}, func() -> bool: return held[0] >= 0.35)
+				Input.action_release(way)
+				turned.append(held[1])
+			var by := rad_to_deg(angle_difference(turned[0], turned[1]))
+			check(absf(by) > 25.0 and signf(by) == (1.0 if way == "cam_left" else -1.0), "stick: a third of a second of %s turns the lens %.0f degrees (%s)" % [way, by, where])
+	by_hand = false
+
+
+## Past the end of the halfpipe's back wall with the man he was after gone and the next one behind him: the view turns
+## half round, by way of the wall, while blows land. It goes round the end of it, never through.
+func r_wall_end() -> void:
+	for lane: float in [121.6, 120.9]:
+		for turn_at: float in [103.0, 101.5, 100.0, 98.5]:
+			for back: Vector3 in [Vector3(-2.5, 0.0, 6.0), Vector3(-1.0, 0.0, 5.0)]:
+				var ahead: Node3D = crowd.call("spawn", "thug", Vector3(lane - 2.5, 0.3, 92), {"tag": "cam"})
+				begin(Vector3(lane, 0.2, 118), Vector3.FORWARD, 10.0)
+				var turned := false
+				for i in 260: # as on screen: two ticks to a picture. The first 0.6 s only let the view settle
+					await physics_frame
+					if not turned and pos().z < turn_at:
+						turned = true
+						crowd.call("clear", "cam")
+						crowd.call("spawn", "thug", pos() + back, {"tag": "cam"})
+					if not turned and is_instance_valid(ahead):
+						ahead.global_position = pos() + Vector3(-1.5, 0.0, -4.0)
+					tick({"fwd": 1.0} if spd() < 10.0 else {})
+					hero.call("step", DT)
+					if i % 2 == 0:
+						continue
+					# a blow freezes time after `delta` was counted, before the camera has its turn
+					Engine.time_scale = 0.05 if turned and i % 18 == 1 else 1.0
+					rig.call("_process", 2.0 * DT)
+					Engine.time_scale = 1.0
+					if i > 72:
+						_judge()
+						_judge_calm(i > 74)
+				crowd.call("clear", "cam")
+				await physics_frame
+
+
 ## Flips off the flat of the drain, regular and switch.
 func r_cut_flips() -> void:
 	for key: String in ["left", "back", "", "fwd"]:
@@ -414,6 +490,55 @@ func r_cut_flips() -> void:
 					if key != "":
 						v[key] = 1.0
 				return v)
+
+
+## Somebody standing right in front of the lens: it goes round him. And Voss, across the terrace, is still a man and not a dot.
+func _company() -> void:
+	for spot: Vector2 in [Vector2(-0.5, 1.2), Vector2(0.5, 1.2), Vector2(0.1, 1.6), Vector2(-0.9, 0.7)]:
+		begin(Vector3(-60, 0.05, 150), Vector3.FORWARD, 0.0)
+		await _stand(40)
+		var chest := pos() + Vector3.UP * 1.35
+		var ahead := chest - cam.global_position
+		ahead = Vector3(ahead.x, 0.0, ahead.z).normalized()
+		var foe: Node3D = crowd.call("spawn", "thug", cam.global_position + ahead * spot.y + ahead.cross(Vector3.UP) * spot.x, {"tag": "cam"})
+		await physics_frame
+		foe.set_physics_process(false)
+		foe.set_process(false)
+		foe.global_position = Vector3(cam.global_position.x, 0.05, cam.global_position.z) + ahead * spot.y + ahead.cross(Vector3.UP) * spot.x
+		await _stand(8)
+		var before: float = rig.call("_bodies", cam.global_position, chest, Vector3.ZERO, 0.0)
+		await _stand(110)
+		var after: float = rig.call("_bodies", cam.global_position, chest, Vector3.ZERO, 0.0)
+		check(after < 0.35, "a man %.1f m before the lens, %.1f to the side: it moves clear of him (in the way %.2f, was %.2f, lens %s)" % [spot.y, spot.x, after, before, str((cam.global_position - pos()).snappedf(0.1))])
+		crowd.call("clear", "")
+		await physics_frame
+	var arena: Vector3 = mark("boss_arena")
+	var voss: Node3D = crowd.call("spawn", "boss", arena, {"center": arena})
+	for i in 30:
+		await physics_frame
+	voss.set_physics_process(false)
+	voss.set_process(false)
+	voss.global_position = arena
+	var tall: float = float(voss.get("height")) * (voss.get("vis") as Node3D).scale.y
+	for away: float in [3.0, 8.0, 14.0]:
+		begin(arena + Vector3(0, 0.05, away), Vector3.FORWARD, 0.0)
+		await _stand(110)
+		var high := cam.get_viewport().get_visible_rect().size.y
+		var his := absf(cam.unproject_position(arena).y - cam.unproject_position(arena + Vector3.UP * tall).y) / high
+		var own := absf(cam.unproject_position(pos()).y - cam.unproject_position(pos() + Vector3.UP * 1.75).y) / high
+		print("duel at %.0f m: he takes %.0f%% of the height, Voss %.0f%%, lens %.0f degrees" % [away, own * 100.0, his * 100.0, cam.fov])
+		check(own > 0.2 and own < 0.45 and his > 0.12, "across %.0f m both can be read (%.2f, Voss %.2f)" % [away, own, his])
+	crowd.call("clear", "")
+	await physics_frame
+
+
+func _stand(pictures: int) -> void:
+	for i in pictures:
+		await physics_frame
+		await physics_frame
+		s.set("velocity", Vector3.ZERO)
+		tick({})
+		rig.call("_process", 2.0 * DT)
 
 
 ## The lens opens with speed, falls behind when he takes off and catches up when he brakes.

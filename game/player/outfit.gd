@@ -4,8 +4,12 @@ extends RefCounted
 ## things worn on the head and back. Every enemy class also carries one big shape you can name from
 ## across the street. All of it follows from the person number, so it never changes under you.
 
+const Characters := preload("res://look/characters.gd")
 const SHADER := "res://player/character.gdshader"
 const FIT := "res://assets/models/chars/fit.json"
+const GRAIN := "res://assets/models/chars/grain.png"
+const BOAR := "res://assets/models/chars/boar.png"
+const ON_HEAD: PackedStringArray = ["cap", "visor", "lamp", "shades", "phones", "snout", "goggles"]
 const MAGENTA := Color("ff2e88")
 const AMBER := Color("ffb020")
 const GOLD := Color("d9a441")
@@ -37,11 +41,12 @@ const WARDROBE: Dictionary = {
 		[OWN, Color("3c7f8f"), Color("a83f5a"), Color("e6e0d6"), Color("5a4a8c")]],
 	"ped13": [[OWN, Color("b3372f"), Color("d9b13a"), Color("3a4f9c"), Color("2d3038"), Color("9a968c")],
 		[OWN, Color("b3372f"), Color("d9b13a"), Color("3a4f9c"), Color("2d3038"), Color("9a968c")], [OWN]],
-	"brawler": [[Color("8e2148"), Color("a83a66"), Color("6e2a5c"), Color("9c2f3a")], [Color("8f8878"), Color("6f7f95"), Color("a39a86")], [OWN]],
-	"gunner": [[Color("a8491f"), Color("7a2a1a"), Color("8a5226"), Color("6e2a4a")], [Color("23252c"), OWN, Color("33302a")], [OWN, Color("d23a7c"), Color("cfc6b4")]],
-	"rider": [[Color("7a45d0"), Color("d8d4e4"), Color("a33a8c"), Color("3f8fb0")], [Color("23222b"), OWN, Color("3b3440")], [OWN, Color("4fd0e9"), Color("a98ef0"), Color("f0ece2")]],
-	"brute": [[Color("b9b3a6"), Color("a02a4c"), Color("5a5f6c")], [Color("2a2830"), OWN, Color("35332f")], [OWN]],
-	"thug": [[Color("a9adb8"), Color("c2beb4"), Color("8e939f")], [Color("1b1c22"), Color("23242b"), OWN], [OWN]],
+	# without heads.glb only: with it the crew is dressed by crew.gd
+	"brawler": [[Color("46607c"), Color("8a5a2b"), Color("7a2323"), Color("c79a2a")], [Color("2b2d33"), Color("3a4a66"), Color("5a5140")], [OWN]],
+	"gunner": [[Color("5c2430"), Color("4d5a34"), Color("8a5226"), Color("34406b")], [Color("23252c"), OWN, Color("33302a")], [OWN, Color("6d3418"), Color("cfc6b4")]],
+	"rider": [[Color("2c2a36"), Color("d8d4e4"), Color("b5482a"), Color("3f8fb0")], [Color("23222b"), OWN, Color("3b3440")], [OWN, Color("4fd0e9"), Color("a98ef0"), Color("f0ece2")]],
+	"brute": [[Color("4a4d56"), Color("8c4a22"), Color("39423a")], [Color("2a2830"), OWN, Color("35332f")], [OWN]],
+	"thug": [[Color("33363f"), Color("b9b2a2"), Color("5a3a24")], [Color("1b1c22"), Color("23242b"), OWN], [OWN]],
 	"enforcer": [[Color("4a68b8"), Color("5d7cc4"), Color("3d58a0")], [Color("171d30")], [OWN]],
 }
 const SKIN: PackedColorArray = [Color(1, 1, 1), Color(0.86, 0.76, 0.7), Color(0.66, 0.52, 0.44), Color(1, 0.95, 0.9), Color(0.5, 0.38, 0.32)]
@@ -75,7 +80,7 @@ const WORN: Dictionary = {
 const CLASS_SHAPES: PackedStringArray = ["crate", "chain", "batons", "lamp", "spikes", "rifle", "stacks", "radio", "mantle"]
 
 ## Worn on the trunk: these bend with the cloth below them. The rest rides one bone.
-const SKINNED: PackedStringArray = ["pack", "crate", "chain", "batons", "sling", "rifle", "stacks", "radio", "mantle"]
+const SKINNED: PackedStringArray = ["pack", "crate", "chain", "batons", "sling", "rifle", "stacks", "radio", "mantle", "scarf", "muffler"]
 
 static var _materials: Dictionary = {}
 static var _skins: Dictionary = {}
@@ -91,15 +96,24 @@ static func has(kind: String) -> bool:
 static func fit(kind: String) -> Dictionary:
 	if _fit.is_empty() and FileAccess.file_exists(FIT):
 		_fit = JSON.parse_string(FileAccess.get_file_as_string(FIT))
-	return _fit.get(kind, {})
+	return People.fit(kind) if not _fit.has(kind) and People.has(kind) else _fit.get(kind, {})
 
 
 ## The look numbers of a person: indices into the wardrobe, plus build. Neighbouring numbers never
 ## share a top, and the whole outfit repeats only after hundreds of people.
 static func pick(kind: String, person: int) -> Dictionary:
+	if Crew.has(kind) and not Crew.look(kind, person).is_empty():
+		return Crew.pick(kind, person)
+	return own(kind, person)
+
+
+## The same for somebody who is one sculpt from head to foot, whatever his number stands for in crew.gd.
+static func own(kind: String, person: int) -> Dictionary:
 	var sets: Array = WARDROBE.get(kind, [[OWN], [OWN], [OWN]])
 	var worn: Array = WORN.get(kind, [[""], []])
 	var n := absi(person)
+	if Crew.has(kind): # only some of these numbers are his own: the wardrobe still goes round all of it
+		n += n / Crew.size(kind)
 	var tops: int = (sets[0] as Array).size()
 	return {
 		"top": n % tops,
@@ -108,6 +122,7 @@ static func pick(kind: String, person: int) -> Dictionary:
 		"hair": (n * 2 + n / tops) % (sets[2] as Array).size(),
 		"skin": [0, 1, 0, 2, 3, 0, 4][n % 7] if kind in ["ped", "ped2", "ped4", "ped8", "ped10", "gunner"] else 0,
 		"worn": (worn[0] as Array)[(n + n / tops) % (worn[0] as Array).size()],
+		"beat": 3.0 + 61.0 * fposmod(n * 0.618034, 1.0), # nobody blinks in step
 		"tall": 0.955 + 0.09 * fposmod(n * 0.618034 + 0.2, 1.0),
 		"wide": 0.97 + 0.07 * fposmod(n * 0.754878 + 0.5, 1.0),
 	}
@@ -116,6 +131,8 @@ static func pick(kind: String, person: int) -> Dictionary:
 ## Swap the sculpt's plain material for the shared character shader. On the mesh, not the instance:
 ## it is the same for everybody of that kind.
 static func apply_material(mesh: MeshInstance3D, kind: String) -> void:
+	if not _materials.has(kind) and Crew.ready() and not Crew.facts(kind).is_empty() and mesh.mesh.surface_get_format(0) & Mesh.ARRAY_FORMAT_COLOR == 0:
+		push_warning("Outfit: %s has no marks, run tools/crew.py" % kind)
 	if not _materials.has(kind):
 		var source := mesh.mesh.surface_get_material(0) as StandardMaterial3D
 		var shader: Shader = load(SHADER) if ResourceLoader.exists(SHADER) else null
@@ -134,19 +151,57 @@ static func apply_material(mesh: MeshInstance3D, kind: String) -> void:
 			m.set_shader_parameter("glow_energy", 3.0 if kind == "enforcer" else 1.5)
 		var mean: Dictionary = fit(kind).get("mean", {})
 		m.set_shader_parameter("zone_mean", Vector3(mean.get("top", 0.1), mean.get("legs", 0.1), mean.get("hair", 0.1)))
+		var lid: Array = fit(kind).get("lid", [])
+		if not lid.is_empty(): # tools/faces.py --blink found his eyes
+			m.set_shader_parameter("lid_colour", Color(lid[0], lid[1], lid[2]))
+			m.set_shader_parameter("blinks", 1.0)
+		if ResourceLoader.exists(GRAIN):
+			m.set_shader_parameter("grain_tex", load(GRAIN))
+			m.set_shader_parameter("grain", 1.0)
+		if not Crew.facts(kind).is_empty(): # tools/crew.py marked arms, legs and head
+			var high: Dictionary = fit(kind).torso.high
+			m.set_shader_parameter("marked", 1.0)
+			m.set_shader_parameter("skin_mean", float(mean.get("skin", 0.15)))
+			m.set_shader_parameter("print_at", Vector4(float(high.y) - 0.055 * float(fit(kind).height), 0.105 * float(fit(kind).height), (float(high.front) + float(high.back)) * 0.5, 0.0))
+			m.set_shader_parameter("boar_tex", load(BOAR))
 		_materials[kind] = m
 	mesh.mesh.surface_set_material(0, _materials[kind])
 
 
-static func colour(mesh: MeshInstance3D, kind: String, look: Dictionary) -> void:
+## The material everybody with this sculpt wears, for a head on somebody else's shoulders.
+static func material_of(kind: String) -> Material:
+	if not _materials.has(kind):
+		var scene := (load("res://assets/models/%s.glb" % kind) as PackedScene).instantiate()
+		for mi: MeshInstance3D in scene.find_children("*", "MeshInstance3D", true, false):
+			if not mi.name.begins_with("Worn_"):
+				apply_material(mi, kind)
+		scene.free()
+	return _materials.get(kind)
+
+
+static func colour(mesh: MeshInstance3D, kind: String, look: Dictionary, on_head: bool = false) -> void:
+	if People.has(kind):
+		People.colour(mesh, kind, look)
+		return
+	if look.has("crew"):
+		mesh.set_instance_shader_parameter("beat", float(look.beat))
+		if EDGE.has(look.kind):
+			mesh.set_instance_shader_parameter("edge", Color(EDGE[look.kind][0], EDGE[look.kind][1]))
+		Crew.colour(mesh, look.crew, on_head)
+		return
 	var sets: Array = WARDROBE[kind]
 	mesh.set_instance_shader_parameter("top_tint", _tint(sets[0][look.top]))
 	mesh.set_instance_shader_parameter("legs_tint", _tint(sets[1][look.legs]))
 	mesh.set_instance_shader_parameter("hair_tint", _tint(sets[2][look.hair]))
 	mesh.set_instance_shader_parameter("skin_tone", SKIN[look.skin])
+	mesh.set_instance_shader_parameter("beat", float(look.get("beat", 0.0)))
 	if EDGE.has(kind):
 		var e: Array = EDGE[kind]
 		mesh.set_instance_shader_parameter("edge", Color(e[0], e[1]))
+
+
+static func dye(c: Color) -> Color:
+	return _tint(c)
 
 
 static func _tint(c: Color) -> Color:
@@ -168,25 +223,28 @@ static func skin(kind: String, skeleton: Skeleton3D) -> Skin:
 ## the mesh carries skin weights of its own.
 static func worn(kind: String, look: Dictionary) -> Array:
 	var out: Array = []
-	var f := fit(kind)
-	if f.is_empty():
+	var made: Dictionary = look.get("crew", {}) # put together from two sculpts: hats fit the head, the rest the body
+	var body: String = made.get("body", kind)
+	var head: String = made.get("head", kind)
+	if fit(body).is_empty():
 		return out
 	var items: Array = [look.get("worn", "")]
-	items.append_array((WORN.get(kind, [[], []]) as Array)[1])
+	items.append_array(made.wears if not made.is_empty() else (WORN.get(kind, [[], []]) as Array)[1])
 	for item: String in items:
 		if item in ["", "ribbons", "umbrella"]:
 			continue
 		var bone := "chest"
-		if item in ["cap", "visor", "lamp", "shades", "phones"]:
+		if item in ON_HEAD:
 			bone = "head"
 		elif item == "spikes":
 			bone = "upper_arm.L"
 		var hue := int(look.get("top", 0)) % 4
 		if item in SKINNED:
 			bone = ""
-		var key := "%s/%s/%d" % [kind, item, hue]
+		var on := head if bone == "head" else body
+		var key := "%s/%s/%d" % [on, item, hue]
 		if not _meshes.has(key):
-			_meshes[key] = _build(item, f, hue, bone == "")
+			_meshes[key] = _build(item, fit(on), hue, bone == "", Crew.facts(on))
 		out.append([bone, _meshes[key], item])
 	return out
 
@@ -196,7 +254,17 @@ static func worn(kind: String, look: Dictionary) -> Array:
 static func warm() -> void:
 	for kind: String in WORN:
 		for person in 24:
+			if not (People.CAST.has(kind) and People.ready()):
+				worn(kind, pick(kind, person))
+	for who: String in (People.WHO if People.ready() else {}):
+		for person in 12:
+			worn(who, People.pick(who, person))
+	for kind: String in Crew.ROLES:
+		for person in (Crew.size(kind) if Crew.has(kind) else 0):
 			worn(kind, pick(kind, person))
+			var made := Crew.look(kind, person)
+			if not made.is_empty() and made.head != made.body:
+				Crew.head_mesh(made.head)
 
 
 # ---------------------------------------------------------------- meshes
@@ -205,20 +273,31 @@ static func warm() -> void:
 const CLOTH := 0
 const METAL := 1
 const LIGHT := 2
+const FUR := 3 ## tufts of hair on cards, soft at the edges
+const FUR_ART := "res://assets/models/chars/fur.png"
 
 
 static func paint(which: int) -> StandardMaterial3D:
 	if _paint.is_empty():
-		for i in 3:
+		for i in 4:
 			var m := StandardMaterial3D.new()
 			m.vertex_color_use_as_albedo = true
 			m.vertex_color_is_srgb = true
 			m.cull_mode = BaseMaterial3D.CULL_DISABLED
-			m.roughness = [0.82, 0.36, 0.5][i]
-			m.metallic = [0.0, 0.4, 0.0][i]
+			m.roughness = [0.82, 0.36, 0.5, 0.88][i]
+			m.metallic = [0.0, 0.4, 0.0, 0.0][i]
 			if i == LIGHT:
 				m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-			_paint.append(m)
+			if i == FUR:
+				m.albedo_texture = load(FUR_ART)
+				m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
+				m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+				m.metallic_specular = 0.3
+				m.disable_receive_shadows = true # card on card would show as hard dark patches
+				m.rim_enabled = true # hair glows where the light comes through it
+				m.rim = 0.35
+				m.rim_tint = 0.5
+			_paint.append(Characters.wear(m, "") if i != FUR else m)
 	return _paint[which]
 
 
@@ -329,6 +408,22 @@ class Maker:
 		_lid(which, color, rows[0], points[0])
 		_lid(which, color, rows[-1], points[-1])
 
+	## A tuft: a bent card with one of the four pictures of FUR_ART on it, lit as the pelt under it is.
+	func tuft(color: Color, points: PackedVector3Array, across: Vector3, lit: Vector3, which: int) -> void:
+		var st := tool(FUR)
+		var held := PackedFloat32Array() if fit.is_empty() else grip(points[0])
+		var last := points.size() - 1
+		for i in last:
+			for at: Array in [[i, -1.0], [i + 1, -1.0], [i + 1, 1.0], [i, -1.0], [i + 1, 1.0], [i, 1.0]]:
+				var k: int = at[0]
+				var side: float = at[1]
+				st.set_color(color)
+				st.set_normal((lit + across * side * 0.2 / across.length()).normalized())
+				st.set_uv(Vector2((which + 0.5 + side * 0.49) * 0.25, 1.0 - k / float(last)))
+				if not held.is_empty():
+					_hang(st, held)
+				st.add_vertex(points[k] + across * side * lerpf(0.8, 1.15, k / float(last)))
+
 	func _lid(which: int, color: Color, ring: PackedVector3Array, centre: Vector3) -> void:
 		var st := tool(which)
 		ring = seat * ring
@@ -408,7 +503,7 @@ static func _v3(a: Array) -> Vector3:
 	return Vector3(a[0], a[1], a[2])
 
 
-static func _build(item: String, f: Dictionary, hue: int, skinned: bool) -> ArrayMesh:
+static func _build(item: String, f: Dictionary, hue: int, skinned: bool, face: Dictionary = {}) -> ArrayMesh:
 	var m := Maker.new()
 	if skinned:
 		m.fit = f
@@ -483,6 +578,60 @@ static func _build(item: String, f: Dictionary, hue: int, skinned: bool) -> Arra
 				m.meet(at.call(s * 0.8, 0.008, 0.001))
 				m.meet(Vector3(s * (minf(float(eye.w), hw) + 0.003), y + 0.014, hz + 0.02))
 				m.tube(METAL, Color("2a2d35"), PackedVector3Array([at.call(s * 0.56, 0.01, 0.001), at.call(s * 0.95, 0.008, 0.001), Vector3(s * (minf(float(eye.w), hw) + 0.003), y + 0.014, hz + 0.02)]), 0.0028)
+		"snout":
+			# the crew's half mask: black steel laid on the face, a boar's muzzle with a pink rim, and tusks
+			var grid: Array = face.get("mask", [])
+			if grid.is_empty():
+				return m.done()
+			var chin: float = face.chin
+			var rows: Array = []
+			var rim_up := PackedVector3Array()
+			for r in 7:
+				var row := PackedVector3Array()
+				var y := lerpf(chin - 0.004, chin + 0.095, r / 6.0)
+				for c in 9:
+					var x := lerpf(-0.075, 0.075, c / 8.0)
+					var bridge := maxf(0.0, r - 4.0) * 0.5 * smoothstep(0.02, 0.05, absf(x)) # its upper edge dips over the cheeks
+					row.append(Vector3(x * lerpf(0.8, 1.0, smoothstep(0.0, 2.0, r)), y - bridge * 0.026 + (0.012 * x * x / 0.0056 if r == 0 else 0.0), float(grid[r][c]) - 0.007))
+				rows.append(row)
+			for c in 9:
+				rim_up.append((rows[6][c] as Vector3) + Vector3(0, 0, -0.001))
+			var lower: Array = rows.slice(0, 4)
+			m.loft(METAL, Color("33363e"), lower)
+			m.loft(METAL, Color("4a4e58"), rows.slice(3, 7))
+			m.tube(METAL, Color("5a5e68"), rim_up, 0.0024, -1.0, 6)
+			m.tube(METAL, Color("4a4e58"), rows[3], 0.002, -1.0, 6)
+			m.meet(rows[2][1])
+			m.meet(rows[2][7])
+			m.meet(rows[4][4])
+			var nose := (rows[3][4] as Vector3) + Vector3(0, 0.004, 0.012)
+			m.tube(METAL, Color("2c2f36"), PackedVector3Array([nose, nose + Vector3(0, 0.001, -0.022), nose + Vector3(0, 0.004, -0.036)]), 0.034, 0.026, 16)
+			m.tube(CLOTH, MAGENTA.darkened(0.35), PackedVector3Array([nose + Vector3(0, 0.004, -0.034), nose + Vector3(0, 0.0045, -0.039)]), 0.0275, 0.0265, 16)
+			m.tube(METAL, Color("4a4e58"), PackedVector3Array([nose + Vector3(0, 0.0045, -0.038), nose + Vector3(0, 0.0045, -0.0405)]), 0.0245, 0.0238, 16)
+			for s: float in [-1.0, 1.0]:
+				var hole := nose + Vector3(s * 0.0095, 0.0055, 0)
+				m.tube(METAL, Color("020203"), PackedVector3Array([hole + Vector3(0, 0, -0.039), hole + Vector3(0, 0, -0.0412)]), 0.0052, -1.0, 8)
+				var root := (rows[1][4] as Vector3) + Vector3(s * 0.030, 0.004, 0.006)
+				m.tube(CLOTH, Color("cfc4ab"), PackedVector3Array([root, root + Vector3(s * 0.014, 0.002, -0.018), root + Vector3(s * 0.023, 0.018, -0.026), root + Vector3(s * 0.021, 0.042, -0.02)]), 0.0085, 0.001, 8)
+				var side := 0 if s < 0.0 else 8
+				m.tube(METAL, Color("17181c"), PackedVector3Array([rows[3][side], Vector3(s * (minf(float(eye.w), hw) + 0.004), float(eye.y) - 0.04, hz + 0.01), Vector3(s * hw * 0.7, float(eye.y) - 0.035, float(brow.back) - 0.01)]), 0.0045, -1.0, 6)
+		"goggles":
+			# pushed up on the forehead
+			var y: float = float(eye.y) + 0.052
+			var front: float = float(brow.front) - 0.004
+			var band := PackedVector3Array()
+			var across := PackedVector3Array()
+			for i in 33:
+				var u := TAU * i / 32.0
+				band.append(Vector3(sin(u) * (hw + 0.005), y + 0.012 * (1.0 - cos(u)) * 0.5, hz - cos(u) * (hd + 0.006)))
+				across.append(Vector3(0, 0.012, 0))
+			m.strap(CLOTH, Color("1b1c20"), band, across)
+			for k in [0, 8, 24]:
+				m.meet(band[k])
+			for s: float in [-1.0, 1.0]:
+				var c := Vector3(s * 0.034, y, front + 0.006)
+				m.tube(METAL, Color("7a6a4a"), PackedVector3Array([c, c + Vector3(s * 0.004, 0.002, -0.022)]), 0.031, 0.029, 16)
+				m.tube(METAL, neon.darkened(0.45), PackedVector3Array([c + Vector3(s * 0.004, 0.002, -0.0222), c + Vector3(s * 0.0045, 0.002, -0.0245)]), 0.024, 0.021, 16)
 		"phones":
 			var arc := PackedVector3Array()
 			var ear: float = float(eye.y) - 0.012
@@ -518,7 +667,7 @@ static func _build(item: String, f: Dictionary, hue: int, skinned: bool) -> Arra
 				var side := smoothstep(-0.25, 0.25, cos(u))
 				var crest := _body(f, "over", x, lerpf(0.03, -0.045, side))
 				var y := minf(crest + 0.012, float(high.y) + 0.075 * tall / 1.8) - drop
-				var z := lerpf(_body(f, "back", x, y) + 0.012, _body(f, "front", x, y) - 0.014, side)
+				var z := lerpf(_body(f, "back", x, y) + 0.012, _body(f, "front", x, y) - 0.019, side)
 				path.append(Vector3(x, y, z))
 			for pass_ in 3:
 				for i in range(1, 44):
@@ -527,9 +676,39 @@ static func _build(item: String, f: Dictionary, hue: int, skinned: bool) -> Arra
 				var a := path[i * 2]
 				var b := path[i * 2 + 2]
 				var over := (b - a) * 0.18
-				m.tube(METAL, Color("858a96") if i % 2 == 0 else Color("545863"), PackedVector3Array([a - over, b + over]), 0.017 if i % 2 == 0 else 0.0115, -1.0, 6)
+				m.tube(METAL, Color("5f636d") if i % 2 == 0 else Color("3d4048"), PackedVector3Array([a - over, b + over]), 0.017 if i % 2 == 0 else 0.0115, -1.0, 6)
 				if i in [0, 3, 19]:
 					m.meet(a)
+		"scarf", "muffler":
+			# the crew's kerchief, or a passer-by's: a thick roll round the neck and a corner of it down on the chest
+			var silk: Color = MAGENTA.darkened(0.52) if item == "scarf" else [Color("5a5650"), Color("3a2c30"), Color("2c3442"), Color("6a5a3e")][hue]
+			var reach := 0.082 * tall / 1.8
+			var base := float(high.y) + 0.076 * tall / 1.8
+			var roll := PackedVector3Array()
+			for i in 25:
+				var u := TAU * i / 24.0
+				var x := sin(u) * reach
+				var y := maxf(base - 0.05 * maxf(0.0, cos(u)), _body(f, "over", x, lerpf(0.05, -0.03, 0.5 + 0.5 * cos(u))) + 0.008) if absf(sin(u)) > 0.35 else base - 0.05 * maxf(0.0, cos(u))
+				var z := lerpf(_body(f, "back", x, minf(y, float(high.y) + 0.03)) - 0.004, _body(f, "front", x, minf(y, float(high.y) + 0.03)) - 0.004, 0.5 + 0.5 * cos(u))
+				roll.append(Vector3(x, y, z))
+			for pass_ in 4:
+				for i in 24:
+					roll[i] = roll[i] * 0.5 + (roll[(i + 23) % 24] + roll[(i + 1) % 24]) * 0.25
+				roll[24] = roll[0]
+			m.tube(CLOTH, silk.lightened(0.02), roll, 0.027, -1.0, 9, false)
+			m.tube(CLOTH, silk.darkened(0.2), PackedVector3Array(Array(roll).map(func(p: Vector3) -> Vector3: return p + Vector3(0, -0.02, 0))), 0.024, -1.0, 8, false)
+			var flap: Array = []
+			for r in 6:
+				var t := r / 5.0
+				var row := PackedVector3Array()
+				for c in 7:
+					var x := lerpf(-1.0, 1.0, c / 6.0) * lerpf(0.088, 0.004, t) * tall / 1.8
+					var y := base - 0.052 - (0.17 * t + 0.02 * (1.0 - absf(c - 3.0) / 3.0) * (1.0 - t)) * tall / 1.8
+					row.append(Vector3(x, y, _body(f, "front", x, y) - 0.012 - 0.012 * (1.0 - t) - 0.003 * sin(c * 2.2)))
+				flap.append(row)
+			m.loft(CLOTH, silk, flap)
+			for at: Array in [[2, 1], [2, 5], [4, 3]]:
+				m.meet(flap[at[0]][at[1]])
 		"batons":
 			# two shock staves crossed on the back, lit where they bite: tips stand above both shoulders
 			_lean(m, f, 0.09, float(high.y) - 0.24, float(high.y) + 0.05, false)
@@ -739,34 +918,39 @@ static func _mantle(m: Maker, f: Dictionary) -> void:
 		var y := lerpf(0.874, 0.826, pow(out, 1.6)) * tall + 0.045 * sqrt(sin(PI * clampf(out * 0.9 + 0.08, 0.0, 1.0))) - front * out * 0.055 * tall
 		var z := cz - cos(u) * (rz + front * out * 0.015)
 		# behind him it lies down on the coat
-		return Vector3(sin(u) * rx, y, minf(z, _body(f, "back", sin(u) * rx, y) + 0.014) if cos(u) < 0.0 else z)
+		return Vector3(sin(u) * rx, y, minf(z, _body(f, "back", sin(u) * rx, y) + 0.022) if cos(u) < 0.0 else z)
 	var pelt: Array = []
 	for r in 9:
 		var row := PackedVector3Array()
 		for c in 49:
-			var p: Vector3 = skin.call(lerpf(0.44, TAU - 0.44, c / 48.0), minf(r / 7.0, 1.0))
-			row.append(p if r < 8 else p + Vector3.DOWN * 0.05)
+			var p: Vector3 = skin.call(lerpf(0.44, TAU - 0.44, c / 48.0), minf(r / 7.0, 1.0) * 0.86)
+			row.append(p if r < 8 else p + Vector3.DOWN * 0.03)
 		pelt.append(row)
-	m.loft(CLOTH, Color("3b3540"), pelt)
+	m.loft(CLOTH, Color("4a4450"), pelt)
 	for c in [4, 14, 24, 34, 44]:
 		m.meet(pelt[6][c])
-	# guard hairs in overlapping coats, combed outward and down: thin tufts, dark at the skin and pale at the
-	# edge, each bending over the one below it
-	for ring in 15:
-		var out := (ring + 0.3) / 14.4
-		var count := 74 + ring * 9
+	# tufts in overlapping coats, combed outward and down, dark at the skin and pale at the edge
+	for ring in 17:
+		var out := (ring + 0.2) / 16.0
+		var count := 56 + ring * 6
 		for i in count:
-			var u := lerpf(0.42, TAU - 0.42, (i + rng.randf()) / count)
-			var root: Vector3 = skin.call(u, clampf(out + rng.randf_range(-0.03, 0.03), 0.0, 1.0))
-			var comb: Vector3 = ((skin.call(u, minf(out + 0.12, 1.12)) as Vector3) - root).normalized()
-			var stray := 0.42 if rng.randf() < 0.12 else 0.17
-			var dir := (comb + Vector3.UP * lerpf(0.5, 0.16, out) + Vector3(rng.randf_range(-stray, stray), rng.randf_range(-0.08, 0.1), rng.randf_range(-stray, stray))).normalized()
-			var size := rng.randf_range(0.036, 0.064) * lerpf(0.85, 1.12, out)
+			var u := lerpf(0.41, TAU - 0.41, (i + rng.randf()) / count)
+			var o := clampf(out + rng.randf_range(-0.03, 0.03), 0.0, 1.0)
+			var root: Vector3 = skin.call(u, o)
+			var comb: Vector3 = ((skin.call(u, minf(o + 0.1, 1.12)) as Vector3) - (skin.call(u, maxf(o - 0.05, 0.0)) as Vector3)).normalized()
+			var beside: Vector3 = ((skin.call(u + 0.03, o) as Vector3) - (skin.call(u - 0.03, o) as Vector3)).normalized()
+			var up := beside.cross(comb).normalized()
+			if up.dot(Vector3(root.x, 0.1, root.z - cz)) < 0.0: # out of the pelt, on both sides of its crest
+				up = -up
+			var stray := 0.5 if rng.randf() < 0.1 else 0.2
+			var dir := (comb + up * lerpf(0.62, 0.34, out) * rng.randf_range(0.6, 1.3) + beside * rng.randf_range(-stray, stray)).normalized()
+			var size := rng.randf_range(0.044, 0.07) * lerpf(0.8, 1.15, out)
 			var fall := Vector3.DOWN * size
-			var grey := Color("3f3a45").lerp(Color("a79fab"), clampf(out * 0.62 + rng.randf_range(-0.25, 0.32), 0.0, 1.0))
+			var grey := Color("5a5361").lerp(Color("cfc7d2"), clampf(out * 0.6 + rng.randf_range(-0.06, 0.2), 0.0, 1.0))
+			var across := (beside + up * rng.randf_range(-0.5, 0.5)).normalized() * size * rng.randf_range(0.2, 0.3)
 			m.stiff = PackedFloat32Array()
 			m.stiff = m.grip(root)
-			m.tube(CLOTH, grey, PackedVector3Array([root - dir * 0.01, root + dir * size * 0.42, root + dir * size * 0.78 + fall * 0.09, root + dir * size + fall * 0.3]), 0.0047, 0.0006, 3, false)
+			m.tuft(grey, PackedVector3Array([root - dir * 0.012 - up * 0.004, root + dir * size * 0.34, root + dir * size * 0.7 + fall * 0.08, root + dir * size + fall * 0.27]), across, (up + dir * 0.35).normalized(), rng.randi() % 4)
 	for s: float in [-1.0, 1.0]:
 		var at := Vector3(s * 0.108 * tall, 0.84 * tall, cz)
 		at.y = _body(f, "over", at.x, cz) + 0.008

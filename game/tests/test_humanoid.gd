@@ -25,6 +25,58 @@ func _initialize() -> void:
 	_run.call_deferred()
 
 
+## Voss and the hero have faces that move; on everybody else the same calls do nothing.
+func _test_face(h: Humanoid, kind: String) -> void:
+	h.set_jaw(1.0)
+	h.set_lids(1.0)
+	h.set_gaze(10.0, 5.0)
+	h.set_brows(1.0, -1.0)
+	h.set_mouth(1.0)
+	h.look_at_point(Vector3(0, 1, -5))
+	h.blink()
+	h.feel("grin")
+	if kind != "boss" and kind != "hero":
+		check(h.face == null, kind + ": has a face nobody made")
+		return
+	check(h.face != null, kind + ": no face")
+	if h.face == null:
+		return
+	var at := func(bone: String, p: Vector3) -> Vector3:
+		var i := h.skeleton.find_bone(bone)
+		return h.skeleton.get_bone_global_pose(h.skeleton.get_bone_parent(i)).affine_inverse() * h.skeleton.get_bone_global_pose(i) * h.skeleton.get_bone_global_rest(i).affine_inverse() * p
+	var tall := h.skeleton.get_bone_global_rest(h.skeleton.find_bone("jaw")).origin
+	var chin := Vector3(0, tall.y - 0.08, -0.12)
+	var open: Vector3 = at.call("jaw", chin)
+	var lip: Vector3 = at.call("mouth.L", Vector3(-0.024, tall.y - 0.03, -0.12))
+	h.set_jaw(0.0)
+	h.set_mouth(0.0)
+	var drop := open.distance_to(at.call("jaw", chin))
+	var grin := lip.distance_to(at.call("mouth.L", Vector3(-0.024, tall.y - 0.03, -0.12)))
+	check(drop > 0.015 and drop < 0.05, "%s: the chin moves %.3f m when his mouth opens" % [kind, drop])
+	check(grin > 0.004 and grin < 0.015, "%s: the corner of his mouth moves %.3f m in a smile" % [kind, grin])
+	# driven: held while the calls come, then his own again
+	for n in 60:
+		h.set_lids(0.0)
+		h.advance(1.0 / 60.0)
+		check(h.face._lids == 0.0, kind + ": blinks while somebody else has his lids")
+	var blinks := 0
+	var was := 0.0
+	for n in 60 * 30:
+		h.advance(1.0 / 60.0)
+		if h.face._lids > 0.9 and was <= 0.9:
+			blinks += 1
+		was = h.face._lids
+	check(blinks >= 5 and blinks <= 22, "%s: %d blinks in half a minute" % [kind, blinks])
+	h.feel("grimace", 0.5)
+	_step(h, 0.4)
+	check(h.face._brows.x < -0.4 and h.face._jaw > 0.1, kind + ": no grimace")
+	_step(h, 2.0)
+	check(absf(h.face._brows.x) < 0.1 and h.face._jaw < 0.05, kind + ": the grimace stays")
+	if kind == "boss":
+		for part: String in ["Worn_gauntlet", "Worn_mouth"]:
+			check(h.find_child(part, true, false) != null, "Voss: no " + part)
+
+
 ## A gesture is over when it is over: everybody goes back to an idle of their own. Only Voss, who has
 ## a throne to stand by, goes on to his loop.
 func _test_gestures_end(h: Humanoid, kind: String, how: String) -> void:
@@ -94,6 +146,7 @@ func _use(source: Object) -> void:
 
 
 func _run() -> void:
+	People.off = true # our own sculpts first: they are what the public build shows
 	# the procedural fallback first: no clip exists at all
 	_use(FakeMocap.new())
 	for kind in KINDS:
@@ -102,11 +155,13 @@ func _run() -> void:
 	_use(null)
 	_test_mocap()
 	_test_variety()
+	_test_crew()
 	_test_motion()
 	_test_fit()
 	_test_braid()
 	_test_brolly()
 	_test_street()
+	_test_people()
 	_test_hero_hands()
 	_test_phone()
 	await _test_detail()
@@ -142,10 +197,10 @@ func _test_kind(kind: String) -> void:
 	for bone in Humanoid.BONES:
 		check(h.skeleton.find_bone(bone) >= 0, "%s: missing bone %s" % [kind, bone])
 	# the skinned body; loose straps and props are extra, unskinned meshes
-	var meshes := h.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return (n as MeshInstance3D).skin != null and not n.name.begins_with("Worn_"))
+	var meshes := h.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return (n as MeshInstance3D).skin != null and not n.name.begins_with("Worn_") and n.name != "Head")
 	check(meshes.size() == 1 and (meshes[0] as MeshInstance3D).skin != null, kind + ": mesh is not skinned")
 	var box := (meshes[0] as MeshInstance3D).get_aabb()
-	check(absf(box.size.y - float(HEIGHTS[kind])) < 0.03, "%s: height %.3f" % [kind, box.size.y])
+	check(absf(box.size.y - float(HEIGHTS.get(h.model_kind, Outfit.fit(h.model_kind).get("height", 0.0)))) < 0.03, "%s: height %.3f" % [kind, box.size.y])
 	check(absf(box.position.y) < 0.02, "%s: feet not at y=0 (%.3f)" % [kind, box.position.y])
 	# orientation: faces -Z, so toes are ahead of the ankles and the left hand is at -X
 	var rest := func(n: String) -> Vector3: return h.skeleton.get_bone_global_rest(h.skeleton.find_bone(n)).origin
@@ -213,17 +268,7 @@ func _test_kind(kind: String) -> void:
 		h.set_pose("", 0.0)
 
 	_test_gestures_end(h, kind, "without clips")
-	h.set_jaw(1.0) # only Voss has a hinge; on the others this must be harmless
-	if kind == "boss":
-		var i := h.skeleton.find_bone("jaw")
-		check(i >= 0, "Voss has no jaw bone")
-		var chin := h.skeleton.get_bone_global_rest(i).affine_inverse() * Vector3(0, 1.69, -0.14)
-		var open := h.skeleton.get_bone_global_pose(i) * chin
-		h.set_jaw(0.0)
-		var shut := h.skeleton.get_bone_global_pose(i) * chin
-		check(shut.y - open.y > 0.015 and shut.distance_to(open) < 0.05, "his chin moves %s when he opens his mouth" % (open - shut))
-		for part: String in ["Worn_gauntlet", "Worn_mouth"]:
-			check(h.find_child(part, true, false) != null, "Voss: no " + part)
+	_test_face(h, kind)
 
 	h.revive()
 	h.play_action("not_a_real_action")
@@ -387,6 +432,8 @@ func _test_variety() -> void:
 		var high := 0.0
 		for id in 24:
 			var look := Outfit.pick(kind, id)
+			if look.has("crew"):
+				continue # _test_crew
 			for slot: Array in [["top", 0], ["legs", 1], ["hair", 2]]:
 				check(int(look[slot[0]]) < (Outfit.WARDROBE[kind][slot[1]] as Array).size(), "%s: no such %s" % [kind, slot[0]])
 			if not last.is_empty():
@@ -396,6 +443,8 @@ func _test_variety() -> void:
 			seen["%d/%d/%d/%s" % [look.top, look.legs, look.hair, look.worn]] = true
 			low = minf(low, look.tall)
 			high = maxf(high, look.tall)
+		if Crew.ROLES.get(kind, "") in ["fists", "guns", "wheels", "walls"] and Crew.ready():
+			continue
 		check(seen.size() >= (3 if kind == "enforcer" else 6), "%s: only %d outfits in 24 people" % [kind, seen.size()])
 		check(high - low > 0.05 and low > 0.94 and high < 1.06, "%s: heights %.2f..%.2f" % [kind, low, high])
 		var h := _person(kind)
@@ -409,8 +458,101 @@ func _test_variety() -> void:
 		h.free()
 	var ped := _person("ped", 3)
 	ped.set_outfit(4)
-	check(ped.outfit.top == Outfit.pick("ped", 4).top, "set_outfit did not change the coat")
+	check(ped.outfit.top == Outfit.own("ped", 4).top, "set_outfit did not change the coat")
 	ped.free()
+	# the crowd dresses everybody again by a number of its own
+	for kind: String in Humanoid.STREET:
+		for person in (Crew.size(kind) if Crew.has(kind) else 1):
+			var h := _person(kind, person)
+			var made: bool = h.outfit.has("crew")
+			for id in 24:
+				h.set_outfit(id)
+				check(h.outfit.has("crew") == made, "%s %d: another person after set_outfit(%d)" % [kind, person, id])
+				if not made:
+					for slot: Array in [["top", 0], ["legs", 1], ["hair", 2]]:
+						check(int(h.outfit[slot[0]]) < (Outfit.WARDROBE[h.model_kind][slot[1]] as Array).size(), "%s: set_outfit(%d) asks for a %s that is not there" % [kind, id, slot[0]])
+			h.free()
+
+
+## The crew is put together from parts: enough looks, no twins in a fight, every head on its neck.
+func _test_crew() -> void:
+	if not Crew.ready():
+		check(false, "crew: heads.glb or crew.json is missing")
+		return
+	for kind: String in Crew.ROLES:
+		var seen := {}
+		var strong := 0
+		var covered := 0
+		for i in Crew.size(kind):
+			var l := Crew.look(kind, i)
+			if l.is_empty():
+				continue
+			seen["%s+%s %s" % [l.body, l.head, l.paint]] = true
+			check(Outfit.has(l.body) and not Crew.facts(l.body).is_empty() and not Crew.facts(l.head).is_empty(), "%s %d: unknown part" % [kind, i])
+			if not kind.begins_with("ped"): # the crew's pink is a real part of the outfit on two of three, and on the rest a scarf or a sleeve
+				var pink := func(c: Color) -> bool: return c.a > 0.0 and c.s > 0.55 and c.h > 0.85 and c.h < 0.97
+				var half: bool = pink.call(l.paint[0]) or (int(l.cloth) in [Crew.PANELS, Crew.HALVES, Crew.YOKE, Crew.VEST, Crew.SASH] and pink.call(l.second)) or int(l.marks) & (Crew.PRINT_FRONT | Crew.BIG) == Crew.PRINT_FRONT | Crew.BIG
+				strong += int(half)
+				check(half or l.wears.has("scarf") or int(l.marks) & Crew.SLEEVE != 0, "%s %d: no pink one could see at eight metres" % [kind, i])
+				check(not int(l.cloth) in [Crew.STRIPES, Crew.PLAID, Crew.PLAIN] or l.wears.has("scarf"), "%s %d: dressed like a passer-by" % [kind, i])
+				check(not l.wears.has("spikes") or l.body in ["thug", "brute"], "%s %d: arm plates over a jacket stand off it" % [kind, i])
+				covered += int(l.head == "ped2" or l.wears.has("snout"))
+		if not kind.begins_with("ped"):
+			check(strong * 3 >= Crew.size(kind) * 2, "%s: only %d of %d in the crew's pink" % [kind, strong, Crew.size(kind)])
+			check(covered * 4 <= Crew.size(kind), "%s: %d covered faces" % [kind, covered])
+		check(seen.size() >= (8 if not kind.begins_with("ped") else 3), "%s: only %d looks" % [kind, seen.size()])
+	# a fight of the game's own making: nobody has a twin, also not among those who come for the fallen
+	Humanoid._spawned = 0
+	var fight: Array[Humanoid] = []
+	for wave in 4:
+		for kind: String in ["brawler", "gunner", "rider", "thug", "brute", "brawler", "brawler"]:
+			var h := Humanoid.create(kind)
+			root.add_child(h)
+			h.set_process(false)
+			fight.append(h)
+		var faces := {}
+		for h in fight:
+			var key := "%s/%d" % [Crew.ROLES[h.kind], h.outfit.top]
+			check(not faces.has(key), "wave %d: two of %s" % [wave, key])
+			faces[key] = true
+		for n in 5:
+			fight.pop_at((n * 3) % fight.size()).free()
+	for h in fight:
+		h.free()
+	# eight at once: hardly a face twice, whatever their roles
+	var heads := {}
+	var eight: Array[Humanoid] = []
+	for kind: String in ["brawler", "gunner", "rider", "thug", "brute", "brawler", "brawler", "gunner"]:
+		var h := Humanoid.create(kind)
+		root.add_child(h)
+		h.set_process(false)
+		eight.append(h)
+	for h in eight:
+		heads[h.outfit.crew.head] = true
+	for one: String in Crew.ONE_ONLY:
+		check(int(Crew._faces.get(one, 0)) <= 1, "crew: %d of the head %s in one fight" % [Crew._faces.get(one, 0), one])
+	check(heads.size() >= 7, "crew: only %d different heads among eight" % heads.size())
+	for h in eight:
+		h.free()
+	for role: String in Crew._out:
+		for n: int in Crew._out[role]:
+			check(n >= 0 and n <= 1, "crew: count of %s is off (%d)" % [role, n])
+	# the head sits where the body's own was, in every pose
+	for kind: String in Crew.ROLES:
+		for i in Crew.size(kind):
+			var h := _person(kind, i)
+			if h._head != null:
+				check(h._head.skin.get_bind_count() == 3 and h._head.mesh.surface_get_material(0) is ShaderMaterial, "%s %d: head not dressed" % [kind, i])
+				check(h._mesh.get_instance_shader_parameter("garb").w == 1.0, "%s %d: two heads" % [kind, i])
+				var at := Crew.seat(h.model_kind, h.outfit.crew.head)
+				var box := at * h._head.get_aabb()
+				var top := box.end.y
+				var own: float = Outfit.fit(h.model_kind).height
+				check(top > own - 0.16 and top < own + 0.28, "%s %d: top of the head at %.2f, body %.2f" % [kind, i, top, own])
+				h.play_action("fall")
+				_step(h, 2.0)
+				_finite(h, "crew")
+			h.free()
 
 
 ## Somebody of this kind who wears `item` and is as tall (or as short) as they come.
@@ -419,7 +561,7 @@ func _wearer(kind: String, item: String, tallest: bool) -> int:
 	var size := 0.0
 	for id in 400:
 		var look := Outfit.pick(kind, id)
-		if look.worn == item and (best < 0 or (float(look.tall) * float(look.wide) > size) == tallest):
+		if not look.has("crew") and look.worn == item and (best < 0 or (float(look.tall) * float(look.wide) > size) == tallest):
 			best = id
 			size = float(look.tall) * float(look.wide)
 	return best
@@ -427,27 +569,37 @@ func _wearer(kind: String, item: String, tallest: bool) -> int:
 
 ## The skinned surface near the worn things, on the CPU: [points, normals] in metres.
 func _surface(h: Humanoid) -> Array:
-	var arrays := h._mesh.mesh.surface_get_arrays(0)
+	var body := _skinned(h, h._mesh, h._head != null)
+	if h._head:
+		var head := _skinned(h, h._head, false)
+		for i in 3:
+			body[i].append_array(head[i])
+	return body
+
+
+func _skinned(h: Humanoid, mi: MeshInstance3D, headless: bool) -> Array:
+	var arrays := mi.mesh.surface_get_arrays(0)
+	var gone: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if headless else PackedColorArray()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
 	var normals: PackedVector3Array = arrays[Mesh.ARRAY_NORMAL]
 	var bones: PackedInt32Array = arrays[Mesh.ARRAY_BONES]
 	var weights: PackedFloat32Array = arrays[Mesh.ARRAY_WEIGHTS]
 	var place: Array[Transform3D] = []
-	for i in h._mesh.skin.get_bind_count():
-		var bone := h._mesh.skin.get_bind_bone(i)
+	for i in mi.skin.get_bind_count():
+		var bone := mi.skin.get_bind_bone(i)
 		if bone < 0:
-			bone = h.skeleton.find_bone(h._mesh.skin.get_bind_name(i))
-		place.append(h.skeleton.get_bone_global_pose(bone) * h._mesh.skin.get_bind_pose(i))
+			bone = h.skeleton.find_bone(mi.skin.get_bind_name(i))
+		place.append(h.skeleton.get_bone_global_pose(bone) * mi.skin.get_bind_pose(i))
 	var per := bones.size() / verts.size()
 	var points := PackedVector3Array()
 	var facing := PackedVector3Array()
 	var hair := PackedByteArray()
 	var locks: Array[bool] = []
-	for i in h._mesh.skin.get_bind_count():
-		var bone := String(h._mesh.skin.get_bind_name(i))
+	for i in mi.skin.get_bind_count():
+		var bone := String(mi.skin.get_bind_name(i))
 		locks.append(bone == "head" or (bone.begins_with("swing_") and not bone.contains("coat")))
 	for v in verts.size():
-		if verts[v].y < h.height * 0.52:
+		if verts[v].y < h.height * 0.52 or (headless and gone[v].g > 0.5):
 			continue
 		var p := Vector3.ZERO
 		var n := Vector3.ZERO
@@ -494,13 +646,26 @@ func _test_fit() -> void:
 			check(sizes.has(key), "%s: fit.json has no %s" % [kind, key])
 		check(float(sizes.get("face", 0.0)) > 0.055 and float(sizes.get("face", 0.0)) < float(sizes.eye.w), "%s: face %.3f wide, head %.3f" % [kind, sizes.get("face", 0.0), sizes.eye.w])
 		var items: Array = (Outfit.WORN[kind] as Array)[0].duplicate()
+		var made := 0
+		for i in (Crew.size(kind) if Crew.has(kind) and kind != "thug" else 0):
+			made += int(not Crew.look(kind, i).is_empty())
+		if Crew.ROLES.get(kind, "") in ["fists", "guns", "wheels", "walls"]:
+			items.clear()
+		var looks := [] # people put together from parts, by number
+		for i in (Crew.size(kind) if made > 0 else 0):
+			if not Crew.look(kind, i).is_empty():
+				looks.append(i)
+		items.append_array(looks)
 		var done := {}
-		for item: String in items:
+		for entry: Variant in items:
+			var item := str(entry)
 			if done.has(item):
 				continue
 			done[item] = true
-			for tallest: bool in [true, false]:
+			for tallest: bool in ([true, false] if entry is String else [true]):
 				var id := _wearer(kind, item, tallest) if Outfit.WARDROBE.has(kind) else 0
+				if entry is int:
+					id = entry
 				var h := _person(kind, id)
 				_step(h, 0.5)
 				for pose: String in ["standing", "punching", "running", "lying"]:
@@ -521,7 +686,7 @@ func _test_fit() -> void:
 					var hair: PackedByteArray = surface[2]
 					for worn in h._worn:
 						var title := str(worn.name).trim_prefix("Worn_")
-						if (not worn.has_meta("class_shape") and title != item) or worn.get_parent() is Brolly:
+						if (entry is String and not worn.has_meta("class_shape") and title != item) or worn.get_parent() is Brolly:
 							continue
 						var touch: PackedVector3Array = worn.mesh.get_meta("touch")
 						var posed := _posed(h, worn, touch)
@@ -590,6 +755,8 @@ func _test_brolly() -> void:
 
 ## Everyone in the street cast has a sculpt of their own, and no two share it.
 func _test_street() -> void:
+	# his forearm carries the exposure in its picture (tools/hero_skin.py TONE), head and hand get it from look
+	check(is_equal_approx((load("res://look/characters.gd") as GDScript).get_script_constant_map().get("SKIN_TONE", 0.0), 0.76), "the hero's arm no longer matches his face: run tools/hero_skin.py with the new SKIN_TONE")
 	check(Humanoid.STREET.size() >= 12, "only %d people on the street" % Humanoid.STREET.size())
 	var bodies := {}
 	for kind in Humanoid.STREET:
@@ -601,9 +768,107 @@ func _test_street() -> void:
 	check(bodies.size() == Humanoid.STREET.size(), "two people share one sculpt")
 
 
+## The bought people: who plays whom, and that a body from another workshop does all that our own do. Without their files only the fallback.
+func _test_people() -> void:
+	for kind in Humanoid.STREET:
+		check(People.cast(kind, 3) == "", kind + ": played by somebody bought although they are switched off")
+	People.off = false
+	if not People.ready():
+		print("  the bought people are not installed: own sculpts only")
+		check(not DirAccess.dir_exists_absolute(People.DIR) or not FileAccess.file_exists(People.SIZES), "the bought people are there in part only: run tools/people_pack.gd")
+		People.off = true
+		return
+	var plays := {}
+	for kind in Humanoid.STREET:
+		for person in (24 if People.CAST.has(kind) else 0):
+			var who := People.cast(kind, person)
+			if who == "": # our own sculpt has its turn
+				check((People.CAST[kind] as Array).has(""), "%s %d: nobody plays him" % [kind, person])
+				continue
+			check(plays.get(who, kind) == kind, "%s plays %s and %s" % [who, plays.get(who, kind), kind])
+			plays[who] = kind
+	check(plays.size() == People.WHO.size() + People.COATS.size() and not plays.has(""), "%d of %d bought people get onto the street" % [plays.size(), People.WHO.size() + People.COATS.size()])
+	var bytes := 0
+	for who: String in plays:
+		var kind: String = plays[who]
+		var person := range(24).filter(func(n: int) -> bool: return People.cast(kind, n) == who)[0] as int
+		if People.COATS.has(who): # their head on a coat of ours: the neck has to end in the collar
+			var coat: Array = People.COATS[who]
+			check(plays.get(coat[1]) == kind, "%s lends his face to another kind" % coat[1])
+			var c := _person(kind, person)
+			check(c.model_kind == coat[0] and c._head != null and c._head.mesh == People.head_mesh(coat[1]) and c._bought_face, who + ": not in his coat")
+			var box := c._head.mesh.get_aabb()
+			var f := People.facts(coat[1])
+			check(float(f.chin) - box.position.y > 0.04 and float(f.chin) - box.position.y < 0.2 and box.size.x < 0.45, "%s: the cut is wrong, chin %.2f, from %.2f, %.2f wide" % [coat[1], f.chin, box.position.y, box.size.x])
+			_step(c, 0.5, 1.4)
+			_finite(c, who)
+			c.free()
+			continue
+		var h := _person(kind, person)
+		check(h.model_kind == who and h.skeleton != null and h._curls[0] >= 0 and h._curls[3] >= 0, "%s: not on our skeleton" % who)
+		check(h.height > 1.5 and h.height < 2.0, "%s is %.2f m tall" % [who, h.height])
+		var mesh := h._mesh.mesh as ArrayMesh
+		var made := RenderingServer.mesh_get_surface(mesh.get_rid(), 0)
+		check((made.get("lods", []) as Array).size() >= 2, who + ": fewer than three levels of detail")
+		check(int(made.index_count) / 3 < 19000, "%s: %d triangles" % [who, int(made.index_count) / 3])
+		var faces := mesh.surface_get_arrays(0)
+		for f in 4:
+			check((faces[Mesh.ARRAY_CUSTOM0 + f] as PackedByteArray).size() > 0, "%s: face %d is missing" % [who, f])
+		var m := mesh.surface_get_material(0) as ShaderMaterial
+		for map: String in ["albedo_tex", "normal_tex", "orm_tex", "zone_tex"]:
+			var im := (m.get_shader_parameter(map) as Texture2D).get_image()
+			check(im.is_compressed() and im.has_mipmaps(), "%s: %s is not packed for the card" % [who, map])
+			bytes += im.get_data_size()
+		var looks := {}
+		for id in 24:
+			h.set_outfit(id)
+			looks["%d/%d/%d" % [h.outfit.top, h.outfit.legs, h.outfit.hair]] = true
+			check(h.model_kind == who and h.outfit.top < (People.WHO[who][0] as Array).size(), "%s: set_outfit(%d)" % [who, id])
+		check(looks.size() >= 4, "%s: only %d looks" % [who, looks.size()])
+		for speed: float in [0.0, 1.4, 5.0]:
+			var low := 9.0
+			for n in 60:
+				h.locomotion(speed, 1.0 / 60.0)
+				h.advance(1.0 / 60.0)
+				low = minf(low, minf(h.bone_position("foot.L").y, h.bone_position("foot.R").y))
+			_finite(h, "%s at %.1f" % [who, speed])
+			check(low > h.ankle_height() - 0.02, "%s: foot sinks at %.1f (%.3f)" % [who, speed, low - h.ankle_height()])
+		h.play_action("laugh")
+		_step(h, 0.4)
+		check((h._mesh.get_meta("mood", Vector4.ZERO) as Vector4).x > 0.6, who + ": laughs with a straight face")
+		h.play_action("fall")
+		_step(h, 4.0)
+		check(h.downed and h.bone_position("head").y < 0.6, "%s: falls and stands (%.2f)" % [who, h.bone_position("head").y])
+		h.play_action("getup")
+		_step(h, 3.0)
+		check(not h.downed and h.bone_position("head").y > 1.0, "%s: does not get up (%.2f)" % [who, h.bone_position("head").y])
+		h.free()
+	# some of them ride with the crew: in its pink, and nobody else's clothes
+	var hired := 0
+	for kind: String in ["brawler", "gunner", "rider"]:
+		for i in Crew.size(kind):
+			var l := Crew.look(kind, i)
+			if not People.has(l.body):
+				continue
+			hired += 1
+			var h := _person(kind, i)
+			check(h.model_kind == l.body and h.outfit.has("crew"), "%s %d: %s was hired and did not come" % [kind, i, l.body])
+			var pink := func(c: Color) -> bool: return c.a > 0.0 and c.s > 0.55 and c.h > 0.85 and c.h < 0.97
+			check(pink.call(l.paint[0]) or pink.call(l.second), "%s %d: no pink on him" % [kind, i])
+			check(h._worn.size() == (l.wears as Array).size(), "%s %d: his kit is missing" % [kind, i])
+			h.play_action("punch")
+			_step(h, 0.4)
+			_finite(h, "%s %d punches" % [kind, i])
+			h.free()
+	check(hired >= 8, "only %d of the bought people are in the crew" % hired)
+	print("  bought people: %d, %.0f MB of textures" % [People.WHO.size(), bytes / 1048576.0])
+	check(bytes < 300 * 1048576, "their textures take %.0f MB" % (bytes / 1048576.0))
+	People.off = true
+
+
 ## The sniper's braid lies down her back when she ducks into a punch; it must not lever up like a hump.
 func _test_braid() -> void:
-	var h := _person("gunner", 1)
+	var h := _person("gunner", 0) # the look that has the braid
 	_step(h, 0.5)
 	var chest := h.skeleton.find_bone("chest")
 	var worst := 0.0

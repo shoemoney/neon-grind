@@ -6,10 +6,13 @@ const STRIDE := 10 ## deck centre (3), rotation (4), flight height taken out (1)
 var body := MocapClip.new() ## hips are measured from the ground between the wheels, not from the grip
 var info: Dictionary = {}
 var _board: PackedFloat32Array
+static var _index: Dictionary = {} ## folder -> its index.json, read once
 
 static func open(folder: String, id: String) -> SkateClip:
-	var text := FileAccess.get_file_as_string(folder.path_join("index.json"))
-	var index: Variant = JSON.parse_string(text) if not text.is_empty() else null
+	if not _index.has(folder):
+		var text := FileAccess.get_file_as_string(folder.path_join("index.json"))
+		_index[folder] = JSON.parse_string(text) if not text.is_empty() else null
+	var index: Variant = _index[folder]
 	var path := folder.path_join(id + ".res")
 	if not index is Dictionary or not index.has(id) or not ResourceLoader.exists(path):
 		return null

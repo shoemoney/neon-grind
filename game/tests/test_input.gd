@@ -54,6 +54,7 @@ func _run() -> void:
 
 	await tap_between_ticks()
 	await pad_bash()
+	await clip_tricks()
 	await held_into_balance()
 	await mouse_look()
 	print("%d checks, %d failed" % [checks, fails])
@@ -289,6 +290,57 @@ func pad_bash() -> void:
 	send(b, false)
 	await frames(4)
 	check(not signals_seen.has("attacked"), "and no bash in the air")
+
+
+## The tricks that need two hands or a rolled stick, with real events: keyboard, then pad.
+func clip_tricks() -> void:
+	for pad: bool in [false, true]:
+		var on := {}
+		for action: String in ["ollie", "flip", "back", "left", "right"]:
+			for binding in InputMap.action_get_events(action):
+				if (binding is InputEventJoypadButton or binding is InputEventJoypadMotion) == pad and not on.has(action):
+					on[action] = binding
+		var who := "pad" if pad else "keys"
+		for want: Array in [["no_comply", ""], ["boneless", "back"]]:
+			await reset()
+			sk.set("velocity", Vector3(0, 0, -6))
+			send(on.ollie, true)
+			await frames(8)
+			if want[1] != "":
+				send(on[want[1]], true)
+			await frames(2)
+			send(on.flip, true)
+			await frames(6)
+			send(on.flip, false)
+			if want[1] != "":
+				send(on[want[1]], false)
+			await frames(24)
+			check(sk.get("plant_kind") == want[0] and int(sk.get("state")) == 0, "%s: %s waits for the release (%s)" % [who, want[0], sk.get("plant_kind")])
+			send(on.ollie, false)
+			await frames(14)
+			check(int(sk.get("state")) == 1 and sk.get("flip_kind") == want[0], "%s: %s (state %d, %s)" % [who, want[0], sk.get("state"), sk.get("flip_kind")])
+		# the stick rolled from left to back, then flip; and back with flip, then the stick to the right
+		for want: Array in [["fs_shove", "left", ""], ["bigspin", "", "right"]]:
+			await reset()
+			sk.call("launch", Vector3(0, 9, -4))
+			await frames(8)
+			if want[1] != "":
+				send(on[want[1]], true)
+				await frames(9)
+				send(on[want[1]], false)
+			send(on.back, true)
+			await frames(1)
+			send(on.flip, true)
+			await frames(3)
+			send(on.flip, false)
+			send(on.back, false)
+			if want[2] != "":
+				send(on[want[2]], true)
+			await frames(22)
+			check(sk.get("flip_kind") == want[0], "%s: %s (%s)" % [who, want[0], sk.get("flip_kind")])
+			if want[2] != "":
+				send(on[want[2]], false)
+			await frames(2)
 
 
 ## A press and release that both land between two physics ticks (hit-stop) still counts once.

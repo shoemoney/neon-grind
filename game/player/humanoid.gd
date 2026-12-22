@@ -4,6 +4,8 @@ extends Node3D
 ## every bone has a delta rotation from the canonical stance, springs smooth the deltas, two-bone IK
 ## overrides legs/arms, and the result is written to the Skeleton3D as local bone poses.
 
+const Characters := preload("res://look/characters.gd")
+const Plain := preload("res://look/plain.gd")
 const BONES: PackedStringArray = [
 	"hips", "spine", "chest", "neck", "head",
 	"upper_arm.L", "forearm.L", "hand.L", "thigh.L", "shin.L", "foot.L",
@@ -31,12 +33,12 @@ const IDLES: PackedStringArray = ["idle_a", "idle_b", "idle_c", "idle_d", "wait_
 const WALKS: PackedStringArray = ["walk_a", "walk_b", "walk_c", "walk_d", "walk_f"]
 const RUNS: PackedStringArray = ["run_a", "run_b", "run_c"]
 const BLEND := 0.12
+var blend_s := BLEND ## how long the change that is running takes; every change that does not ask for more gets BLEND
 
 signal anim_event(name: String)
 
 ## Anything with has(id) and clip(id); tests put a fake here. Null means player/mocap.gd.
 static var mocap_source: Object
-const JAW_OPEN := deg_to_rad(13.0)
 ## clip id -> baked local-space frames, shared by every character.
 static var _bank: Dictionary = {}
 static var _spawned := 0
@@ -100,6 +102,8 @@ var _fell := "back"
 var _fresh := true
 var _blend_next := false
 var _blend_t := 1.0
+var _blend_long := BLEND
+var sits: Dictionary = {} ## a baked clip instead of standing and walking: he sits in it, and other actions go on top (Moves.Throne)
 var _off: Array[Quaternion] = []
 var _off_hips := Vector3.ZERO
 var _xf := Transform3D()
@@ -139,6 +143,11 @@ var _pivot_from := PackedVector3Array([Vector3.ZERO, Vector3.ZERO])
 var _pivot_yaw := PackedFloat32Array([0.0, 0.0])
 
 var _mesh: MeshInstance3D
+var _stance_w := 0.0 ## how far he has settled into standing about
+var _head: MeshInstance3D ## when it is not the one of the body
+var _dealt := false
+var _bought_face := false ## see player/people.gd
+var face: Face ## null for most: see tools/faces.py
 var _idx := PackedInt32Array()
 var _rest_p := PackedVector3Array()
 var _rest_q: Array[Quaternion] = []
@@ -181,7 +190,9 @@ static func create(kind_name: String, person: int = -1) -> Humanoid:
 	var h := Humanoid.new()
 	h.name = "Humanoid_" + kind_name
 	h.kind = kind_name
-	if person < 0:
+	if person < 0 and Crew.has(kind_name) and not (People.CAST.has(kind_name) and People.ready()):
+		person = Crew.deal(kind_name)
+	elif person < 0:
 		person = _spawned
 		_spawned += 1
 	h._seed = person
@@ -197,11 +208,29 @@ static func create(kind_name: String, person: int = -1) -> Humanoid:
 func _build() -> void:
 	model_kind = kind
 	var grow := 1.0
-	if STAND_INS.has(kind) and not ResourceLoader.exists("res://assets/models/%s.glb" % kind):
+	var made: Dictionary = {}
+	var bought := People.cast(kind, _seed)
+	var coat := People.coat(bought, _seed)
+	if not coat.is_empty():
+		made = coat
+		bought = ""
+	elif bought != "":
+		model_kind = bought
+	elif Crew.has(kind): # a body of one sculpt with the head of another
+		made = Crew.look(kind, _seed)
+		Crew.put_on(kind, _seed, 1)
+		_dealt = true
+	if bought != "":
+		pass
+	elif not made.is_empty():
+		model_kind = made.body
+		# nearly as tall as his role is, whoever lent the body
+		grow = lerpf(1.0, float(Outfit.fit(kind).height) / float(Outfit.fit(model_kind).height), 0.6)
+	elif STAND_INS.has(kind) and not ResourceLoader.exists("res://assets/models/%s.glb" % kind):
 		model_kind = STAND_INS[kind][0]
 		grow = STAND_INS[kind][1]
 	var path := "res://assets/models/%s.glb" % model_kind
-	var scene: PackedScene = load(path) if ResourceLoader.exists(path) else null
+	var scene: PackedScene = People.scene(model_kind) if People.has(model_kind) else (load(path) as PackedScene if ResourceLoader.exists(path) else null)
 	if scene == null and grow == 1.0 and STAND_INS.has(kind):
 		# the sculpt is on disk but not imported yet
 		model_kind = STAND_INS[kind][0]
@@ -215,7 +244,7 @@ func _build() -> void:
 	# on the model, not on this node: owners set our scale for their own reasons
 	_build_scale = Vector3.ONE * grow
 	if Outfit.has(kind):
-		outfit = Outfit.pick(kind, _seed)
+		outfit = People.pick(bought, _seed) if bought != "" else (Crew.wear(kind, _seed, coat, _seed) if not coat.is_empty() else Outfit.pick(kind, _seed))
 		_build_scale *= Vector3(outfit.tall * outfit.wide, outfit.tall, outfit.tall * outfit.wide)
 	model.scale *= _build_scale
 	var found := model.find_children("*", "Skeleton3D", true, false)
@@ -252,7 +281,15 @@ func _build() -> void:
 	_sb.resize(count)
 	_find_swings()
 	_find_curls()
+	if not made.is_empty() and made.head != made.body:
+		_set_head(made)
 	height = _rest_p[4].y / 0.897
+	_bought_face = People.has(model_kind) or not made.is_empty() and People.has(made.head)
+	if _bought_face: # as set_detail(0) has it
+		_mesh.lod_bias = 0.7
+		if _head:
+			_head.lod_bias = 0.7
+	face = Face.of(self, kind, skeleton, _mesh, _seed)
 	_add_accessories()
 	_wear()
 	for sx: float in [-1.0, 1.0]:
@@ -264,9 +301,28 @@ func _build() -> void:
 		_canon[base + 2] = _canon[base + 1]
 
 
+## Another sculpt's head on these shoulders; the shader hides the one that came with the body.
+func _set_head(made: Dictionary) -> void:
+	_head = MeshInstance3D.new()
+	_head.name = "Head"
+	_head.mesh = Crew.head_mesh(made.head)
+	_head.skin = Crew.head_skin(made.body, made.head, skeleton)
+	skeleton.add_child(_head)
+	_head.skeleton = _head.get_path_to(skeleton)
+	Outfit.colour(_head, made.head, outfit, true)
+
+
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_PREDELETE and _dealt:
+		Crew.put_on(kind, _seed, -1)
+
+
 func _setup_material() -> void:
 	_glows.clear()
 	_own.clear()
+	if People.has(model_kind):
+		People.colour(_mesh, model_kind, outfit)
+		return
 	if Outfit.has(model_kind) and _mesh.mesh.get_surface_count() == 1:
 		Outfit.apply_material(_mesh, model_kind)
 		if _mesh.mesh.surface_get_material(0) is ShaderMaterial:
@@ -279,11 +335,17 @@ func _setup_material() -> void:
 			continue
 		var m := source
 		var title := source.resource_name
+		if title.begins_with("mouth_"):
+			m = Plain.tidy(source.duplicate() as StandardMaterial3D)
+			_mesh.set_surface_override_material(surface, m)
+			_own.append(m)
+			continue
+		if title == "face_eyes": # Face dresses them
+			continue
 		var is_head := title.begins_with("hero_head")
 		var mask_path := "res://assets/models/chars/%s_skin.png" % ("hero_head" if is_head else model_kind)
 		if (kind == "hero" or kind == "boss") and not title.begins_with("collar"):
 			m = source.duplicate() as StandardMaterial3D
-			_mesh.set_surface_override_material(surface, m)
 			_own.append(m)
 			# the wet look lives in the roughness maps: a clear coat ignores the normal map and turns
 			# cloth into vinyl and skin into plastic
@@ -302,7 +364,6 @@ func _setup_material() -> void:
 			# these emission maps are grey masks, tinted here
 			if m == source:
 				m = source.duplicate() as StandardMaterial3D
-				_mesh.set_surface_override_material(surface, m)
 				_own.append(m)
 			m.emission_enabled = true
 			m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY if m.emission_texture else BaseMaterial3D.EMISSION_OP_ADD
@@ -311,12 +372,23 @@ func _setup_material() -> void:
 		# the crowd shares materials; only the energy differs per kind, so set it on the resource
 		if m.emission_enabled:
 			m.emission_energy_multiplier = EMISSION.get(model_kind, 1.5)
+		if m == source and title.begins_with("collar"):
+			m = source.duplicate() as StandardMaterial3D
+			_own.append(m)
+		if m != source: # finished: now it may go on the mesh (Characters.wear says why)
+			m = Characters.wear(m, "" if title.begins_with("collar") else model_kind)
+			if kind == "hero" and title.begins_with("hero_"): # the same exposure as the skin round his eyes, in linear light
+				var tone := Characters.hero_tone()
+				m.albedo_color = Color(tone, tone, tone).linear_to_srgb()
+			_mesh.set_surface_override_material(surface, m)
 
 
 ## Colour of the glowing piping (hero and thugs).
 func set_glow(color: Color) -> void:
 	if _mesh and _mesh.mesh.surface_get_material(0) is ShaderMaterial:
 		_mesh.set_instance_shader_parameter("glow_tint", color)
+		if _head:
+			_head.set_instance_shader_parameter("glow_tint", color)
 	for m in _glows:
 		m.emission = color
 
@@ -334,6 +406,8 @@ func set_archetype(archetype: String, color: Color = Color.BLACK) -> void:
 		var outline := _outline.duplicate() as ShaderMaterial
 		outline.set_shader_parameter("tint", color)
 		_mesh.material_overlay = outline
+		if _head:
+			_head.material_overlay = outline
 	scale = Vector3.ONE * (1.16 if archetype == "brute" else 1.0)
 
 
@@ -355,9 +429,9 @@ void fragment() {
 
 ## Dress as person `id`: crowds call this so that people standing together never match.
 func set_outfit(id: int) -> void:
-	if outfit.is_empty() or _mesh == null:
+	if outfit.is_empty() or _mesh == null or outfit.has("crew"): # the clothes of a look belong together
 		return
-	var next := Outfit.pick(kind, id)
+	var next := People.pick(model_kind, id) if People.has(model_kind) else Outfit.own(kind, id)
 	# build and worn kit were settled when he was made; only the colours change
 	for key: String in ["top", "legs", "hair", "skin"]:
 		outfit[key] = next[key]
@@ -373,8 +447,11 @@ func set_detail(level: int) -> void:
 	if level == detail or _mesh == null:
 		return
 	detail = level
-	_mesh.lod_bias = [1.0, 0.7, 0.4][level]
+	_mesh.lod_bias = [1.0, 0.7, 0.4][level] * (0.7 if _bought_face else 1.0) # those are finer meshes to begin with
 	_mesh.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF if level == 2 else GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+	if _head:
+		_head.lod_bias = _mesh.lod_bias
+		_head.cast_shadow = _mesh.cast_shadow
 	for mi in _worn:
 		# the big class shape stays: it is how you tell them apart from afar
 		mi.visible = level == 0 or mi.has_meta("class_shape")
@@ -461,17 +538,53 @@ func _duration() -> float:
 	return float(_spec.get("dur", _data.get("dur", 1.0)))
 
 
-## Opens his mouth: 0 shut, 1 as far as it goes. Voss's gold jaw has a hinge; on anybody without a jaw
-## bone nothing happens. Meant to be fed the loudness of a line, every frame.
+## The face, for those who have one (the hero and Voss; on anybody else these do nothing). Each call holds its
+## channel while it keeps coming and for a quarter of a second after; then the face lives by itself again.
+## Opens the mouth: 0 shut, 1 as far as it goes. Meant to be fed the loudness of a line, every frame.
 func set_jaw(open: float) -> void:
-	if skeleton == null:
-		return
-	var i := skeleton.find_bone("jaw")
-	if i < 0:
-		return
-	var rest := skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
-	var whole := skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
-	skeleton.set_bone_pose_rotation(i, rest * whole.inverse() * Quaternion(Vector3.RIGHT, -JAW_OPEN * clampf(open, 0.0, 1.0)) * whole)
+	if face:
+		face.jaw(open)
+
+
+## Eyes only, relative to the head: degrees to his left (limit 35) and up (limit 25).
+func set_gaze(yaw: float, pitch: float) -> void:
+	if face:
+		face.gaze(yaw, pitch)
+
+
+## 0 open as sculpted, 1 shut, down to -0.4 wider than at rest.
+func set_lids(closed: float) -> void:
+	if face:
+		face.lids(closed)
+
+
+## -1 down and together, +1 up.
+func set_brows(left: float, right: float) -> void:
+	if face:
+		face.brows(left, right)
+
+
+## -1 corners down, +1 a smile.
+func set_mouth(corners: float) -> void:
+	if face:
+		face.mouth(corners)
+
+
+## Eyes on a point of the world, whatever turns the head.
+func look_at_point(at: Vector3, seconds: float = 0.25) -> void:
+	if face:
+		face.aim(at, seconds)
+
+
+func blink() -> void:
+	if face:
+		face.blink()
+
+
+## A passing mood: "grimace", "grin", "smile", "scorn".
+func feel(mood: String, seconds: float = 1.2) -> void:
+	if face:
+		face.feel(mood, seconds)
 
 
 func current_action() -> String:
@@ -650,11 +763,13 @@ func _solve_direct(delta: float, plant: bool) -> void:
 			_off[i] = -diff if diff.w < 0.0 else diff
 		_off_hips = _hips_off - _hips_tgt
 		_blend_t = 0.0
+		_blend_long = blend_s
+		blend_s = BLEND
 	_blend_next = false
 	_fresh = false
 	_blend_t += dt
-	if _blend_t < BLEND:
-		var k := 1.0 - smoothstep(0.0, BLEND, _blend_t)
+	if _blend_t < _blend_long:
+		var k := 1.0 - smoothstep(0.0, _blend_long, _blend_t)
 		for i in 17:
 			_cur[i] = Quaternion.IDENTITY.slerp(_off[i], k) * _tgt[i]
 		_hips_off = _hips_tgt + _off_hips * k
@@ -894,21 +1009,23 @@ func solved(i: int) -> Vector3:
 
 ## Hats, bags and the class shape: stiff things ride one bone, the rest bends with the trunk.
 func _wear() -> void:
-	if not Outfit.WORN.has(kind):
+	if not Outfit.WORN.has(kind) and not outfit.has("crew"):
 		return
-	for item: Array in Outfit.worn(kind, outfit):
+	for item: Array in Outfit.worn(model_kind if People.has(model_kind) else kind, outfit):
 		var mi := MeshInstance3D.new()
 		mi.name = "Worn_" + str(item[2])
 		mi.mesh = item[1]
 		var hold: Node3D = skeleton
 		if item[0] == "":
-			mi.skin = Outfit.skin(kind, skeleton)
+			mi.skin = Outfit.skin(model_kind, skeleton)
 		else:
 			hold = BoneAttachment3D.new()
 			(hold as BoneAttachment3D).bone_name = item[0]
 			skeleton.add_child(hold)
 			# built in model space around the resting body
 			mi.transform = skeleton.get_bone_global_rest(skeleton.find_bone(item[0])).affine_inverse()
+			if _head and item[0] == "head":
+				mi.transform *= Crew.seat(outfit.crew.body, outfit.crew.head)
 		mi.visibility_range_end = 60.0
 		if str(item[2]) in Outfit.CLASS_SHAPES:
 			mi.set_meta("class_shape", true)
@@ -932,7 +1049,7 @@ static func _flat(color: Color, roughness: float, metallic: float, glow: Color =
 		m.emission_enabled = true
 		m.emission = glow
 		m.emission_energy_multiplier = 1.4
-	return m
+	return Characters.wear(m, "")
 
 
 ## `at` is a model-space point in the rest pose; the last segment gets the trim material.
@@ -1018,6 +1135,8 @@ func _swing_strands(dt: float) -> void:
 # ---------------------------------------------------------------- autonomous animation
 
 func _process(delta: float) -> void:
+	if manual and face:
+		face.step(delta) # whoever poses the hero does not have to think of it
 	if manual or skeleton == null:
 		return
 	_frame += 1
@@ -1051,6 +1170,8 @@ func advance(delta: float, posed: bool = true) -> void:
 		return
 	_clock += delta
 	_loco_age += delta
+	if face:
+		face.step(delta)
 	if _loco_age > 0.25:
 		# the owner stopped walking us: do not march on the spot
 		_speed = 0.0
@@ -1063,6 +1184,8 @@ func advance(delta: float, posed: bool = true) -> void:
 	if _action != "":
 		_tick_action(delta)
 	var based := captured and not _base.is_empty()
+	if posed and detail == 0 and _bought_face:
+		People.live(self, delta)
 	if not posed:
 		_blend_next = false
 		_fresh = true
@@ -1087,7 +1210,7 @@ func advance(delta: float, posed: bool = true) -> void:
 	var breath := sin(_clock * 1.9 * _pace)
 	add_rotation(2, Vector3(breath * 1.4, 0, 0))
 	add_rotation(4, Vector3(-breath * 0.8, 0, 0))
-	var plant := based
+	var plant := based and sits.is_empty()
 	if ragdolling and _clip.is_empty():
 		_ragdoll_pose()
 		plant = false
@@ -1109,6 +1232,8 @@ func advance(delta: float, posed: bool = true) -> void:
 			_ik_weight[LEG_L] = 0.0
 			_ik_weight[LEG_R] = 0.0
 		plant = plant and not downed
+		if based and kind.begins_with("ped"):
+			_stand_about(delta)
 		_apply_look(delta)
 		if _brolly:
 			_hold_brolly(delta)
@@ -1255,6 +1380,61 @@ func add_pose_bone(key: String, value: Vector3, weight: float) -> void:
 	_tgt[i] = _tgt[i].slerp(pose_quat(i, value), weight)
 
 
+## What people do with their hands while they stand: a habit of the person, [left hand, right hand].
+const STANCES: Array = [["pocket", "pocket"], ["", "hip"], ["pocket", ""], ["front", "front"], ["", "strap"], ["back", "back"], ["", "pocket"], ["hip", ""]]
+
+## Nobody stands to attention: the weight goes from one leg to the other, the shoulders tilt against the hips, the head
+## wanders, and the hands have a place of their own. Only while he stands and has nothing else to do.
+func _stand_about(delta: float) -> void:
+	var idle := _action == "" and not downed and not ragdolling and _pose_name == ""
+	_stance_w = move_toward(_stance_w, 1.0 if idle and _speed_s < 0.1 else 0.0, delta * (1.6 if idle else 5.0))
+	var w := smoothstep(0.0, 1.0, _stance_w)
+	if w <= 0.001 or detail > 0: # nobody sees it from 18 metres on
+		return
+	var period := 9.0 + 7.0 * fposmod(_seed * 0.618, 1.0)
+	var leg := clampf(2.6 * sin(_clock * TAU / period), -1.0, 1.0) * w
+	add_hips(Vector3(0.036 * leg, -0.010 * absf(leg), 0.0) * (height / 1.8))
+	add_rotation(0, Vector3(0, leg * 4.0, leg * 4.5))
+	add_rotation(1, Vector3(0, -leg * 3.0, -leg * 5.0))
+	add_rotation(2, Vector3(0, -leg * 2.0, -leg * 3.0))
+	var glance := sin(_clock * 0.31 + _seed) * sin(_clock * 0.173 + _seed * 2.0)
+	add_rotation(4, Vector3((2.0 if _bought_face else -3.0) - 5.0 * sin(_clock * 0.21 + _seed), signf(glance) * smoothstep(0.25, 0.6, absf(glance)) * 24.0, leg * 3.0) * w)
+	var hands: Array = People.hands(model_kind, _seed) if People.has(model_kind) else STANCES[posmod(_seed * 5 + _seed / 8, STANCES.size())]
+	var trunk: Dictionary = Outfit.fit(model_kind).get("torso", {})
+	if trunk.is_empty():
+		return
+	var low: Dictionary = trunk.low
+	var mid: Dictionary = trunk.mid
+	var hip := _rest_p[0].y
+	for side in 2:
+		if side == 0 and _brolly:
+			continue
+		if _holds[side]:
+			continue
+		var s := -1.0 if side == 0 else 1.0
+		var at := Vector3.ZERO
+		var pole := Vector3(s * 0.8, 0.0, 0.7)
+		match hands[side]:
+			"pocket":
+				at = Vector3(s * float(low.w) * 0.80, hip + 0.035, lerpf(float(low.front), float(low.back), 0.30))
+				pole = Vector3(s * 0.55, 0.0, 1.0)
+			"hip":
+				at = Vector3(s * (float(low.w) + 0.015), hip + 0.10, lerpf(float(low.front), float(low.back), 0.42))
+				pole = Vector3(s, 0.0, 0.35)
+			"front":
+				at = Vector3(s * 0.045, hip + 0.0, float(low.front) - 0.045)
+				pole = Vector3(s, 0.0, 0.5)
+			"back":
+				at = Vector3(s * 0.05, hip + 0.07, float(low.back) + 0.04)
+				pole = Vector3(s * 0.7, 0.0, 0.9)
+			"strap":
+				at = Vector3(s * 0.10, float(mid.y) + 0.07, float(mid.front) - 0.05)
+				pole = Vector3(s * 0.7, -0.6, 0.3)
+			_:
+				continue
+		set_ik(ARM_L + side, at + _hips_tgt, pole, w)
+
+
 func _apply_look(delta: float) -> void:
 	var want := 1.0 if _look_on and not downed else 0.0
 	_look_weight = move_toward(_look_weight, want, delta * 3.0)
@@ -1266,6 +1446,11 @@ func _apply_look(delta: float) -> void:
 	if absf(yaw) > 2.4:
 		yaw = 0.0
 		pitch = 0.0
+	if kind.begins_with("ped"): # where the clip and his boredom turned his head does not count now: he looks at somebody
+		_tgt[3] = _tgt[3].slerp(_tgt[2], 0.7 * _look_weight)
+		_tgt[4] = _tgt[4].slerp(_tgt[2], 0.8 * _look_weight)
+		var facing := _tgt[4] * Vector3.FORWARD
+		yaw -= atan2(-facing.x, -facing.z)
 	yaw = rad_to_deg(clampf(yaw, -1.3, 1.3)) * _look_weight
 	pitch = rad_to_deg(clampf(pitch, -0.6, 0.6)) * _look_weight
 	add_rotation(2, Vector3(0, yaw * 0.15, 0))
@@ -1647,6 +1832,11 @@ func _measure(delta: float) -> void:
 
 ## Locomotion blend space: idle, walk and run, strides locked together and matched to the ground speed.
 func _base_pose(delta: float) -> void:
+	if not sits.is_empty():
+		_hips_tgt = _sample(sits, _clock, _sa) * (height / 1.8)
+		for i in 17:
+			_tgt[i] = _sa[i]
+		return
 	var idle: Dictionary = _base[0]
 	var walk: Dictionary = _base[1]
 	var run: Dictionary = _base[2]
@@ -1718,7 +1908,7 @@ func _apply_clip() -> void:
 		_sa[7] = Quaternion.IDENTITY.slerp(_sa[7], 0.25)
 		_sa[13] = Quaternion.IDENTITY.slerp(_sa[13], 0.25)
 	var legs := 1.0
-	if _spec.get("overlay", false):
+	if _spec.get("overlay", false) or not sits.is_empty() and not _spec.has("move"): # whoever sits does it with his arms only
 		legs = 0.0
 	elif _spec.get("upper", false):
 		legs = 1.0 - smoothstep(0.1, 0.8, _speed_s)
@@ -1735,7 +1925,10 @@ func _apply_clip() -> void:
 		return
 	_tgt[0] = _tgt[0].slerp(_sa[0], legs)
 	_hips_tgt = _hips_tgt.lerp(hips, legs)
-	_tgt[1] = _tgt[1].slerp(_sa[1], lerpf(0.6, 1.0, legs))
+	if sits.is_empty():
+		_tgt[1] = _tgt[1].slerp(_sa[1], lerpf(0.6, 1.0, legs))
+	else: # his hips are tipped back or turned: his back makes up for it, or his arms go where his seat points
+		_tgt[1] = _tgt[1].slerp(_tgt[0].inverse() * _sa[0] * _sa[1], 0.8)
 	for i: int in [2, 3, 4, 5, 6, 7, 11, 12, 13]:
 		_tgt[i] = _sa[i]
 	if legs > 0.001:

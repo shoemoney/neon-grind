@@ -47,7 +47,9 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_carve, t_glance, t_snap, t_flip_sense, t_flip_capture, t_highlight, t_moment, t_props, t_combo, t_overclock, t_slow_names, t_upgrades, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_carve, t_glance, t_step, t_snap, t_flip_sense, t_flip_capture, t_new_tricks, t_highlight, t_moment, t_props, t_combo, t_overclock, t_slow_names, t_upgrades, t_fuzz]:
+		if OS.has_environment("ONLY") and not test.get_method() in OS.get_environment("ONLY").split(","):
+			continue
 		var before := fails
 		rig.set_process(false)
 		await test.call()
@@ -667,6 +669,10 @@ func line() -> String:
 	return tricks().call("line")
 
 
+func t_lose() -> void:
+	tricks().call("lose")
+
+
 func airborne(height := 12.0) -> void:
 	reset(Vector3(0, 0, 60))
 	s.call("launch", Vector3(0, height, -4))
@@ -717,6 +723,32 @@ func t_flip_tricks() -> void:
 	run(0.2)
 	land()
 	check(line() == "Tweaked Melon" and st() == GROUND, "grab tweak: %s" % line())
+	# popped right in front of a bank, still going up when it meets him: no flip, and no fall
+	var bank := Node3D.new()
+	Fixture._mesh(bank, PackedVector3Array([Vector3(-6, 0, 50), Vector3(6, 0, 50), Vector3(6, 3, 47), Vector3(-6, 0, 50), Vector3(6, 3, 47), Vector3(-6, 3, 47)]))
+	root.add_child(bank)
+	await physics_frame
+	await physics_frame
+	for from: float in [51.9, 52.2, 52.6]:
+		t_lose()
+		reset(Vector3(0, 0, from))
+		s.call("launch", Vector3(0, 5.5, -10.8))
+		run(0.08)
+		var press := pos()
+		run(DT * 2, {"flip": 1.0})
+		var met := until(func() -> bool: return st() != AIR, 1.0)
+		check(met >= 0.0 and met < 0.2 and st() == GROUND and line() == "" and float(s.get("stumble_t")) == 0.0, "a flip cut short by a bank from %s: state %d, line '%s', after %.2f s" % [press, st(), line(), met])
+	# dropped straight into it: the bank does not stop him dead
+	for v: Vector3 in [Vector3(0, 0, -7.6), Vector3(3, 0, -7), Vector3(-2, 1, -8)]:
+		t_lose()
+		reset(Vector3(0, 0, 52.4))
+		s.call("launch", v + Vector3(0, 4.0, 0))
+		until(func() -> bool: return st() != AIR, 1.5)
+		run(DT * 3)
+		var met := pos()
+		check(st() == GROUND and (s.get("velocity") as Vector3).length() > 2.8 and (s.get("velocity") as Vector3).y > 0.0, "a bank met from the air at %s is ridden up: %.1f m/s, %s, %s" % [v, (s.get("velocity") as Vector3).length(), met, s.get("bail_reason")])
+	bank.queue_free()
+	await physics_frame
 	airborne()
 	run(DT * 3, {"boost": 1.0, "flip": 1.0, "right": 1.0})
 	check(float(s.get("body_varial_t")) > 0.0, "varial runs")
@@ -1083,7 +1115,7 @@ func t_bails() -> void:
 	check(pos().x <= Fixture.WALL_X - 0.68, "tumbling body kept 0.7 m off the wall (%.2f)" % (Fixture.WALL_X - pos().x))
 	check(pos().z < -1.0, "and slides along it (%.2f)" % pos().z)
 	var up := until(func() -> bool: return st() == GROUND, 2.0)
-	check(up >= 0.0 and up + 0.35 < 0.92 and up + 0.35 > 0.8, "up in 0.88 s (%.2f)" % (up + 0.35))
+	check(up >= 0.0 and up + 0.35 < 1.24 and up + 0.35 > 1.1, "up in 1.2 s, long enough for the fall to be seen (%.2f)" % (up + 0.35))
 	# a direction held while getting up is where he goes, at once
 	reset(Vector3(0, 0, 60), Vector3.FORWARD)
 	s.set("velocity", Vector3(0, 0, -6))
@@ -1251,6 +1283,50 @@ func t_glance() -> void:
 	check(rode and most < 0.08, "a wallride does not pull him over in one tick (%.2f m)" % most)
 
 
+## A ledge he rolls up in one tick: the wheels are seen to climb it.
+func t_step() -> void:
+	var ledge := Node3D.new()
+	Fixture._box(ledge, Vector3(0, 0.15, 60), Vector3(6, 0.3, 12))
+	root.add_child(ledge)
+	await physics_frame
+	await physics_frame
+	for way: float in [1.0, -1.0]:
+		reset(Vector3(0, 0.3 if way < 0.0 else 0.0, 60.0 if way < 0.0 else 70.0))
+		s.set("velocity", Vector3(0, 0, -8))
+		run(DT)
+		var jumped := 0.0
+		var seen := 0.0
+		for i in 120:
+			var was := pos().y
+			var shown := was - float(s.get("step_lag"))
+			run(DT, {"fwd": 1.0})
+			jumped = maxf(jumped, absf(pos().y - was))
+			seen = maxf(seen, absf(pos().y - float(s.get("step_lag")) - shown))
+		check(seen < 0.09, "%s a ledge: he moves %.2f m in a tick, is seen to move %.2f" % ["up" if way > 0.0 else "off", jumped, seen])
+		if way > 0.0:
+			check(jumped > 0.2 and pos().y > 0.29, "and he did climb it (%.2f m)" % pos().y)
+		check(absf(float(s.get("step_lag"))) < 0.01, "and it is gone soon after (%.3f)" % float(s.get("step_lag")))
+	ledge.queue_free()
+	await physics_frame
+	# coming down on the near rim of a box, a hand too low: up onto it with his speed, not a stop in mid air
+	var box := Node3D.new()
+	Fixture._box(box, Vector3(0, 0.6, 60), Vector3(6, 1.2, 12))
+	root.add_child(box)
+	await physics_frame
+	await physics_frame
+	for high: float in [1.6, 1.7, 1.8, 1.9, 2.0]:
+		reset(Vector3(0, high, 67.2))
+		s.call("launch", Vector3(0, -1.0, -6.2))
+		s.set("_no_land", 0.0)
+		var slowest := 9.0
+		for i in 60:
+			run(DT, {"fwd": 1.0})
+			slowest = minf(slowest, -(s.get("velocity") as Vector3).z)
+		check(slowest > 3.5 and pos().y > 1.15, "onto a box from %.1f m: never under %.1f m/s, ends at %.2f m" % [high, slowest, pos().y])
+	box.queue_free()
+	await physics_frame
+
+
 ## Which way the board turns: a quarter into a kickflip the heel edge is down, into a heelflip the toe edge
 ## is; a shove-it's tail goes to his heels. In switch all of it is the mirror image, doubles are the same way.
 func t_flip_sense() -> void:
@@ -1276,7 +1352,7 @@ func t_flip_sense() -> void:
 				"heel": ok = toe_up > 0.3
 				"toe": ok = toe_up < -0.3
 				"scoop": ok = tail < -0.3
-				"both": ok = toe_up > 0.2 and tail < -0.2
+				"both": ok = toe_up > 0.2 and (tail > 0.2 if mirrored else tail < -0.2) # rolling fakie the scoop goes the other way
 				"stand": ok = toe_up > 0.2 and (turn * Vector3.FORWARD).y > 0.2
 			check(ok, "%s%s turns the right way (axis %s)" % ["switch " if mirrored else "", kind, str(axis)])
 			if want[0] == "":
@@ -1286,17 +1362,133 @@ func t_flip_sense() -> void:
 			land()
 
 
+## One entry of the line, off a flat run at 7 m/s. `script` is a list of [seconds, held].
+func trick(script: Array, switched := false) -> String:
+	reset(Vector3(0, 0, 90))
+	s.set("switch_stance", switched)
+	run(0.5, {"fwd": 1.0})
+	for step: Array in script:
+		run(step[0], step[1])
+	until(func() -> bool: return st() == GROUND or st() == BAIL, 3.0)
+	var name := line()
+	run(0.1)
+	return name if st() == GROUND else "bailed: %s" % s.get("bail_reason")
+
+
+## The tricks that came with the captured clips: told apart by what he already does, never by a new button.
+func t_new_tricks() -> void:
+	var up := {"ollie": 1.0}
+	var tap := {"flip": 1.0}
+	var ollie_tap := {"ollie": 1.0, "flip": 1.0}
+	for switched: bool in [false, true]:
+		var who := "switch" if switched else "regular"
+		var front := "right" if switched else "left"
+		var heel := "left" if switched else "right"
+		for want: Array in [
+			["No Comply", [[0.1, up], [0.03, ollie_tap], [0.25, up], [0.1, {}]], true],
+			["Boneless", [[0.1, up], [0.03, {"ollie": 1.0, "flip": 1.0, "back": 1.0}], [0.25, up], [0.1, {}]], false],
+			["FS Pop Shove-It", [[0.4, up], [0.05, {}], [0.03, {front: 1.0}], [0.03, {"flip": 1.0, "back": 1.0}]], false],
+			["FS Pop Shove-It", [[0.4, up], [0.05, {}], [0.09, {front: 1.0}], [0.03, {"flip": 1.0, "back": 1.0}]], false],
+			["FS Pop Shove-It", [[0.4, up], [0.05, {}], [0.05, {front: 1.0}], [0.04, {}], [0.03, {"flip": 1.0, "back": 1.0}]], false],
+			["Bigspin", [[0.4, up], [0.05, {}], [0.03, {"flip": 1.0, "back": 1.0}], [0.03, {}], [0.2, {heel: 1.0}]], true],
+			["FS Bigspin", [[0.4, up], [0.05, {}], [0.2, {front: 1.0}], [0.03, {"flip": 1.0, "back": 1.0}]], true],
+			["FS Bigspin", [[0.4, up], [0.05, {}], [0.05, {front: 1.0}], [0.03, {"flip": 1.0, "back": 1.0}], [0.25, {front: 1.0}]], true],
+			["360 Shove-It", [[0.4, up], [0.05, {}], [0.03, {"flip": 1.0, "back": 1.0}]], false],
+			["Fakie Flip" if switched else "Kickflip", [[0.4, up], [0.05, {}], [0.03, tap]], false],
+			["Halfcab Flip" if switched else "180 Kickflip", [[0.4, up], [0.05, {}], [0.03, tap], [0.05, {}], [0.36, {heel: 1.0}]], true],
+			["Halfcab Flip" if switched else "180 Kickflip", [[0.4, up], [0.05, {}], [0.03, tap], [0.05, {}], [0.36, {front: 1.0}]], true],
+			["Fakie Tre Flip" if switched else "Tre Flip", [[0.4, up], [0.05, {}], [0.03, {"flip": 1.0, "fwd": 1.0}]], false],
+			["180 Fakie Tre Flip" if switched else "Big Flip", [[0.4, up], [0.05, {}], [0.03, {"flip": 1.0, "fwd": 1.0}], [0.03, {}], [0.38 if switched else 0.2, {heel: 1.0}]], true],
+			["Heelflip", [[0.4, up], [0.05, {}], [0.03, {"flip": 1.0, "left": 1.0}]], false],
+			["Hardflip", [[0.4, up], [0.05, {}], [0.03, {"flip": 1.0, "right": 1.0}]], false],
+			# pressed a little early it was always a flip off the pop, and still is
+			["Fakie Flip" if switched else "Kickflip", [[0.4, up], [0.03, ollie_tap], [0.1, up], [0.05, {}]], false],
+		]:
+			var got := trick(want[1], switched)
+			check(got == want[0], "%s: %s, got %s" % [who, want[0], got])
+			check(bool(s.get("switch_stance")) == (switched != want[2]), "%s %s ends up %s" % [who, want[0], "the other way round" if want[2] else "as he was"])
+			check(float(s.get("stumble_t")) == 0.0, "%s %s is landed clean" % [who, want[0]])
+
+	# the half turn is always finished, however short the air
+	for hold: float in [0.02, 0.15, 0.3, 0.45]:
+		var got := trick([[0.02, up], [0.02, ollie_tap], [maxf(hold, 0.16), up], [0.1, {}]])
+		check(got == "No Comply", "no comply after %.2f s of crouch: %s" % [hold, got])
+	# foot down first, for less than a tenth of a second, and he is off
+	reset(Vector3(0, 0, 90))
+	run(0.5, {"fwd": 1.0})
+	run(0.1, up)
+	run(DT * 2, ollie_tap)
+	run(0.2, up)
+	check(s.get("plant_kind") == "no_comply" and st() == GROUND, "armed while he waits")
+	run(DT)
+	check(s.get("flip_kind") == "no_comply" and float(s.get("plant_t")) > 0.0 and st() == GROUND, "the foot goes down on the ground")
+	var gone := until(func() -> bool: return st() == AIR, 0.3)
+	check(gone >= 0.0 and gone < 0.09 and float(s.get("plant_t")) == 0.0, "and he is off %.3f s later" % gone)
+	# and nothing hangs over if the board is taken from him
+	run(0.05)
+	s.call("force_bail", "hit")
+	check(s.get("flip_kind") == "" and s.get("plant_kind") == "" and float(s.get("_spin_goal")) == 0.0, "a fall ends it")
+	# back is held for a moment before the tap: that is no brake
+	reset(Vector3(0, 0, 90))
+	run(0.8, {"fwd": 1.0})
+	var pace: float = s.get("speed")
+	run(0.15, up)
+	run(0.26, {"ollie": 1.0, "back": 1.0})
+	run(0.03, {"ollie": 1.0, "back": 1.0, "flip": 1.0})
+	run(0.2, {"ollie": 1.0, "back": 1.0})
+	check(s.get("plant_kind") == "boneless" and float(s.get("speed")) > pace - 0.6 and absf(float(s.get("slide_angle"))) < 0.05, "he rolls into a boneless: %.1f m/s of %.1f, board %.2f across" % [s.get("speed"), pace, s.get("slide_angle")])
+	# nor when back comes a moment before ollie
+	reset(Vector3(0, 0, 90))
+	run(0.8, {"fwd": 1.0})
+	run(0.04, {"back": 1.0})
+	run(0.26, {"ollie": 1.0, "back": 1.0})
+	run(0.03, {"ollie": 1.0, "back": 1.0, "flip": 1.0})
+	run(0.2, {"ollie": 1.0, "back": 1.0})
+	check(s.get("plant_kind") == "boneless" and float(s.get("speed")) > pace - 1.2 and absf(float(s.get("slide_angle"))) < 0.05, "back first, and still a boneless: %.1f m/s of %.1f, board %.2f across" % [s.get("speed"), pace, s.get("slide_angle")])
+	# a trick that becomes another one while it turns says so: the pose and the list go by it
+	var said: PackedStringArray = []
+	var hear := func(what: String) -> void: said.append(what)
+	s.connect("trick_started", hear)
+	for late: Array in [["Bigspin", {"flip": 1.0, "back": 1.0}, "right", false], ["Big Flip", {"flip": 1.0, "fwd": 1.0}, "right", false], ["Halfcab Flip", {"flip": 1.0}, "left", true]]:
+		said.clear()
+		trick([[0.4, up], [0.05, {}], [0.03, late[1]], [0.03, {}], [0.25, {late[2]: 1.0}]], late[3])
+		check(said.has(late[0]), "a late spin announces %s (%s)" % [late[0], ", ".join(said)])
+	s.disconnect("trick_started", hear)
+	reset(Vector3(0, 0, 90))
+	run(0.8, {"fwd": 1.0})
+	run(1.2, {"ollie": 1.0, "back": 1.0})
+	check(float(s.get("speed")) < pace * 0.4, "held on, back is still the brake (%.1f)" % float(s.get("speed")))
+	# straight into the next thing
+	check(trick([[0.4, up], [0.03, ollie_tap], [0.2, up], [0.12, {}], [0.03, tap]]).begins_with("No Comply + "), "a flip out of a no comply: %s" % line())
+	var held := trick([[0.1, up], [0.03, {"ollie": 1.0, "flip": 1.0, "back": 1.0}], [0.3, up], [0.12, {}], [0.2, {"grab": 1.0}]])
+	check(held == "Boneless + Melon", "a grab out of a boneless: %s" % held)
+	# a no comply's own half turn is no free multiplier, a whole one more is
+	trick([[0.1, up], [0.03, ollie_tap], [0.25, up], [0.1, {}]])
+	check(int(tricks().call("multiplier")) == 1, "no comply counts once: x%d" % int(tricks().call("multiplier")))
+	var book: Object = tricks()
+	book.call("lose")
+	book.call("add", "Halfcab Flip", 450)
+	book.call("spin", 360, 0, true)
+	check(line() == "Full Cab Flip", "all the way round: %s" % line())
+	book.call("lose")
+	for pair: Array in [["Late Fakie Flip", "Kickflip", true], ["FS Bigspin", "360 Shove-It", true], ["Big Flip", "Tre Flip", true], ["No Comply", "Kickflip", false], ["180 Heelflip", "Heelflip", true], ["Halfcab Flip", "Heelflip", false]]:
+		check(book.call("counts", pair[0], pair[1]) == pair[2], "%s %s a %s" % [pair[0], "counts as" if pair[2] else "is not", pair[1]])
+
+
 ## The same against real skating: how the board turned in the captured tricks, and in ours. The clips are not in
 ## the public repo; without them only t_flip_sense stands guard.
 func t_flip_capture() -> void:
 	if SkateClip.open("res://assets/mocap_skate", "kickflip") == null:
 		print("  (no captured clips here: flips checked by geometry only)")
 		return
-	for want: Array in [["", "kickflip", false], ["left", "nollie_heel", true], ["back", "shove", false], ["back", "bigspin", false], ["fwd", "tre_flip", false], ["fwd", "bigflip", false]]:
+	for want: Array in [["", "kickflip", false], ["left", "nollie_heel", true], ["back", "shove", false], ["front", "fs_shove", false], ["fwd", "tre_flip", false],
+			["", "fakie_flip", false], ["fwd", "fakie_tre", false]]:
 		var clip := SkateClip.open("res://assets/mocap_skate", want[1])
 		if want[2]:
 			clip = clip.reversed() # popped off the nose: turned round it is ours
 		for switched: bool in [false, true]:
+			if (want[0] == "" or want[0] == "fwd") and switched != (want[1] as String).begins_with("fakie"):
+				continue # riding switch these two are the fakie ones
 			var real := clip.mirrored() if switched else clip
 			var from := real.event("flip_start")
 			var to := real.event("flip_end")
@@ -1307,7 +1499,10 @@ func t_flip_capture() -> void:
 				s.call("launch", Vector3(0, 9, -6))
 				run(DT * 2)
 				var v := {"flip": 1.0}
-				if want[0] != "":
+				if want[0] == "front":
+					run(DT * 2, {"right" if switched else "left": 1.0})
+					v["back"] = 1.0
+				elif want[0] != "":
 					v[want[0]] = 1.0
 				run(DT, v)
 				run(DT * 3)
@@ -1316,7 +1511,8 @@ func t_flip_capture() -> void:
 					run(DT)
 				var axis: Vector3 = s.get("flip_axis").normalized()
 				var turns: int = s.get("_flip_turns")
-				var ours := _board_turns(func(p: float) -> Basis: return Basis(axis, p * TAU * turns))
+				var share: float = s.get("flip_board")
+				var ours := _board_turns(func(p: float) -> Basis: return Basis(axis, p * TAU * turns * share))
 				var ok := turns == (2 if double else 1)
 				var parts := [real.info.flip, real.info.shove] # a board that flips nose high also creeps round: not a shove
 				for k in 2:

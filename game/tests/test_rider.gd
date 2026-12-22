@@ -49,7 +49,7 @@ func _run() -> void:
 func _all() -> void:
 	var only := OS.get_environment("ONLY").split(",", false) ## a few of them while working: ONLY=grabs,wall
 	for part: Callable in [_push, _flips, _strobe, _heelside, _manual, _stumbles, _skitch, _skid, _slow, _title, _limbs, _grabs,
-			_long_grind, _never_frozen, _rail_end, _landings, _tap, _bails, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _silhouettes, _hem]:
+			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _half_turns, _long, _tap, _bails, _drop, _weight, _onto_rail, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _silhouettes, _hem]:
 		if only.is_empty() or String(part.get_method()).trim_prefix("_") in only:
 			part.call()
 
@@ -64,7 +64,7 @@ func _fresh() -> void:
 	root.add_child(rider)
 	rider.setup(mock)
 	rider.set_process(false)
-	rider._rng.seed = 1000 + count # other choices for every case, the same ones every run
+	rider._rng.seed = 1000 + count + int(OS.get_environment("SEED")) # other choices for every case, the same ones every run
 	_steps(60)
 
 
@@ -679,6 +679,244 @@ func _landings() -> void:
 			check(worst.drop > 0.065 or worst.straight < 90.0 or how == "melon", "%s, %.1f up: hips sink only %.2f m" % [how, up, worst.drop])
 
 
+## kind -> [seconds, axis for a regular rider, turns of the board seen from him, half turn he makes (1 right), stance it is for]
+const TRICKS := {
+	"kickflip": [0.5, Vector3(0, 0, 1), 1.0, 0.0, false], "heelflip": [0.5, Vector3(0, 0, -1), 1.0, 0.0, false],
+	"shove": [0.45, Vector3(0, -1, 0), 1.0, 0.0, false], "treflip": [0.55, Vector3(0, -0.707, 0.707), 1.0, 0.0, false],
+	"hardflip": [0.5, Vector3(0.707, 0, 0.707), 1.0, 0.0, false], "diamond_drop": [0.7, Vector3(0, 1, 0), 1.0, 0.0, false],
+	"fs_shove": [0.45, Vector3(0, 1, 0), 0.5, 0.0, false], "bigspin": [0.45, Vector3(0, -1, 0), 0.5, 1.0, false],
+	"bigspin front": [0.45, Vector3(0, 1, 0), 0.5, -1.0, false], "bigflip": [0.55, Vector3(0, 0, 1), 1.0, 1.0, false],
+	"fakie_flip": [0.5, Vector3(0, 0, 1), 1.0, 0.0, true], "fakie_tre": [0.55, Vector3(0, 0.707, 0.707), 1.0, 0.0, true],
+	"halfcab_flip": [0.5, Vector3(0, 0, 1), 1.0, 1.0, true], "halfcab_flip other": [0.5, Vector3(0, 0, 1), 1.0, -1.0, true],
+	"no_comply": [0.42, Vector3(0, 1, 0), 0.0, -1.0, false], "no_comply other": [0.42, Vector3(0, 1, 0), 0.0, 1.0, false],
+	"boneless": [0.5, Vector3(0, 1, 0), 0.0, 0.0, false],
+	"shove to bigspin": [0.45, Vector3(0, -1, 0), 1.0, 1.0, false], "treflip to bigflip": [0.55, Vector3(0, -0.707, 0.707), 1.0, 1.0, false],
+	"fakie_flip to halfcab_flip": [0.5, Vector3(0, 0, 1), 1.0, -1.0, true]}
+const BECOMES := {"bigspin": [Vector3(0, -1, 0), 0.5], "bigflip": [Vector3(0, 0, 1), 1.0], "halfcab_flip": [Vector3(0, 0, 1), 1.0]}
+
+
+## Where a shoe stands on the deck: ankle over the grip, and how far it is from the middle of the board.
+func _on_deck(side: String) -> Vector3:
+	return rider.board.global_transform.affine_inverse() * _at("foot." + side) - Vector3(0, Board.DECK_Y, 0)
+
+
+## Every trick the skater can ask for, flown the way he flies it: crouch, foot down if it has one, board, half turn,
+## catch, wheels down, rolling away in the other stance.
+func _tricks() -> void:
+	for name: String in TRICKS:
+		if OS.has_environment("TRICK") and not name.begins_with(OS.get_environment("TRICK")):
+			continue
+		for other: bool in [false, true]:
+			var row: Array = TRICKS[name]
+			var kind := name.get_slice(" ", 0)
+			var switched: bool = row[4] != other
+			var hand := -1.0 if switched else 1.0
+			var plants := kind == "no_comply" or kind == "boneless"
+			_fresh()
+			mock.switch_stance = switched
+			mock.speed = 7.0
+			mock.velocity = Vector3(0, 0, -7)
+			_steps(60)
+			var worst := 0.0
+			var who := ""
+			var last: Dictionary = {}
+			var cut := 9.0
+			var cut_at := 0.0
+			var road := 9.0
+			var road_deep := 9.0
+			var grip := 0.0
+			var bowed := 0.0
+			var head := 9.0
+			var caught := Vector2(-1.0, -1.0)
+			var knee := 0.0
+			var spun_board := 0.0
+			var board_was := Basis.IDENTITY
+			var clean := 0.0
+			var pop := 48 + (9 if plants else 0)
+			var landed := -1
+			var way: float = row[3] * (1.0 if row[4] == switched else -1.0)
+			var axis: Vector3 = row[1]
+			mock.flip_board = row[2]
+			for i in 260:
+				var t := (i - pop) * DT
+				if i < 48:
+					mock.crouch = i / 54.0
+					if kind == "boneless": # back is held for it, and back is the brake as well
+						mock.slide_angle = 0.9 * hand if i < 26 else 0.0
+					if plants and i > 26:
+						mock.plant_kind = kind
+				elif i < pop:
+					mock.plant_t = (i - 47) / 9.0
+					mock.flip_kind = kind
+					mock.flip_axis = axis if not switched else Vector3(axis.x, -axis.y, -axis.z)
+				elif i == pop:
+					mock.state = 1
+					mock.crouch = 0.0
+					mock.plant_t = 0.0
+					mock.plant_kind = ""
+					mock.velocity.y = 5.9 if float(row[0]) < 0.6 else 7.4
+					mock.ollied.emit(1.0)
+				if mock.state == 1:
+					mock.velocity.y -= (17.0 if mock.velocity.y > 0.0 else 21.0) * DT
+					var p := clampf((t - (0.0 if plants else 0.03)) / float(row[0]), 0.0, 1.0)
+					if p > 0.4 and name.contains(" to "):
+						kind = name.get_slice(" to ", 1)
+						axis = BECOMES[kind][0]
+						mock.flip_board = BECOMES[kind][1]
+					mock.flip_axis = axis if not switched else Vector3(axis.x, -axis.y, -axis.z)
+					mock.flip_kind = kind if p < 1.0 and (p > 0.0 or plants) else ""
+					mock.flip_t = p
+					var from := 0.12 if name.contains(" to ") else 0.02
+					mock.spin_deg = 180.0 * way * smoothstep(from, 0.46, t)
+					mock.rotation.y = -deg_to_rad(mock.spin_deg)
+					if p >= 0.9 and caught.x < 0.0:
+						caught = Vector2(0, 0)
+					if mock.position.y + mock.velocity.y * DT < 0.0:
+						landed = i
+						mock.state = 0
+						mock.landed.emit(-mock.velocity.y)
+						mock.velocity.y = 0.0
+						mock.position.y = 0.0
+						mock.flip_kind = ""
+						mock.rotation.y = 0.0
+						mock.spin_deg = 0.0
+						if way != 0.0:
+							mock.switch_stance = not mock.switch_stance
+				mock.position += mock.velocity * DT
+				rider.step(DT)
+				var foot := rider.hero.ankle_height()
+				if plants and i >= pop - 3 and i < pop + 3:
+					var low := minf(_at("foot.L").y, _at("foot.R").y) - foot
+					if i < pop:
+						road = minf(road, absf(low))
+					road_deep = minf(road_deep, low)
+				if kind == "boneless" and i >= pop - 3 and i < pop + 20:
+					var held := _at("hand.R" if not switched else "hand.L")
+					grip = maxf(grip, rider.board.global_transform.affine_inverse().basis.x.length() * held.distance_to(rider.board.global_transform * Vector3(Board.HALF_WIDTH * hand, Board.DECK_Y, 0.0)))
+				if OS.has_environment("TRICK") and (plants and i % 2 == 0 or t > 0.3 and t < 0.5) and i > 40 and i < 110:
+					print("    %.3f clip %.2f w %.2f feet %.2f %.2f hand %.2f hand_w %.2f plant %.2f knees %.0f %.0f shin %.2v thigh %.2v" % [t, rider._sk_t, rider._sk_w, _at("foot.L").y - foot, _at("foot.R").y - foot, _at("hand.R").distance_to(rider.board.global_transform * Vector3(Board.HALF_WIDTH * hand, Board.DECK_Y, 0.0)), rider._hand_w, rider._plant_w, _knee("L"), _knee("R"), _at("shin.L" if not switched else "shin.R") - mock.position, _at("thigh.L" if not switched else "thigh.R") - mock.position])
+				if plants and i > 8 and (mock.state == 0 and i <= pop or mock.state == 1):
+					bowed = maxf(bowed, rad_to_deg((_at("chest") - _at("hips")).angle_to(Vector3.UP)))
+					head = minf(head, _at("head").y - mock.position.y)
+				if caught == Vector2.ZERO:
+					caught = Vector2(_on_deck("L").y, _on_deck("R").y)
+					var lead := "R" if switched else "L"
+					var ahead := (rider.global_transform.affine_inverse() * _at("foot." + ("L" if switched else "R"))).z - (rider.global_transform.affine_inverse() * _at("foot." + lead)).z
+					check(ahead > 0.2, "%s, switch %s: his feet have changed ends (%.2f m)" % [name, switched, ahead])
+					for side: String in ["L", "R"]:
+						var on := _on_deck(side)
+						clean = maxf(clean, maxf(absf(on.x) - 0.18, absf(on.z) - 0.36))
+				if landed >= 0 and i <= landed + 14 or mock.state == 1 and mock.velocity.y < -4.2:
+					knee = maxf(knee, maxf(_knee("L"), _knee("R")))
+				for side: String in ["L", "R"]:
+					for limb: Array in [["thigh.", "shin."], ["shin.", "foot."]]:
+						for n in 9:
+							var on: Vector3 = rider.board.global_transform * Vector3(0, Board.DECK_Y, -0.4 + 0.1 * n)
+							var near := Geometry3D.get_closest_point_to_segment(on, _at(limb[0] + side), _at(limb[1] + side))
+							if near.distance_to(on) < cut:
+								cut = near.distance_to(on)
+								cut_at = t
+				var b := rider.board.global_transform.basis
+				if i > 0:
+					var step := absf(rad_to_deg((board_was.inverse() * b).get_rotation_quaternion().get_angle()))
+					if step > 180.0:
+						step = 360.0 - step
+					if absf(b.z.dot(board_was.z)) > 0.9 and b.z.dot(board_was.z) < 0.0:
+						step = 180.0 - step # nose for tail: the same board
+					spun_board = maxf(spun_board, step)
+				board_was = b
+				for bone: String in JOINTS:
+					var at := _at(bone) - mock.position
+					if last.has(bone) and i > 2 and at.distance_to(last[bone]) > worst:
+						worst = at.distance_to(last[bone])
+						who = "%s at %.2f s" % [bone, t]
+					last[bone] = at
+			var tag := "%s, switch %s" % [name, switched]
+			if OS.has_environment("WHY") or not other:
+				print("  %s: fastest joint %.3f (%s), board %.0f degrees a tick, shoes at the catch %.2f %.2f, knees %.0f, deck %.2f m from a leg (%.2f s)%s" % [tag, worst, who, spun_board, caught.x, caught.y, knee, cut, cut_at,
+						", foot %.2f m off the road, hand %.2f m off the edge, bowed %.0f, head at %.2f m" % [road, grip, bowed, head] if plants else ""])
+			check(landed > 0 and rider.foot_error("L") < 0.03 and rider.foot_error("R") < 0.03, tag + ": rolls away with both feet on")
+			check(rider.board.transform.basis.y.y > 0.97 and absf(rider.board.transform.basis.z.z) > 0.97, tag + ": rolls away on a straight board")
+			check(maxf(caught.x, caught.y) < 0.17 and minf(caught.x, caught.y) > 0.06, "%s: shoes %.2f and %.2f m over the deck when the catch is heard" % [tag, caught.x, caught.y])
+			check(clean < 0.03, "%s: a shoe %.2f m off the edge at the catch" % [tag, clean])
+			check(worst < (0.16 if captured else 0.22), "%s: a joint jumps %.2f m in a tick (%s)" % [tag, worst, who])
+			check(spun_board < 35.0, "%s: the board jumps %.0f degrees in a tick" % [tag, spun_board])
+			check(knee < 142.0, "%s: comes down on a leg bent only to %.0f" % [tag, knee])
+			check(cut > (0.07 if captured else 0.03), "%s: the deck cuts his leg (%.3f m at %.2f s)" % [tag, cut, cut_at])
+			if plants:
+				check(road < 0.05 and road_deep > -0.04, "%s: his foot is %.2f m off the road when he goes, %.2f at the lowest" % [tag, road, road_deep])
+				check(bowed < 62.0 and head > 0.6, "%s: folded over the board, back %.0f degrees over and head at %.2f m" % [tag, bowed, head])
+			if kind == "boneless":
+				check(grip < (0.2 if captured else 0.22), "%s: the hand is %.2f m off the board" % [tag, grip])
+
+
+## Landing a 180 the skater's node jumps half round and the stance changes its name. He himself does neither.
+func _half_turns() -> void:
+	for up: float in [4.9, 7.0]:
+		for way: float in [1.0, -1.0]:
+			_fresh()
+			mock.speed = 7.0
+			mock.velocity = Vector3(0, 0, -7)
+			_steps(60)
+			mock.state = 1
+			mock.velocity.y = up
+			mock.ollied.emit(1.0)
+			var last: Dictionary = {}
+			var jump := 0.0
+			var who := ""
+			var since := -1
+			for i in 220:
+				if mock.state == 1:
+					mock.velocity.y -= (17.0 if mock.velocity.y > 0.0 else 21.0) * DT
+					mock.spin_deg = 172.0 * way * smoothstep(0.0, 0.42, i * DT)
+					mock.rotation.y = -deg_to_rad(mock.spin_deg)
+					if mock.position.y + mock.velocity.y * DT < 0.0:
+						since = 0
+						mock.state = 0
+						mock.landed.emit(-mock.velocity.y)
+						mock.velocity.y = 0.0
+						mock.position.y = 0.0
+						mock.rotation.y = 0.0
+						mock.spin_deg = 0.0
+						mock.switch_stance = true
+				mock.position += mock.velocity * DT
+				rider.step(DT)
+				var now: Dictionary = {}
+				for bone: String in JOINTS:
+					now[bone] = _at(bone) - mock.position
+					if since >= 0 and since < 60 and now[bone].distance_to(last[bone]) > jump:
+						jump = now[bone].distance_to(last[bone])
+						who = "%s, %d ticks in" % [bone, since]
+				last = now
+				since += 1 if since >= 0 else 0
+			print("  180 %s, %.1f up: fastest joint after landing %.3f m a tick (%s)" % ["right" if way > 0.0 else "left", up, jump, who])
+			check(jump < 0.17, "180 %s, %.1f up: he jumps %.2f m in a tick as he lands (%s)" % ["right" if way > 0.0 else "left", up, jump, who])
+			check(rider.foot_error("L") < 0.03 and rider.foot_error("R") < 0.03, "180: feet on the bolts after it")
+
+
+## Ten seconds of rolling, or standing, with nothing asked of him: another stance comes and goes, softly.
+func _long() -> void:
+	for speed: float in [6.0, 0.0]:
+		_fresh()
+		mock.speed = speed
+		mock.velocity = Vector3(0, 0, -speed)
+		var last: Dictionary = {}
+		var jump := 0.0
+		var worn := 0.0
+		for i in 1500:
+			mock.position += mock.velocity * DT
+			rider.step(DT)
+			worn = maxf(worn, rider._sk_w)
+			for bone: String in JOINTS:
+				var at := _at(bone) - mock.position
+				if last.has(bone) and i > 200:
+					jump = maxf(jump, at.distance_to(last[bone]))
+				last[bone] = at
+		print("  12 s at %.0f m/s: captured stance worn up to %.2f, fastest joint %.3f m a tick" % [speed, worn, jump])
+		check(jump < 0.035, "12 s at %.0f m/s: a joint moves %.3f m in a tick" % [speed, jump])
+		check((worn > 0.7) == captured, "12 s at %.0f m/s: captured stance worn %.2f" % [speed, worn])
+
+
 ## Straight out of a push: a fifth of a second of crouch must show on the ground, and a tap with none at all must
 ## still drop him under the board as it leaves the ground.
 func _tap() -> void:
@@ -707,65 +945,201 @@ func _tap() -> void:
 			look.call(0.0)
 		_jump("ollie", 4.9, look)
 		print("  tap of %.2f s out of a push: hips %.2f m down, knees to %.0f" % [held, stood - low.hips, low.knee])
-		check(stood - low.hips > (0.12 if held > 0.1 else 0.1 if captured else 0.02), "tap of %.2f s: hips only sink %.2f m" % [held, stood - low.hips])
+		check(stood - low.hips > (0.12 if held > 0.1 else 0.1), "tap of %.2f s: hips only sink %.2f m" % [held, stood - low.hips])
 		check(low.knee < 100.0, "tap of %.2f s: knees only bend to %.0f" % [held, low.knee])
 
 
-## A bail keeps moving, never lies there stretched out, and the board goes its own way until he gets up.
+## A fall keeps moving, never lies there stretched out, hits the ground with his weight, gets up off a hand, and the board
+## goes its own way until then. Every kind, at the length the game has and at a longer one.
 func _bails() -> void:
-	for speed: float in [2.0, 9.0]:
-		for again in 4:
-			_fresh()
-			mock.speed = speed
-			mock.velocity = Vector3(0, 0, -speed)
-			rider._fall = "roll" if again % 2 == 0 else "slide"
-			_steps(40)
-			mock.state = 6
-			mock.bail_t = 0.88
-			var flat := 0.0
-			var still := 9.0
-			var apart := 0.0
-			var under := 9.0
-			var jump := 0.0
-			var before: Array[Vector3] = []
-			var trail: Array = []
-			for i in 105:
-				mock.velocity = mock.velocity.move_toward(Vector3.ZERO, 7.0 * DT)
-				mock.position += mock.velocity * DT
-				mock.bail_t = 0.88 - i * DT
-				rider.step(DT)
-				var now: Array[Vector3] = []
-				for bone in JOINTS:
-					now.append(_at(bone) - mock.position)
-				now.append(_at("hips") - mock.position)
-				for n in before.size():
-					jump = maxf(jump, before[n].distance_to(now[n]))
-				before = now
-				trail.append(now)
-				for p in now:
-					under = minf(under, p.y)
-				var trunk := (_at("chest") - _at("hips")).normalized()
-				if absf(trunk.y) < 0.35 and _knee("L") > 145.0 and _knee("R") > 145.0:
-					flat += DT
-				if i > 24 and i < 60:
-					apart = maxf(apart, rider.board.global_position.distance_to((_at("foot.L") + _at("foot.R")) * 0.5))
-				if i >= 14:
-					var moved := 0.0
-					for n in now.size():
-						moved += (trail[i - 12][n] as Vector3).distance_to(now[n]) / now.size()
-					still = minf(still, moved)
-			mock.state = 0
-			mock.bail_t = 0.0
-			_steps(100)
-			var tag := "bail at %.0f m/s, %s" % [speed, rider._fall]
-			if again < 2:
-				print("  %s: board gets %.2f m away, stillest tenth %.2f m, lowest joint %.2f m, fastest %.2f m a tick" % [tag, apart, still, under, jump])
-			check(flat < 0.05, "%s: lies stretched out for %.2f s" % [tag, flat])
-			check(still > 0.028, "%s: lies still (%.3f m in a tenth of a second)" % [tag, still])
-			check(apart > 0.7, "%s: the board stays with him (%.2f m)" % [tag, apart])
-			check(under > -0.06, "%s: %.2f m into the ground" % [tag, under])
-			check(jump < 0.2, "%s: a joint jumps %.2f m in a tick" % [tag, jump])
-			check(rider.foot_error("L") < 0.03 and rider.foot_error("R") < 0.03 and rider.board.transform.origin.length() < 0.05, "%s: back on the board" % tag)
+	for row: Array in [["knees", 2.0], ["seat", 4.0], ["hip", 6.0], ["dive", 8.0], ["roll", 9.0]]:
+		for long: float in [0.88, 1.2]:
+			for again in 2:
+				_fall_once(row[0], row[1], long, again == 0)
+	rider.remove_meta("force")
+	# what threw him and which way he moved decide how he goes down
+	for row: Array in [["yaw", Vector3(0, 0, -9.0), ["roll", "dive", "hip"]], ["wall", Vector3(0, 0, 4.0), ["seat", "hip"]], ["balance", Vector3(4.0, 0, -5.0), ["hip", "dive"]],
+			["yaw", Vector3(0, 0, -2.0), ["knees"]], ["manual", Vector3(0, 0, -7.0), ["seat", "hip"]]]:
+		_fresh()
+		mock.bail_reason = row[0]
+		rider._manual_dir = 1.0
+		var seen := {}
+		for n in 4:
+			var kind := rider._pick_fall(row[1])
+			rider._fall = kind
+			seen[kind] = true
+			check(kind in row[2], "thrown by %s at %s he falls like a %s" % [row[0], row[1], kind])
+		check(seen.size() == mini((row[2] as Array).size(), 2), "thrown by %s: always the same fall" % row[0])
+
+
+func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
+	_fresh()
+	mock.speed = speed
+	mock.velocity = Vector3(0, 0, -speed)
+	rider.set_meta("force", kind)
+	_steps(40)
+	mock.state = 6
+	mock.bail_t = long
+	var flat := 0.0
+	var still := 9.0
+	var apart := 0.0
+	var under := 9.0
+	var jump := 0.0
+	var jumped := ""
+	var lowest := 9.0
+	var braced := 9.0 ## a hand under him while his chest is already off the road
+	var before: Array[Vector3] = []
+	var trail: Array = []
+	for i in int(long / DT):
+		mock.velocity = mock.velocity.move_toward(Vector3.ZERO, 7.0 * DT)
+		mock.position += mock.velocity * DT
+		mock.bail_t = long - i * DT
+		rider.step(DT)
+		var now: Array[Vector3] = []
+		for bone in JOINTS:
+			now.append(_at(bone) - mock.position)
+		now.append(_at("hips") - mock.position)
+		for n in before.size():
+			if before[n].distance_to(now[n]) > jump:
+				jump = before[n].distance_to(now[n])
+				jumped = "%s at %.2f s" % [JOINTS[n] if n < JOINTS.size() else "hips", i * DT]
+		before = now
+		trail.append(now)
+		for p in now:
+			under = minf(under, p.y)
+		var chest := _at("chest").y - mock.position.y
+		lowest = minf(lowest, chest)
+		if rider._fall_up > 0.05 and chest > 0.4:
+			braced = minf(braced, minf(_at("hand.L").y, _at("hand.R").y) - mock.position.y)
+		var trunk := (_at("chest") - _at("hips")).normalized()
+		if absf(trunk.y) < 0.35 and _knee("L") > 145.0 and _knee("R") > 145.0:
+			flat += DT
+		if rider._fall_up <= 0.0:
+			apart = maxf(apart, rider.board.global_position.distance_to((_at("foot.L") + _at("foot.R")) * 0.5))
+		if i >= 14:
+			var moved := 0.0
+			for n in now.size():
+				moved += (trail[i - 12][n] as Vector3).distance_to(now[n]) / now.size()
+			still = minf(still, moved)
+	mock.state = 0
+	mock.bail_t = 0.0
+	_steps(100)
+	var tag := "%s at %.0f m/s, %.2f s" % [kind, speed, long]
+	if tell:
+		print("  %s: board gets %.2f m away, stillest tenth %.2f m, lowest joint %.2f m, chest down to %.2f, hand on the road %.2f, fastest %.2f m a tick (%s)" % [tag, apart, still, under, lowest, braced, jump, jumped])
+	check(flat < 0.05, "%s: lies stretched out for %.2f s" % [tag, flat])
+	check(still > 0.028, "%s: lies still (%.3f m in a tenth of a second)" % [tag, still])
+	check(apart > 0.6, "%s: the board stays with him (%.2f m)" % [tag, apart])
+	check(under > -0.06, "%s: %.2f m into the ground" % [tag, under])
+	check(lowest < 0.5, "%s: his chest stays %.2f m up" % [tag, lowest])
+	check(braced < 0.13, "%s: gets up without a hand on the road (%.2f m)" % [tag, braced])
+	check(jump < 0.2, "%s: a joint jumps %.2f m in a tick (%s)" % [tag, jump, jumped])
+	check(rider.foot_error("L") < 0.03 and rider.foot_error("R") < 0.03 and rider.board.transform.origin.length() < 0.05, "%s: back on the board" % tag)
+
+
+## Knocked off high up: he winds his arms on the way down and hits the road, not the air at the height of his board.
+func _drop() -> void:
+	for kind: String in ["roll", "dive", "hip", "seat"]:
+		_fresh()
+		rider.set_meta("force", kind)
+		mock.state = 1
+		mock.position = Vector3(0, 1.6, 0)
+		mock.velocity = Vector3(0, 0, -6.0)
+		_steps(30)
+		mock.state = 6
+		mock.bail_t = 1.2
+		var early := 0.0
+		var under := 9.0
+		var lowest := 9.0
+		var jump := 0.0
+		var last := Vector3.INF
+		for i in 143:
+			mock.velocity.y -= 20.0 * DT
+			mock.position += mock.velocity * DT
+			if mock.position.y <= 0.0:
+				mock.position.y = 0.0
+				mock.velocity = Vector3(0, 0, move_toward(mock.velocity.z, 0.0, 7.0 * DT))
+			mock.bail_t = 1.2 - i * DT
+			rider.step(DT)
+			if mock.position.y > 0.25:
+				early = maxf(early, rider._faller.hit)
+			var chest := _at("chest")
+			under = minf(under, minf(minf(_at("hand.L").y, _at("hand.R").y), minf(chest.y, minf(_at("foot.L").y, _at("foot.R").y))))
+			lowest = minf(lowest, chest.y)
+			if last.is_finite():
+				jump = maxf(jump, last.distance_to(chest))
+			last = chest
+		check(early < 0.01, "%s from 1.6 m: hits something in mid air" % kind)
+		check(lowest < 0.5 and under > -0.06, "%s from 1.6 m: chest down to %.2f m, lowest joint %.2f m" % [kind, lowest, under])
+		check(jump < 0.2, "%s from 1.6 m: his chest jumps %.2f m in a tick" % [kind, jump])
+	rider.remove_meta("force")
+
+
+## The blow is made with all of him: the front shoe leaves the deck and is stamped down, his weight goes from the back foot
+## through the front one, and on the brakes he comes up out of the slide for it.
+func _weight() -> void:
+	for sliding: bool in [false, true]:
+		_fresh()
+		mock.speed = 7.0
+		mock.velocity = Vector3(0, 0, -7.0)
+		if sliding:
+			mock.slide_angle = 1.2
+			mock.rotation.y = 1.2
+			_steps(60)
+			var level := rad_to_deg(rider.board.global_transform.basis.y.angle_to(Vector3.UP))
+			check(level > 8.0 and level < 24.0, "powerslide: the deck is tipped %.0f degrees" % level)
+		var up_off := 0.0
+		var back := -9.0
+		var front := 9.0
+		var lean_was := (_at("head") - _at("foot.L").lerp(_at("foot.R"), 0.5)).normalized().angle_to(Vector3.UP)
+		var lean := 9.0
+		mock.attacking_t = 0.001
+		for i in 60:
+			mock.attacking_t = minf(0.001 + i * DT / 0.35, 0.999) if i < 41 else 0.0
+			rider.step(DT)
+			var deck := rider.board.global_transform
+			for side: String in ["L", "R"]:
+				up_off = maxf(up_off, (deck.affine_inverse() * _at("foot." + side)).y - Board.DECK_Y - rider.hero.ankle_height())
+			var hips := rider.to_local(_at("hips"))
+			back = maxf(back, hips.z)
+			front = minf(front, hips.z)
+			if i > 8 and i < 24:
+				lean = minf(lean, (_at("head") - _at("foot.L").lerp(_at("foot.R"), 0.5)).normalized().angle_to(Vector3.UP))
+		var tag := "blow%s" % (" on the brakes" if sliding else "")
+		check(up_off > 0.03, "%s: both shoes stay bolted to the deck (%.3f m)" % [tag, up_off])
+		check(back - front > 0.12, "%s: his hips move only %.2f m" % [tag, back - front])
+		if sliding:
+			check(lean < lean_was - 0.1, "%s: he still hangs back (%.0f degrees, %.0f before)" % [tag, rad_to_deg(lean), rad_to_deg(lean_was)])
+
+
+## On to a rail from beside it: the trucks come down on it from above, they do not slide across to it.
+func _onto_rail() -> void:
+	for aside: float in [0.0, 0.5, -0.5]:
+		_fresh()
+		mock.state = 1
+		mock.velocity = Vector3(0, -2.0, -9.0)
+		mock.position = Vector3(aside, 0.9, 0)
+		_steps(30)
+		mock.state = 2
+		mock.grind_kind = "50-50"
+		mock._rail_offset = Vector3(aside, 0.35, 0)
+		mock._rail_blend_time = 0.07
+		var on := -1.0
+		var worst := 0.0
+		var dip := 9.0
+		for i in 60:
+			mock._rail_blend = maxf(0.0, 0.07 - i * DT)
+			mock.position = Vector3(0, 0.55, -9.0 * i * DT) + mock._rail_offset * smoothstep(0.0, 1.0, mock._rail_blend / 0.07)
+			rider.step(DT)
+			var off := rider.global_position - Vector3(0, 0.55, mock.position.z)
+			if off.y < 0.02:
+				worst = maxf(worst, absf(off.x))
+			dip = minf(dip, off.y)
+			if on < 0.0 and rider.on_rail:
+				on = i * DT
+		check(on > 0.02 and on < 0.2, "rail %.1f m aside: on it after %.2f s" % [aside, on])
+		check(worst < 0.03, "rail %.1f m aside: slides %.2f m across at the height of the rail" % [aside, worst])
+		check(dip > -0.02, "rail %.1f m aside: %.2f m below it" % [aside, dip])
 
 
 ## From straight behind him, where the chase camera is: the board of a melon or an indy is beside him, not behind him.
@@ -921,8 +1295,11 @@ func _spin_lead() -> void:
 		mock.state = 1
 		mock.velocity = Vector3(0, 2, -7)
 		rider._style = 0
-		_steps(60)
-		var square := rad_to_deg(wrapf((rider.hero._delta[2].get_euler().y) - rider.hero._delta[0].get_euler().y, -PI, PI))
+		_steps(30)
+		var square := 0.0 # how he holds his shoulders anyway, over a while: he is never still
+		for i in 60:
+			rider.step(DT)
+			square += rad_to_deg(wrapf((rider.hero._delta[2].get_euler().y) - rider.hero._delta[0].get_euler().y, -PI, PI)) / 60.0
 		for i in 60:
 			mock.spin_deg += 400.0 * way * DT
 			mock.rotation.y = -deg_to_rad(mock.spin_deg)
@@ -934,6 +1311,7 @@ func _spin_lead() -> void:
 		var chest: float = ahead.call(body * Basis(rider.hero._delta[2]))
 		var hips: float = ahead.call(body * Basis(rider.hero._delta[0]))
 		var deck: float = -way * rad_to_deg(wrapf(float(heading.call(rider.board.global_basis)) - float(heading.call(rider.global_basis)), -PI, PI))
+		print("  spin %d: chest %.0f hips %.0f before %.0f, board %.0f" % [way, chest, hips, square, deck])
 		check(chest - hips + way * square > 15.0, "spin %d: chest leads hips (%.0f, %.0f, before %.0f)" % [way, chest, hips, square])
 		check(deck < -12.0, "spin %d: board trails (%.0f)" % [way, deck])
 

@@ -22,11 +22,18 @@ class MockSkater extends Node3D:
 	var flip_t := 0.0
 	var flip_kind := ""
 	var flip_axis := Vector3.BACK
+	var flip_board := 1.0
+	var plant_kind := ""
+	var plant_t := 0.0
 	var spin_deg := 0.0
 	var grab_kind := ""
 	var grind_kind := ""
 	var push_phase := 0.0
 	var bail_t := 0.0
+	var bail_reason := ""
+	var _rail_offset := Vector3.ZERO
+	var _rail_blend := 0.0
+	var _rail_blend_time := 0.07
 	var attacking_t := 0.0
 	var body_spin_deg := 0.0
 	var body_varial_t := 0.0
@@ -41,6 +48,10 @@ class MockSkater extends Node3D:
 	var _rail_speed := 0.0
 	var grind_dir := 1.0
 
+	## The road under him lies at 0, as Skater._cast would find it.
+	func _cast(from: Vector3, _to: Vector3) -> Dictionary:
+		return {"position": Vector3(from.x, 0.0, from.z)}
+
 	func reset() -> void:
 		rail = null
 		state = 0
@@ -52,10 +63,17 @@ class MockSkater extends Node3D:
 		balance = 0.0
 		flip_t = 0.0
 		flip_kind = ""
+		flip_board = 1.0
+		plant_kind = ""
+		plant_t = 0.0
+		spin_deg = 0.0
 		grab_kind = ""
 		grind_kind = ""
 		push_phase = 0.0
 		attacking_t = 0.0
+		bail_reason = ""
+		_rail_offset = Vector3.ZERO
+		_rail_blend = 0.0
 		body_varial_t = 0.0
 		slide_angle = 0.0
 		speed = 6.0

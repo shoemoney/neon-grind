@@ -2,6 +2,7 @@ extends Node
 ## Puts what he bought on him: the board's art, grip, wheels and trucks, and the print on his back.
 ## The two static functions also dress the hero in the shop page.
 
+const Plain := preload("res://look/plain.gd")
 const Goods := preload("res://story/hustle_goods.gd")
 
 static var _grip: ImageTexture ## light noise, so a coloured grip still looks like sandpaper
@@ -86,7 +87,7 @@ static func _cover(c: Color, roughness: float, metallic: float, grip := false) -
 			noise.generate_mipmaps()
 			_grip = ImageTexture.create_from_image(noise)
 		m.albedo_texture = _grip
-	return m
+	return Plain.tidy(m)
 
 ## The print lies on whatever shape the jacket has: it is projected from behind.
 static func dress_back(hero: Node3D, id: String) -> void:

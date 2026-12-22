@@ -3,7 +3,7 @@ extends "res://tests/test_guards.gd"
 ## and looks for the thing the player would see, hear or be paid.
 ## Before that, the same game as the public repository has it: without the files we may not give away.
 
-const WITHHELD: PackedStringArray = ["mocap_skate", "props_skate"] ## in assets/, git-ignored
+const WITHHELD: PackedStringArray = ["mocap_skate", "props_skate", "people_bought"] ## in assets/, git-ignored
 const TRICKS := [[], ["left"], ["right"], ["back"], ["fwd"]] ## held with the flip key
 
 var crowd: Node3D

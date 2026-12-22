@@ -4,7 +4,8 @@
   pck.py check <build> <version> <licensed: 1 or 0>   exit 1 if something is missing that must be there, or there that must not be"""
 import collections, io, re, struct, sys, zipfile
 
-LICENSED = {"assets/mocap_skate/": "assets/mocap_skate/index.json", "assets/props_skate/": "assets/props_skate/pieces.res"}
+LICENSED = {"assets/mocap_skate/": "assets/mocap_skate/index.json", "assets/props_skate/": "assets/props_skate/pieces.res",
+            "assets/people_bought/": "assets/people_bought/people.json"}
 PRIVATE = re.compile(rb"/home/[a-z]\w+/|/data/Projects|/tmp/claude|/Users/[a-z]\w+/|\b192\.168\.\d+\.\d+")
 
 

@@ -39,7 +39,7 @@ if [ "$(find "$t/app" -mindepth 1 -maxdepth 1 | wc -l)" -ne 1 ]; then echo "BAD:
 [ $sys != linux ] || [ -x "$exe" ] || { echo "BAD: the game is not marked executable"; exit 1; }
 if [ $sys = macos ]; then
   codesign --verify --deep --strict "$app" && echo "signature holds (ad hoc)" || { echo "BAD: broken signature"; exit 1; }
-  echo "runs on: $(lipo -archs "$exe"); version $(defaults read "$app/Contents/Info" CFBundleShortVersionString), needs macOS $(defaults read "$app/Contents/Info" LSMinimumSystemVersion 2>/dev/null)"
+  echo "runs on: $(lipo -archs "$exe"); version $(defaults read "$app/Contents/Info" CFBundleShortVersionString), needs macOS $(plutil -extract LSMinimumSystemVersionByArchitecture json -o - "$app/Contents/Info.plist" 2>/dev/null | tr -d '{}"')"
   xattr -cr "$app"
 fi
 real_windows=0; case "$(uname -s)" in MINGW*|MSYS*) real_windows=1 ;; esac
@@ -62,7 +62,7 @@ one() { # <lane> <run>
     codesign --force --sign - "$home/cold.app" 2>/dev/null; start=("$home/cold.app/Contents/MacOS/$(basename "$exe")")
   fi
   ( export HOME="$home" XDG_DATA_HOME="$home/data" XDG_CONFIG_HOME="$home/config" XDG_CACHE_HOME="$home/cache" NG_SMOKE="$SECS"; unset NG_NOSAVE NG_BENCH NG_AUTOSTART
-    [ "$SLOW" = 0 ] || export NG_SMOKE_SLOW=1
+    [ "$SLOW" = 0 ] || export NG_SMOKE_SLOW=1 NG_SWATCH=0 # compiling every shader ahead takes a software card 16 GB
     [ "$COLD" = 0 ] || export NG_LOADLOG=1
     [ "$SHOTS" = 0 ] || export NG_SMOKE_SHOTS="$t/logs/pictures$2"
     if [ $real_windows = 1 ]; then # its save goes into the test folder too, and perl's alarm does not reach a Windows program
@@ -80,7 +80,7 @@ one() { # <lane> <run>
   elif ! grep -q '^SMOKE bye' "$log"; then why="ended early, after: $(tr -d '\r' < "$log" | grep '^SMOKE' | tail -1)"
   elif [ $rc -ne 0 ]; then why="did not quit cleanly"; fi
   { [ $rc -eq 142 ] || [ $rc -eq 124 ]; } && why="still running after $LIMIT s; $why"
-  local hit; hit="$(grep -m1 -E 'SCRIPT ERROR|Parse Error|handle_crash|Program crashed|corrupted|double free|Failed loading|Condition .*ERR_FILE' "$log")"
+  local hit; hit="$(grep -m1 -E 'SCRIPT ERROR|Parse Error|handle_crash|Program crashed|corrupted|double free|Failed loading|Unable to load shader library|Condition .*ERR_FILE' "$log")"
   [ -z "$hit" ] || why="${why:+$why; }$hit"
   if [ -n "$why" ]; then echo "run $2 BAD (exit $rc): $why"; touch "$t/logs/run$2.bad"; else echo "run $2 ok   $(tr -d '\r' < "$log" | grep -oE 'loaded in [0-9.]+ s|skated .* fps' | paste -sd, -)"; fi
   [ "$COLD" = 0 ] || tr -d '\r' < "$log" | grep '^LOAD' | sed 's/^LOAD/     /' | cut -c1-150

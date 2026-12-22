@@ -113,6 +113,18 @@ func _picture_and_voices() -> void:
 	boss.call("_make_ghosts")
 	check(stock.size() == 3 and boss.get("_ghosts") == stock, "the after-images were made while loading (%d)" % stock.size())
 	# one opening is worth a third of a phase, however hard and often he is hit; a guarded blow is a scratch
+	var script: GDScript = load(Boss)
+	var owned: Dictionary = game.get("upgrades").duplicate()
+	var bites: Array = []
+	var opens: Array = []
+	for kit: Array in [[0, 0, 0, 0, 0, 0], [3, 3, 4, 2, 2, 2], [1, 1, 1, 1, 1, 0]]: # nothing, a whole campaign, a careful start
+		var k := 0
+		for id: String in ["pop", "speed", "balance", "armor", "blaster", "overclock"]:
+			game.get("upgrades")[id] = kit[k]
+			k += 1
+		bites.append(script.call("bite"))
+		opens.append(script.call("openings"))
+	check(bites[0] < bites[2] and bites[2] < bites[1] and opens == [2.0, 5.0, 3.0], "he fights the man he meets: damage %s, openings %s" % [bites, opens])
 	boss.set("phase", 2)
 	boss.set("hp", 400.0)
 	boss.set("dash_dir", Vector3.FORWARD)
@@ -122,12 +134,19 @@ func _picture_and_voices() -> void:
 		boss.call("take_hit", 75.0, Vector3.FORWARD, "bash")
 	var cost: float = 400.0 - boss.get("hp")
 	check(cost > 60.0 and cost < 85.0, "an opening costs him a third of the phase (%.0f of 200)" % cost)
+	game.set("upgrades", owned)
 	boss.call("_set_mode", M_IDLE)
 	boss.set("hp", 400.0)
 	boss.call("take_hit", 75.0, Vector3.FORWARD, "bash")
 	check(400.0 - float(boss.get("hp")) < 7.0, "on his guard he only gets scratched (%.0f)" % (400.0 - float(boss.get("hp"))))
 	# the beam hums while it turns and never after, whatever ends it
 	var sweep := func() -> void:
+		g.set("hp", g.get("max_hp"))
+		put(center + Vector3(0, 0.2, 9))
+		for i in 300: # he breaks off whatever he does while the skater is on the floor
+			if s.get("state") != 6:
+				break
+			await wait(0.02)
 		boss.call("_set_mode", M_LASER)
 		boss.set("mode_t", 1.0)
 		for i in 60: # the stop on the last blow may still hold the world: wait for his next step, not for a time
@@ -342,11 +361,32 @@ func _bot_wins() -> void:
 	var arena: Node3D = boss.get("arena")
 	var hurt := {1: 0.0, 2: 0.0, 3: 0.0}
 	var last_hp: float = g.get("hp")
+	var idle := 0.0
+	var dull := 0.0 # longest time on foot without an attack
+	var away := 0.0
+	var duel := 0
+	var was := t
+	var rings := 0 # most circles and paths on the floor at once
 	while not won[0] and t - began < 240.0:
 		await step(think())
 		if not is_instance_valid(boss) or not boss.get("alive"):
 			continue
 		var now: int = boss.get("phase")
+		if now > 1 and s.get("state") != 6:
+			idle = idle + t - was if boss.get("mode") == M_IDLE else 0.0
+			dull = maxf(dull, idle)
+			away += pos().distance_to(boss.global_position)
+			duel += 1
+			var floor_ := [boss.get("_swipe_ring"), boss.get("_strip"), boss.get("_limo_strip")]
+			for b: Dictionary in boss.get("_bombs"):
+				floor_.append(b.arc)
+			var lit := floor_.filter(func(n: Variant) -> bool: return is_instance_valid(n) and (n as Node3D).visible).size()
+			if lit > maxi(rings, 2):
+				print("      %d warnings at %.1f s: phase %d mode %d, on the floor %s" % [lit, t - began, now, boss.get("mode"), floor_.map(func(n: Variant) -> bool: return is_instance_valid(n) and (n as Node3D).visible)])
+			rings = maxi(rings, floor_.filter(func(n: Variant) -> bool: return is_instance_valid(n) and (n as Node3D).visible).size())
+		else:
+			idle = 0.0
+		was = t
 		hurt[now] += maxf(0.0, last_hp - float(g.get("hp")))
 		last_hp = g.get("hp")
 		seen["%d:%d" % [now, boss.get("mode")]] = true
@@ -376,6 +416,8 @@ func _bot_wins() -> void:
 	check(cut == 3, "all three couplings ground for real")
 	check(phase == 3, "reached phase 3")
 	print("      damage taken by phase: %s" % hurt)
+	check(dull < 1.0, "on foot he never waits a second between attacks (%.2f s at most, %.1f m away on average)" % [dull, away / maxi(1, duel)])
+	check(rings in [1, 2], "and never more than two warnings on the floor (%d)" % rings)
 	check(hurt[1] + hurt[2] > 0.0, "a bot that reads him still gets hit before phase 3")
 	check(bombs, "phase 1: exploding coins were thrown")
 	check(seen.has("2:9") and seen.has("2:4") and seen.has("2:7"), "phase 2: combo, shockwave and the open charge all ran")

@@ -69,5 +69,8 @@ class StubCity extends Node3D:
 			pts.reverse()
 		return Rail.new(pts, "rail", true)
 
+	func find_rail(_pos: Vector3, _vel: Vector3, _radius: float) -> Dictionary:
+		return {}
+
 	func ground_height(_x: float, _z: float) -> float:
 		return 0.0

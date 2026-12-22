@@ -494,7 +494,7 @@ func _lines() -> void:
 		return {"fwd": 1.0, "interact": 1.0} if L.get("_offered") == 9 else {"fwd": 1.0}, func() -> bool: return L.get("active") == 9)
 	var first: Vector3 = L.call("next_point")
 	C().erase("legend_9")
-	check(String(L.call("checklist")).contains("Silver %s: flip onto the lip" % load("res://story/missions.gd").call("commas", L.call("targets", 9)[1])), "the card says what silver takes: %s" % L.call("checklist"))
+	check(String(L.call("checklist")).contains("Silver %s: stay on the lip, then drop in" % load("res://story/missions.gd").call("commas", L.call("targets", 9)[1])), "the card says what silver takes: %s" % L.call("checklist"))
 	L.set("_grind", 9.0)
 	check(first.distance_to(Vector3(0, 0.2, -17)) < 1.0, "and that is the rim of the bowl, not the rail overhead: %s" % first)
 	check(L.get("active") == 9 and first != L.get("LINES")[9]["via"][0] and L.call("next_point") == L.get("LINES")[9]["via"][0], "Bowl Shark: the lip first, then the marker")

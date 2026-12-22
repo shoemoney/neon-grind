@@ -75,10 +75,10 @@ def pages(text, start, said):
 def title(t, number, name, sub):
     """Left of the picture, above the small map: number in a diamond, name, a line in small. Slides in, fades out."""
     say = lambda style, layer, x, y, text, off=0: f"Dialogue: {layer},{stamp(t + off, '.')[1:-1]},{stamp(t + TITLE, '.')[1:-1]},{style},,0,0,0,,{{\\fad(120,260)\\move({x - 90},{y},{x},{y},0,160)}}{text}\n"
-    wide = max(len(name) * 29, len(sub) * 14) + 220
+    wide = max(len(name) * 29, len(sub) * 18) + 220
     plate = f"{{\\p1}}m 0 0 l {wide} 0 l {wide - 34} 150 l 0 150{{\\p0}}"
     gem = "{\\p1}m 50 0 l 100 50 l 50 100 l 0 50{\\p0}"
-    return say("Plate", 1, 60, 250, plate) + say("Gem", 2, 84, 275, gem) + say("Number", 3, 134, 299, str(number)) + say("Title", 3, 214, 268, name) + say("Sub", 3, 216, 350, sub, 0.12)
+    return say("Plate", 1, 60, 250, plate) + say("Gem", 2, 84, 275, gem) + say("Number", 3, 134, 299, str(number)) + say("Title", 3, 214, 262, name) + say("Sub", 3, 216, 340, sub, 0.12)
 
 
 def ass(caps, boss, titles):
@@ -96,7 +96,7 @@ Style: Plate,Chakra Petch,20,&H30140A06,&H00FFFFFF,&H00FFB519,&H00000000,0,0,0,0
 Style: Gem,Chakra Petch,20,&H00FFB519,&H00FFFFFF,&H00FFF9F4,&H00000000,0,0,0,0,100,100,0,0,1,3,0,7,0,0,0,1
 Style: Number,Chakra Petch,54,&H00FFF9F4,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,8,0,0,0,1
 Style: Title,Black Ops One,66,&H00FFF9F4,&H00FFFFFF,&H00000000,&H00000000,0,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
-Style: Sub,Chakra Petch,32,&H00FFD9A0,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
+Style: Sub,Chakra Petch,40,&H00FFD9A0,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,7,0,0,0,1
 
 [Events]
 Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text

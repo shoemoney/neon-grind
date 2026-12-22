@@ -95,7 +95,8 @@ func _wire(p: Node) -> void:
 			p.connect(pair[0], learn.bind(pair[1]))
 
 
-func tick(dt: float, fight: bool) -> void:
+## `busy`: enough is being said already, a new tip waits. The two about falling off never do.
+func tick(dt: float, fight: bool, busy: bool = false) -> void:
 	shown_a = move_toward(shown_a, 1.0 if current != "" else 0.0, dt * 7.0)
 	var p := G.player
 	if not is_instance_valid(p) or not G.settings.get("hints", true):
@@ -125,7 +126,7 @@ func tick(dt: float, fight: bool) -> void:
 		show_tip("level")
 	elif state == GRIND and not seen().has("balance") and absf(float(p.get("balance"))) > 0.2:
 		show_tip("balance")
-	if _poll > 0.0 or current != "":
+	if _poll > 0.0 or current != "" or busy:
 		return
 	_poll = 0.15
 	var tip := _wanted(p, state, fight)

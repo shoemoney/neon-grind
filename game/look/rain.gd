@@ -6,6 +6,9 @@ extends Node3D
 const LAYERS: Array = [[7.0, 320, 0.007, 0.34, 0.3, 17.0, 1.3], [18.0, 1900, 0.011, 0.85, 0.42, 22.0, 1.0], [42.0, 2400, 0.022, 1.8, 0.12, 27.0, 0.65]]
 const WIND := Vector3(0.15, 0.0, 0.07)
 const DRIP_POINTS := 96
+const HITS := 256 ## places near the camera where drops are bursting, on whatever is really there: floor, bank, car, ledge
+const HITS_A_TURN := 24
+const HIT_REACH := 9.0
 
 var _layers: Array[GPUParticles3D] = []
 var _splash: GPUParticles3D
@@ -13,7 +16,15 @@ var _drops: GPUParticles3D
 var _drips: GPUParticles3D
 var _cover: GPUParticlesCollisionHeightField3D
 var _drip_map: ImageTexture
+const RAILS_A_FRAME := 80
 var _drip_wait := 0.0
+var _rail_mids: PackedVector4Array = [] ## middle of each rail, and how near the camera must be for it to matter
+var _rail_i := 0
+var _found := PackedVector3Array()
+var _hit_map: ImageTexture
+var _hit_img: Image
+var _hit_i := 0
+var _hit_wait := 0.0
 var _time := 0.0
 var _frozen := 0.0
 var _quality_ratio := 1.0
@@ -25,12 +36,12 @@ func _ready() -> void:
 		var pm := ParticleProcessMaterial.new()
 		pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 		pm.emission_box_extents = Vector3(r, 3.0, r)
-		pm.spread = 3.5
+		pm.spread = 5.0 # no two drops quite parallel
 		pm.initial_velocity_min = l[5] * 0.8
 		pm.initial_velocity_max = l[5] * 1.2
 		pm.gravity = Vector3.ZERO
-		pm.scale_min = 0.55
-		pm.scale_max = 1.5
+		pm.scale_min = 0.35
+		pm.scale_max = 1.6
 		pm.color = Color(0.64, 0.74, 1.0, l[4])
 		pm.color_initial_ramp = _ramp(Color(1, 1, 1, 0.15), Color(1, 1, 1, 1.0))
 		var p := _emitter(pm, l[1], 0.62, _streak(l[2], l[3], 3.5), r + 8.0)
@@ -49,25 +60,25 @@ func _ready() -> void:
 	sm.color_ramp = _ramp(Color(1, 1, 1, 1), Color(1, 1, 1, 0))
 	var ring := PlaneMesh.new()
 	ring.size = Vector2(0.13, 0.13)
-	var ring_mat := ShaderMaterial.new()
-	ring_mat.shader = load("res://look/shaders/splash.gdshader")
-	ring_mat.set_shader_parameter("glow", 0.07)
-	ring_mat.set_shader_parameter("thickness", 0.13)
-	ring_mat.set_shader_parameter("near", Vector2(2.5, 5.0)) # at the lens a ring is a washer lying on the street
-	ring_mat.set_shader_parameter("strength", 0.95)
-	ring.material = ring_mat
+	# near: at the lens a ring is a washer lying on the street
+	ring.material = Look.light("splash", {"glow": 0.07, "thickness": 0.13, "near": Vector2(2.5, 5.0), "strength": 0.95})
 	_splash = _emitter(sm, 1600, 0.32, ring, 18.0)
 
+	# little crowns: several droplets jump from the same spot, so the eye reads one drop bursting
+	_hit_img = Image.create_empty(HITS, 1, false, Image.FORMAT_RGBAF)
+	_hit_img.fill(Color(0.0, -50.0, 0.0))
+	_hit_map = ImageTexture.create_from_image(_hit_img)
 	var dm := ParticleProcessMaterial.new()
-	dm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
-	dm.emission_box_extents = Vector3(8.0, 0.0, 8.0)
+	dm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_POINTS
+	dm.emission_point_texture = _hit_map
+	dm.emission_point_count = HITS
 	dm.direction = Vector3.UP
-	dm.spread = 35.0
-	dm.initial_velocity_min = 0.6
-	dm.initial_velocity_max = 1.5
+	dm.spread = 48.0
+	dm.initial_velocity_min = 0.4
+	dm.initial_velocity_max = 1.15
 	dm.gravity = Vector3(0.0, -9.8, 0.0)
-	dm.color = Color(0.7, 0.8, 1.0, 0.7)
-	_drops = _emitter(dm, 700, 0.25, _streak(0.012, 0.075, 1.0), 14.0)
+	dm.color = Color(0.6, 0.72, 0.95, 0.42)
+	_drops = _emitter(dm, 1100, 0.2, _streak(0.007, 0.026, 3.0), 60.0) # specks: any longer and it is confetti
 	_drops.transform_align = GPUParticles3D.TRANSFORM_ALIGN_Z_BILLBOARD_Y_TO_VELOCITY
 
 	var img := Image.create_empty(DRIP_POINTS, 1, false, Image.FORMAT_RGBAF)
@@ -96,7 +107,7 @@ func _ready() -> void:
 	_cover.update_mode = GPUParticlesCollisionHeightField3D.UPDATE_MODE_WHEN_MOVED
 	_cover.heightfield_mask = 0xFFFFF & ~(1 << 10) # the hero is not a roof
 	add_child(_cover)
-	for p: GPUParticles3D in _layers + [_splash, _drops]:
+	for p: GPUParticles3D in _layers + [_splash]: # the crowns are placed by rays from above, which stop at any roof
 		(p.process_material as ParticleProcessMaterial).collision_mode = ParticleProcessMaterial.COLLISION_HIDE_ON_CONTACT
 		p.collision_base_size = 0.01
 
@@ -118,6 +129,10 @@ func set_heavy(k: float) -> void:
 ## Keep the drops off the rider: view-space centre and radius, applied in the rain shader.
 func _shield(cam: Camera3D, g: Node) -> void:
 	var player: Variant = g.get("player") if g else null
+	if get_parent().has_method("in_cine") and get_parent().call("in_cine"): # in a film it is whoever the shot is about
+		player = (get_parent().get("_cinema") as Node).get("_subject")
+	if not is_instance_valid(player): # he may be freed in the middle of the shot
+		player = null
 	var hero := Vector4.ZERO
 	if player is Node3D and is_instance_valid(player) and (player as Node3D).is_inside_tree():
 		var at := cam.global_transform.affine_inverse() * ((player as Node3D).get_global_transform_interpolated().origin + Vector3(0.0, 0.95, 0.0))
@@ -143,10 +158,7 @@ func freeze(k: float) -> void:
 static func _streak(width: float, length: float, near_fade: float) -> QuadMesh:
 	var q := QuadMesh.new()
 	q.size = Vector2(width, length)
-	var m := ShaderMaterial.new()
-	m.shader = load("res://look/shaders/rain.gdshader")
-	m.set_shader_parameter("near_fade", near_fade)
-	q.material = m
+	q.material = Look.light("rain", {"near_fade": near_fade})
 	return q
 
 static func _ramp(from: Color, to: Color) -> GradientTexture1D:
@@ -170,20 +182,47 @@ func _emitter(pm: ParticleProcessMaterial, amount: int, life: float, mesh: Mesh,
 	add_child(p)
 	return p
 
+## Where the next drops land: rays straight down round the point the camera looks at. Positions are the world's,
+## the emitter stands at the origin.
+func _find_hits(at: Vector3) -> void:
+	var space := get_world_3d().direct_space_state
+	for i in HITS_A_TURN:
+		var off := Vector2.from_angle(randf() * TAU) * sqrt(randf()) * HIT_REACH
+		var top := at + Vector3(off.x, 9.0, off.y)
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 22.0, 1))
+		var p: Vector3 = (hit.position as Vector3) + (hit.normal as Vector3) * 0.015 if not hit.is_empty() else Vector3(0.0, -50.0, 0.0)
+		_hit_img.set_pixel(_hit_i, 0, Color(p.x, p.y, p.z))
+		_hit_i = (_hit_i + 1) % HITS
+	_hit_map.update(_hit_img)
+
 ## Sample the rails near the camera so water can fall from their undersides.
+## A share of the city's 630 rails each frame: all of them in one took 2 to 4 ms.
 func _find_drips(city: Node, eye: Vector3) -> void:
-	var found: PackedVector3Array = []
-	for rail: Object in city.get("rails"):
-		var length: float = rail.get("length")
-		var mid: Vector3 = rail.call("sample", length * 0.5)
-		if mid.distance_to(eye) > length * 0.5 + 24.0:
+	var rails: Array = city.get("rails")
+	if _rail_mids.size() != rails.size():
+		_rail_mids.clear()
+		for rail: Rail in rails:
+			var mid := rail.sample(rail.length * 0.5)
+			_rail_mids.append(Vector4(mid.x, mid.y, mid.z, rail.length * 0.5 + 24.0))
+	var last := mini(_rail_i + RAILS_A_FRAME, rails.size())
+	for i in range(_rail_i, last):
+		var m := _rail_mids[i]
+		if Vector3(m.x, m.y, m.z).distance_squared_to(eye) > m.w * m.w:
 			continue
+		var rail: Rail = rails[i]
 		var d := randf()
-		while d < length:
-			var p: Vector3 = rail.call("sample", d)
+		while d < rail.length:
+			var p := rail.sample(d)
 			if p.y > 0.6 and p.distance_squared_to(eye) < 500.0:
-				found.append(p)
+				_found.append(p)
 			d += 0.9
+	_rail_i = last
+	if last < rails.size():
+		return
+	_rail_i = 0
+	_drip_wait = 0.6
+	var found := _found
+	_found = PackedVector3Array()
 	_drips.visible = not found.is_empty()
 	if found.is_empty():
 		return
@@ -218,11 +257,18 @@ func _process(delta: float) -> void:
 	var city: Variant = g.get("city") if g else null
 	var has_city: bool = city is Object and is_instance_valid(city)
 	if has_city and city.has_method("ground_height"):
-		ground = city.call("ground_height", eye.x, eye.z)
+		var ahead_at := eye + ahead * 7.5
+		ground = city.call("ground_height", ahead_at.x, ahead_at.z)
+		if ground > eye.y - 0.3: # the lip or a deck between here and there: stay with the ground he stands on
+			ground = city.call("ground_height", eye.x, eye.z)
 	var at := eye + ahead * 7.5
 	_splash.global_position = Vector3(at.x, ground + 0.025, at.z)
-	_drops.global_position = Vector3(at.x, ground + 0.03, at.z)
+	_drops.global_position = Vector3.ZERO
+	_drops.visibility_aabb = AABB(eye - Vector3.ONE * 30.0, Vector3.ONE * 60.0)
+	_hit_wait -= delta
+	if _hit_wait <= 0.0 and _drops.visible and _frozen < 0.5:
+		_hit_wait = 0.05
+		_find_hits(at)
 	_drip_wait -= delta
 	if _drip_wait <= 0.0 and has_city and city.get("rails") != null:
-		_drip_wait = 0.7
 		_find_drips(city, eye)

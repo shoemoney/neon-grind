@@ -22,6 +22,7 @@ id | title | author | page | licence
 60007 | Swipe Whoosh | qubodup | https://freesound.org/people/qubodup/sounds/60007/ | CC0 1.0
 60013 | Clean Whoosh Sound | qubodup | https://freesound.org/people/qubodup/sounds/60013/ | CC0 1.0
 78483 | Bike_Wreck.wav | 1sticky8 | https://freesound.org/people/1sticky8/sounds/78483/ | CC0 1.0
+82027 | Body Fall Over.wav | raubana | https://freesound.org/people/raubana/sounds/82027/ | CC0 1.0
 97167 | Skinnjacka.wav | Ryding | https://freesound.org/people/Ryding/sounds/97167/ | CC0 1.0
 105052 | Skateboard_Caspar.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105052/ | CC0 1.0
 105054 | Skateboard_Faky_Heel_Flip.wav | mbezzola | https://freesound.org/people/mbezzola/sounds/105054/ | CC0 1.0
@@ -54,6 +55,7 @@ id | title | author | page | licence
 164581 | Pan impact 9.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/164581/ | CC0 1.0
 166509 | concrete footstep 1 | Yoyodaman234 | https://freesound.org/people/Yoyodaman234/sounds/166509/ | CC0 1.0
 171942 | surprise_gasps.wav | esperar | https://freesound.org/people/esperar/sounds/171942/ | CC0 1.0
+172413 | FallingDown.wav | cinevid | https://freesound.org/people/cinevid/sounds/172413/ | CC0 1.0
 176226 | Clanks.wav | markgia | https://freesound.org/people/markgia/sounds/176226/ | CC0 1.0
 177959 | CrashingMetalAndGlass.wav | Sclolex | https://freesound.org/people/Sclolex/sounds/177959/ | CC0 1.0
 183450 | Wood Crack 5 | corkscr3w | https://freesound.org/people/corkscr3w/sounds/183450/ | CC0 1.0
@@ -61,10 +63,13 @@ id | title | author | page | licence
 183453 | Wood Crack 1 | corkscr3w | https://freesound.org/people/corkscr3w/sounds/183453/ | CC0 1.0
 186929 | cannon_boom2.wav | ReadeOnly | https://freesound.org/people/ReadeOnly/sounds/186929/ | CC0 1.0
 187136 | BodyFall.wav | 000600 | https://freesound.org/people/000600/sounds/187136/ | CC0 1.0
+189220 | Fence Rattle 1 Front.wav | Starvolt | https://freesound.org/people/Starvolt/sounds/189220/ | CC0 1.0
+189224 | Fence Rattle 2 Front.wav | Starvolt | https://freesound.org/people/Starvolt/sounds/189224/ | CC0 1.0
 196702 | Skateboard Drive And Wooden Ramp.wav | tjandrasounds | https://freesound.org/people/tjandrasounds/sounds/196702/ | CC0 1.0
 196703 | Taking and Flipping Skateboard.wav | tjandrasounds | https://freesound.org/people/tjandrasounds/sounds/196703/ | CC0 1.0
 198351 | fireworks impact23.wav | schafferdavid | https://freesound.org/people/schafferdavid/sounds/198351/ | CC0 1.0
 202898 | EXT_RainInPuddle.wav | jongrubbs | https://freesound.org/people/jongrubbs/sounds/202898/ | CC0 1.0
+209764 | Slap 2 (clean) | peridactyloptrix | https://freesound.org/people/peridactyloptrix/sounds/209764/ | CC0 1.0
 212194 | 120308_TimesSquareOp02.wav | blaukreuz | https://freesound.org/people/blaukreuz/sounds/212194/ | CC0 1.0
 212678 | Firework Explosion 1 | fridobeck | https://freesound.org/people/fridobeck/sounds/212678/ | CC0 1.0
 232472 | surprised gasps.wav | Reitanna | https://freesound.org/people/Reitanna/sounds/232472/ | CC0 1.0
@@ -73,9 +78,12 @@ id | title | author | page | licence
 233471 | Car by med Toyota SUV 2 DonFX.wav | Donmann | https://freesound.org/people/Donmann/sounds/233471/ | CC0 1.0
 233472 | Car by med Mazda and SUV DonFX.wav | Donmann | https://freesound.org/people/Donmann/sounds/233472/ | CC0 1.0
 238522 | skate.wav | ggc9 | https://freesound.org/people/ggc9/sounds/238522/ | CC0 1.0
+239939 | Rain falling on a metal roof - 96 kHz / 24 Bit | GregorQuendel | https://freesound.org/people/GregorQuendel/sounds/239939/ | CC0 1.0
 243765 | Skateboard rolling down concrete ramp.wav | Bruno_Garcez | https://freesound.org/people/Bruno_Garcez/sounds/243765/ | CC0 1.0
+243767 | Skateboard, Handling.wav | Bruno_Garcez | https://freesound.org/people/Bruno_Garcez/sounds/243767/ | CC0 1.0
 245410 | breaking glass.wav | Spankous | https://freesound.org/people/Spankous/sounds/245410/ | CC0 1.0
 249930 | running through a puddle | hintringer | https://freesound.org/people/hintringer/sounds/249930/ | CC0 1.0
+262081 | Skateboard Drop.1.wav | rokenjocu | https://freesound.org/people/rokenjocu/sounds/262081/ | CC0 1.0
 265579 | Aerosols Various 01 | aglinder | https://freesound.org/people/aglinder/sounds/265579/ | CC0 1.0
 267247 | BerlinGameScene.com Crowd Cheer 3 | BerlinGameScene | https://freesound.org/people/BerlinGameScene/sounds/267247/ | CC0 1.0
 267486 | Pan Dropping 1.wav | LightDJ | https://freesound.org/people/LightDJ/sounds/267486/ | CC0 1.0
@@ -83,15 +91,19 @@ id | title | author | page | licence
 280205 | flapping cloth.wav | memuse | https://freesound.org/people/memuse/sounds/280205/ | CC0 1.0
 319184 | traffic.wav | jjjeahh | https://freesound.org/people/jjjeahh/sounds/319184/ | CC0 1.0
 321143 | Concrete and Glass breaking in dumpster | rodincoil | https://freesound.org/people/rodincoil/sounds/321143/ | CC0 1.0
+322579 | rain water drops on metal roof.wav | mdsn | https://freesound.org/people/mdsn/sounds/322579/ | CC0 1.0
 324890 | Crowd Oooh.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/324890/ | CC0 1.0
 324895 | Crowd gasp.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/324895/ | CC0 1.0
 333391 | Boo 1 very angry.wav | jayfrosting | https://freesound.org/people/jayfrosting/sounds/333391/ | CC0 1.0
 333393 | Boo 5 only a couple people.wav | jayfrosting | https://freesound.org/people/jayfrosting/sounds/333393/ | CC0 1.0
 333412 | Gasp 1 with surprise.wav | jayfrosting | https://freesound.org/people/jayfrosting/sounds/333412/ | CC0 1.0
+341723 | Face slap CsG.wav | csaszi | https://freesound.org/people/csaszi/sounds/341723/ | CC0 1.0
+345070 | CHAIN & LOCK ON FENCE SOUND.wav | metrostock99 | https://freesound.org/people/metrostock99/sounds/345070/ | CC0 1.0
 346692 | Body fall_04.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/346692/ | CC0 1.0
 346693 | Body fall_03.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/346693/ | CC0 1.0
 346694 | Body fall_02.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/346694/ | CC0 1.0
 346695 | Body fall_01.wav | Adam_N | https://freesound.org/people/Adam_N/sounds/346695/ | CC0 1.0
+348241 | PUNCH-BOXING-04.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/348241/ | CC0 1.0
 348243 | PUNCH-BOXING-02.wav | newagesoup | https://freesound.org/people/newagesoup/sounds/348243/ | CC0 1.0
 348317 | Drive over Border.wav | BlackNeon1234 | https://freesound.org/people/BlackNeon1234/sounds/348317/ | CC0 1.0
 348326 | Skateboard_Grinds.wav | BlackNeon1234 | https://freesound.org/people/BlackNeon1234/sounds/348326/ | CC0 1.0
@@ -152,6 +164,7 @@ id | title | author | page | licence
 414213 | gasp.wav | iokera | https://freesound.org/people/iokera/sounds/414213/ | CC0 1.0
 414848 | metal bang.mp3 | Link-Boy | https://freesound.org/people/Link-Boy/sounds/414848/ | CC0 1.0
 415236 | rain_tin_roof.flac | Cheeseness | https://freesound.org/people/Cheeseness/sounds/415236/ | CC0 1.0
+417994 | Body fall.wav | DylanTheFish | https://freesound.org/people/DylanTheFish/sounds/417994/ | CC0 1.0
 418542 | Skateboard.WAV | 14FPanskaBubik_Lukas | https://freesound.org/people/14FPanskaBubik_Lukas/sounds/418542/ | CC0 1.0
 423337 | Clad Quarter 6 | greenvwbeetle | https://freesound.org/people/greenvwbeetle/sounds/423337/ | CC0 1.0
 427390 | Plastic Trash Can | zembacraftworks | https://freesound.org/people/zembacraftworks/sounds/427390/ | CC0 1.0
@@ -160,6 +173,22 @@ id | title | author | page | licence
 427598 | AR15 pistol shot | michorvath | https://freesound.org/people/michorvath/sounds/427598/ | CC0 1.0
 431902 | Footsteps on concrete | callumgrgbrrgbrvb | https://freesound.org/people/callumgrgbrrgbrvb/sounds/431902/ | CC0 1.0
 432163 | June Thunder 180601_1418 (2).wav | toiletrolltube | https://freesound.org/people/toiletrolltube/sounds/432163/ | CC0 1.0
+447922 | Thud / Falling on wooden floor / Snapping, breaking neck | Breviceps | https://freesound.org/people/Breviceps/sounds/447922/ | CC0 1.0
+448919 | Fence rattling | Kp69606 | https://freesound.org/people/Kp69606/sounds/448919/ | CC0 1.0
+460509 | Hitting in a Face | florianreichelt | https://freesound.org/people/florianreichelt/sounds/460509/ | CC0 1.0
+481863 | R18-35-Drag Body Across Floor.wav | craigsmith | https://freesound.org/people/craigsmith/sounds/481863/ | CC0 1.0
+481921 | R27-05-Foley Hits - Leather Wood Metal.wav | craigsmith | https://freesound.org/people/craigsmith/sounds/481921/ | CC0 1.0
+494823 | Gate Close and rattle | Alex_hears_things | https://freesound.org/people/Alex_hears_things/sounds/494823/ | CC0 1.0
+504626 | BODY FALL - V HVY - DIRT | leonelmail | https://freesound.org/people/leonelmail/sounds/504626/ | CC0 1.0
+515231 | skateboard drop | nolimitkid | https://freesound.org/people/nolimitkid/sounds/515231/ | CC0 1.0
+535762 | Repositioning a Body on Gritty Concrete | PostProdDog | https://freesound.org/people/PostProdDog/sounds/535762/ | CC0 1.0
+539163 | Slap hit on the face or shoulder | khenshom | https://freesound.org/people/khenshom/sounds/539163/ | CC0 1.0
+571421 | shaking chain link fence vibration.mp3 | FartMuffin | https://freesound.org/people/FartMuffin/sounds/571421/ | CC0 1.0
+586841 | Power Kick, Body Impact, 7x | Kinoton | https://freesound.org/people/Kinoton/sounds/586841/ | CC0 1.0
+680156 | Strong continious rainy atmosphere | florianreichelt | https://freesound.org/people/florianreichelt/sounds/680156/ | CC0 1.0
+717547 | SPRTSkate_Drop-skateboard-ground-concrete_01 | nico-audio | https://freesound.org/people/nico-audio/sounds/717547/ | CC0 1.0
+740122 | skateboard drop 2 | FOSSarts | https://freesound.org/people/FOSSarts/sounds/740122/ | CC0 1.0
+753427 | Hits & Fight - Punching | Vrymaa | https://freesound.org/people/Vrymaa/sounds/753427/ | CC0 1.0
 
 SAMPLE LAYERS by Kenney (www.kenney.nl), CC0 1.0
 - Impact Sounds (kenney-audio/impact.zip): punch_heavy, coin_hit, drone_down, couple_short, gauntlet_slam, rampage_*.

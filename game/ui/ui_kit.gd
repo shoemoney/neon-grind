@@ -200,6 +200,25 @@ static func text(ci: CanvasItem, pos: Vector2, s: String, size: int, color: Colo
 	return w
 
 
+const GLYPH_SIZES: PackedInt32Array = [20, 22, 24, 26, 28, 30, 32, 34, 36, 38, 44, 66]
+
+
+## Makes the letters of the HUD before play (Main._warm_up). A letter in a size not seen yet is drawn by the processor when it
+## is first asked for: up to 6 ms of a frame when a line of tricks changed size in a fight.
+static func warm_glyphs(parent: Node) -> void:
+	var ci := Control.new()
+	parent.add_child(ci)
+	ci.draw.connect(func() -> void:
+		for size: int in [76, 86, 96, 84, 52]:
+			text(ci, Vector2(0, -900), "0123456789,.:$×%-+ ", size, WHITE, NUM)
+		for size in GLYPH_SIZES:
+			for font: Font in [NUM, BOLD, BODY]:
+				text(ci, Vector2(0, -900), "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789 .,:;!?'/+-×·$%&()", size, WHITE, font))
+	for i in 2:
+		await parent.get_tree().process_frame
+	ci.queue_free()
+
+
 static func maf(size: int) -> float:
 	return maxf(1.0, size * 0.045)
 

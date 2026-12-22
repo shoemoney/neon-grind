@@ -49,19 +49,30 @@ static func air(cam: Camera3D, space: PhysicsDirectSpaceState3D, visual: Node3D,
 	return out
 
 
-## Does the flying throne stand between the lens and him? Two of head, waist and feet behind its box count.
+## Does the flying throne stand between the lens and him? Three of five heights behind its real surface count: a box
+## round it holds mostly air (its wings, its V), and called him hidden in 5 of 100 pictures where he never was.
 static func behind_throne(cam: Camera3D, throne: Node3D, pos: Vector3) -> bool:
 	if not is_instance_valid(throne) or not throne.is_visible_in_tree():
 		return false
-	var into := throne.global_transform.affine_inverse()
-	if not throne.has_meta("lens_box"):
-		var whole := AABB()
+	if not throne.has_meta("lens_parts"):
+		var made := []
 		for m: MeshInstance3D in throne.find_children("*", "MeshInstance3D", true, false):
-			var box := into * m.global_transform * m.get_aabb()
-			whole = box if whole.size == Vector3.ZERO else whole.merge(box)
-		throne.set_meta("lens_box", whole.grow(-0.15))
+			var skin := m.mesh.generate_triangle_mesh() if m.mesh else null
+			if skin:
+				made.append([m, skin])
+		throne.set_meta("lens_parts", made)
 	var hidden := 0
-	for h: float in [0.2, 0.9, 1.6]:
-		if (throne.get_meta("lens_box") as AABB).intersects_segment(into * cam.global_position, into * (pos + Vector3.UP * h)):
+	for h: float in [0.2, 0.6, 0.9, 1.2, 1.6]:
+		if in_the_way(throne, cam.global_position, pos + Vector3.UP * h):
 			hidden += 1
-	return hidden >= 2
+	return hidden >= 3
+
+
+static func in_the_way(throne: Node3D, from: Vector3, to: Vector3) -> bool:
+	for row: Array in throne.get_meta("lens_parts"):
+		var m: Variant = row[0]
+		if is_instance_valid(m) and (m as Node3D).is_visible_in_tree() and (m as GeometryInstance3D).transparency < 0.5:
+			var into := (m as Node3D).global_transform.affine_inverse()
+			if not (row[1] as TriangleMesh).intersect_segment(into * from, into * to).is_empty():
+				return true
+	return false

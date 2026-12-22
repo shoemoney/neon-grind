@@ -590,14 +590,24 @@ func _behaviours(look_script: GDScript, vfx: GDScript, look: Node3D) -> void:
 	root.add_child(city)
 	var tube := MeshInstance3D.new()
 	tube.mesh = BoxMesh.new()
-	var bare := ShaderMaterial.new()
-	bare.shader = load("res://look/shaders/neon.gdshader")
+	var bare := Look.shader_mat("neon")
 	tube.material_override = bare
 	tube.position = Vector3(3.5, 3.5, 3.5) # the middle of one light cell
 	city.add_child(tube)
 	(load("res://look/city_pass.gd") as GDScript).run(city)
 	var lamps := city.find_children("*", "OmniLight3D", true, false)
 	_check(lamps.size() == 1 and (lamps[0] as OmniLight3D).light_color.b > 0.9, "neon without a colour parameter spills default blue")
+	# the parks' merged tubes light their surroundings too: a third of the street lamps hang on this
+	var park := Node3D.new()
+	root.add_child(park)
+	var merged := tube.duplicate() as MeshInstance3D
+	var skin := ShaderMaterial.new()
+	skin.shader = load("res://world/parks/merge_neon.gdshader")
+	merged.material_override = skin
+	park.add_child(merged)
+	(load("res://look/city_pass.gd") as GDScript).run(park)
+	_check(park.find_children("*", "OmniLight3D", true, false).size() == 1, "the parks' neon spills light as well")
+	park.free()
 	city.queue_free()
 
 ## Peak of every full-screen flash, with the setting off and on.
@@ -772,6 +782,81 @@ class Block extends Node3D:
 	func district_at(_at: Vector3) -> String:
 		return "Diamond Plaza"
 
+## The Cut's signs reach the drain, drops burst on what is really there, blows light up and go dark again,
+## and a body that has to go is never see-through.
+func _wave5(vfx: GDScript, look: Node3D) -> void:
+	var city := Node3D.new()
+	root.add_child(city)
+	var cells := {}
+	for i in 30:
+		cells[i] = [Vector3(-106.0, 4.0, -145.0 + i * 10.0), Vector3(1.0, 0.7, 0.1), 1.0]
+	cells["roof"] = [Vector3(0.0, 4.0, 0.0) * 9.0, Vector3(1.0, 0.0, 0.0) * 9.0, 9.0]
+	(load("res://look/city_pass.gd") as GDScript)._drain(city, cells)
+	var lamps := city.get_children()
+	_check(lamps.size() == 14, "the drain has its own sign lamps, no more than the budget (%d)" % lamps.size())
+	_check(lamps.all(func(l: OmniLight3D) -> bool: return l.position.x < -106.0 and l.position.x > -150.0 and l.light_cull_mask & (1 << 10) == 0), "over the drain, and not on the rider")
+	city.free()
+
+	var slab := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = Vector3(40, 1.0, 40)
+	slab.add_child(shape)
+	root.add_child(slab)
+	slab.global_position = Vector3(900, 2.5, 0) # its top at 3
+	await physics_frame
+	await physics_frame
+	var rain: Node3D = look.rain
+	rain._hit_i = 0
+	rain._find_hits(Vector3(900, 4, 0))
+	var first: Color = rain._hit_img.get_pixel(0, 0)
+	_check(absf(first.g - 3.0) < 0.05 and absf(first.r - 900.0) < 9.5, "drops burst on the surface under them: %s" % first)
+	slab.free()
+
+	for i in 20:
+		vfx.strike(Vector3.ZERO, Vector3.RIGHT, 1.0)
+	_check(vfx._strikes.size() == vfx.STRIKES, "blows come from a pool")
+	_check((vfx._strikes[vfx._strike_i]._light as OmniLight3D).visible, "a blow lights the men")
+	await create_timer(0.5, true, false, true).timeout
+	_check(vfx._strikes.all(func(k: Node3D) -> bool: return not (k._light as OmniLight3D).visible), "for a moment")
+
+	var tail := Node3D.new()
+	root.add_child(tail)
+	var ribbon: Node3D = vfx.trail(tail, Color.CYAN, 0.1, 0.3)
+	ribbon._points = PackedVector3Array([Vector3.ZERO])
+	ribbon._ages = PackedFloat32Array([0.0])
+	ribbon.active = false
+	Engine.time_scale = 0.25
+	ribbon._process(0.1) # a tenth of slowed time is four tenths for him
+	Engine.time_scale = 1.0
+	_check(ribbon._ages.is_empty(), "his ribbon is no longer while the world is slow")
+	tail.free()
+
+	var people: Node = null
+	for c in look.get_children():
+		if c.get_script() and (c.get_script() as Script).resource_path.ends_with("characters.gd"):
+			people = c
+	var person: Node3D = (load("res://player/humanoid.gd") as GDScript).create("thug")
+	var man := Fading.new()
+	man.add_child(person)
+	root.add_child(man)
+	await process_frame
+	await process_frame
+	var bodies: Array = person.find_children("*", "MeshInstance3D", true, false).filter(func(m: MeshInstance3D) -> bool: return m.mesh != null and people._melts(m.get_active_material(0)))
+	_check(not bodies.is_empty(), "his body knows how to dissolve")
+	man._fade = 0.6
+	for m: MeshInstance3D in bodies:
+		m.transparency = 0.6
+	people._melt(person, bodies)
+	_check(bodies.all(func(m: MeshInstance3D) -> bool: return m.transparency == 0.0 and is_equal_approx(m.get_instance_shader_parameter("melt"), 0.6)), "dot by dot, never see-through")
+	man._fade = 0.0
+	people._melt(person, bodies)
+	_check(bodies.all(func(m: MeshInstance3D) -> bool: return m.get_instance_shader_parameter("melt") == 0.0), "and he comes back whole")
+	man.queue_free()
+
+class Fading extends Node3D:
+	var _fade := 0.0
+
 ## Lights that obey the city, bursts that wait out a pause, nobody counted twice, nothing kept for ever.
 func _bookkeeping(vfx: GDScript, look: Node3D) -> void:
 	var block := Block.new()
@@ -924,6 +1009,62 @@ func _round_three(look: Node3D) -> void:
 	floods.free()
 	await process_frame
 
+## The rider's rim turns warm in front of his own blue pieces, never in Overclock; light on the ground
+## says how fast he goes, and says nothing at a stroll.
+func _round_four(look: Node3D) -> void:
+	var city := Node3D.new()
+	root.add_child(city)
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	for z: float in [0.0, 60.0]:
+		for y: float in [-3.0, -2.0]: # two strips of one piece, 8 m wide
+			for v: Vector3 in [Vector3(-116, y, z - 4), Vector3(-116, y, z + 4), Vector3(-115, y + 1, z + 4), Vector3(-116, y, z - 4), Vector3(-115, y + 1, z + 4), Vector3(-115, y + 1, z - 4)]:
+				st.add_vertex(v)
+	for v: Vector3 in [Vector3(-116, -4, 30), Vector3(-116, -4, 31), Vector3(-116, -3, 31)]: # a small tag
+		st.add_vertex(v)
+	var wall := MeshInstance3D.new()
+	wall.name = "Cut_tag_tag_shoe"
+	wall.mesh = st.commit()
+	city.add_child(wall)
+	var pieces: Array[AABB] = (load("res://look/city_pass.gd") as GDScript).drain_pieces(city)
+	_check(pieces.size() == 2 and pieces[0].size.is_equal_approx(Vector3(1, 2, 8)), "his pieces are read from the wall, small tags left out %s" % [pieces])
+	city.free()
+	var hero: Node3D = (load("res://look/hero_light.gd") as GDScript).new()
+	root.add_child(hero)
+	var none: Array[AABB] = []
+	_check(hero.before_piece(Vector3(-126, -2, 0), Vector3(-122, -2.2, 0), pieces) and not hero.before_piece(Vector3(-110, -2, 0), Vector3(-120, -2.2, 0), pieces) and not hero.before_piece(Vector3(-126, -2, 20), Vector3(-122, -2.2, 20), pieces) and not hero.before_piece(Vector3.ZERO, Vector3.ONE, none), "only with the piece behind him")
+	hero.set_pieces(pieces)
+	var edge: ShaderMaterial = hero._edge
+	for i in 10:
+		hero._set_apart(0.05, Vector3(-126, -2, 0), Vector3(-122, -2.2, 0))
+		if i == 1:
+			_check(hero._apart > 0.2 and hero._apart < 0.5, "it eases in")
+	hero.set_overclock(0.0, 0.0)
+	hero.set_heat(0.0)
+	var warm: Color = edge.get_shader_parameter("color")
+	_check(warm.r > 0.95 and warm.b < 0.85 and is_equal_approx(edge.get_shader_parameter("strength"), 0.9) and edge.get_shader_parameter("around") == 0.0, "warm, stronger, and still one side only")
+	hero.set_overclock(1.0, 0.0)
+	hero.set_heat(0.0)
+	var cold: Color = edge.get_shader_parameter("color")
+	_check(cold.r < 0.3 and is_equal_approx(edge.get_shader_parameter("strength"), 1.25), "not in Overclock")
+	for i in 10:
+		hero._set_apart(0.05, Vector3(-126, -2, 20), Vector3(-122, -2.2, 20))
+	hero.set_overclock(0.0, 0.0)
+	hero.set_heat(0.0)
+	_check(is_equal_approx(edge.get_shader_parameter("strength"), 0.5) and hero._apart == 0.0, "and gone once he is past it")
+	hero.free()
+	var fx: Node3D = null
+	for c in look.get_children():
+		if c.has_method("glint_strength"):
+			fx = c
+	_check(fx.glint_strength(5.0) == 0.0 and fx.glint_strength(6.5) == 0.0 and fx.glint_strength(9.0) > 0.75 and fx.glint_strength(14.0) >= fx.glint_strength(9.0) and fx.glint_length(14.0) > fx.glint_length(9.0) * 1.4, "ground light: none at 5 m/s, clear at 9, longer at 14")
+	var sheet: ShaderMaterial = (fx._glints.draw_pass_1 as PlaneMesh).material
+	fx.apply_quality(0)
+	var low := sheet.shader.resource_path
+	fx.apply_quality(2)
+	_check(low.ends_with("glint_low.gdshader") and sheet.shader.resource_path.ends_with("glint.gdshader"), "Low draws it without the roughness pass")
+	look.apply_quality()
+
 class Dummy extends Node3D:
 	var kind := "ped"
 
@@ -1018,7 +1159,9 @@ func _behaviours_live(vfx: GDScript, look: Node3D) -> void:
 	_calm_in_fights(look)
 	await _film_light(look)
 	await _round_three(look)
+	await _round_four(look)
 	await _bookkeeping(vfx, look)
+	await _wave5(vfx, look)
 	await _bills(vfx, look)
 	await _overclocked(look)
 	await _flashes(vfx, look)

@@ -25,7 +25,7 @@ const LINES: Array[Dictionary] = [
 	{"name": "Container Cargo", "start": Vector3(82, 0.2, 100), "via": [], "grind": 8.0, "air": 0.2, "time": 12.0},
 	{"name": "Alley Ambassador", "start": Vector3(-25, 6.1, -112), "via": [Vector3(20, 6.1, -114)], "grind": 10.0, "air": 0.0, "time": 15.0},
 	{"name": "Shoe HQ Lap", "start": Vector3(-14, 0.2, 116), "via": [Vector3(-6, 0.2, 86), Vector3(14, 0.2, 94), Vector3(6, 0.2, 125)], "grind": 0.0, "air": 0.0, "time": 25.0, "tip": "kickflips on the way"},
-	{"name": "Bowl Shark", "start": Vector3(0, 0.2, -9), "via": [Vector3(0, -2, -36)], "grind": 8.0, "air": 0.0, "time": 15.0, "rail_first": true, "lip": Vector3(0, 0.2, -17), "tip": "flip onto the lip"},
+	{"name": "Bowl Shark", "start": Vector3(0, 0.2, -9), "via": [Vector3(0, -2, -36)], "grind": 8.0, "air": 0.0, "time": 15.0, "rail_first": true, "lip": Vector3(0, 0.2, -17), "tip": "stay on the lip, then drop in"},
 	{"name": "Pipe Dream", "start": Vector3(132, 0.2, 112), "via": [], "grind": 0.0, "air": 2.0, "time": 20.0, "tip": "flip, then grab"},
 	{"name": "South Stairs Special", "start": Vector3(0, 2.0, 46), "via": [Vector3(0, 0.2, 29)], "grind": 4.0, "air": 0.0, "time": 10.0, "tip": "flip onto the rail"},
 ]

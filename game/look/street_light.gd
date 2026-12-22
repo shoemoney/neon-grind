@@ -51,7 +51,7 @@ func adopt(city: Node) -> void:
 			var mesh := (g as MultiMeshInstance3D).multimesh.mesh
 			m = (mesh.surface_get_material(0) if mesh.get_surface_count() > 0 else null) as ShaderMaterial
 		if m and m.get_shader_parameter("card") != null:
-			g.layers |= LEAF_LAYER
+			Look.set_layers(g, g.layers | LEAF_LAYER)
 
 func apply_quality(q: int) -> void:
 	_count = [0, 2, 4][q]

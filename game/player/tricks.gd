@@ -9,6 +9,8 @@ const MULT_USES := 2 ## a trick adds to the multiplier only this many times
 const KNOCKOUT_MULT := 4 ## most a fight can add to the multiplier through knockouts
 const SPECIAL_PER_POINT := 1.0 / 5000.0
 const SEP := " + "
+## A trick asked for by its plain name is also done by these: riding switch or spinning is no reason to lose a bet.
+const COUNTS_AS := {"Fakie Flip": "Kickflip", "Halfcab Flip": "Kickflip", "FS Pop Shove-It": "360 Shove-It", "Bigspin": "360 Shove-It", "Big Flip": "Tre Flip"}
 
 ## One per trick in the live combo: {name, points (float), decay (0..1), special (bool), mult (bool)}.
 var entries: Array[Dictionary] = []
@@ -22,6 +24,18 @@ var combo_id := 0 ## changes every time a combo ends
 var _repeats: Dictionary = {}
 var _emit_t := 0.0
 var _dirty := false
+
+
+## Is `done` (a name as it was landed: "Late FS Bigspin") the trick somebody asked for?
+static func counts(done: String, wanted: String) -> bool:
+	var have := done.to_lower()
+	var want := wanted.to_lower()
+	if have.contains(want):
+		return true
+	for title: String in COUNTS_AS:
+		if have.contains(title.to_lower()) and String(COUNTS_AS[title]).to_lower().contains(want):
+			return true
+	return false
 
 
 func active() -> bool:
@@ -111,11 +125,16 @@ func halve(from: int) -> void:
 
 
 ## Prefix the trick at `index` with the spin ("360 Kickflip"), or add a spin air on its own.
-func spin(degrees: int, index: int) -> void:
+## `named`: the trick has a half turn in its name already (a bigspin). `free`: and that half earns no multiplier.
+func spin(degrees: int, index: int, named: bool = false, free: bool = false) -> void:
 	var steps := degrees / 180
 	if index >= 0 and index < entries.size():
-		entries[index].name = "%d %s" % [degrees, entries[index].name]
-		spin_bonus += steps
+		var title: String = entries[index].name
+		if title.contains("Halfcab") and degrees == 360:
+			entries[index].name = title.replace("Halfcab", "Full Cab")
+		elif not named or degrees > 180:
+			entries[index].name = "%d %s" % [degrees, title]
+		spin_bonus += steps - (1 if free else 0)
 	else:
 		add("%d Air" % degrees, 200 * steps)
 		spin_bonus += steps - 1

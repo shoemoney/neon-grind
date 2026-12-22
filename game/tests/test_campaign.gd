@@ -334,7 +334,12 @@ func c_m2() -> void:
 			break
 		put(targets()[0] + Vector3.UP * 0.1)
 		await wait(1.3, {"interact": 1.0})
-	check(goal_step() == 1, "m2 4 walls tagged")
+	# he has not touched the two who came for him: they give up once the walls are done
+	await play(14.0, func() -> Dictionary: return {}, func() -> bool: return goal_step() == 1)
+	check(goal_step() == 1, "m2 4 walls tagged, and nobody has to fight")
+	await wait(3.0)
+	var lit: Array = (m.get("_step_nodes") as Array).filter(func(n: Variant) -> bool: return is_instance_valid(n) and (n as Node).has_meta("lit_rail") and not (n as Node).is_queued_for_deletion())
+	check(lit.size() == 1 and (lit[0] as Node).get_meta("lit_rail") == m.call("_long_rail") and pos().distance_to(m.call("_rail_end")) < 25.0, "m2 he stands in front of one gold rail, the one that is meant")
 	for attempt in 4:
 		if is_won("m2"):
 			break
@@ -343,6 +348,12 @@ func c_m2() -> void:
 		await wait(0.05, {"flip": 1.0})
 		await play(6.0, func() -> Dictionary: return {}, func() -> bool: return is_won("m2"))
 	check(is_won("m2"), "m2 complete: signed with a real combo")
+	var trail_: Node3D = (load("res://story/coin_trail.gd") as GDScript).new(m, "m3")
+	put(Vector3(14, 0.3, 14))
+	m.add_child(trail_)
+	var lead: Array = trail_.get("extra")
+	check(lead.size() >= 3 and pos().distance_to((lead[0] as Node3D).position) < 14.0, "coins lead from where he stands to the ride's first one (%d)" % lead.size())
+	trail_.free()
 
 ## Skated for real, start to finish, ahead of the water.
 func c_m3() -> void:

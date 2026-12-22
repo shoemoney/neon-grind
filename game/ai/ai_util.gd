@@ -1,6 +1,7 @@
 extends RefCounted
 ## Guarded access to modules that other builders own, plus the telegraph meshes.
 
+const Plain := preload("res://look/plain.gd")
 const HUMANOID := "res://player/humanoid.gd"
 const AMBER := Color("ffb020")
 const MAGENTA := Color("ff2e88")
@@ -108,7 +109,10 @@ static func glow(color: Color, energy: float = 2.0, add: bool = false) -> Standa
 	if add:
 		m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 		m.disable_fog = true # fog is added as light: far away it would show as a pale shape
-	_mats[key] = m
+	# none of these meshes has colours of its own, so this changes nothing but saves a shader (look/plain.gd)
+	m.vertex_color_use_as_albedo = add or color.a >= 1.0
+	m.vertex_color_is_srgb = not add and color.a >= 1.0
+	_mats[key] = Plain.tidy(m)
 	return m
 
 
@@ -217,28 +221,21 @@ static func strip(parent: Node, color: Color, a: Vector3, b: Vector3, width: flo
 	return mi
 
 
-## A danger lane drawn as two edges and chevrons pointing the way: shape, not a wash of colour.
-static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: float) -> Node3D:
-	var root := Node3D.new()
-	root.top_level = true
-	parent.add_child(root)
+## The path of a charge on the floor, from a to b: see arc.gdshader. Drive it with set_lane().
+static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: float, bold: bool = false) -> MeshInstance3D:
+	var mi := arc(parent, color, 1.0, bold)
+	(mi.mesh as PlaneMesh).size = Vector2.ONE
 	var d := b - a
 	d.y = 0.0
-	var l := maxf(0.5, d.length())
-	root.global_transform = Transform3D(Basis.looking_at(d / l, Vector3.UP), a + Vector3.UP * 0.045)
-	root.reset_physics_interpolation()
-	# hard edges over a darkened floor: nothing here is added light, so it survives the fight's glow
-	var mat := glow(Color(color, 0.98), 1.05)
-	mesh_node(box(Vector3(width, 0.01, l)), glow(Color(0.02, 0.0, 0.0, 0.3), 1.0), root, Vector3(0, -0.02, -l * 0.5))
-	for x: float in [-0.5, 0.5]:
-		mesh_node(box(Vector3(0.08, 0.02, l)), mat, root, Vector3(x * width, 0, -l * 0.5))
-	var z := 1.2
-	while z < l:
-		for x: float in [-1.0, 1.0]:
-			var arm := mesh_node(box(Vector3(width * 0.45, 0.02, 0.09)), mat, root, Vector3(x * width * 0.17, 0, -z + 0.2))
-			arm.rotation.y = -x * 0.65
-		z += 1.8
-	return root
+	set_lane(mi, a, d.normalized() if d.length() > 0.05 else Vector3.FORWARD, maxf(0.5, d.length()), width, 0.0)
+	return mi
+
+
+static func set_lane(mi: MeshInstance3D, from: Vector3, dir: Vector3, length: float, width: float, progress: float) -> void:
+	mi.visible = true
+	mi.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP).scaled_local(Vector3(width, 1, length)), from + dir * length * 0.5 + Vector3.UP * 0.045)
+	mi.set_instance_shader_parameter("lane", Vector2(width, length))
+	mi.set_instance_shader_parameter("progress", progress)
 
 
 const ARC := preload("shaders/arc.gdshader")
@@ -253,8 +250,8 @@ static func arc(parent: Node, color: Color, radius: float, bold: bool = false) -
 		var m := ShaderMaterial.new()
 		m.shader = ARC
 		m.set_shader_parameter("tint", color)
-		m.set_shader_parameter("width", 0.055 if bold else 0.022)
-		m.set_shader_parameter("shade", 0.6 if bold else 0.3)
+		m.set_shader_parameter("width", 0.045 if bold else 0.018)
+		m.set_shader_parameter("shade", 0.5 if bold else 0.24)
 		_arc_mats[key] = m
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE * (radius + 0.12) * 2.0
@@ -453,6 +450,7 @@ static func _make_body(kind: String) -> Node3D:
 	var cap := CapsuleMesh.new()
 	cap.radius = 0.3
 	cap.height = 1.5
+	Plain.tidy(body)
 	mesh_node(cap, body, root, Vector3(0, 0.75, 0))
 	mesh_node(sphere(0.18), body, root, Vector3(0, 1.66, 0))
 	mesh_node(box(Vector3(0.28, 0.07, 0.1)), glow(col, 2.0), root, Vector3(0, 1.68, -0.15))

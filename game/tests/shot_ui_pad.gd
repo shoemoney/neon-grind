@@ -64,6 +64,8 @@ func check(ok: bool, what: String) -> void:
 	n += 1
 	fails += int(not ok)
 	note("PAD %s %02d %s" % ["ok  " if ok else "FAIL", n, what])
+	if DisplayServer.get_name() == "headless": # the pad works without a screen: presses and answers only
+		return
 	await RenderingServer.frame_post_draw
 	var img := root.get_texture().get_image()
 	img.convert(Image.FORMAT_RGB8)
@@ -130,7 +132,8 @@ func _go() -> void:
 	await _pull_it_out()
 	note("PAD %d checks, %d failed" % [n, fails])
 	say("quit")
-	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	if DisplayServer.get_name() != "headless":
+		root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
 	quit()
 
 
@@ -191,8 +194,12 @@ func _ride() -> void:
 	G.call("add_special", 1.0)
 	var before := float(sk.get("speed"))
 	say("axis rt 1.0")
-	await rest(0.7)
-	await check(sk.get("boosting") == true, "right trigger boosts: %.1f to %.1f m/s" % [before, float(sk.get("speed"))])
+	var boosted := 0
+	var until := Time.get_ticks_msec() + 700
+	while Time.get_ticks_msec() < until: # every frame: he may ride into something before the time is up
+		await process_frame
+		boosted += int(sk.get("boosting") == true)
+	await check(boosted > 5, "right trigger boosts: %.1f to %.1f m/s, %d frames, then state %s bail %.1f" % [before, float(sk.get("speed")), boosted, sk.get("state"), float(sk.get("bail_t"))])
 	say("axis rt 0")
 	say("axis ly 0")
 	await ground()
@@ -204,15 +211,24 @@ func _ride() -> void:
 	say("axis lt 0")
 	await check(heard.has("blasted"), "left trigger throws a coin")
 	G.call("add_special", 1.0)
+	await ground() # he rides blind here and may have crashed: nothing starts while he lies there
+	var began := int(sk.get("state"))
 	await tap("lb", 0.05, 0.4)
-	await check(sk.get("overclock") == true, "LB starts Overclock")
+	await check(sk.get("overclock") == true, "LB starts Overclock: state %d, then %s, meter %.2f" % [began, sk.get("state"), G.special])
 	await rest(0.5)
 	var rig: Node3D = main.get("rig")
+	# Out of a quarter pipe the camera has a view of its own; the stick is for rolling.
+	note("PAD      half a second after LB: state %s vert %s, vert view %.2f" % [sk.get("state"), sk.get("vert"), float(rig.get("_vert_w"))])
+	for i in 600:
+		if sk.get("state") == 0 and not sk.get("vert") and float(rig.get("_vert_w")) < 0.01:
+			break
+		await physics_frame
 	var way: Vector3 = -G.camera.global_basis.z
+	var orbit := float(rig.get("_orbit_yaw"))
 	say("axis rx 1.0")
 	await rest(0.5)
 	say("axis rx 0")
-	await check(rad_to_deg(way.angle_to(-G.camera.global_basis.z)) > 8.0, "right stick turns the camera")
+	await check(rad_to_deg(way.angle_to(-G.camera.global_basis.z)) > 8.0, "right stick turns the camera: %.0f degrees, stick asked for %.0f, state %s vert %s" % [rad_to_deg(way.angle_to(-G.camera.global_basis.z)), rad_to_deg(angle_difference(orbit, float(rig.get("_orbit_yaw")))), sk.get("state"), sk.get("vert")])
 	# Keyboard and back, in the middle of play.
 	var e := InputEventKey.new()
 	e.physical_keycode = KEY_F9

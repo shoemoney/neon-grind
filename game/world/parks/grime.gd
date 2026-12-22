@@ -1,5 +1,6 @@
 ## The Cut lived in: water stains, silt lines, algae, puddles, faded murals, stencils, outfalls with
 ## grates and drips, cable runs, rubbish and work lamps under the bridges. Visual only, no colliders.
+const Plain := preload("res://look/plain.gd")
 const Kit := preload("res://world/skate_kit.gd")
 const Dress := preload("res://world/parks/dress.gd")
 const CX := -125.0
@@ -154,7 +155,7 @@ static func _drip(k: Kit, at: Vector3) -> void:
 	mat.albedo_color = Color(0.6, 0.75, 0.85, 0.7)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.025, 0.14)
-	quad.material = mat
+	quad.material = Plain.tidy(mat)
 	var proc := ParticleProcessMaterial.new()
 	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	proc.emission_box_extents = Vector3(0.02, 0.02, 0.25)

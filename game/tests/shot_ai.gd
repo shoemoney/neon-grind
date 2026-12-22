@@ -66,6 +66,10 @@ func _run() -> void:
 			await frames(20)
 		"crew":
 			await _crew(stub)
+		"shield":
+			await _shield(stub)
+			quit()
+			return
 		_:
 			await _cars(stub)
 	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
@@ -131,40 +135,102 @@ func _strip(stub: GDScript) -> void:
 	root.add_child(combat)
 	combat.police_enabled = false
 	g.hp = 100000.0
-	for i in 3:
-		crowd.spawn("thug", Vector3(i * 0.3 - 0.3, 0.05, -1.0 - i * 1.7), {"variant": "", "activity": "talk"})
-	crowd.spawn("thug", Vector3(-3.0, 0.05, -4.0), {"variant": "brute", "activity": "lean"})
+	var hit_man: Node3D = crowd.spawn("thug", Vector3(0.0, 0.05, -1.0), {"variant": OS.get_environment("WHO"), "activity": "lean", "hp": 200.0 if OS.get_environment("LIVE") == "1" else 40.0})
+	crowd.spawn("thug", Vector3(-1.6, 0.05, -4.2), {"variant": "", "activity": "lean"})
+	crowd.spawn("thug", Vector3(2.0, 0.05, -5.0), {"variant": "pistol", "activity": "lean"})
+	for a: Node3D in crowd.actors:
+		a.cool = 9.0
+	hit_man.set_physics_process(false) # he waits for it
+	hit_man.rotation.y = PI
 	_lamp(Vector3(-4, 4, 2), Color("dfe8ff"), 2.0)
 	_view(Vector3(4.6, 1.9, 0.6), Vector3(-0.2, 1.0, -2.6), 58.0)
 	await frames(60)
-	var base := OS.get_environment("SHOT").get_basename()
+	# WHO=brute: at the shield; HEAVY=1: the third swing
+	if OS.get_environment("HEAVY") == "1":
+		combat._chain_n = 2
+		combat._swing_ms = 1 << 40
 	var bashed := false
 	var t := 0.0
 	var next := 0.0
-	var shot := 0
-	while shot < 16:
+	var shots: Array[Image] = []
+	while shots.size() < 16:
 		await process_frame
 		var dt := root.get_process_delta_time()
-		t += dt / maxf(Engine.time_scale, 0.2)
-		player.velocity = Vector3(0, 0, -11)
+		t += minf(dt / maxf(Engine.time_scale, 0.001), 0.05) # as Juice counts it: reading the picture back is slow
+		player.velocity = Vector3(0, 0, -9)
 		if player.global_position.z > -2.5:
 			player.global_position += player.velocity * dt
-		var near := 99.0
-		for a: Node3D in crowd.actors:
-			if a.variant == "":
-				near = minf(near, a.global_position.distance_to(player.global_position))
-		if not bashed and near < 2.3 and t > 0.05:
+		var near: float = hit_man.global_position.distance_to(player.global_position) if is_instance_valid(hit_man) else 99.0
+		if not bashed and near < 2.6 and t > 0.05:
 			bashed = true
+			hit_man.set_physics_process(true)
+			if OS.get_environment("HEAVY") == "1":
+				combat._swing_ms = load("res://ai/ai_util.gd").now_ms()
+				combat._chain_n = 2
 			player.attacked.emit()
 			next = t
 			var pp := player.global_position
-			_view(pp + Vector3(5.2, 1.7, 0.6), pp + Vector3(0, 1.0, -2.2), 58.0)
+			_view(pp + Vector3(5.2, 1.5, -0.6), pp + Vector3(0, 0.95, -2.2), 44.0)
+			await process_frame
 		if bashed and t >= next:
-			next += 0.07
-			shot += 1
-			root.get_texture().get_image().save_png("%s_%02d.png" % [base, shot])
-	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+			next += 1.0 / 30.0
+			shots.append(root.get_texture().get_image())
+	_sheet(shots, 4)
 	quit()
+
+
+## All stills on one picture, a third of a second apart or less, read like a page.
+func _sheet(shots: Array[Image], across: int) -> void:
+	var w := 640
+	var h := 360
+	var out := Image.create(w * across, h * ceili(float(shots.size()) / across), false, Image.FORMAT_RGB8)
+	for i in shots.size():
+		shots[i].convert(Image.FORMAT_RGB8)
+		shots[i].resize(w, h, Image.INTERPOLATE_LANCZOS)
+		out.blit_rect(shots[i], Rect2i(0, 0, w, h), Vector2i(i % across * w, i / across * h))
+	out.save_png(OS.get_environment("SHOT"))
+
+
+## The shield man: standing, walking, about to charge, open, from the front and from behind.
+func _shield(stub: GDScript) -> void:
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	g.player = player
+	player.global_position = Vector3(0, 0, 7)
+	player.heading = Vector3.FORWARD
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var man: Node3D = crowd.spawn("thug", Vector3(0, 0.05, 0), {"variant": "brute"})
+	man.rotation.y = PI
+	_lamp(Vector3(-3, 4, 5), Color("dfe8ff"), 3.0)
+	_lamp(Vector3(4, 3, -3), Color("ff2e88"), 2.5)
+	g.hp = 100000.0
+	var shots: Array[Image] = []
+	await frames(40)
+	man.alert(false)
+	for i in 8:
+		var at := man.global_position
+		match i:
+			2:
+				man.mode = 3
+				man.charging = true
+				man.strike_at = 9.0
+				man.mode_t = 0.0
+				man.anim("block")
+			4:
+				man.charging = false
+				man._whiff()
+			6:
+				man.open_t = 0.0
+				man._set_mode(2)
+				man.take_hit(30.0, Vector3(0, 0, -8), "bash")
+		await frames(8 if i == 6 else 26)
+		at = man.global_position
+		_view(at + (Vector3(2.6, 1.7, 6.2) if i % 2 == 0 else Vector3(-5.6, 1.7, -2.6)), at + Vector3(0, 1.05, 0), 28.0)
+		await frames(3)
+		shots.append(root.get_texture().get_image())
+	_sheet(shots, 4)
 
 
 func _crew(stub: GDScript) -> void:

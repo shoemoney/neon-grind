@@ -5,10 +5,11 @@ extends RefCounted
 ## Local frame of a ramp: you ride along `forward` (yaw 0 = -Z) and the ramp rises that way.
 ## Rail points are the top contact surface. Rails and posts have no collision, so nothing snags.
 
+const Plain := preload("res://look/plain.gd")
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
 const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "plaza_tile", "brick", "ramp_ply", "ply_dark", "graphite", "graphite_dark",
-		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite", "yard_concrete", "scrap", "prop"]
+		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite", "yard_concrete", "yard_dark", "yard_rail", "cut_concrete", "scrap", "prop"]
 ## Small stuff, drawn only from inside or beside its own district: metres from the camera to the district's middle.
 const FINE: Array = ["chrome", "wax", "tint_v"]
 const FINE_RANGE := 130.0
@@ -28,10 +29,10 @@ const WOOD_CHUNKS: Array = ["Mega", "Yard", "HQ", "Hideout", "LayersYard", "Laye
 ## A material used for a handful of triangles in a district borrows a neighbour's: one draw call each.
 const BORROW: Dictionary = {
 	"Plaza": {"ply_dark": "ramp_ply", "container_blue": "graphite_dark", "container_rust": "graphite_dark"},
-	"Cut": {"container_blue": "graphite", "curb": "granite"},
-	"Yard": {"graphite_dark": "graphite", "terrazzo": "yard_poured", "plaza_tile": "yard_poured", "poured": "yard_poured", "concrete": "yard_concrete", "ad:ad_noodle": "ad:ad_energy", "ad:ad_chrome": "ad:ad_skate"},
+	"Cut": {"container_blue": "graphite", "curb": "granite", "concrete": "cut_concrete"},
+	"Yard": {"graphite_dark": "graphite", "terrazzo": "yard_poured", "plaza_tile": "yard_poured", "poured": "yard_poured", "concrete": "yard_concrete", "concrete_dark": "yard_dark", "rail_metal": "yard_rail", "ad:ad_noodle": "ad:ad_energy", "ad:ad_chrome": "ad:ad_skate", "ad:ad_rodeo": "ad:ad_energy"},
 	"Heights": {"asphalt": "concrete_dark", "granite": "terrazzo"},
-	"HQ": {"graphite_dark": "graphite", "container_blue": "graphite", "hazard": "hazard_flat", "asphalt": "concrete_dark", "paver": "brick_floor", "plaza_tile": "poured", "terrazzo": "poured"},
+	"HQ": {"ad:ad_chrome": "ad:ad_energy", "graphite_dark": "graphite", "container_blue": "graphite", "hazard": "hazard_flat", "asphalt": "concrete_dark", "paver": "brick_floor", "plaza_tile": "poured", "terrazzo": "poured"},
 	"Street": {"granite": "concrete"}, "Roof": {"graphite": "ramp_steel", "graphite_dark": "ramp_steel"}}
 ## The bought props, converted by tools/parks_props.py. Licensed: the folder is empty in the public repo.
 const PROPS := "res://assets/props_skate/"
@@ -201,6 +202,8 @@ func material(id: String) -> Material:
 			m = _look.call("mat", id) as Material
 	if m == null:
 		m = _fallback(id)
+	if m is StandardMaterial3D:
+		Plain.tidy(m as StandardMaterial3D, true)
 	_mats[id] = m
 	return m
 
@@ -218,8 +221,13 @@ func _skate_surface(id: String) -> Material:
 		"corrugated": return _look.call("shader_mat", "metal", {"base_color": Color(0.2, 0.215, 0.23), "metallic": 0.3, "roughness": 0.5, "corrugation": 0.85, "chips": 0.18, "grime": 0.6}) as Material
 		"wax": return _look.call("shader_mat", "metal", {"base_color": Color(0.05, 0.05, 0.065), "metallic": 0.5, "roughness": 0.16, "grime": 0.6}) as Material
 		# the Yard is lit warm: its concrete sits two steps down so the rider stands off it
-		"yard_poured": return _surface("paving", {"base_color": Color(0.3, 0.29, 0.29), "alt_color": Color(0.21, 0.21, 0.24), "wet": 0.16, "panel": 2.4})
+		"yard_poured": return _surface("paving", {"base_color": Color(0.36, 0.32, 0.29), "alt_color": Color(0.3, 0.17, 0.1), "wet": 0.16, "panel": 2.4})
 		"yard_concrete": return _surface("paving", {"base_color": Color(0.36, 0.36, 0.38), "alt_color": Color(0.25, 0.25, 0.29), "wet": 0.24, "panel": 4.0})
+		# works concrete soaked in rust and oil, cast in big bays; rails in chipped safety orange. Nobody mistakes it for the plaza
+		"yard_dark": return _surface("paving", {"base_color": Color(0.33, 0.27, 0.23), "alt_color": Color(0.36, 0.18, 0.09), "wet": 0.26, "panel": 6.0})
+		"yard_rail": return _look.call("shader_mat", "metal", {"base_color": Color(0.86, 0.36, 0.04), "metallic": 0.15, "roughness": 0.42, "brushed": 0.1, "grime": 0.45, "chips": 0.36}) as Material
+		# the drain: damp, green in the pores, always a film of water on the flat
+		"cut_concrete": return _surface("paving", {"base_color": Color(0.46, 0.49, 0.48), "alt_color": Color(0.24, 0.3, 0.25), "wet": 0.38, "panel": 5.0})
 		"scrap": return _look.call("shader_mat", "metal", {"base_color": Color(0.36, 0.33, 0.31), "metallic": 0.62, "roughness": 0.46, "brushed": 0.25, "grime": 0.75, "chips": 0.46}) as Material
 		"granite": return _look.call("shader_mat", "slab", {"base_color": Color(0.46, 0.47, 0.55), "tile_size": 0.9, "wet": 0.5, "wear": 0.3}) as Material
 		# district grounds: each reads as its own stuff from across the park
@@ -233,8 +241,7 @@ func _skate_surface(id: String) -> Material:
 
 ## The parks' own shaders, fed with Look's shared noise and street detail.
 func _surface(shader: String, params: Dictionary) -> ShaderMaterial:
-	var m := ShaderMaterial.new()
-	m.shader = load("res://world/parks/%s.gdshader" % shader)
+	var m: ShaderMaterial = _look.call("shader_mat", shader)
 	for tex: Array in [["noise_tex", "noise.png"], ["soft_tex", "soft_n.png"], ["detail_tex", "detail.png"], ["agg_tex", "agg_n.png"]]:
 		m.set_shader_parameter(tex[0], _look.call("texture", tex[1]))
 	for key: String in params:
@@ -304,6 +311,7 @@ func _pool() -> Material:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
 	m.disable_fog = true # fog on an additive surface is added light
+	m.vertex_color_use_as_albedo = true # white here: one shader with the headlight cones
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var g := Gradient.new()
 	g.set_color(0, Color(1.0, 0.82, 0.55, 0.3))
@@ -319,8 +327,9 @@ func _pool() -> Material:
 
 func _accent(id: String) -> Material:
 	if id == "neon_v" or id == "paint_v":
-		var sm := ShaderMaterial.new()
-		sm.shader = load("res://world/parks/merge_%s.gdshader" % id.get_slice("_", 0))
+		var sm: ShaderMaterial = _look.call("shader_mat", "merge_paint") if id == "paint_v" else ShaderMaterial.new()
+		if id == "neon_v":
+			sm.shader = load("res://world/parks/merge_neon.gdshader")
 		return _see_through(sm)
 	if id == "tint_v":
 		var w := StandardMaterial3D.new()

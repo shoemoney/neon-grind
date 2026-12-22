@@ -17,12 +17,21 @@ float screen_door(vec2 frag) {
 // For people: thinner in front of the rider but never gone, since he may be about to swing; and gone
 // where a shoulder or a back is pressed against the lens. Off for any material Look does not feed.
 uniform float sight_people = 0.0; // the same hole, whether or not a wall hides him
+#ifdef PERSON
+// How far the whole body is gone (ai/actor.gd _fade, handed on by look/characters.gd). Never by transparency: a
+// see-through body shows its own back, its inside and every spike on it at once.
+instance uniform float melt : instance_index(13) = 0.0;
+#endif
 bool cut_person(vec3 p, vec2 frag) {
-	if (sight_people <= 0.0) {
-		return false;
+	float gone = 0.0;
+#ifdef PERSON
+	gone = melt;
+#endif
+	if (sight_people > 0.0) {
+		float lens = smoothstep(1.5, 0.8, length(p)) * 0.96;
+		gone = max(gone, max(in_hole(p, vec4(sight_a.xyz, sight_people)) * 0.7, lens));
 	}
-	float lens = smoothstep(1.5, 0.8, length(p)) * 0.96;
-	return max(in_hole(p, vec4(sight_a.xyz, sight_people)) * 0.7, lens) > screen_door(frag);
+	return gone > screen_door(frag);
 }
 // 1 where this pixel must go.
 bool cut_away(vec3 p, vec2 frag) {

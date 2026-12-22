@@ -26,15 +26,17 @@ func _run() -> void:
 		var table: Dictionary = tables[name]
 		for text: String in table:
 			known[table[text]] = text
-	if ResourceLoader.exists("res://intro/intro.gd"):
-		var film: Dictionary = (load("res://intro/intro.gd") as GDScript).get_script_constant_map()
+	for cut: String in ["cut_skate", "cut_story"]: # both openings, whichever one plays
+		var film: Node = (load("res://intro/%s.gd" % cut) as GDScript).new()
 		var before := -1.0
-		for l: Array in film["LINES"]:
+		check(not (film.get("LINES") as Array).is_empty(), cut + " has no lines")
+		for l: Array in film.get("LINES"):
 			known[l[1]] = l[3]
 			var clip := load(VO + l[1] + ".mp3") as AudioStream if ResourceLoader.exists(VO + l[1] + ".mp3") else null
 			if clip:
-				check(float(l[0]) >= before, "%s starts before the last one ends (%.2f, %.2f)" % [l[1], l[0], before])
+				check(float(l[0]) >= before, "%s: %s starts before the last one ends (%.2f, %.2f)" % [cut, l[1], l[0], before])
 				before = float(l[0]) + clip.get_length()
+		film.free()
 	for id: String in known:
 		var path := VO + id + ".mp3"
 		check(ResourceLoader.exists(path), "no recording of " + id)

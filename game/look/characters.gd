@@ -6,6 +6,7 @@ extends Node
 const NPC_LAYER := 1 << 11 ## set on NPC meshes within reach of the fill light
 const FILL := 1.25
 const Cinema := preload("res://look/cinema.gd")
+const Plain := preload("res://look/plain.gd")
 const FILL_RANGE := 15.0
 const BLOBS := 10
 const FEET := 12 ## contact shadows under single feet, for the nearest six
@@ -19,7 +20,7 @@ const ROLE_RIM: Dictionary = {
 }
 const GLOW_CAP := 0.85 ## luminance an unshaded actor material may reach before it burns out to white
 const LAMP_CAP := 1.3
-const PERSON_SHADER := "res://player/character.gdshader" ## everybody but the hero wears it
+const PERSON_SHADERS: PackedStringArray = ["res://player/character.gdshader", "res://player/people.gdshader"] ## everybody but the hero wears it
 const NEAR_FADE := 0.86 ## how far things between the lens and the rider melt away
 
 var _people: Array[Node3D] = []
@@ -55,7 +56,7 @@ func _ready() -> void:
 		var d := Decal.new()
 		d.texture_albedo = shadow
 		d.cull_mask = 1 # world surfaces only
-		d.size = Vector3(0.9, 0.7, 0.9)
+		d.size = Vector3(0.9, 0.24, 0.9) # low: the box darkens his own shins too
 		d.upper_fade = 0.05
 		d.lower_fade = 0.05
 		d.modulate = Color(1, 1, 1, 0.75)
@@ -64,7 +65,7 @@ func _ready() -> void:
 		_blobs.append(d)
 	for i in FEET:
 		var d := _blobs[0].duplicate() as Decal
-		d.size = Vector3(0.2, 0.3, 0.38)
+		d.size = Vector3(0.2, 0.12, 0.38)
 		add_child(d)
 		_feet.append(d)
 	for i in RIMS:
@@ -258,11 +259,37 @@ func _outline(body: MeshInstance3D, on: bool) -> void:
 		body.material_overlay = body.get_meta("look_outline")
 		body.remove_meta("look_outline")
 
+## A body that has to go goes dot by dot, as a solid figure. The transparency its owner gave it would show a
+## heap of its inner surfaces instead.
+func _melt(person: Node3D, bodies: Array) -> void:
+	var owner_: Node = person.get_parent()
+	var gone: Variant = owner_.get("_fade") if owner_ else null
+	if not gone is float:
+		return
+	for m: Variant in bodies:
+		if not is_instance_valid(m) or (m as MeshInstance3D).mesh == null:
+			continue
+		var mi := m as MeshInstance3D
+		if mi.transparency == 0.0 and gone == 0.0 and not mi.has_meta("melting"):
+			continue
+		if not _melts(mi.get_active_material(0)):
+			continue
+		mi.transparency = 0.0
+		mi.set_instance_shader_parameter("melt", gone)
+		if gone > 0.0:
+			mi.set_meta("melting", true)
+		else:
+			mi.remove_meta("melting")
+
+static func _melts(m: Material) -> bool:
+	var sm := m as ShaderMaterial
+	return sm != null and sm.shader != null and sm.shader.resource_path in PERSON_SHADERS and sm.shader.code.contains("#define PERSON")
+
 ## Let the dissolve reach everyone who is not the hero.
 func _open_sight(mi: MeshInstance3D) -> void:
 	for i in mi.mesh.get_surface_count():
 		var m := mi.get_active_material(i) as ShaderMaterial
-		if m and m.shader and m.shader.resource_path == PERSON_SHADER:
+		if m and m.shader and m.shader.resource_path in PERSON_SHADERS:
 			Look.cut_away_material(m)
 
 ## 0..1: how much a body of this half width at `at` hides the rider from the eye.
@@ -290,6 +317,51 @@ func _dynamic_gi(found: Variant) -> void:
 		return
 	node.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
 
+## Everything a person wears or is made of, finished before it is first shown: a change afterwards would be translated
+## as one more shader text. Skin, body and clothes of a kind share one text each (with a normal map, without, painted).
+static func wear(m: StandardMaterial3D, kind: String) -> StandardMaterial3D:
+	_sheen(m, kind)
+	m.set_meta("worn", "yes") # no bool: the swatch book tells materials apart by those
+	if m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED:
+		return Plain.tidy(m, true)
+	if m.normal_enabled:
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if not m.emission_enabled: # tinted glow masks need the product: nothing times nothing for the rest
+			m.emission_enabled = true
+			m.emission = Color.BLACK
+		m.emission_operator = BaseMaterial3D.EMISSION_OP_MULTIPLY
+		m.cull_mode = BaseMaterial3D.CULL_DISABLED
+		return m
+	return Plain.tidy(m, true)
+
+## Sheen on cloth and leather, a soft edge scatter on skin.
+static func _sheen(m: BaseMaterial3D, kind: String) -> void:
+	if m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		return
+	var title := m.resource_name
+	var head := title.contains("head") or title.contains("face") or title.contains("skin")
+	m.rim_enabled = true
+	m.rim = 0.06 if head else 0.16
+	m.rim_tint = 0.7 if head else 0.45
+	var mask := "res://assets/models/chars/%s_skin.png" % ("hero_head" if title.begins_with("hero_head") else kind)
+	if not m.subsurf_scatter_enabled and ResourceLoader.exists(mask):
+		m.subsurf_scatter_enabled = true
+		m.subsurf_scatter_skin_mode = true
+		m.subsurf_scatter_strength = 0.2
+		m.subsurf_scatter_texture = load(mask)
+	if head:
+		m.metallic_specular = 0.4
+	if kind != "" and title.begins_with("hero_"):
+		var k := hero_tone()
+		m.albedo_color = Color(m.albedo_color.r * k, m.albedo_color.g * k, m.albedo_color.b * k)
+
+## His lamps are set for a black jacket in a dark street; pale skin under them ran into the top of the scale and
+## lost its modelling. So the skin takes less of the light: head, arm and the skin round his eyes together or not at all.
+const SKIN_TONE := 0.76
+const EYES := "res://player/face_eyes.gdshader"
+static func hero_tone() -> float:
+	return SKIN_TONE if (load(EYES) as Shader).code.contains("uniform float tone") else 1.0
+
 func _dress(found: Variant) -> void:
 	if not is_instance_valid(found):
 		return
@@ -303,24 +375,16 @@ func _dress(found: Variant) -> void:
 		if kind != "hero":
 			_open_sight(mi)
 		for i in mi.mesh.get_surface_count():
+			var lids := mi.get_active_material(i) as ShaderMaterial
+			if kind == "hero" and lids and lids.shader and lids.shader.resource_path == EYES:
+				lids.set_shader_parameter("tone", hero_tone())
 			var m := mi.get_active_material(i) as BaseMaterial3D
-			if m == null or _done_materials.has(m.get_instance_id()) or m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+			if m == null or m.has_meta("worn") or _done_materials.has(m.get_instance_id()) or m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
 				continue
 			_done_materials[m.get_instance_id()] = true
-			var title := m.resource_name
-			var head := title.contains("head") or title.contains("face") or title.contains("skin")
-			# sheen on cloth and leather, a soft edge scatter on skin
-			m.rim_enabled = true
-			m.rim = 0.06 if head else 0.16
-			m.rim_tint = 0.7 if head else 0.45
-			var mask := "res://assets/models/chars/%s_skin.png" % ("hero_head" if title.begins_with("hero_head") else kind)
-			if not m.subsurf_scatter_enabled and ResourceLoader.exists(mask):
-				m.subsurf_scatter_enabled = true
-				m.subsurf_scatter_skin_mode = true
-				m.subsurf_scatter_strength = 0.2
-				m.subsurf_scatter_texture = load(mask)
-			if head:
-				m.metallic_specular = 0.4
+			if m.resource_name.begins_with("mouth_"):
+				continue
+			_sheen(m, kind if m.normal_enabled else "") # the skin mask belongs to the body's own texture
 
 func _make_breath() -> GPUParticles3D:
 	var pm := ParticleProcessMaterial.new()
@@ -404,7 +468,9 @@ func _process(delta: float) -> void:
 			var parts := person.find_children("*", "MeshInstance3D", true, false)
 			_bodies[person.get_instance_id()] = parts
 			for m: Node in parts:
-				(m as MeshInstance3D).layers = bits | ((m as MeshInstance3D).layers & Cinema.LAYER)
+				Look.set_layers(m as MeshInstance3D, bits | ((m as MeshInstance3D).layers & Cinema.LAYER))
+		if not is_hero and d < 14.0 and _bodies.has(person.get_instance_id()):
+			_melt(person, _bodies[person.get_instance_id()])
 		if not is_hero and d < 9.0 and _bodies.has(person.get_instance_id()):
 			var chest: Vector3 = person.global_transform * (person.call("bone_position", "chest") as Vector3) if person.has_method("bone_position") else person.global_position + Vector3.UP
 			var clear := not dissolves(eye, rider, chest)

@@ -5,15 +5,15 @@ const Kit := preload("res://ui/ui_kit.gd")
 const MapView := preload("res://ui/map_view.gd")
 const HeroStage := preload("res://ui/hero_stage.gd")
 const LOGO: Texture2D = preload("res://assets/tex/ui/logo.png")
-## A page change is a cross-fade of four frames: the old page is down to a third when the new one passes a half,
-## so no frame is empty and no two titles compete.
-const FADE_WAIT := 0.0
-const FADE_IN := 0.067
+## A page change is a sequence: the old page is gone in 50 ms, only then the new one comes up, and its rows follow one
+## after another. Two headers are never readable at once. Presses count from the first frame.
+const FADE_WAIT := 0.05
+const FADE_IN := 0.09
 const FADE_OUT := 0.05
 const PRESS_TIME := 0.07
 const ROW_TIME := 0.13
-const ROW_LAG := 0.012 ## each row starts this much after the one above
-const LAG_MAX := 0.05 ## so the last row has settled 180 ms after the page opens
+const ROW_LAG := 0.02 ## each row starts this much after the one above
+const LAG_MAX := 0.14 ## so the last row has settled 320 ms after the page opens
 const BLUR := """
 shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
@@ -39,6 +39,7 @@ var _t := 0.0 ## since the rows were laid out
 var _page_t := 1.0 ## since the page changed
 var _ghost_t := 1.0
 var _first := 0 ## first row in view of a list that scrolls
+var _wait := 0.0 ## the new page waits this long for the old one, if there is one
 var _lead := 0.0 ## rows wait this long: the old ones leave first when the page itself stays
 var _dir := 1.0 ## 1 going deeper, -1 coming back
 var _blur_a := 0.0
@@ -63,6 +64,8 @@ var _flash_id := ""
 var _flash := 0.0
 var _deny := 0.0
 var _tab_rects: Array[Rect2] = []
+var _tab_hl := Rect2() ## the white plate, gliding from tab to tab
+var _tab_page := "" ## the page it is on
 
 
 func _ready() -> void:
@@ -91,7 +94,8 @@ func _ready() -> void:
 func opened(from: String = "", back: bool = false) -> void:
 	_t = 0.0
 	_hl_set = _hl_set and from == menus.page
-	_lead = 0.0
+	_wait = 0.0 if from == "" else FADE_WAIT
+	_lead = _wait
 	if from == "" and menus.page in ["title_press", "title"]:
 		_mark_k = 1.0 if menus.page == "title" else 0.0
 		_mark_a = 1.0
@@ -100,10 +104,10 @@ func opened(from: String = "", back: bool = false) -> void:
 	if pair or from != "" and from == menus.page:
 		_dir = -1.0 if back else 1.0
 		_swap(_changing(from))
-		if menus.page == "shop":
+		if menus.page in ["shop", "howto"]:
 			_ghost_t = 1.0 # full cards over full cards: a clean cut, and the new ones rise into place
+			_lead = 0.0
 		_page_t = 1.0
-		_lead = FADE_WAIT
 		_hl_set = false
 		_val.clear()
 		_on.clear()
@@ -136,6 +140,8 @@ func finish() -> void:
 func _changing(from: String) -> Rect2:
 	if menus.page == "shop":
 		return Rect2(0, 172, size.x - 520.0, size.y - 172 - 84.0)
+	if menus.page == "howto":
+		return Rect2(0, 200, size.x, size.y - 200 - 84.0)
 	var left := 0.0 if menus.page == "settings" else _map_rect().end.x + 24.0
 	var top := 186.0 if menus.page == "mission" else 258.0
 	return Rect2(left, top, size.x - left, size.y - top - 84.0)
@@ -245,14 +251,21 @@ func _ease(dt: float) -> void:
 		want = Vector4(0.66, 0.88, 0.92, 0.86)
 	_shade = _shade.lerp(want, 1.0 - exp(-18.0 * dt))
 	var marked := page in ["title_press", "title"]
-	_mark_a = move_toward(_mark_a, 1.0 if marked else 0.0, dt / (FADE_IN if marked else FADE_OUT))
+	if not marked or _page_t > _wait:
+		_mark_a = move_toward(_mark_a, 1.0 if marked else 0.0, dt / (FADE_IN if marked else FADE_OUT))
 	if marked:
 		var to := 1.0 if page == "title" else 0.0
 		_mark_k = Kit.glide(_mark_k, to, 24.0, dt) if Kit.motion > 0.0 else to
 	# They leave with the old page and come with the new one.
-	var arrive := dt * 9.0 if _page_t > FADE_WAIT else 0.0
+	var arrive := dt * 9.0 if _page_t > _wait else 0.0
 	_hero_a = move_toward(_hero_a, 1.0, arrive) if page in ["results", "shop"] else move_toward(_hero_a, 0.0, dt / FADE_OUT)
 	_map_a = move_toward(_map_a, 1.0, arrive) if page in ["map", "mission"] else move_toward(_map_a, 0.0, dt / FADE_OUT)
+	var tab: int = menus.tab_index()
+	if tab < _tab_rects.size():
+		_tab_hl = _glide_rect(_tab_hl, _tab_rects[tab], 32.0, dt) if _tab_page == page and Kit.motion > 0.0 else _tab_rects[tab]
+		_tab_page = page
+	else:
+		_tab_page = ""
 	var sel: int = menus.sel
 	if sel < mini(rects.size(), menus.items.size()) and rects[sel].size.x > 0.0:
 		var deep := 1.0 if menus.items[sel].kind in ["slider", "toggle", "choice", "bind"] else 0.0
@@ -261,9 +274,8 @@ func _ease(dt: float) -> void:
 			_hl_deep = deep
 			_hl_set = true
 		else:
-			var k := 1.0 - exp(-32.0 * dt)
-			_hl = Rect2(_hl.position.lerp(rects[sel].position, k), _hl.size.lerp(rects[sel].size, k))
-			_hl_deep = lerpf(_hl_deep, deep, k)
+			_hl = _glide_rect(_hl, rects[sel], 32.0, dt)
+			_hl_deep = lerpf(_hl_deep, deep, 1.0 - exp(-32.0 * dt))
 	for i: int in menus.items.size():
 		var id: String = menus.items[i].id
 		_on[id] = Kit.glide(_on.get(id, 0.0), 1.0 if i == sel else 0.0, 26.0, dt)
@@ -271,6 +283,11 @@ func _ease(dt: float) -> void:
 			var it: Dictionary = menus.items[i]
 			var f := inverse_lerp(it.min, it.max, float(G.settings.get(id, 1.0)))
 			_val[id] = Kit.glide(_val.get(id, f), f, 30.0, dt)
+
+
+static func _glide_rect(from: Rect2, to: Rect2, rate: float, dt: float) -> Rect2:
+	var k := 1.0 - exp(-rate * dt)
+	return Rect2(from.position.lerp(to.position, k), from.size.lerp(to.size, k))
 
 
 ## Pages that open mid-ride show what happened first and offer the choices once they can be pressed.
@@ -297,7 +314,10 @@ func _draw_fx() -> void:
 			k = maxf(k, _ghost_t / FADE_OUT)
 			if k >= 1.0:
 				return
-		_fx.draw_colored_polygon(Kit.panel_points(_press_r.grow(12.0 * Kit.ease_out(k) * Kit.motion), 16), Color(1, 1, 1, 0.5 * Kit.flash * (1.0 - k)))
+		# Mostly a frame that jumps outwards: a full flash would wash out the word he just chose.
+		var ring := Kit.panel_points(_press_r.grow(12.0 * Kit.ease_out(k) * Kit.motion), 16)
+		_fx.draw_colored_polygon(ring, Color(1, 1, 1, 0.14 * Kit.flash * (1.0 - k)))
+		Kit.outline(_fx, ring, Color(1, 1, 1, Kit.flash * (1.0 - k)), 4.0)
 	if _shutter > 0.0:
 		_fx.draw_rect(Rect2(Vector2.ZERO, size), Color(1, 1, 1, 0.7 * _shutter * Kit.flash))
 
@@ -350,7 +370,7 @@ func _redraw() -> void:
 	# In fast, out fast: the street is back while the last page is still going.
 	var going: bool = menus.page == "" or menus.page == "photo"
 	(_blur.material as ShaderMaterial).set_shader_parameter("amount", pow(_blur_a, 3.0) if going else Kit.ease_out(_blur_a))
-	_ui.modulate.a = smoothstep(0.0, 1.0, (_page_t - FADE_WAIT) / FADE_IN)
+	_ui.modulate.a = smoothstep(0.0, 1.0, (_page_t - _wait) / FADE_IN)
 	_ui.position.x = 0.0
 	var out := clampf(_ghost_t / FADE_OUT, 0.0, 1.0)
 	_ghost.visible = out < 1.0
@@ -447,7 +467,7 @@ func _page_photo() -> void:
 
 func _header(title: String, sub: String = "") -> void:
 	Kit.text(_ui, Vector2(120, 132), title, 66, Kit.WHITE, Kit.NUM)
-	_ui.draw_colored_polygon(Kit.bar_points(Rect2(122, 152, maxf(1.0, 110 * Kit.ease_out(_page_t / 0.18)), 8)), Kit.BLUE)
+	_ui.draw_colored_polygon(Kit.bar_points(Rect2(122, 152, maxf(1.0, 110 * Kit.ease_out((_page_t - _wait) / 0.18)), 8)), Kit.BLUE)
 	if not sub.is_empty():
 		Kit.text(_ui, Vector2(256, 168), sub, 26, Kit.DIM, Kit.BODY)
 
@@ -456,11 +476,35 @@ func _header(title: String, sub: String = "") -> void:
 func _highlight() -> void:
 	var r := Rect2(_hl.position + Vector2(14.0 * (1.0 - _hl_deep), 0), _hl.size)
 	var a := _row_in(menus.sel)
-	_ui.draw_colored_polygon(Kit.panel_points(r, 16), Color(Kit.BLUE.lerp(Kit.BLUE_DEEP, _hl_deep), a))
+	_ui.draw_colored_polygon(Kit.panel_points(r, 16), _bar_ink())
 	_ui.draw_colored_polygon(Kit.bar_points(Rect2(_hl.position.x - 8, _hl.position.y, 8, _hl.size.y)), Color(Kit.WHITE, a))
 
 
-## How much of a row the bar covers, 0..1: text under it turns dark in step with it.
+func _bar_ink() -> Color:
+	return Color(Kit.BLUE.lerp(Kit.BLUE_DEEP, _hl_deep), _row_in(menus.sel))
+
+
+## The glass of a row, always behind the bar: where the bar is passing, that part of it is laid on top again.
+func _glass(r: Rect2, cut: float, a: float) -> void:
+	var on := Rect2(_hl.position + Vector2(14.0 * (1.0 - _hl_deep), 0), _hl.size)
+	var here: bool = _hl_set and (menus.page != "shop" or menus.sel == menus.items.size() - 1) # cards have a frame, not a bar
+	var part := on.intersection(r) if here else Rect2()
+	if part.size.y > r.size.y * 0.98 and part.size.x > 0.0:
+		return
+	_ui.draw_colored_polygon(Kit.panel_points(r, cut), Color(Kit.GLASS_SOFT, a))
+	if part.size.y > 1.0 and part.size.x > 1.0:
+		var box := PackedVector2Array([part.position, Vector2(part.end.x, part.position.y), part.end, Vector2(part.position.x, part.end.y)])
+		for piece in Geometry2D.intersect_polygons(Kit.panel_points(on, 16), box):
+			if piece.size() > 2 and not Geometry2D.triangulate_polygon(piece).is_empty():
+				_ui.draw_colored_polygon(piece, _bar_ink())
+
+
+## Words are white on glass and dark on the bar, never a shade between: half way they would sink into the bar.
+static func _on_bar(under: float) -> float:
+	return float(under > 0.4)
+
+
+## How much of a row the bar covers, 0..1.
 func _covered(r: Rect2) -> float:
 	if not _hl_set or menus.page == "shop" and _hl.size.y > 80.0:
 		return 0.0
@@ -472,11 +516,22 @@ func _tabs(names: PackedStringArray, at: Vector2) -> void:
 	Kit.glyph(_ui, Vector2(at.x, at.y + 24), "tabs", 34)
 	for i in names.size():
 		var tab := Rect2(tx, at.y, Kit.text_size(names[i], 24, Kit.NUM).x + 46, 48)
-		var here: bool = menus.tab_index() == i
-		_ui.draw_colored_polygon(Kit.bar_points(tab), Kit.WHITE if here else Kit.GLASS_SOFT)
-		Kit.text(_ui, Vector2(tab.get_center().x + 5, at.y + 32), names[i], 24, Kit.INK if here else Kit.WHITE, Kit.NUM, 1, 0.0)
+		_ui.draw_colored_polygon(Kit.bar_points(tab), Kit.GLASS_SOFT)
 		_tab_rects.append(tab)
 		tx += tab.size.x + 10
+	var plate := _tab_hl if _tab_page == menus.page else _tab_rects[menus.tab_index()]
+	_ui.draw_colored_polygon(Kit.bar_points(plate), Kit.WHITE)
+	for i in names.size():
+		var r := _tab_rects[i]
+		var x := r.get_center().x + 5 - Kit.text_size(names[i], 24, Kit.NUM).x * 0.5
+		if plate.is_equal_approx(r) or not plate.intersects(r):
+			Kit.text(_ui, Vector2(x, at.y + 32), names[i], 24, Kit.INK if plate.intersects(r) else Kit.WHITE, Kit.NUM, 0, 0.0)
+			continue
+		# The plate on its way across a word: letter by letter dark on it and white off it, so no word sinks.
+		for k in names[i].length():
+			var left := x + Kit.text_size(names[i].left(k), 24, Kit.NUM).x
+			var mid := (left + x + Kit.text_size(names[i].left(k + 1), 24, Kit.NUM).x) * 0.5
+			Kit.text(_ui, Vector2(left, at.y + 32), names[i][k], 24, Kit.INK if plate.position.x + 5 < mid and mid < plate.end.x + 5 else Kit.WHITE, Kit.NUM, 0, 0.0)
 
 
 ## Key hints bottom left, ending with the way out. The back hint is clickable.
@@ -499,22 +554,22 @@ func _button(i: int, r: Rect2, fs: int = 34, tag: bool = true) -> void:
 	var under := _covered(r)
 	var dx := _row_x(i)
 	var alpha := _row_in(i)
-	if under < 0.5:
-		_ui.draw_colored_polygon(Kit.panel_points(Rect2(r.position + Vector2(dx, 0), r.size), 16), Color(Kit.GLASS_SOFT, Kit.GLASS_SOFT.a * alpha * (1.0 - under)))
+	_glass(Rect2(r.position + Vector2(dx, 0), r.size), 16, Kit.GLASS_SOFT.a * alpha)
 	if tag and it.get("recommended", false):
 		# The label leaves room for the tag at every text size.
 		fs = Kit.fit(it.label, fs, r.size.x - Kit.text_size("RECOMMENDED", 20, Kit.NUM).x - 96.0, Kit.NUM)
-	var ink := Kit.WHITE.lerp(Kit.INK, under) if it.enabled else Color(1, 1, 1, 0.4)
+	var over := _on_bar(under)
+	var ink := Kit.WHITE.lerp(Kit.INK, over) if it.enabled else Color(1, 1, 1, 0.4)
 	var x := r.position.x + 30 + dx + 14.0 * under
 	var base := r.get_center().y + Kit.fs(fs) * 0.35
 	var has_note: bool = it.has("note")
 	if has_note:
 		base -= 13.0
-		Kit.text(_ui, Vector2(x, r.end.y - 14), it.note, 22, Color(Kit.DIM.lerp(Kit.INK, under), alpha), Kit.BODY, 0, 0.7 * (1.0 - under))
-	Kit.text(_ui, Vector2(x, base), it.label, fs, Color(ink, ink.a * alpha), Kit.NUM, 0, 0.7 * (1.0 - under))
+		Kit.text(_ui, Vector2(x, r.end.y - 14), it.note, 22, Color(Kit.DIM.lerp(Kit.INK, over), alpha), Kit.BODY, 0, 0.7 * (1.0 - over))
+	Kit.text(_ui, Vector2(x, base), it.label, fs, Color(ink, ink.a * alpha), Kit.NUM, 0, 0.7 * (1.0 - over))
 	if tag and it.get("recommended", false):
 		var w := Kit.text_size("RECOMMENDED", 20, Kit.NUM).x + 24
-		_tag("RECOMMENDED", Rect2(r.end.x - w - 18 + 14.0 * under + dx, (r.position.y + 10.0) if has_note else r.get_center().y - 15, w, 30), under, alpha)
+		_tag("RECOMMENDED", Rect2(r.end.x - w - 18 + 14.0 * under + dx, (r.position.y + 10.0) if has_note else r.get_center().y - 15, w, 30), over, alpha)
 
 
 func _tag(label: String, t: Rect2, under: float, a: float) -> void:
@@ -556,6 +611,12 @@ func _page_title() -> void:
 		_button(i, Rect2(120, y, 620, h), 32)
 		y += h + 12.0
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]])
+	Kit.text(_ui, Vector2(size.x - 56, size.y - 40), version(), 20, Kit.DIM, Kit.BODY, 2)
+
+
+## For bug reports.
+static func version() -> String:
+	return "v" + str(ProjectSettings.get_setting("application/config/version", "?"))
 
 
 func _page_dialog(title: String, body: String, ask: String = "Are you sure?") -> void:
@@ -642,8 +703,7 @@ func _value_rows(from: int, top: float, step: float, w: float) -> void:
 		var under := _covered(r)
 		var alpha := _row_in(i)
 		var dx := _row_x(i)
-		if under < 0.5:
-			_ui.draw_colored_polygon(Kit.panel_points(Rect2(r.position + Vector2(dx, 0), r.size), 14), Color(Kit.GLASS_SOFT, 0.6 * alpha * (1.0 - under)))
+		_glass(Rect2(r.position + Vector2(dx, 0), r.size), 14, 0.6 * alpha)
 		var cy := r.get_center().y
 		var ty := cy + Kit.fs(fs) * 0.35
 		var ink := Color(Kit.WHITE, alpha)
@@ -766,8 +826,7 @@ func _page_binds() -> void:
 		var r := Rect2(120, top + (i - first) * step, 1080, step - 5)
 		rects[i] = r
 		var under := _covered(r)
-		if under < 0.5:
-			_ui.draw_colored_polygon(Kit.panel_points(r, 12), Color(Kit.GLASS_SOFT, 0.6 * (1.0 - under)))
+		_glass(r, 12, 0.6)
 		Kit.text(_ui, Vector2(150, r.get_center().y + Kit.fs(24) * 0.35), it.label, 24, Kit.WHITE, Kit.NUM)
 		for c in 2:
 			var cx: float = cols[c].x + cols[c].y * 0.5
@@ -818,11 +877,17 @@ func _arrow(c: Vector2, dir: float) -> void:
 
 func _page_howto() -> void:
 	_header("TRICK LIST" if not _from_title() else "HOW TO PLAY", "Chain tricks. Land them. The combo banks when you roll clean.")
+	_tabs(menus.HOWTO_TABS, Vector2(720, 78))
+	# [block, [action or actions, name, directions, how]]
 	var cols := [
-		[["SKATE", [["fwd", "Push"], ["ollie", "Ollie: hold, then release"], ["boost", "Boost (burns special)"], ["manual", "Manual, or revert on landing"], ["grind", "Near a rail: grind"], ["grind", "Hold in the air: wallride"], ["interact", "Hold near a car: skitch"], ["respawn", "Back to the last safe spot"]]],
-		["FIGHT", [["attack", "Board bash" + (", tap on the ground" if Kit.using_pad else "")], ["blast", "Coin blaster"], ["overclock", "Overclock: slow time, double points"]]]],
+		[["SKATE", [["fwd", "Push"], ["ollie", "Ollie", "", "hold, then let go"], ["boost", "Boost", "", "burns special"], ["manual", "Manual", "", "or revert on landing"], ["grind", "Grind", "", "near a rail"], ["grind", "Wallride", "", "hold in the air"], ["interact", "Skitch", "", "hold near a car"], ["respawn", "Back to the last safe spot"]]]],
+		[["FIGHT", [["attack", "Board bash", "", "tap on the ground" if Kit.using_pad else ""], ["blast", "Coin blaster"], ["overclock", "Overclock", "", "slow time, double points"]]]],
+	] if menus.howto_tab == 0 else [
 		[["FLIP, in the air", [["flip", "Kickflip"], ["flip", "Heelflip", "←"], ["flip", "360 Shove-It", "↓"], ["flip", "Tre Flip", "↑"], ["flip", "Hardflip", "→"]]],
-		["GRAB, hold in the air", [["grab", "Melon"], ["grab", "Indy", "→"], ["grab", "Nosegrab", "↑"], ["grab", "Tailgrab", "↓"], ["grab", "Method", "←"]]]],
+		["FLIP AND TURN, in the air", [["flip", "FS Pop Shove-It", "←↓", "roll from left to back"], ["flip", "Bigspin", "↓", "then turn right"], ["flip", "Big Flip", "↑", "then turn right"]]],
+		["OFF THE GROUND", [[["ollie", "flip"], "No Comply", "", "hold ollie, tap flip, let go"], [["ollie", "flip"], "Boneless", "↓", "the same, holding back"]]]],
+		[["GRAB, hold in the air", [["grab", "Melon"], ["grab", "Indy", "→"], ["grab", "Nosegrab", "↑"], ["grab", "Tailgrab", "↓"], ["grab", "Method", "←"]]],
+		["RIDING SWITCH, after a 180", [["flip", "Fakie Flip"], ["flip", "Fakie Tre Flip", "↑"], ["flip", "Halfcab Flip", "", "then turn; all the way round: Full Cab"]]]],
 	]
 	var gap := 40.0
 	var cw := minf(900.0, (size.x - 240.0 - gap) * 0.5)
@@ -830,19 +895,52 @@ func _page_howto() -> void:
 		var x := 120.0 + c * (cw + gap)
 		var y := 216.0
 		for block: Array in cols[c]:
-			var rows: Array = block[1]
-			Kit.panel(_ui, Rect2(x, y, cw, 64 + rows.size() * 47.0), Kit.GLASS)
-			Kit.text(_ui, Vector2(x + 30, y + 40), block[0], 24, Kit.BLUE, Kit.NUM)
-			var ry := y + 76.0
-			for row: Array in rows:
-				Kit.glyph(_ui, Vector2(x + 30, ry), row[0], 32)
-				if row.size() > 2:
-					_arrow_way(Vector2(x + 110, ry), row[2])
-				Kit.text(_ui, Vector2(x + 150, ry + 9), row[1], 26, Kit.WHITE, Kit.BODY)
-				ry += 47.0
-			y += 64 + rows.size() * 47.0 + 20.0
+			_trick_block(block, Rect2(x, y, cw, 64 + block[1].size() * 47.0))
+			y += 64 + block[1].size() * 47.0 + 20.0
+		if c == 1 and menus.howto_tab == 1:
+			for l in Kit.wrap("Already turning left when you hold back and flip: FS Bigspin. Riding switch, left and right swap for the FS Pop Shove-It and the Bigspins.", cw - 60.0, 22):
+				Kit.text(_ui, Vector2(x + 30, y + 26), l, 22, Kit.DIM, Kit.BODY)
+				y += Kit.fs(22) * 1.35
 	_button(0, Rect2(size.x - 120 - 300, size.y - 80, 300, 56), 28, false)
-	_footer([["accept", "CLOSE"]])
+	_footer([["accept", "CLOSE"], ["tabs", "BASICS / TRICKS"]])
+
+
+## A heading and its rows: what to press, which way, the name, and how where the press alone does not say it.
+func _trick_block(block: Array, at: Rect2) -> void:
+	Kit.panel(_ui, at, Kit.GLASS)
+	Kit.text(_ui, at.position + Vector2(30, 40), block[0], 24, Kit.BLUE, Kit.NUM)
+	var rows: Array = block[1]
+	var keys := 0.0
+	var ways := 0
+	for row: Array in rows:
+		keys = maxf(keys, _press(row[0], Vector2.ZERO, false))
+		ways = maxi(ways, str(row[2]).length() if row.size() > 2 else 0)
+	var way_x := at.position.x + maxf(110.0, 30.0 + keys + 28.0)
+	var text_x := maxf(at.position.x + 150.0, way_x + (ways - 1) * 30.0 + 40.0 if ways > 0 else at.position.x + 30.0 + keys + 24.0)
+	var y := at.position.y + 76.0
+	for row: Array in rows:
+		_press(row[0], Vector2(at.position.x + 30, y), true)
+		if row.size() > 2:
+			for i in str(row[2]).length():
+				_arrow_way(Vector2(way_x + i * 30.0, y), str(row[2])[i])
+		var x := text_x + Kit.text(_ui, Vector2(text_x, y + 9), row[1], 26, Kit.WHITE, Kit.BODY) + 18.0
+		if row.size() > 3 and row[3] != "":
+			Kit.text(_ui, Vector2(x, y + 9), row[3], Kit.fit(row[3], 22, at.end.x - x - 20.0, Kit.BODY), Kit.DIM, Kit.BODY)
+		y += 47.0
+
+
+## The key for an action, or two with a plus between them. Returns the width.
+func _press(what: Variant, at: Vector2, draw: bool) -> float:
+	var x := 0.0
+	for action: String in (what if what is Array else [what]):
+		if x > 0.0:
+			if draw:
+				Kit.text(_ui, at + Vector2(x + 14, 9), "+", 24, Kit.DIM, Kit.BODY, 1)
+			x += 28.0
+		if draw:
+			Kit.glyph(_ui, at + Vector2(x, 0), action, 32)
+		x += Kit.glyph_width(action, 32)
+	return x
 
 
 ## Direction to add to the button.
@@ -917,7 +1015,7 @@ func _page_map() -> void:
 			state = ("NEXT" if menus.map_tab == 0 else "TRY THIS") + ("  ·  " + state if not state.is_empty() else "")
 		# A long name shrinks before it meets what stands on the right.
 		_button(i, r, Kit.fit(it.label, 26, lw - 110.0 - Kit.text_size(state, 24, Kit.NUM).x - (0.0 if open else 34.0), Kit.NUM), false)
-		var ink := (Kit.SKY if open else Kit.DIM).lerp(Kit.INK, under)
+		var ink := (Kit.SKY if open else Kit.DIM).lerp(Kit.INK, _on_bar(under))
 		var ex := r.end.x - 24 + 14.0 * under + _row_x(i)
 		if not open:
 			_lock(Vector2(ex - 9, r.get_center().y), 9.0, Color(ink, _row_in(i)))

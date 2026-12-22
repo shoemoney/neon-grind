@@ -3,7 +3,7 @@
 
   make_vo.py lines ID... [--takes 6]     new takes of hero lines, into $NG_VO_WORK/lines
   make_vo.py cast ID... [--style TEXT]   new takes of the other characters, same folder (needs REPLICATE_API_TOKEN)
-  make_vo.py keep ID FILE [--pause 0.2]  trim, close long pauses, level and store one take as assets/vo/ID.mp3
+  make_vo.py keep ID FILE [--pause 0.2]  trim, close long pauses, match his tone, level and store one take as assets/vo/ID.mp3
   make_vo.py efforts [NAME...]           rebuild assets/vo/hero_*.wav from the recordings in EFFORTS
   make_vo.py check [ID...] [--csv FILE]  words, clipping and silence of every clip, or of some; exit 1 on a fault
 
@@ -111,6 +111,36 @@ def close_up(x, guide, longest, beat=0.0):
     return np.concatenate([*out, x[at:]])
 
 
+## How the hero sounds: share of each band in dB of the whole, the median of his 24 lines in the game. A real recording of him is within 3 dB.
+TONE = {(100, 250): -5.2, (250, 500): -3.2, (500, 1000): -9.4, (1000, 2000): -16.4, (2000, 3000): -26.2, (3000, 4000): -26.6, (4000, 6000): -29.0, (6000, 9000): -33.2}
+LIFT, CUT, NEAR = 5.0, 3.0, 1.5 ## most it adds, most it takes, and what it leaves alone, dB
+
+
+def tone(x):
+    """dB per band of TONE, over the parts where he speaks."""
+    h, n = SR // 50, 2048
+    e = levels(x, 20)
+    y = x[: len(e) * h][np.repeat(e > e.max() - 25, h)[: len(x)]]
+    y = np.pad(y, (0, max(0, n - len(y))))
+    p = sum(np.abs(np.fft.rfft(y[a: a + n] * np.hanning(n))) ** 2 for a in range(0, len(y) - n + 1, n // 2))
+    f = np.fft.rfftfreq(n, 1 / SR)
+    band = np.array([p[(f >= a) & (f < b)].sum() for a, b in TONE])
+    return 10 * np.log10(band / band.sum() + 1e-12)
+
+
+def match(x):
+    """Bring a take from another microphone or a duller reference to the sound of his other lines. Same length."""
+    off = np.array(list(TONE.values())) - tone(x)
+    gain = np.clip(np.sign(off) * np.maximum(np.abs(off) - NEAR, 0), -CUT, LIFT)
+    gain[0] = min(gain[0], 0.0) # no rumble
+    gain[-2:] = np.minimum(gain[-2:], (3.0, 1.0)) # no hiss
+    mid = [np.sqrt(a * b) for a, b in TONE]
+    n = 2 * len(x)
+    f = np.maximum(np.fft.rfftfreq(n, 1 / SR), 1.0)
+    curve = np.interp(np.log(f), np.log([50, *mid, 14000]), [0.0, *gain, 0.0])
+    return np.fft.irfft(np.fft.rfft(x, n) * 10 ** (curve / 20), n)[: len(x)], gain
+
+
 def soft_top(x, top=0.84):
     """Round off peaks over `top` instead of cutting them."""
     knee, y = top * 0.7, np.abs(x)
@@ -187,13 +217,18 @@ def cast(ids, style, takes=4):
             print(p)
 
 
-def keep(name, take, denoise=True, pause=0.0, beat=0.0):
+def keep(name, take, denoise=True, pause=0.0, beat=0.0, alike=True):
     # 12 dB: at 24 a blind listener called the lines synthetic more often, at 0 others named the hiss
     x = pcm(quiet(take, 12) if denoise else take)
     guide = pcm(quiet(take, 100)) if denoise else x
     if pause: # the same cuts in both, so the guide still fits
         x, guide = close_up(x, guide, pause, beat), close_up(guide, guide, pause, beat)
     x = trim(x, 42, 0.02, 0.09, guide)
+    if name not in spoken():
+        sys.exit(f"nobody says {name}: check the id")
+    if alike and spoken()[name][0] == HERO:
+        x, gain = match(x)
+        print(name, "tone:", ", ".join(f"{a} Hz {g:+.1f}" for (a, _), g in zip(TONE, gain) if g) or "as it was")
     tmp = WORK / "keep.wav"
     save_wav(tmp, x * 0.5 / np.abs(x).max())
     x = soft_top(x * 0.5 / np.abs(x).max() * 10 ** ((LINE_LUFS - loudness(tmp)) / 20))
@@ -291,9 +326,8 @@ def spoken():
     for const, who in (("BARKS", "RAZORBACK"), ("RADIO_TIPS", "DELLA")):
         body = re.search(r"const %s: Dictionary = \{(.*?)\}\n" % const, sfx, re.S).group(1)
         out.update({i: (who, t) for t, i in re.findall(r'"([^"]+)": "(\w+)"', body)})
-    film = GAME / "intro" / "intro.gd"
-    if film.exists():
-        out.update({i: (who, t) for i, who, t in re.findall(r'\[[\d.]+, "(\w+)", "(\w+)", "([^"]+)"', film.read_text())})
+    for film in (GAME / "intro").glob("cut_*.gd"):
+        out.update({i: (who, t.replace("|", " ")) for i, who, t in re.findall(r'"(\w+)", "([A-Z]+)", "([^"]+)"', film.read_text())}) # "|" is a subtitle break
     return out
 
 
@@ -355,12 +389,12 @@ if __name__ == "__main__":
     s = p.add_subparsers(dest="cmd", required=True)
     a = s.add_parser("lines"); a.add_argument("ids", nargs="+"); a.add_argument("--takes", type=int, default=6)
     a = s.add_parser("cast"); a.add_argument("ids", nargs="+"); a.add_argument("--style", default="")
-    a = s.add_parser("keep"); a.add_argument("id"); a.add_argument("file"); a.add_argument("--raw", action="store_true", help="leave the hiss alone"); a.add_argument("--pause", type=float, default=0.0, help="longest pause inside the line, s"); a.add_argument("--beat", type=float, default=0.0, help="longest last pause, s")
+    a = s.add_parser("keep"); a.add_argument("id"); a.add_argument("file"); a.add_argument("--raw", action="store_true", help="leave the hiss alone"); a.add_argument("--as-is", action="store_true", help="do not match the hero's tone"); a.add_argument("--pause", type=float, default=0.0, help="longest pause inside the line, s"); a.add_argument("--beat", type=float, default=0.0, help="longest last pause, s")
     a = s.add_parser("efforts"); a.add_argument("names", nargs="*")
     a = s.add_parser("check"); a.add_argument("ids", nargs="*"); a.add_argument("--csv")
     o = p.parse_args()
     if o.cmd == "lines": lines(o.ids, o.takes)
     elif o.cmd == "cast": cast(o.ids, o.style)
-    elif o.cmd == "keep": keep(o.id, o.file, not o.raw, o.pause, o.beat)
+    elif o.cmd == "keep": keep(o.id, o.file, not o.raw, o.pause, o.beat, not o.as_is)
     elif o.cmd == "efforts": efforts(o.names)
     else: sys.exit(1 if check(o.csv, o.ids) else 0)
