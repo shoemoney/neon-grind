@@ -47,7 +47,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_carve, t_glance, t_step, t_snap, t_flip_sense, t_flip_capture, t_new_tricks, t_highlight, t_moment, t_props, t_combo, t_overclock, t_slow_names, t_upgrades, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_carve, t_glance, t_step, t_snap, t_flip_sense, t_flip_capture, t_new_tricks, t_highlight, t_moment, t_props, t_combo, t_overclock, t_slow_names, t_upgrades, t_wall_brawl, t_fuzz]:
 		if OS.has_environment("ONLY") and not test.get_method() in OS.get_environment("ONLY").split(","):
 			continue
 		var before := fails
@@ -335,6 +335,42 @@ func t_wall() -> void:
 	reset(Vector3(Fixture.WALL_X - 2.0, 0, 0), Vector3.RIGHT)
 	run(3.0, {"fwd": 1.0})
 	check(st() == GROUND and spd() > 1.0, "slow head-on never sticks (%.2f, %d)" % [spd(), st()])
+
+
+
+## In a brawl his own swing carries him into the wall: one stumble for half the line, then a fall like any other.
+func t_wall_brawl() -> void:
+	var src := GDScript.new()
+	src.source_code = "extends Node\nvar on := true\nvar swung := 0.3\nfunc brawling() -> bool:\n\treturn on\nfunc since_swing() -> float:\n\treturn swung\n"
+	src.reload()
+	var combat: Node = src.new()
+	combat.add_to_group("combat")
+	root.add_child(combat)
+	var said := []
+	var hear := func(why: String) -> void: said.append(why)
+	s.connect("stumbled", hear)
+	# brawl, seconds since his swing, a stumble within the last three seconds or none, does he fall
+	for row: Array in [[true, 0.3, 1.0, false], [true, 0.3, 0.0, true], [true, 5.0, 1.0, true], [false, 0.3, 1.0, true]]:
+		combat.set("on", row[0])
+		combat.set("swung", row[1])
+		said.clear()
+		var last: float = s.get("_stumble_at") if row[2] == 0.0 else -9.0
+		reset(Vector3(Fixture.WALL_X - 7.0, 0, 0), Vector3.RIGHT)
+		s.set("_stumble_at", last) # being put somewhere forgets it; he comes back to the wall about a second later
+		g.set("special", 1.0)
+		s.set("velocity", Vector3.RIGHT * 14.0)
+		tricks().call("add", "Line", 1000)
+		var had: float = tricks().get("entries")[0].points
+		until(func() -> bool: return st() == BAIL or said.size() > 0, 0.6, {"fwd": 1.0, "boost": 1.0})
+		var what := "%s, %.1f s after his swing, %s" % ["in a brawl" if row[0] else "with nobody there", row[1], "the first" if row[2] > 0.0 else "the second in three seconds"]
+		if row[3]:
+			check(st() == BAIL and said.is_empty() and not tricks().call("active"), "%s: the wall throws him (state %d, %s)" % [what, st(), said])
+		else:
+			var left: Array = tricks().get("entries")
+			check(st() == GROUND and said == ["wall"] and left.size() == 1 and is_equal_approx(left[0].points, had * 0.5), "%s: one stumble and half the line (state %d, %s, %s of %.0f)" % [what, st(), said, left.map(func(e: Variant) -> float: return e.points), had])
+	s.disconnect("stumbled", hear)
+	combat.free()
+	reset(Vector3(0, 0.1, 100))
 
 
 func t_stairs_and_bank() -> void:

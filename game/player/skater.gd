@@ -489,6 +489,9 @@ func teleport(pos: Vector3, facing: Vector3) -> void:
 	teleported.emit()
 
 
+var hit_from := Vector3.ZERO ## where the last blow came from; RiderVisual lets him fall away from it
+
+
 func on_hit(amount: float, from: Vector3 = Vector3.ZERO) -> void:
 	if state == State.BAIL or _invuln > 0.0:
 		return
@@ -496,8 +499,10 @@ func on_hit(amount: float, from: Vector3 = Vector3.ZERO) -> void:
 	away.y = 0.0
 	away = away.normalized()
 	Juice.shake(clampf(amount * 0.02, 0.1, 0.6))
+	hit_from = from
 	if amount >= 10.0:
-		velocity += away * 4.0
+		# whatever he had towards the man who hit him is stopped by the blow, then he is sent the other way
+		velocity += away * (4.0 + 0.8 * maxf(-velocity.dot(away), 0.0))
 		force_bail("hit")
 	else:
 		velocity += away * 1.5
@@ -1586,9 +1591,19 @@ func _move(motion: Vector3) -> void:
 			if sine > HEAD_ON:
 				# a wall right behind the landing is nobody's fault: bounce, do not slam
 				if into > HEAD_ON_BAIL and _clock - _landed_at > 0.35:
-					velocity = velocity.bounce(n) * 0.25
-					force_bail("wall")
-					return
+					var combat := get_tree().get_first_node_in_group("combat")
+					var saved: bool = combat != null and combat.call("brawling") and (sine < 0.91 or attacking_t > 0.0 or combat.call("since_swing") < 0.6) and _clock - _stumble_at > STUMBLE_EVERY
+					if not saved:
+						velocity = velocity.bounce(n) * 0.25
+						force_bail("wall")
+						return
+					# in a brawl his own blow took him there, or he hit it at a slant: a stumble and half the line, not the floor
+					_stumble_at = _clock
+					stumble_t = 1.0
+					tricks.halve(0)
+					G.toast.emit("Stumble: hit the wall", "bad")
+					stumbled.emit("wall")
+					_sfx("land_hard")
 				var again := _clock - _bounce_t < 4.0 and global_position.distance_squared_to(_bounce_at) < 9.0
 				_bounce_t = _clock
 				_bounce_at = global_position

@@ -1,13 +1,20 @@
 extends Node3D
-## Poster shot behind the title menus: the hero in front of the plaza statue, camera swaying slowly.
+## Poster shot behind the title menus: the hero from the knees up beside the plaza statue, his face the brightest thing on
+## him, camera swaying slowly.
 
 const Kit := preload("res://ui/ui_kit.gd")
 const HERO_AT := Vector3(0.0, 0.2, 14.0)
-const SWAY := 0.3 ## radians either side of front-on
-const DIST := 2.85
+const SWAY := 0.05 ## radians either side of TURN: any more and the boot goes behind his head or the statue behind the menu
+const TURN := -0.07 ## the walk is round this side, so that boot and statue stand between him and the menu
+const FOV := 50.0 ## a longer lens than the game's: a face from this near would be all nose
+const DIST := 1.5 ## his head is a sixth of the picture's height, his knees at its edge
 const RIM := 1.2 ## a blue line down one side; twice that drew a hard white bar beside his nose
-const LENS := -0.85 ## the lens is shifted so he stands right of the wordmark
-const LENS_ASIDE := -1.3 ## further out while a page of settings covers the middle
+const KEY := 0.9
+const HIS := 0.4 ## how much of the lamps he carries in play stays: from this near they burn his forehead out
+const LENS := -0.66 ## the lens is shifted so he stands right of the wordmark
+const LENS_ASIDE := -0.98 ## further out while a page of settings covers the middle
+
+const GAME_FOV := 62.0
 
 var _t := 0.0
 var _key := OmniLight3D.new()
@@ -19,13 +26,14 @@ var _aside := 0.0
 
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
+	process_priority = 60 # after the camera rig, which would pull the lens back to the game's
 	for l: OmniLight3D in [_key, _rim]:
 		l.omni_range = 9.0
 		l.visible = false
 		add_child(l)
-	_key.light_color = Color(1.0, 0.94, 0.88)
-	_key.light_energy = 1.05
-	_key.light_specular = 0.25
+	_key.light_color = Color(1.0, 0.86, 0.74)
+	_key.light_energy = KEY
+	_key.light_specular = 0.0 # more stands as a lamp on his pupils; the light in his eyes is player/eyes.gdshaderinc's
 	_key.light_size = 0.5
 	_rim.light_color = Color("19b5ff")
 	_rim.light_energy = RIM
@@ -50,6 +58,7 @@ func start() -> void:
 	_key.visible = true
 	_rim.visible = true
 	_show_markers(false)
+	_dim(HIS)
 	_pose(true)
 	_process(0.0)
 
@@ -81,6 +90,14 @@ func _pose(on: bool) -> void:
 		visual.set("presenting", on)
 
 
+func _dim(k: float) -> void:
+	var lamps := G.player.get_node_or_null("HeroLight") if is_instance_valid(G.player) else null
+	if lamps == null:
+		lamps = get_tree().root.find_child("HeroLight", true, false)
+	if lamps:
+		lamps.call("set_share", k)
+
+
 ## Pickups and job tokens float right in front of this camera.
 func _show_markers(on: bool) -> void:
 	var m := get_tree().get_first_node_in_group("missions") as Node3D
@@ -95,9 +112,11 @@ func stop() -> void:
 	_key.visible = false
 	_rim.visible = false
 	_show_markers(true)
+	_dim(1.0)
 	_pose(false)
 	if is_instance_valid(G.camera):
 		G.camera.h_offset = 0.0
+		G.camera.fov = GAME_FOV
 
 
 func _process(delta: float) -> void:
@@ -112,16 +131,21 @@ func _process(delta: float) -> void:
 	_far *= exp(-1.6 * delta)
 	var page := str(get_parent().get("page"))
 	_aside = lerpf(_aside, 0.0 if page in ["title", "title_press", ""] else 1.0, 1.0 - exp(-13.0 * delta)) if Kit.motion > 0.0 else 0.0
-	var yaw := sin(_t * 0.2) * SWAY
-	var dist := DIST + _far + 0.06 * sin(_t * 0.31) + 0.3 * _aside
-	var at := hero + Vector3(sin(yaw) * dist, 0.95 + 0.025 * sin(_t * 0.73), cos(yaw) * dist)
-	rig.call("cinematic", at, hero + Vector3(0, 1.12, 0), 1.0)
+	var yaw := TURN + sin(_t * 0.2) * SWAY
+	var dist := DIST + _far + 0.04 * sin(_t * 0.31) + 0.25 * _aside
+	var at := hero + Vector3(sin(yaw) * dist, 1.09 + 0.02 * sin(_t * 0.73), cos(yaw) * dist)
+	rig.call("cinematic", at, hero + Vector3(0, 1.24, 0), 1.0)
 	if is_instance_valid(G.camera):
+		G.camera.fov = FOV
 		G.camera.h_offset = lerpf(LENS, LENS_ASIDE, _aside)
 		var visual := get_parent().get_parent().get_node_or_null("RiderVisual")
 		if visual and "lens" in visual:
 			# h_offset really moves the lens, and global_position does not show it
 			visual.set("lens", G.camera.get_camera_transform().origin)
-	_key.global_position = hero + Vector3(-1.2, 1.85, 3.0) # low enough to get in under his brow
+			var face: Face = visual.get("hero").get("face") if visual.get("hero") else null
+			if face:
+				face.aim(G.camera.get_camera_transform().origin)
+				face.feel("sure")
+	_key.global_position = hero + Vector3(-1.5, 1.8, 1.5) # from the side of the neon, low enough to get in under his brow
 	_rim.light_energy = RIM * (1.0 + 0.1 * sin(_t * 1.7) * Kit.flash) # the city behind him flickers a little
 	_rim.global_position = hero + Vector3(1.5, 2.3, -2.9)

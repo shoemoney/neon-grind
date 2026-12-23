@@ -60,7 +60,7 @@ const DISTRICT_AIR: Dictionary = {
 const TIERS: Array[Dictionary] = [
 	{"name": "Low", "scale": 0.77, "ssr": 0, "ssao": false, "ssil": false, "sdfgi": false, "fog": 0, "splits": 2, "shadow_far": 45.0, "spill": 16, "glow": true},
 	{"name": "Medium", "scale": 1.0, "ssr": 32, "ssao": true, "ssil": false, "sdfgi": false, "fog": 64, "splits": 2, "shadow_far": 80.0, "spill": 36, "glow": true},
-	{"name": "High", "scale": 1.0, "ssr": 40, "ssao": true, "ssil": true, "sdfgi": true, "fog": 96, "splits": 4, "shadow_far": 110.0, "spill": 56, "glow": true},
+	{"name": "High", "scale": 1.0, "ssr": 28, "ssao": true, "ssil": true, "sdfgi": true, "fog": 96, "splits": 4, "shadow_far": 110.0, "spill": 56, "glow": true},
 ]
 
 const KICK := 0.3
@@ -670,6 +670,7 @@ func _apply() -> void:
 	_fog_mat.set_shader_parameter("density", float(v.haze) * lerpf(1.0, _air.haze, w))
 	_fog_mat.set_shader_parameter("color", (v.haze_c as Color).lerp(_accent, 0.35 * w))
 	_fog_mat.set_shader_parameter("glow", v.haze_e)
+	_fog_mat.set_shader_parameter("rain", float(_air.rain) if _cine.is_empty() else maxf(float(_cine.rain), 0.0))
 	_fog_mat.set_shader_parameter("clear", float(_air.clear) if _cine.is_empty() else 0.0)
 
 ## How far the district rules the picture in the current mood.

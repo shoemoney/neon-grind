@@ -9,6 +9,9 @@ const FINGERS: PackedStringArray = ["index", "middle", "ring", "pinky", "thumb"]
 ## board: the fingers hang a little more curled toward the little one.
 const OPEN: Array[Vector2] = [Vector2(4, 8), Vector2(8, 12), Vector2(12, 15), Vector2(15, 18), Vector2(3, 6)]
 const CLOSED: Array[Vector2] = [Vector2(66, 88), Vector2(70, 92), Vector2(72, 94), Vector2(74, 92), Vector2(30, 46)]
+## Degrees an open finger stands away from its neighbours, toward the thumb. Side by side they are one mitten from three metres off.
+const SPLAY: Array[float] = [7.0, 1.5, -4.5, -11.0, 9.0]
+const STEEL := Vector3(0.88, 1.0, 0.88) ## the steel fingers are as thick as the gaps between them: slimmer, they are fingers
 const THIN := "res://assets/models/hero/head_thin.webp"
 const AO_LIGHT := 0.3
 const SKIN := "res://assets/models/chars/%s_skin.png"
@@ -75,4 +78,9 @@ static func pose_hands(skeleton: Skeleton3D, left: float, right: float) -> void:
 			var bend: Vector2 = (OPEN[f] as Vector2).lerp(CLOSED[f], k)
 			for part in 2:
 				var bone := bones[hand * 10 + f * 2 + part]
-				skeleton.set_bone_pose_rotation(bone, skeleton.get_bone_rest(bone).basis.get_rotation_quaternion() * Quaternion(Vector3.RIGHT, deg_to_rad(bend[part])))
+				var turn := Quaternion(Vector3.RIGHT, deg_to_rad(bend[part]))
+				if part == 0:
+					turn = Quaternion(Vector3.BACK, deg_to_rad(SPLAY[f] * (1.0 - k)) * (1.0 if hand == 0 else -1.0)) * turn
+					if hand == 0:
+						skeleton.set_bone_pose_scale(bone, STEEL)
+				skeleton.set_bone_pose_rotation(bone, skeleton.get_bone_rest(bone).basis.get_rotation_quaternion() * turn)

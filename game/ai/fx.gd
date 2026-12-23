@@ -136,13 +136,14 @@ static func impact(pos: Vector3, dir: Vector3, color: Color, size: float = 1.0) 
 		size *= clampf(cam.global_position.distance_to(pos) / 6.0, 0.35, 1.0)
 		var local := cam.global_basis.inverse() * dir
 		angle = atan2(-local.y, local.x) if Vector2(local.x, local.y).length() > 0.1 else -0.4
-	_quad(color, 0, Vector2(1.35, 1.35) * size, pos, angle, 0.15)
+	var blow := size <= 1.0 # on a man: a small one, where the fist is, and nothing over the two of them
+	_quad(color, 0, Vector2(1.35, 1.35) * size * (0.5 if blow else 1.0), pos, angle, 0.09 if blow else 0.15)
 	# one shock ring at a time: three men bowled over in a frame are one blow, not three targets
 	var now: int = load("res://ai/ai_util.gd").now_ms()
-	if heavy and now - _ring_ms > 500:
+	if heavy and not blow and now - _ring_ms > 500:
 		_ring_ms = now
 		_quad(color, 1, Vector2(1.5, 1.5) * size, pos, angle, 0.2)
-	debris(pos, dir, color, clampf(size, 0.4, 1.4))
+	debris(pos, dir, color, clampf(size * (0.6 if blow else 1.0), 0.3, 1.4))
 
 
 ## Light running over the weapon as the blow is about to come: now.

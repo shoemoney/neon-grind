@@ -755,10 +755,44 @@ func _find_cover() -> Vector3:
 	return Vector3.INF
 
 
+## He is down: they close in to two steps from him and prowl round him.
 func _back_off(to: Vector3, d: float) -> void:
-	_move = -Vector3(to.x, 0, to.z).normalized() * 3.5 if d < 6.0 else Vector3.ZERO
-	if d >= 6.0 and not far and not mounted and not _gesturing() and Moves.playing(vis) == "": # he is down: they make the most of it
+	var n := (seat if seat >= 0 else slot) % RING.size()
+	var out := (3.8 if n < INNER else 4.8) + (3.5 if gunner else 0.0) + (0.6 if variant == "brute" else 0.0) + (1.2 if rookie else 0.0)
+	if tag == "police" or tag == "boss_wave":
+		out = 6.0
+	var spot := _level(global_position + to, _ring_front().rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + 7.0 * sin(U.clock * 1.6 + n))), out) - global_position
+	spot.y = 0.0
+	_move = (spot * 2.2).limit_length(4.5)
+	if spot.length() < 0.9 and d >= 3.4 and not far and not mounted and not _gesturing() and Moves.playing(vis) == "": # he is down: they make the most of it
 		Moves.play(vis, ["roar_a", "wow_b", "roar_b", "wow_a"][slot % 4], {"blend": 0.25})
+
+
+## Somebody next to him was hit, or he stands where the blow has to go: a shove, and two steps to catch himself.
+func give_way(out: Vector3) -> void:
+	if mounted and mode == CHARGE or mode == DOWN or mode == STAGGER or variant == "brute":
+		return
+	knock = out * 7.0
+	_flung = Vector3(knock.x, 0.0, knock.z)
+	if mode == CHASE and engage_t < 0.0:
+		_wince_t = 0.4
+		_pace_t = U.clock + 0.9
+		if not mounted and not Moves.struck(vis, out, false):
+			anim("flinch")
+
+
+func may_greet() -> bool:
+	return mode == CHASE and not gunner and not rookie and not mounted and variant == "" and _wince_t <= 0.0
+
+
+## The man on the ground gets up: he swings, and lets him see it coming for a full second.
+func greet() -> void:
+	bit = ""
+	cool = 0.0
+	engage_t = 0.0
+	_start_combo()
+	hits_left = 1
+	strike_at = maxf(strike_at, 1.05)
 
 
 ## Has he nothing better to do? Only then Crowd may give him something.
@@ -1456,6 +1490,7 @@ func _reel(damage: float, impulse: Vector3) -> void:
 		mode_t = minf(mode_t, -0.45)
 
 
+static var _ups := 0.0
 var _flung := Vector3.ZERO ## the speed a blow has given him, still to come
 
 
@@ -1468,14 +1503,15 @@ func knock_down(push: Vector3) -> void:
 	_whirl = 0.0
 	_blow = "thrown"
 	knock = flat.limit_length(11.0)
-	_flung = Vector3(knock.x, 3.0, knock.z)
+	_flung = Vector3(knock.x, 2.5, knock.z)
 	_start_fall(flat)
 	var due: Variant = vis.get("_clip")
 	if due is Dictionary and (due as Dictionary).has("ground"):
 		vis.set("_rate", clampf((float(due.ground) - float(vis.get("_clip_t"))) / 0.42, 0.8, 3.0))
 	_rise = (_last_rise + randi_range(1, 2)) % 3
 	_last_rise = _rise
-	_up_at = randf_range(0.75, 1.5) + (0.3 if _rise == 1 else 0.0)
+	_ups = fmod(_ups + 0.47, 0.76) # men felled together never get up together
+	_up_at = 0.75 + _ups + (0.3 if _rise == 1 else 0.0)
 
 
 func _get_up(delta: float) -> void:
@@ -1559,7 +1595,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		U.sfx_at("coin_hit", global_position, -4.0, 1.6)
 		damage *= 0.15
 	if source != "pin": # the white flash is for the man he hit, not for everyone that man fell on
-		_mark_hit(1.0)
+		_mark_hit(0.0 if beside else 0.35)
 	super(damage, impulse, source)
 	if alive:
 		if mode == IDLE and crowd:

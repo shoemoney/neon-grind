@@ -153,7 +153,7 @@ func _heading() -> Vector3:
 ## shorter, but none goes without: a blow nobody stops for is a blow that missed.
 func _stop(seconds: float) -> void:
 	var now := U.now_ms()
-	Juice.hitstop(seconds if now - _stop_ms > 250 else maxf(0.04, seconds * 0.65))
+	Juice.hitstop(seconds if now - _stop_ms > 250 else maxf(0.04, seconds * 0.8))
 	_stop_ms = now
 
 
@@ -210,6 +210,14 @@ func _hero_arm() -> SkeletonModifier3D:
 	if not is_instance_valid(_arm) or not _arm.is_inside_tree():
 		_arm = Recoil.on(U.hero_body()) if U.hero_body() else null
 	return _arm
+
+
+## Where the fist is on him, if he is the one it went for.
+func contact(man: Actor) -> Variant:
+	if man != _goal or not U.hero_body() or not _hero_arm():
+		return null
+	var at := man.mark(hitting, U.skin(U.hero_body(), "upper_arm.L", 0.0, 0.0, Vector3.ZERO))
+	return at if at.is_finite() else null
 
 
 ## The chrome fist goes for the nearest of them, and arrives when the blow is counted.
@@ -342,6 +350,8 @@ func _wind(delta: float) -> void:
 		if not is_instance_valid(a) or not (a as Actor).alive or a is DroneT or (a as Actor).kind == "boss":
 			continue
 		var man := a as Actor
+		if man != _goal: # one fist, one man; the others stand where they stand
+			continue
 		var rel := man.global_position - p
 		rel.y = 0.0
 		var side := signf(rel.dot(fwd.cross(Vector3.UP)))
@@ -466,9 +476,12 @@ func _swing() -> void:
 			continue
 		if a == _goal and _hero_arm():
 			_hero_arm().call("land")
+		a.beside = a != _goal and is_instance_valid(_goal)
 		a.take_hit(damage, impulse, "bash")
+		a.beside = false
 		if crowd and hit == 0:
 			crowd.call("witness", a, impulse)
+			crowd.call("stand_clear", a, p, _swing_hit, impulse)
 		downed = downed or not a.alive
 		if counter:
 			U.strike("Counter", 250, strike)
@@ -511,7 +524,7 @@ func _swing() -> void:
 		if strike == "air":
 			U.burst(p + fwd * 1.2 + Vector3.DOWN * 0.3, "land")
 		Fx.no_trail()
-		_stop(0.08 if strike == "heavy" else (0.065 if downed else 0.045))
+		_stop(0.08 if strike == "heavy" else (0.075 if downed else 0.045))
 		Juice.shake(0.5 if downed else 0.35)
 		Juice.kick_fov(3.0)
 		Juice.rumble(0.4, 0.8, 0.12)
@@ -729,7 +742,16 @@ func _assault() -> float:
 	return 1.0 if G.heat < 3.0 else 0.34
 
 
-const IMMUNE_AFTER_DOWN := 1.5
+## Is somebody after him, close by? For the skater: a wall in a brawl is a stumble.
+func brawling() -> bool:
+	return _actors().any(func(a: Actor) -> bool: return a.alive and a.hostile and (a.kind == "boss" or a.has_method("winding") and int(a.get("mode")) != 0) and a.global_position.distance_squared_to(U.player_pos()) < 81.0)
+
+
+func since_swing() -> float:
+	return (U.now_ms() - _swing_ms) / 1000.0
+
+
+const IMMUNE_AFTER_DOWN := 1.0 ## as long as the warning of the man who has waited for him (crowd.gd _greet)
 
 
 func is_down() -> bool:
@@ -804,6 +826,9 @@ func _track_down(delta: float) -> void:
 	var down := is_down()
 	if _was_down and not down:
 		_immune = IMMUNE_AFTER_DOWN
+		var voss: Variant = crowd.call("boss") if crowd else null
+		if voss is Actor: # he gives him no such warning
+			_immune = float((voss as Actor).call("mercy"))
 	_was_down = down
 	_immune = maxf(0.0, _immune - delta)
 

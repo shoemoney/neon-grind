@@ -49,7 +49,7 @@ func _run() -> void:
 func _all() -> void:
 	var only := OS.get_environment("ONLY").split(",", false) ## a few of them while working: ONLY=grabs,wall
 	for part: Callable in [_push, _flips, _strobe, _heelside, _manual, _stumbles, _skitch, _skid, _slow, _title, _limbs, _grabs,
-			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _flip_work, _half_turns, _long, _tap, _bails, _drop, _off_a_ledge, _plain_air, _stays_up, _weight, _onto_rail, _rail_first, _rail_work, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _silhouettes, _hem]:
+			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _flip_work, _half_turns, _long, _tap, _bails, _blows, _drop, _off_a_ledge, _plain_air, _stays_up, _weight, _onto_rail, _rail_first, _rail_work, _rail_rock, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _low_arms, _silhouettes, _hem]:
 		if only.is_empty() or String(part.get_method()).trim_prefix("_") in only:
 			part.call()
 
@@ -64,6 +64,7 @@ func _fresh() -> void:
 	root.add_child(rider)
 	rider.setup(mock)
 	rider.set_process(false)
+	rider._save_rng.seed = 5000 + count + int(OS.get_environment("SEED"))
 	rider._rng.seed = 1000 + count + int(OS.get_environment("SEED")) # other choices for every case, the same ones every run
 	_steps(60)
 
@@ -1051,14 +1052,14 @@ func _tap() -> void:
 ## A fall keeps moving, never lies there stretched out, hits the ground with his weight, gets up off a hand, and the board
 ## goes its own way until then. Every kind, at the length the game has and at a longer one.
 func _bails() -> void:
-	for row: Array in [["knees", 2.0], ["seat", 4.0], ["hip", 6.0], ["dive", 8.0], ["roll", 9.0]]:
+	for row: Array in [["knees", 2.0], ["seat", 4.0], ["hip", 6.0], ["dive", 8.0], ["roll", 9.0], ["blown", 5.0], ["hurled", 9.0]]:
 		for long: float in [0.88, 1.2, 1.5]:
 			for again in 2:
 				_fall_once(row[0], row[1], long, again == 0)
 	rider.remove_meta("force")
 	# what threw him and which way he moved decide how he goes down
 	for row: Array in [["yaw", Vector3(0, 0, -9.0), ["roll", "dive", "hip"]], ["wall", Vector3(0, 0, 4.0), ["seat"]], ["balance", Vector3(4.0, 0, -5.0), ["hip", "roll"]],
-			["yaw", Vector3(0, 0, -2.0), ["knees"]], ["manual", Vector3(0, 0, -7.0), ["seat", "hip"]], ["hit", Vector3(0, 0, -8.0), ["roll", "hip"]], ["hit", Vector3(0, 0, 5.0), ["seat"]]]:
+			["yaw", Vector3(0, 0, -2.0), ["knees"]], ["manual", Vector3(0, 0, -7.0), ["seat", "hip"]]]:
 		_fresh()
 		mock.bail_reason = row[0]
 		rider._manual_dir = 1.0
@@ -1183,6 +1184,45 @@ func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
 	check(braced < 0.13, "%s: gets up without a hand on the road (%.2f m)" % [tag, braced])
 	check(jump < 0.2, "%s: a joint jumps %.2f m in a tick (%s)" % [tag, jump, jumped])
 	check(rider.foot_error("L") < 0.03 and rider.foot_error("R") < 0.03 and rider.board.transform.origin.length() < 0.05, "%s: back on the board" % tag)
+
+
+## A blow can be read: within a quarter of a second his chest and head are on the far side of his feet from the man who
+## hit him, the board goes the other way, and he is not rolled up small.
+func _blows() -> void:
+	for row: Array in [["ahead", Vector3(0, 0, 4)], ["behind", Vector3(0, 0, -4)], ["the left", Vector3(4, 0, 0)], ["the right", Vector3(-4, 0, 0)], ["the shoulder", Vector3(2.8, 0, 2.8)]]:
+		for speed: float in [2.0, 9.0]:
+			for switched: bool in [false, true]:
+				_fresh()
+				mock.switch_stance = switched
+				mock.speed = speed
+				mock.velocity = Vector3(0, 0, -speed)
+				_steps(60)
+				var way: Vector3 = (row[1] as Vector3).normalized()
+				mock.velocity += row[1]
+				mock.bail_reason = "hit"
+				mock.state = 6
+				var lean := 0.0
+				var small := 9.0
+				var board := 0.0
+				for i in 60: # half a second
+					mock.velocity = mock.velocity.move_toward(Vector3.ZERO, 7.0 * DT)
+					mock.position += mock.velocity * DT
+					mock.bail_t = 1.5 - i * DT
+					rider.step(DT)
+					var feet := (_at("foot.L") + _at("foot.R")) * 0.5
+					if i == 30:
+						lean = (_at("head") - feet).dot(way)
+					if i > 12:
+						var long := 0.0
+						for bone: String in ["foot.L", "foot.R", "hand.L", "hand.R"]:
+							long = maxf(long, _at(bone).distance_to(_at("head")))
+						small = minf(small, long)
+					board = (rider.board.global_position - _at("hips")).dot(way)
+				var tag := "hit from %s at %.0f m/s, switch %s" % [row[0], speed, switched]
+				print("  %s: falls like a %s, head %.2f m beyond his feet after 0.25 s, never shorter than %.2f m, board %.2f m" % [tag, rider._fall, lean, small, board])
+				check(lean > 0.45, "%s: his head is only %.2f m further from the blow than his feet" % [tag, lean])
+				check(small > 0.95, "%s: rolls up to %.2f m" % [tag, small])
+				check(board < -0.5, "%s: the board goes with him (%.2f m)" % [tag, board])
 
 
 ## Knocked off high up: he winds his arms on the way down and hits the road, not the air at the height of his board.
@@ -1479,6 +1519,7 @@ func _ride(kind: String, tipped: float, speed: float, radius: float) -> Dictiona
 		mock._rail_speed = 0.0
 		mock._rail_d = 2.0
 		mock.grind_dir = 1.0
+	rider._save_rng.seed = 7
 	rider._rng.seed = 7 # the same holds in the same order, or their luck is what gets measured
 	_steps(60)
 	var out := {"hands": 0.0, "lean": 0.0, "hips": 0.0, "knee": 0.0}
@@ -1509,6 +1550,64 @@ func _rail_work() -> void:
 		print("  rail work: curve right / left: hands %.2f / %.2f m, chest %.2f / %.2f, knees %.0f / %.0f" % [bend.hands, other.hands, bend.lean, other.lean, bend.knee, other.knee])
 		check(bend.lean - other.lean > 0.1, "curves: he does not lean into them (chest %.2f m)" % (bend.lean - other.lean))
 		check(maxf(bend.knee, other.knee) < calm.knee - 4.0, "curves: knees do not give (%.0f, %.0f, calm %.0f)" % [bend.knee, other.knee, calm.knee])
+
+
+## The balancing can be seen in thirty pictures a second: hips over the rail and back, the arms answer each other, the deck
+## tips, and all of it gets quicker and wider as the balance runs out.
+func _rail_rock() -> void:
+	for kind: String in ["50-50", "nosegrind", "5-0", "smith", "feeble", "boardslide"]:
+		var seen: Array[Dictionary] = []
+		for tipped: float in [0.0, 0.75]:
+			_fresh()
+			mock.state = 2
+			mock.grind_kind = kind
+			if kind == "boardslide":
+				mock.rotation.y = PI * 0.5
+			mock.speed = 8.0
+			mock.velocity = Vector3(0, 0, -8)
+			mock.set("balance", tipped)
+			rider._rng.seed = 7
+			rider._save_rng.seed = 7
+			_steps(60)
+			var hips := Vector2(9, -9)
+			var roll := Vector2(9, -9)
+			var arms := PackedVector2Array()
+			var turns := 0
+			var way := 0.0
+			var from := 0.0
+			var still := 0.0
+			var stood := 0.0
+			for i in 90: # three seconds in pictures
+				_steps(4)
+				var x := _at("hips").x
+				hips = Vector2(minf(hips.x, x), maxf(hips.y, x))
+				var tip := rad_to_deg(asin(clampf(rider.board.global_basis.orthonormalized().y.x, -1.0, 1.0)))
+				roll = Vector2(minf(roll.x, tip), maxf(roll.y, tip))
+				arms.append(Vector2(_at("hand.L").y - _at("upper_arm.L").y, _at("hand.R").y - _at("upper_arm.R").y))
+				if way == 0.0 or (x - from) * way > 0.0: # still going the same way: remember how far
+					if way == 0.0:
+						way = 1.0
+					from = x
+				elif absf(x - from) > 0.05: # turned round for good
+					way = -way
+					from = x
+					turns += 1
+			var mean := Vector2.ZERO
+			for a in arms:
+				mean += a / arms.size()
+			var with := 0.0
+			var size := Vector2.ZERO
+			for a in arms:
+				with += (a.x - mean.x) * (a.y - mean.y)
+				size += (a - mean) * (a - mean)
+			seen.append({"hips": hips.y - hips.x, "roll": roll.y - roll.x, "arms": with / sqrt(size.x * size.y), "turns": turns, "reach": sqrt(minf(size.x, size.y) / arms.size())})
+		print("  rail rock: %s: hips %.2f / %.2f m from side to side, turns in 3 s %d / %d, deck tips %.0f / %.0f degrees, arms together %.2f / %.2f, each moves %.2f / %.2f m" % [kind, seen[0].hips, seen[1].hips, seen[0].turns, seen[1].turns, seen[0].roll, seen[1].roll, seen[0].arms, seen[1].arms, seen[0].reach, seen[1].reach])
+		check(seen[0].hips > 0.16, "%s: hips go only %.2f m from side to side" % [kind, seen[0].hips])
+		check(seen[0].hips < 0.42 and seen[1].hips < 0.6, "%s: hips are thrown %.2f / %.2f m about" % [kind, seen[0].hips, seen[1].hips])
+		check(seen[0].turns >= 5, "%s: hips turn back only %d times in 3 s" % [kind, seen[0].turns])
+		check(seen[1].turns > seen[0].turns, "%s: no quicker as the balance runs out" % kind)
+		check(seen[0].roll > 6.0, "%s: the deck tips only %.1f degrees" % [kind, seen[0].roll])
+		check(seen[0].arms < 0.0, "%s: both arms go up and down together (%.2f)" % [kind, seen[0].arms])
 
 
 ## From straight behind him, where the chase camera is: the board of a melon or an indy is beside him, not behind him.
@@ -1790,6 +1889,60 @@ func _bash() -> void:
 		_steps(110)
 		var back := _at("hand.L") - _at("chest")
 		check(back.distance_to(rest) < 0.45, "bash (switch %s) recovers (%.2f m off)" % [switched, back.distance_to(rest)])
+
+
+## Flips and spins, captured and hand-made, both ways round: a hand over the head for three pictures at the most, elbows not
+## held above the shoulders, and the three joints of an arm at their highest one after the other. Grabs, plants and the
+## diamond drop ask for a high hand and are left out.
+func _low_arms() -> void:
+	for kind: String in ["ollie", "spin", "back spin", "kickflip", "heelflip", "shove", "fs_shove", "treflip", "hardflip", "bigspin", "bigflip", "halfcab_flip", "fakie_flip", "fakie_tre"]:
+		for switched: bool in [false, true]:
+			_fresh()
+			mock.switch_stance = switched
+			mock.speed = 7.0
+			mock.velocity = Vector3(0, 0, -7)
+			_steps(60)
+			for i in 40:
+				mock.crouch = i / 46.0
+				_steps(1)
+			mock.state = 1
+			mock.crouch = 0.0
+			mock.velocity.y = 6.6
+			mock.ollied.emit(1.0)
+			var row: Array = TRICKS.get(kind, [0.0, Vector3.ZERO, 0.0])
+			mock.flip_axis = row[1] if not switched else Vector3(row[1].x, -row[1].y, -row[1].z)
+			mock.flip_board = row[2]
+			var over := {"L": 0.0, "R": 0.0}
+			var longest := 0.0
+			var top := {"L": [-9.0, -9.0, 0.0, 0.0], "R": [-9.0, -9.0, 0.0, 0.0]} # elbow over shoulder, hand over elbow, when
+			var i := 0
+			while mock.velocity.y > -6.0:
+				i += 1
+				var p := clampf((i * DT - 0.03) / 0.5, 0.0, 1.0)
+				if not kind.contains("spin") or kind == "bigspin":
+					mock.flip_kind = kind if kind != "ollie" and p > 0.0 and p < 1.0 else ""
+					mock.flip_t = p
+				else:
+					mock.spin_deg += (320.0 if kind == "spin" else -320.0) * DT
+					mock.rotation.y = -deg_to_rad(mock.spin_deg)
+				mock.velocity.y -= (17.0 if mock.velocity.y > 0.0 else 21.0) * DT
+				mock.position += mock.velocity * DT
+				rider.step(DT)
+				for side: String in ["L", "R"]:
+					var hand := _at("hand." + side).y
+					over[side] = over[side] + DT if hand > _at("head").y else 0.0
+					longest = maxf(longest, over[side])
+					var high := [_at("forearm." + side).y - _at("upper_arm." + side).y, hand - _at("forearm." + side).y]
+					for n in 2:
+						if high[n] > top[side][n]:
+							top[side][n] = high[n]
+							top[side][n + 2] = i * DT
+			var tag := "%s, switch %s" % [kind, switched]
+			print("  arms: %s: hand over the head %.2f s; elbow over shoulder L %.2f R %.2f m; elbow peaks %.2f %.2f s, hand %.2f %.2f s" % [tag, longest, top.L[0], top.R[0], top.L[2], top.R[2], top.L[3], top.R[3]])
+			check(longest < 0.101, "%s: a hand stays over his head for %.2f s" % [tag, longest])
+			check(maxf(top.L[0], top.R[0]) < 0.08, "%s: an elbow goes %.2f m over the shoulder" % [tag, maxf(top.L[0], top.R[0])])
+			if row[0] > 0.0 or kind == "kickflip":
+				check(absf(top.L[2] - top.R[2]) > 0.02 or absf(top.L[3] - top.R[3]) > 0.02, "%s: both arms go up as one" % tag)
 
 
 ## No plain jump ends with both hands in the air.

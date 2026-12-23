@@ -6,6 +6,7 @@ const Plain := preload("res://look/plain.gd")
 const BLUE := Color("19b5ff")
 
 static var _meshes: Dictionary = {}
+static var _smoke_mats: Dictionary = {} ## density -> material
 static var _fire_mats: Dictionary = {} ## shared, so Look can keep the rider clear of every fireball
 static var _kept: Dictionary = {} ## kind -> resources of its first burst
 const STRIKES := 6
@@ -93,7 +94,7 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_flash(n, Color(0.2, 0.72, 1.0), 3.0, 8.0, 0.35)
 		"bail_dust":
 			_splash_crown(n, 40, 0.55, 3.0)
-			_smoke(n, 14, 1.0, 2.8, 0.62, Color(0.3, 0.29, 0.29, 0.55), 0.25, 0.5)
+			_smoke(n, 10, 0.7, 2.6, 0.5, Color(0.28, 0.27, 0.28, 0.4), 0.22, 0.5)
 		"coin":
 			life = 1.0
 			_tumble(n, 4, 0, 2.6)
@@ -106,10 +107,10 @@ static func burst(pos: Vector3, kind: String) -> void:
 			life = 2.0
 			Look.impact(1.0)
 			_fire(n, 15, 0.55, 4.4, 1.5, 1.0, Color(0.05, 0.035, 0.04, 1.0), 0.55, 3.0)
-			_smoke(n, 22, 1.5, 4.2, 1.9, Color(0.17, 0.155, 0.17, 0.9), 0.9, 2.6)
+			_smoke(n, 14, 0.8, 3.6, 1.0, Color(0.16, 0.15, 0.18, 0.55), 0.5, 1.8)
 			_chips(n, 70, 1.3, Vector3(0.0, 0.8, 0.0), 0.95, 11.0, 1.8, -1.0)
 			_streaks(n, 24, 0.4, Color(1.0, 0.65, 0.2, 1.0), 16.0, 180.0, 0.03, 0.6, 3.0)
-			_quads(n, 24, 1.6, 0.16, 10.0, 80.0, _debris_mesh())
+			_quads(n, 16, 1.3, 0.13, 10.0, 80.0, _debris_mesh())
 			_ring(n, Color(1.0, 0.7, 0.4, 1.0), 12.0, 0.35)
 			var near := 1.0 - 0.5 * Look.fight # with enemies about the floor carries their warnings: no orange wash over them
 			_flash(n, Color(1.0, 0.62, 0.3), 7.0 * near, 14.0 * near, 0.35)
@@ -119,7 +120,7 @@ static func burst(pos: Vector3, kind: String) -> void:
 			life = 0.7
 			_star(n, 0.45, 0.05)
 			_chips(n, 22, 0.55, Vector3.UP * 0.6, 0.9, 6.0, 1.0, -1.2)
-			_smoke(n, 4, 0.5, 1.2, 0.34, Color(0.42, 0.42, 0.46, 0.34), 0.08, 0.5)
+			_smoke(n, 4, 0.45, 1.2, 0.3, Color(0.3, 0.3, 0.34, 0.32), 0.08, 0.5)
 			_flash(n, Color(1.0, 0.9, 0.76), 1.8, 3.4, 0.12)
 		"smash": # something big and hard is struck: a mast, the throne
 			Look.impact(0.5)
@@ -127,8 +128,8 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_star(n, 1.7, 0.09)
 			_chips(n, 70, 1.0, Vector3.UP * 0.7, 0.95, 11.0, 2.4, -1.6)
 			_streaks(n, 22, 0.32, Color(1.0, 0.86, 0.62, 1.0), 16.0, 180.0, 0.035, 0.7, 2.8)
-			_quads(n, 18, 1.3, 0.15, 7.5, 80.0, _debris_mesh())
-			_smoke(n, 16, 1.4, 3.4, 1.35, Color(0.42, 0.42, 0.46, 0.75), 0.4, 1.0)
+			_quads(n, 8, 0.9, 0.07, 7.5, 80.0, _debris_mesh())
+			_smoke(n, 11, 0.75, 2.4, 0.75, Color(0.36, 0.38, 0.48, 0.55), 0.2, 0.8)
 			_flash(n, Color(1.0, 0.92, 0.78), 7.0, 9.0, 0.2) # white: gold and red on the floor are warnings
 		"ricochet":
 			_star(n, 0.55, 0.06)
@@ -169,8 +170,10 @@ static func _keep(kind: String, n: Node3D) -> void:
 			held.append(child.material_override)
 	_kept[kind] = held
 
-## View-space centre and radius of the rider, fed by the rain every frame.
-static func shield(hero: Vector4) -> void:
+## View-space centre and radius of the rider, fed by the rain every frame; `behind`: the same for Voss, whom no smoke hides.
+static func shield(hero: Vector4, behind := Vector4.ZERO) -> void:
+	for m: ShaderMaterial in _smoke_mats.values():
+		m.set_shader_parameter("clear_of", behind)
 	for m: ShaderMaterial in _fire_mats.values():
 		m.set_shader_parameter("hero", hero)
 
@@ -238,7 +241,7 @@ static func _base(speed: float, spread: float, gravity: float) -> ParticleProces
 
 static func _fire(n: Node3D, amount: int, life: float, speed: float, size: float, fire: float, color: Color, radius: float, rise: float) -> void:
 	if fire <= 0.0: # smoke alone is the lit kind, for everybody who asks
-		_smoke(n, amount, life, speed, size, Color(color.r * 1.3, color.g * 1.25, color.b * 1.1, color.a), radius, rise)
+		_smoke(n, ceili(amount * 0.7), minf(life, 1.1), speed * 0.8, size * 0.55, Color(color.r, color.g, color.b, 0.5), radius * 0.7, rise)
 		return
 	var pm := _base(speed, 180.0, rise)
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
@@ -269,12 +272,26 @@ static func _smoke(n: Node3D, amount: int, life: float, speed: float, size: floa
 	pm.scale_min = 0.55
 	pm.scale_max = 1.3
 	pm.scale_curve = _ramp([Vector2(0, 0.3), Vector2(0.3, 1.0), Vector2(1, 1.7)])
-	pm.color = color
+	pm.color = Color(color, 1.0) # its alpha is the life that is left; how dense it is stands in the material
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
-	q.material = _shader("puff", {"noise_tex": Look.texture("noise.png"), "glow": 0.06, "volume": 1.0})
-	return _one_shot(n, pm, q, amount, life)
+	if not _smoke_mats.has(color.a):
+		var m := _shader("puff", {"noise_tex": Look.texture("noise.png"), "glow": 0.03, "volume": 1.0, "dense": color.a})
+		m.render_priority = -4 # under every warning on the floor and every sign in the air
+		_smoke_mats[color.a] = m
+	q.material = _smoke_mats[color.a]
+	var p := _one_shot(n, pm, q, amount, life)
+	on_the_clock(p)
+	return p
+
+static func pace() -> float:
+	return 1.0 / maxf(Engine.time_scale, 0.1)
+
+## Smoke clears by the clock on the wall: a blow slows the game down, and slowed smoke hung in front of the fight.
+static func on_the_clock(p: GPUParticles3D) -> void:
+	var tick := func(_k: float) -> void: p.speed_scale = pace()
+	p.create_tween().set_ignore_time_scale(true).tween_method(tick, 0.0, 1.0, p.lifetime + 0.1)
 
 ## Hot metal thrown out: it arcs, bounces on the ground `drop` metres under it and cools. `wide`: how thick.
 static func _chips(n: Node3D, amount: int, life: float, dir: Vector3, spread: float, speed: float, wide: float, drop: float) -> GPUParticles3D:
@@ -449,9 +466,10 @@ static func _bill_mesh() -> Mesh:
 
 static func _debris_mesh() -> Mesh:
 	if not _meshes.has("debris"):
-		var b := BoxMesh.new()
-		b.size = Vector3(1.0, 0.45, 0.7)
-		b.material = Look.mat("metal_dark")
+		var b := PrismMesh.new() # torn sheet: a black brick was all one saw of the box
+		b.left_to_right = 0.2
+		b.size = Vector3(1.0, 0.8, 0.14)
+		b.material = Look.mat("rail_metal")
 		_meshes["debris"] = b
 	return _meshes["debris"]
 
@@ -465,7 +483,7 @@ class Strike extends Node3D:
 	func _ready() -> void:
 		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 		_sparks = VFX._chips(self, 26, 0.5, Vector3.FORWARD, 0.5, 8.0, 1.0, -1.2)
-		_dust = VFX._smoke(self, 5, 0.55, 1.1, 0.36, Color(0.44, 0.43, 0.47, 0.32), 0.08, 0.5)
+		_dust = VFX._smoke(self, 5, 0.5, 1.1, 0.32, Color(0.3, 0.3, 0.34, 0.32), 0.08, 0.5)
 		_light = OmniLight3D.new()
 		_light.light_color = Color(1.0, 0.88, 0.72)
 		_light.omni_range = 3.6
@@ -485,6 +503,7 @@ class Strike extends Node3D:
 		_sparks.restart()
 		_dust.amount_ratio = clampf(size, 0.2, 1.0)
 		_dust.restart()
+		VFX.on_the_clock(_dust)
 		if _tween:
 			_tween.kill()
 		_light.position = -way * 0.25 + Vector3.UP * 0.15 # on the near side, so it lights the man who is hit

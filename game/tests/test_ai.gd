@@ -109,6 +109,7 @@ func _run() -> void:
 	await _test_weight()
 	await _test_readable()
 	await _test_settling()
+	await _test_pressure()
 	await _test_no_orphans()
 
 	print("test_ai: %d checks, %d failed" % [checks, fails])
@@ -1895,3 +1896,67 @@ func _test_no_orphans() -> void:
 	check(count.call() <= before and U.shelf_bodies().is_empty(), "no orphan nodes once the crowd is gone (%d before, %d after)" % [before, count.call()])
 	if count.call() > before:
 		Node.print_orphan_nodes()
+
+
+## A blow has room round it, whoever is beaten flies low, and the man on the ground is not left in peace.
+func _test_pressure() -> void:
+	crowd.clear("")
+	_reset_player()
+	combat.police_enabled = false
+	combat._swing_ms = -10000
+	combat._chain_n = 0
+	var man: Node3D = crowd.spawn("thug", Vector3(0, 0.05, -1.5), {"tag": "p", "hp": 20.0})
+	var by: Array = [crowd.spawn("thug", Vector3(1.2, 0.05, -1.6), {"tag": "p", "hp": 500.0}), crowd.spawn("thug", Vector3(-1.2, 0.05, -1.7), {"tag": "p", "hp": 500.0})]
+	for m: Node3D in [man] + by:
+		m.cool = 30.0
+		m.alert(false)
+	await wait(0.7)
+	U.place(man, Vector3(0, 0.05, -1.5))
+	U.place(by[0], Vector3(1.2, 0.05, -1.7))
+	U.place(by[1], Vector3(-1.2, 0.05, -1.8))
+	await bash()
+	check(not man.alive, "the man he meant is down")
+	var top := 0.0
+	var t := 0.0
+	while t < 0.6 and is_instance_valid(man):
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		top = maxf(top, man.global_position.y)
+	var clear_ := INF
+	for m: Node3D in by:
+		clear_ = minf(clear_, Vector2(m.global_position.x, m.global_position.z).length())
+	check(clear_ > 2.0, "whoever stood beside him has given way (%.1f m)" % clear_)
+	check(top < 0.75, "and he flies low (%.2f m)" % top)
+	# down: they come close, and one swings as he gets up, with a long warning
+	crowd.clear("")
+	_reset_player()
+	combat.set("_immune", 0.0)
+	for i in 3:
+		var m: Node3D = crowd.spawn("thug", Vector3(-3.0 + i * 3.0, 0.05, -7.0), {"tag": "p", "hp": 500.0, "variant": ""})
+		m.gunner = false
+		m.alert(false)
+	await wait(0.8)
+	player.state = 6
+	await wait(1.5)
+	var gang: Array = crowd.actors.filter(func(a: Node3D) -> bool: return a.tag == "p" and a.alive)
+	var near := INF
+	for m: Node3D in gang:
+		near = minf(near, m.global_position.distance_to(player.global_position))
+	check(near < 4.6, "while he lies there they stand over him (%.1f m)" % near)
+	check(not gang.any(func(m: Node3D) -> bool: return m.winding()), "and nobody swings at a man on the ground")
+	player.state = 0
+	var hits: int = player.hits
+	var seen := -1.0
+	var hit := -1.0
+	t = 0.0
+	while t < 2.0 and hit < 0.0:
+		await physics_frame
+		player.velocity = Vector3.ZERO
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		if seen < 0.0 and gang.any(func(m: Node3D) -> bool: return m.winding()):
+			seen = t
+		if player.hits > hits:
+			hit = t
+	check(seen >= 0.0 and seen < 0.3 and hit > 0.0 and hit - seen > 0.9, "he gets up: one of them swings, %.2f s of warning" % (hit - seen))
+	crowd.clear("")
+	await wait(0.2)

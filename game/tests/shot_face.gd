@@ -1,6 +1,6 @@
 extends SceneTree
 ## Faces from close by, on an empty stage lit like a street at night (no game world: ready in seconds).
-##   KIND=boss|hero SHOT=/abs/out.png godot --path . --script res://tests/shot_face.gd [STRIP=life|talk|blink|bail|crowd|fur] [FAR=6]
+##   KIND=boss|hero SHOT=/abs/out.png godot --path . --script res://tests/shot_face.gd [STRIP=life|talk|blink|bail|crowd|fur|hands] [FAR=6]
 ## Without STRIP: a sheet of expressions at 1 m, from the front and from the side. With it: 12 frames a second.
 
 const NIGHT := Color("0b1020")
@@ -53,6 +53,10 @@ func _go() -> void:
 		await _crowd()
 		_save(17)
 		return
+	if strip == "hands": # his two hands from the back and from the thumb's side, open to closed
+		await _hands()
+		_save(4)
+		return
 	if strip == "fur":
 		for row: Array in [[0.0, 0.5], [0.9, 0.5], [2.6, 0.6], [0.4, 1.6]]:
 			await _shoot(func() -> void: pass, row[0], row[1] / 0.28 if row[1] > 1.0 else 1.0, 0.0)
@@ -76,6 +80,32 @@ func _go() -> void:
 			_h.set_mouth(row[4])
 			_h.set_jaw(row[5]), float(row[6]), far, 0.0)
 	_save(4)
+
+
+func _hands() -> void:
+	var sk := _h.skeleton
+	for left: bool in [true, false]:
+		for from: float in [0.0, 1.0]:
+			for grip: float in [0.0, 0.25, 0.55, 1.0]:
+				HeroBody.pose_hands(sk, grip, grip)
+				await process_frame
+				var side := "L" if left else "R"
+				var root_ := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("hand_middle_a." + side)).origin
+				var tip := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("hand_middle_b." + side)).origin
+				var near := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("hand_index_a." + side)).origin
+				var far := sk.global_transform * sk.get_bone_global_pose(sk.find_bone("hand_pinky_a." + side)).origin
+				var back := (near - far).cross(tip - root_).normalized() * (1.0 if left else -1.0)
+				var eye := back.lerp((near - far).normalized(), from * 0.8).normalized()
+				_cam.fov = 22.0
+				_cam.look_at_from_position(root_ + eye * 0.7, root_, (root_ - tip).normalized())
+				await process_frame
+				await RenderingServer.frame_post_draw
+				var shot := root.get_texture().get_image()
+				var w := shot.get_height()
+				shot = shot.get_region(Rect2i((shot.get_width() - w) / 2, 0, w, w))
+				shot.convert(Image.FORMAT_RGB8)
+				shot.resize(500, 500)
+				_sheet.append(shot)
 
 
 func _crowd() -> void:

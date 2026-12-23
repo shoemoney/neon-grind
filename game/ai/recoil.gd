@@ -38,6 +38,7 @@ var _way := Vector3.FORWARD ## where the blow pushes, in the skeleton's space
 var _hard := 0.0
 var _fold := false ## doubled up round the board instead of rocked back
 var _chop := false ## from above: the knees give
+var _whip := false ## high and hard: head and shoulders snap away with it, the hips and legs come after
 var _hook := 0.0 ## round the side: the trunk is wrung this way
 var _twist := 0.0
 var _t := 10.0
@@ -98,6 +99,7 @@ func strike(push: Vector3, strength: float, fold: bool, how: String = "", side: 
 	_fold = fold
 	_twist = 1.0 if _way.x > 0.0 else -1.0
 	_chop = how == "chop"
+	_whip = how == "whip"
 	_hook = side if how == "hook" else 0.0
 	_t = 0.0
 	active = true
@@ -348,6 +350,20 @@ func _bend() -> void:
 		_turn("neck", Vector3.RIGHT, -late * 0.6)
 		for s: String in [".L", ".R"]:
 			_turn("upper_arm" + s, Vector3.BACK, (late if s == ".R" else -late) * 0.9)
+	elif _whip:
+		var after := (0.15 * give() + 0.85 * give(LATE)) * 0.24 * _hard
+		_move(_bone("hips"), _way * after + Vector3.DOWN * after * 0.35)
+		for s: String in [".L", ".R"]:
+			_turn("thigh" + s, axis, after / 0.85)
+		_turn("spine", axis, now * 0.4)
+		_turn("chest", axis, now * 0.75)
+		_turn("chest", Vector3.UP, _twist * now * 0.6)
+		_turn("neck", axis, now * 0.5)
+		_turn("head", axis, now * 0.7)
+		_turn("head", Vector3.UP, _twist * now * 0.5)
+		for s: String in [".L", ".R"]: # the arms stay where they were and are dragged along
+			_turn("upper_arm" + s, axis, late * 0.5 - now * 1.0)
+			_turn("forearm" + s, axis, late * 0.4 - now * 0.5)
 	elif _fold:
 		# hips driven back, chest and head coming forward over the board, arms thrown out after the board
 		var hips := _bone("hips")

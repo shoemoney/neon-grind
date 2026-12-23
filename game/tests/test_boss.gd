@@ -505,6 +505,8 @@ func _bot_wins() -> void:
 	var hurt := {1: 0.0, 2: 0.0, 3: 0.0}
 	var last_hp: float = g.get("hp")
 	var idle := 0.0
+	var limp := 0.0 # on foot and doing nothing you could see, open or not
+	var limpest := 0.0
 	var dull := 0.0 # longest time on foot without an attack
 	var away := 0.0
 	var duel := 0
@@ -525,6 +527,9 @@ func _bot_wins() -> void:
 		var his: bool = not boss.get("mode") in [M_IDLE, 7, 12, 1, 0] or boss.get("_tell") >= 0 or boss.get("_ram") > 0 or boss.get("_aim_t") > 0.0 or boss.get("_bombs").any(func(b: Dictionary) -> bool: return float(b.t) >= 0.0)
 		quiet = 0.0 if his or t - press[0] < 0.2 or s.get("state") in [2, 6] else quiet + t - was
 		longest = maxf(longest, quiet)
+		var passive: bool = now > 1 and (boss.get("mode") == M_IDLE or boss.get("mode") == M_STUNNED and boss.get("_arms").get("kind") == "") and s.get("state") != 6
+		limp = limp + t - was if passive else 0.0
+		limpest = maxf(limpest, limp)
 		if now > 1 and s.get("state") != 6:
 			idle = idle + t - was if boss.get("mode") == M_IDLE else 0.0
 			dull = maxf(dull, idle)
@@ -573,6 +578,7 @@ func _bot_wins() -> void:
 	check(phase == 3, "reached phase 3")
 	print("      damage taken by phase: %s" % hurt)
 	check(dull < 1.0, "on foot he never waits a second between attacks (%.2f s at most, %.1f m away on average)" % [dull, away / maxi(1, duel)])
+	check(limpest < 2.0, "and open or not, never two seconds without a move of his own (%.2f s)" % limpest)
 	check(longest < 4.0, "never four seconds without either of them doing something (%.1f s)" % longest)
 	check(rings in [1, 2], "and never more than two warnings on the floor (%d)" % rings)
 	check(hurt[1] + hurt[2] > 0.0, "a bot that reads him still gets hit before phase 3")

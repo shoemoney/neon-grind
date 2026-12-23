@@ -1212,7 +1212,15 @@ func c_quiet() -> void:
 	last["t"] = t
 	last["worst"] = 0.0
 	put(Vector3(-60, 0.3, 165), Vector3.FORWARD)
-	await play(34.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool: return pos().z < -160.0)
+	var astray := {"yes": false} # a car can turn him round, and out of town there is no ground for coins: then he rides back
+	await play(34.0, func() -> Dictionary:
+		var v := {"fwd": 1.0}
+		var way := Vector3(-60.0 - pos().x, 0.0, -170.0 - pos().z)
+		var off := absf((s.get("heading") as Vector3).slide(Vector3.UP).angle_to(way))
+		astray["yes"] = off > (0.25 if astray["yes"] else 0.9)
+		if astray["yes"]:
+			steer(v, pos() + way)
+		return v, func() -> bool: return pos().z < -160.0)
 	mark_.call()
 	for s_: String in ["money_changed", "subtitle", "trick_landed", "toast"]:
 		g.disconnect(s_, mark_)

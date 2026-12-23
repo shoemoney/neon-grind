@@ -224,7 +224,7 @@ def hand():
     dark, red, bumps, dull = arm(p)
     hollow = np.clip(1 - rays[:, 0], 0, 1) * down
     tips = smoothstep(0.13, 0.17, np.linalg.norm(p - np.array(HAND), axis=1))
-    line = smoothstep(0.045, 0.0, np.abs(noise(p * np.array([1.0, 1.6, 1.0]), 0.013, 150) - 0.5)) * down
+    line = smoothstep(0.045, 0.0, np.abs(noise(p * np.array([1.0, 1.6, 1.0]), 0.013, 150) - 0.5)) * down * 0.18  # more than a hint of it is a scribble
     # skin over joints: fine folds across the fingers, a net of lines everywhere, pores between
     way = np.array(HAND) - np.array((0.365, 1.204, 0.046))
     way = way / np.linalg.norm(way)

@@ -538,7 +538,7 @@ def check(out, only=()):
             who, text, engine, voice = HERO, f"({kind.group(1)})", *(("recorded by himself", "Jeremy") if name in mine else ("CC0 recording + Seed-VC", "Jeremy (own voice, converted)"))
         else:
             who, text = known.get(name, ("?", ""))
-            engine, voice = ("read by himself", "Jeremy") if name in mine else ("Qwen3-TTS clone (audio_make)", "Jeremy (own voice)") if who == HERO else ("gemini-3.8-flash-tts", {"DELLA": "Gacrux", "VOSS": "Orus", "NOVA": "Zephyr", "RAZORBACK": "Puck / Algieba / Zubenelgenubi"}.get(who, "?"))
+            engine, voice = ("read by himself", "Jeremy") if name in mine else ("Qwen3-TTS clone (audio_make)", "Jeremy (own voice)") if who == HERO else ("Qwen3-TTS from his other lines", "Orus") if name.startswith("voss_curse") else ("gemini-3.8-flash-tts", {"DELLA": "Gacrux", "VOSS": "Orus", "NOVA": "Zephyr", "RAZORBACK": "Puck / Algieba / Zubenelgenubi"}.get(who, "?"))
             heard = " ".join(s.text.strip() for s in ear.transcribe(pcm(path, 16000), beam_size=5)[0])
             if not heard_right(text, heard):
                 bad.append(f'heard "{heard}"')

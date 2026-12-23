@@ -165,6 +165,21 @@
   "text": "Enough! Nobody dents the jaw!"
  },
  {
+  "id": "voss_curse_1",
+  "speaker": "VOSS",
+  "text": "Damn you, Shoemoney!"
+ },
+ {
+  "id": "voss_curse_2",
+  "speaker": "VOSS",
+  "text": "My knee! You filthy little curb rat!"
+ },
+ {
+  "id": "voss_curse_3",
+  "speaker": "VOSS",
+  "text": "Hell! Get up, Voss. Get up!"
+ },
+ {
   "id": "combo_1",
   "speaker": "SHOEMONEY",
   "text": "Tell me somebody recorded that."

@@ -5,7 +5,7 @@ lines and hairs that are in his picture already are drawn a little clearer, and 
 
     RIG_SRC=/folder/with/the/originals tools/hero_skin.py [out folder]
 
-Reads hero_head_albedo.png (his picture as it came with the sculpt) from RIG_SRC. Writes the picture into hero.glb and
+Reads hero_head_front.png (tools/hero_front.py; without it hero_head_albedo.png, his picture as it came with the sculpt) from RIG_SRC. Writes the picture into hero.glb and
 hero/head_{normal,orm,thin}.webp (needs Blender for the shade in the hollows and for how thin ear and nose are); the body's maps are hero_detail.py's. Skin round the eyes is left as it is: the lids are a copy."""
 import io
 import os
@@ -158,7 +158,11 @@ def main():
     sky, flesh = np.clip(rays[:, 0], 0, 1), np.maximum(rays[:, 1], 0)
     x, y, z = p.T
     side = np.abs(x)
-    picture = np.asarray(Image.open(Path(os.environ["RIG_SRC"]) / "hero_head_albedo.png").convert("RGB"), np.float32) / 255.0
+    sharp = Path(os.environ["RIG_SRC"]) / "hero_head_front.png"
+    if not sharp.exists():
+        print("no hero_head_front.png: run tools/hero_front.py first, or his brows and beard go soft again")
+        sharp = sharp.with_name("hero_head_albedo.png")
+    picture = np.asarray(Image.open(sharp).convert("RGB"), np.float32) / 255.0
     normal, _a, orm = (load(i, SIZE) for i in images()["hero_head"])
     skin = (np.asarray(Image.open(ROOT / "assets/models/chars/hero_head_skin.png").convert("L").resize((SIZE, SIZE)), np.float32) / 255.0)[rows, cols]
     on = np.zeros((SIZE, SIZE), np.float32)
@@ -183,7 +187,7 @@ def main():
     nose = np.exp(-(side / 0.017) ** 2) * smoothstep(1.625, 1.635, y) * smoothstep(1.68, 1.665, y) * front
     cheek = np.exp(-(((side - 0.046) / 0.02) ** 2 + ((y - 1.638) / 0.02) ** 2)) * smoothstep(-0.03, -0.06, z)
     brow = smoothstep(1.705, 1.72, y) * smoothstep(1.765, 1.745, y) * smoothstep(0.06, 0.04, side) * front
-    ears = smoothstep(0.071, 0.078, side)
+    ears = smoothstep(0.071, 0.078, side) * smoothstep(1.735, 1.715, y)  # above them the skull is as wide
     crown = smoothstep(1.735, 1.77, y)
     # where hair would grow if he let it: round the back and the sides; the hairline wanders, and goes back at the temples
     line = y - 1.742 - 0.012 * (noise(p, 0.022, 31) - 0.5) - 0.006 * (noise(p, 0.006, 32) - 0.5)
@@ -217,17 +221,23 @@ def main():
         patch = (blur(channel * on, 10) / np.maximum(blur(on, 10), 1e-3))[rows, cols]
         around = surroundings(p, patch, plain)
         col[:, k] *= 1 + level * skin * np.clip(around / np.maximum(patch, 0.05) - 1, -0.45, 0.45)
+        # on the bald part nothing is drawn but the edges of those patches: there the surroundings are the picture
+        bald = smoothstep(1.728, 1.748, y + 0.25 * np.clip(z + 0.05, 0, 0.1)) * (1 - ears) * (1 - np.clip(hair * 2, 0, 1)) * free * skin
+        col[:, k] += bald * 0.85 * (around * (1 + 0.5 * np.clip(fine, -0.05, 0.05)) - col[:, k])
     calm = np.clip(1.0 - np.maximum(hair, mouth), 0, 1)  # beard and lips are drawn well enough
     gain = 1.0 + free * calm * np.clip(fine * 0.8 + lines * 0.7, -0.09, 0.05) * face / np.maximum(here, 0.35)
     gain *= 1.0 + free * skin * (patchy * 0.055 - pit * (0.03 + 0.06 * open_) - spots * 0.03 * (0.4 + crown))
-    gain *= 1.0 - free * np.clip(shaved * 0.17 + jaw * 0.12 + root * (0.19 + 0.20 * jaw), 0, 0.65)
+    gain *= 1.0 - free * np.clip(shaved * 0.19 + jaw * 0.15 + root * (0.19 + 0.20 * jaw), 0, 0.65)
+    # brows and beard: a head is ninety pixels high in play, and there they were as pale as the skin round them
+    brows = hair * smoothstep(1.706, 1.712, y)
+    gain *= 1.0 - np.maximum(brows * 0.42, free * hair * smoothstep(1.66, 1.64, y) * 0.30)
     # the hollows: under the brow, beside the nose, under lip and jaw, in the ear. This is what holds a face together when it is forty pixels high
     hollow = np.clip(1.0 - sky, 0, 1)
     gain *= 1.0 - free * np.clip(hollow - 0.10, 0, 1) * 0.42
     col *= gain[:, None]
     red = free * skin * (np.clip(cheek * 0.8 + nose * 0.75 + ears * 0.9, 0, 1) * 0.03 + blood * 0.045)
     col *= np.stack([1 + red * 0.6, 1 - red, 1 - red * 0.8], 1)
-    grey = free * (shaved * 0.09 + jaw * 0.10)
+    grey = free * (shaved * 0.10 + jaw * 0.10)
     warm = free * skin * np.clip(hollow - 0.10, 0, 1) * 0.16  # shade on skin is red, not black
     col *= np.stack([1 + warm, 1 - warm * 0.2, 1 - warm * 0.5], 1)
     col *= np.stack([1 - grey, 1 - grey * 0.4, 1 + grey * 0.25], 1)
@@ -260,7 +270,7 @@ def main():
     # grease where the glands are, dry cheeks, and never the same over two centimetres: a highlight has to break up
     sweat = noise(p, 0.013, 70) * 0.6 + noise(p, 0.0045, 71) * 0.4 - 0.5
     r = 0.585 + sweat * 0.27 + pit * 0.12 + (1 - net) * 0.06
-    r -= nose * 0.18 + brow * 0.15 + crown * smoothstep(0.05, 0.02, side) * 0.05
+    r -= nose * 0.18 + brow * 0.15  - crown * 0.05
     r += cheek * 0.06 + shaved * 0.09 + root * 0.10 + jaw * 0.08 + ears * 0.04 + hair * 0.27
     r = r * (1 - lips) + lips * 0.36
     keep = eyes[:]

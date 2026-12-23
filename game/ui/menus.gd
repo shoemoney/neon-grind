@@ -21,20 +21,22 @@ const LISTEN_TIME := 6.0 ## a rebind that hears nothing gives up, so nobody is s
 ## Settings by tab: [id, label, kind, ...]. slider: min, max, step. choice: names. Every key is written to G.settings.
 const SETTINGS := {
 	"SOUND": [["music", "MUSIC", "slider", 0.0, 1.0, 0.1], ["sfx", "SOUND FX", "slider", 0.0, 1.0, 0.1], ["voice", "VOICE", "slider", 0.0, 1.0, 0.1]],
-	"DISPLAY": [["quality", "QUALITY", "choice", ["LOW", "MEDIUM", "HIGH"]], ["fullscreen", "FULLSCREEN", "toggle"], ["vsync", "VSYNC", "toggle"], ["north_up", "MINIMAP", "choice", ["TURNS WITH YOU", "NORTH UP"]], ["hud_compact", "ON-SCREEN INFO", "choice", ["FULL", "COMPACT"]]],
+	"DISPLAY": [["quality", "QUALITY", "choice", ["LOW", "MEDIUM", "HIGH"]], ["fullscreen", "FULLSCREEN", "toggle"], ["vsync", "VSYNC", "toggle"], ["frame_limit", "FRAME LIMIT", "choice", ["60", "120", "UNLIMITED"]], ["pacing", "FRAME PACING", "choice", ["STEADY", "SAVE POWER"]], ["north_up", "MINIMAP", "choice", ["TURNS WITH YOU", "NORTH UP"]], ["hud_compact", "ON-SCREEN INFO", "choice", ["FULL", "COMPACT"]]],
 	"CAMERA": [["sensitivity", "CAMERA SENSITIVITY", "slider", 0.2, 2.0, 0.1], ["camera_distance", "CAMERA DISTANCE", "slider", 0.8, 1.3, 0.05], ["shake", "CAMERA SHAKE", "slider", 0.0, 1.0, 0.1], ["invert_y", "INVERT CAMERA Y", "toggle"]],
 	"CONTROLS": [["rebind", "CHANGE KEYS AND BUTTONS", "button"], ["toggle_boost", "BOOST", "choice", ["HOLD", "TOGGLE"]], ["toggle_grab", "GRAB", "choice", ["HOLD", "TOGGLE"]], ["toggle_skitch", "SKITCH", "choice", ["HOLD", "TOGGLE"]], ["swap_sticks", "SWAP STICKS", "toggle"], ["pad_icons", "PAD ICONS", "choice", ["AUTO", "A B X Y", "SHAPES", "B A Y X"]]],
 	"ACCESSIBILITY": [["text_size", "TEXT SIZE", "choice", ["NORMAL", "LARGE", "LARGEST"]], ["subtitles", "SUBTITLES", "toggle"], ["subtitle_size", "SUBTITLE SIZE", "choice", ["NORMAL", "LARGE", "LARGEST"]], ["subtitle_back", "SUBTITLE BACKGROUND", "choice", ["SOFT", "SOLID", "NONE"]], ["colour_cues", "COLOUR CUES", "choice", ["STANDARD", "RED-GREEN SAFE", "BLUE-YELLOW SAFE"]], ["reduce_flash", "REDUCE FLASHES", "toggle"], ["reduce_motion", "REDUCE MENU MOTION", "toggle"], ["hints", "HINTS", "toggle"], ["hints_again", "SHOW ALL HINTS AGAIN", "button"]],
 }
 const TABS: PackedStringArray = ["SOUND", "DISPLAY", "CAMERA", "CONTROLS", "ACCESSIBILITY"]
-const DEFAULTS := {"fullscreen": false, "vsync": true, "camera_distance": 1.0, "north_up": false, "hud_compact": false, "toggle_boost": false, "toggle_grab": false, "toggle_skitch": false, "swap_sticks": false, "pad_icons": 0, "text_size": 0, "subtitle_size": 0, "subtitle_back": 0, "colour_cues": 0, "reduce_flash": false, "reduce_motion": false, "hints": true}
+const DEFAULTS := {"fullscreen": false, "vsync": true, "frame_limit": 2, "pacing": 1, "camera_distance": 1.0, "north_up": false, "hud_compact": false, "toggle_boost": false, "toggle_grab": false, "toggle_skitch": false, "swap_sticks": false, "pad_icons": 0, "text_size": 0, "subtitle_size": 0, "subtitle_back": 0, "colour_cues": 0, "reduce_flash": false, "reduce_motion": false, "hints": true}
 ## What we suggest for each setting; the page marks it and says so.
 const SUGGESTED := {"music": 0.7, "sfx": 0.9, "voice": 1.0, "sensitivity": 1.0, "shake": 1.0, "quality": 2, "invert_y": false, "subtitles": true}
 ## One plain sentence per setting.
 const ABOUT := {
 	"music": "How loud the soundtrack plays.", "sfx": "Wheels, grinds, hits and the city.", "voice": "Everybody who talks to you, on the street and on the radio.",
 	"quality": "HIGH has every reflection and light. Go down a step if the picture stutters.", "fullscreen": "Fill the whole screen, or stay in a window.",
-	"vsync": "Stops the picture tearing. Turn it off only if the controls feel late.", "north_up": "The small map can turn with you or keep north at the top.",
+	"vsync": "Stops the picture tearing. Turn it off only if the controls feel late.", "frame_limit": "The most pictures a second. A limit keeps the machine cooler. With VSYNC on it never goes above what your screen can show.",
+	"pacing": "STEADY keeps one processor core awake while you ride, so every picture comes on time. It uses clearly more power and the fan may get louder. SAVE POWER lets the processor rest between pictures; some come a little late.",
+	"north_up": "The small map can turn with you or keep north at the top.",
 	"hud_compact": "COMPACT keeps a smaller map, the score and your newest trick. No praise, no flow.",
 	"sensitivity": "How fast the camera follows the mouse or the stick.", "camera_distance": "How far back the camera rides.", "shake": "How hard landings and hits rattle the camera.",
 	"invert_y": "Push up to look down.",
@@ -89,6 +91,7 @@ var assist: Node = Assist.new()
 var map_tab := 0
 var map_tabs: PackedStringArray = ["MISSIONS"]
 var set_tab_i := 0 ## settings tab
+var pacer := Pacer.new() ## FRAME PACING
 var bind_pad := false ## rebind page: the column in use
 var listening := "" ## action waiting for a key or button
 var listen_t := 0.0
@@ -166,6 +169,9 @@ func _ready() -> void:
 	Bind.apply(G.settings)
 	Kit.apply_settings(G.settings)
 	_apply_video()
+	if Pacer.limit(G.settings) > 0:
+		_apply_limit()
+	add_child(pacer)
 
 
 # ---------------------------------------------------------------- public API
@@ -539,6 +545,8 @@ func next_mission() -> Dictionary:
 
 ## What we suggest for a setting, or null when it is not one.
 func suggested(id: String) -> Variant:
+	if id == "pacing":
+		return pacer.suits()
 	return SUGGESTED.get(id, DEFAULTS.get(id))
 
 
@@ -784,6 +792,10 @@ func set_value(key: String, v: Variant) -> void:
 	G.settings[key] = v
 	if key in ["fullscreen", "vsync"]:
 		_apply_video()
+	elif key == "frame_limit":
+		_apply_limit()
+	elif key == "pacing":
+		G.settings["pacing_chosen"] = true # from now on the plug has no say
 	elif key == "quality":
 		var look := get_parent().get_node_or_null("Look")
 		if look and look.has_method("apply_quality"):
@@ -803,6 +815,10 @@ func _apply_video() -> void:
 	if full != is_full:
 		DisplayServer.window_set_mode(DisplayServer.WINDOW_MODE_FULLSCREEN if full else DisplayServer.WINDOW_MODE_WINDOWED)
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_ENABLED if G.settings.get("vsync", true) else DisplayServer.VSYNC_DISABLED)
+
+
+func _apply_limit() -> void:
+	Engine.max_fps = Pacer.limit(G.settings)
 
 
 func activate() -> void:

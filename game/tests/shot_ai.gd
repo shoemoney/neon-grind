@@ -47,7 +47,7 @@ func _run() -> void:
 			await _fight(stub)
 		"boss":
 			await _boss(stub)
-			if OS.get_environment("PHASE") in ["tell", "fists"]:
+			if OS.get_environment("PHASE") in ["tell", "fists", "open"]:
 				return
 		"strip":
 			await _strip(stub)
@@ -345,6 +345,24 @@ func _boss(stub: GDScript) -> void:
 				await process_frame
 				page.append(root.get_texture().get_image())
 		_sheet(page, 3)
+		quit()
+		return
+	if OS.get_environment("PHASE") == "open": # the wind knocked out of him, from the crash until he is up again
+		boss.checkpoint = 2
+		boss._resume(2)
+		await frames(20)
+		boss.global_position = Vector3(-1, 0, -5)
+		boss._dash_hit = false
+		boss._crash()
+		var page: Array[Image] = []
+		var t := 0.0
+		_view(Vector3(3.0, 2.4, 3.6), Vector3(-1.0, 1.7, -4.6), 50.0)
+		while page.size() < 16:
+			await process_frame
+			t += root.get_process_delta_time()
+			if t >= page.size() * 0.23:
+				page.append(root.get_texture().get_image())
+		_sheet(page, 4)
 		quit()
 		return
 	if OS.get_environment("PHASE") == "fists": # his three punches, from the run-up to the last

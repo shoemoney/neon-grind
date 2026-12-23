@@ -5,8 +5,9 @@ Every clip in this folder is listed below by kind. Tool: tools/make_vo.py.
 SHOEMONEY: Jeremy Schoemaker himself for every clip listed in own.json. His other lines are a clone of his own voice (Qwen3-TTS), made by and for him.
 His other effort sounds (hero_*.wav) are recordings from the list below, all CC0 1.0, carried into his voice with Seed-VC (GPL-3.0 tool, run locally).
 DELLA, VOSS, NOVA, RAZORBACK: machine made with google/gemini-3.8-flash-tts, voices Gacrux, Orus, Zephyr, Puck, Algieba and Zubenelgenubi. No actor, no real person imitated.
+voss_curse_1 to voss_curse_3: the same voice, carried on with Qwen3-TTS from VOSS's own lines on our own machine; the breaths in 1 and 3 are from 317478 below.
 
-Recordings behind hero_*.wav: id | title | author | link | licence
+Recordings behind hero_*.wav and those breaths: id | title | author | link | licence
 163383 | Heavy Breathing | Under7dude | https://freesound.org/people/Under7dude/sounds/163383/ | CC0 1.0
 171659 | grunts.aiff | enmiller2 | https://freesound.org/people/enmiller2/sounds/171659/ | CC0 1.0
 264196 | punches.ogg | insanity54 | https://freesound.org/people/insanity54/sounds/264196/ | CC0 1.0

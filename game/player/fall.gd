@@ -41,6 +41,22 @@ const POSES: Dictionary = {
 	"thrown": {"spine": Vector3(-14, 0, 0), "chest": Vector3(-10, 0, 0), "neck": Vector3(-14, 0, 0), "head": Vector3(-20, 0, 0),
 		"upper_arm.L": Vector3(-58, 0, 46), "forearm.L": Vector3(12, 0, 0), "upper_arm.R": Vector3(-48, 0, 60), "forearm.R": Vector3(16, 0, 0),
 		"thigh.L": Vector3(42, 0, 14), "shin.L": Vector3(-28, 0, 0), "thigh.R": Vector3(64, 0, 18), "shin.R": Vector3(-58, 0, 0)},
+	# hit in the chest: the middle of him goes first, arms, legs and head are left behind towards the man who did it
+	"struck": {"spine": Vector3(-34, 0, 4), "chest": Vector3(-20, 0, 0), "neck": Vector3(-12, 0, 0), "head": Vector3(-14, 0, 0),
+		"upper_arm.L": Vector3(74, 0, 22), "forearm.L": Vector3(14, 0, 0), "upper_arm.R": Vector3(46, 0, 48), "forearm.R": Vector3(24, 0, 0),
+		"thigh.L": Vector3(66, 0, 10), "shin.L": Vector3(-20, 0, 0), "thigh.R": Vector3(38, 0, 16), "shin.R": Vector3(-46, 0, 0)},
+	# and on his back after it, everything where it fell
+	"sprawl": {"spine": Vector3(-6, 0, 10), "chest": Vector3(2, 0, 6), "neck": Vector3(-10, 0, 0), "head": Vector3(-6, 14, 0),
+		"upper_arm.L": Vector3(34, 0, 112), "forearm.L": Vector3(34, 0, 0), "upper_arm.R": Vector3(8, 0, 52), "forearm.R": Vector3(46, 0, 0),
+		"thigh.L": Vector3(52, 0, 12), "shin.L": Vector3(-64, 0, 0), "thigh.R": Vector3(16, 0, 14), "shin.R": Vector3(-34, 0, 0)},
+	# hit in the back: chest first, head thrown back, arms and legs trailing
+	"whip": {"spine": Vector3(24, 0, -4), "chest": Vector3(18, 0, 0), "neck": Vector3(14, 0, 0), "head": Vector3(20, 0, 0),
+		"upper_arm.L": Vector3(-46, 0, 42), "forearm.L": Vector3(16, 0, 0), "upper_arm.R": Vector3(-28, 0, 72), "forearm.R": Vector3(26, 0, 0),
+		"thigh.L": Vector3(-24, 0, 10), "shin.L": Vector3(-34, 0, 0), "thigh.R": Vector3(4, 0, 14), "shin.R": Vector3(-66, 0, 0)},
+	# down on his chest and sliding, long, arms ahead of him and legs behind
+	"slide": {"spine": Vector3(10, 0, 5), "chest": Vector3(14, 0, 0), "neck": Vector3(10, 0, 0), "head": Vector3(26, 14, 0),
+		"upper_arm.L": Vector3(142, 0, 26), "forearm.L": Vector3(24, 0, 0), "upper_arm.R": Vector3(104, 0, 40), "forearm.R": Vector3(54, 0, 0),
+		"thigh.L": Vector3(-6, 0, 5), "shin.L": Vector3(-22, 0, 0), "thigh.R": Vector3(2, 0, 9), "shin.R": Vector3(-44, 0, 0)},
 	"windmill": {"spine": Vector3(-26, 0, 0), "chest": Vector3(-10, 0, 0), "head": Vector3(-14, 0, 0),
 		"upper_arm.L": Vector3(20, 0, 104), "forearm.L": Vector3(20, 0, 0), "upper_arm.R": Vector3(-34, 0, 82), "forearm.R": Vector3(24, 0, 0),
 		"thigh.L": Vector3(74, 0, 10), "shin.L": Vector3(-22, 0, 0), "thigh.R": Vector3(48, 0, 14), "shin.R": Vector3(-46, 0, 0)},
@@ -77,6 +93,12 @@ const PLANS: Dictionary = {
 	# knocked over backwards: arms back for the road, shoulders down, legs over his head and on to his front
 	"seat": [[0.0, 0.0, 0.0, 12.0, 0.0, 0.0, "thrown", 13.0, 9.0], [0.2, 0.14, -0.1, 58.0, 8.0, 0.0, "thrown", 18.0, 16.0], [0.36, 0.0, -0.16, 96.0, 14.0, 0.0, "back", 7.0, 24.0],
 		[0.54, 0.0, -0.22, 158.0, 26.0, 0.0, "tuck", 8.0, 20.0], [0.7, 0.0, -0.12, 236.0, 18.0, 0.0, "tuck", 8.0, 20.0], [0.8, 0.0, 0.0, 294.0, 5.0, 0.0, "fours", 16.0, 24.0], [1.0, 0.0, 0.0, 298.0, 4.0, 0.0, "fours", 17.0, 24.0]],
+	# struck from the front: off his feet and on to his back, head away from the blow, a slide, and round on to his front
+	"blown": [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "struck", 13.0, 9.0], [0.12, 0.16, 0.1, -30.0, 4.0, 110.0, "struck", 13.0, 17.0], [0.25, 0.26, 0.18, -66.0, 8.0, 180.0, "struck", 11.0, 20.0],
+		[0.36, 0.0, 0.24, -92.0, 6.0, 180.0, "sprawl", 6.0, 24.0], [0.54, 0.0, 0.2, -84.0, 16.0, 192.0, "sprawl", 6.0, 16.0], [0.76, 0.02, 0.1, -86.0, 18.0, 356.0, "spent", 12.0, 21.0], [1.0, 0.0, 0.0, -82.0, 22.0, 384.0, "spent", 10.0, 17.0]],
+	# struck from behind: thrown on to his chest, arms and legs coming after him
+	"hurled": [[0.0, 0.0, 0.0, -6.0, 0.0, 0.0, "whip", 13.0, 9.0], [0.12, 0.14, 0.1, -34.0, 4.0, 0.0, "whip", 13.0, 17.0], [0.24, 0.26, 0.18, -70.0, 6.0, 0.0, "whip", 11.0, 20.0],
+		[0.36, 0.0, 0.24, -89.0, 6.0, 0.0, "slide", 11.0, 24.0], [0.54, 0.0, 0.2, -93.0, 10.0, 6.0, "slide", 11.0, 14.0], [0.76, 0.0, 0.1, -86.0, 14.0, 24.0, "spent", 7.0, 16.0], [1.0, 0.0, 0.0, -82.0, 22.0, 34.0, "spent", 9.0, 16.0]],
 	# too slow to be thrown: down over his hands, and the elbows give
 	"knees": [[0.0, 0.0, 0.0, -14.0, 0.0, 0.0, "reach", 14.0, 9.0], [0.24, 0.05, 0.1, -58.0, 6.0, 0.0, "reach", 17.0, 15.0], [0.4, 0.0, 0.16, -80.0, 8.0, 0.0, "prone", 7.0, 24.0],
 		[0.64, 0.0, 0.14, -86.0, 16.0, 4.0, "spent", 12.0, 16.0], [1.0, 0.0, 0.04, -72.0, 30.0, 36.0, "spent", 12.0, 15.0]],
@@ -196,7 +218,7 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 			pose[5 + 6 * n] = Quaternion.from_euler(Vector3(0.9 * sin(_flail) * way, 0, 0.5 * cos(_flail))) * pose[5 + 6 * n]
 			pose[8 + 6 * n] = Quaternion(Vector3.RIGHT, 0.55 * sin(_flail * 0.8 + 1.0) * way) * pose[8 + 6 * n]
 	# he folds as the ground stops him
-	var fold := hit * hit * (0.5 if kind == "dive" else 0.75)
+	var fold := hit * hit * (0.5 if kind == "dive" or kind == "hurled" else 0.75)
 	pose[1] = Quaternion(Vector3.RIGHT, -fold * 0.5) * pose[1]
 	pose[2] = Quaternion(Vector3.RIGHT, -fold * 0.35) * pose[2]
 	pose[4] = Quaternion(Vector3.RIGHT, -fold * 0.4) * pose[4]
@@ -204,6 +226,8 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 			* Quaternion(Vector3.UP, _face * (1.0 - smoothstep(0.0, 0.3, down)) + deg_to_rad(float(row[5]) * -side))
 	var ahead := Quaternion(Vector3.UP, _yaw) * Vector3(0, 0, -float(row[2]) * _carried)
 	_brace = smoothstep(0.0, 0.1, down) * (1.0 - smoothstep(IMPACT, IMPACT + 0.2, down)) * float(high < 0.5) if up <= 0.0 else 0.0
+	if kind == "blown" or kind == "hurled":
+		_brace *= smoothstep(0.05, 0.2, down) # first he is hit, then he thinks of his hands
 	_propped = smoothstep(0.74, 0.84, down) * float(kind == "hip") if up <= 0.0 else 0.0 # come round on to his hands, and there he stays until he gets up
 	var feet := 1.0 - smoothstep(0.05, 0.22, down)
 	if up > 0.0:
@@ -404,7 +428,7 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 				# to where he is about to land, ahead of him, behind him or at his side, and flat on it before he is
 				var falling := turn * Vector3.UP
 				falling -= normal * falling.dot(normal)
-				var lower: bool = kind != "hip" or (int(chain[0]) == 11) == (side > 0.0)
+				var lower: bool = kind != "hip" and kind != "blown" or (int(chain[0]) == 11) == (side > 0.0)
 				var under := a + falling.limit_length(0.8) * 0.34
 				under -= normal * ((under - road).dot(normal) - FLESH[end])
 				var out := maxf(_brace * (1.0 if lower else 0.25), _propped) * smoothstep(0.05, 0.25, falling.length())

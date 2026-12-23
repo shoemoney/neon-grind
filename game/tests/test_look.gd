@@ -483,6 +483,7 @@ func _run() -> void:
 	await _contact()
 	_reflections()
 	_places(look_script, look)
+	await _weather(vfx, look)
 	await _behaviours_live(vfx, look)
 	print("test_look: %d failure(s) in %d checks" % [_fails, _checks])
 	quit(1 if _fails > 0 else 0)
@@ -620,6 +621,30 @@ func _places(look_script: GDScript, look: Node3D) -> void:
 	floods.free()
 	var e: Environment = look.environment
 	_check(e.get("glow_levels/5") < 0.2 and e.get("glow_levels/6") == 0.0 and e.glow_hdr_luminance_cap < 2.5, "a halo round the letters, no veil over them")
+
+## Rain is short, shorter still when time stands; smoke is dark, small and gone by the clock even when a blow slows the game.
+func _weather(vfx: GDScript, look: Node3D) -> void:
+	var rain: Node3D = look.rain
+	_check(rain._layers.size() == 2 and rain.LAYERS.all(func(l: Array) -> bool: return l[3] < 0.5), "two layers of drops, none longer than half a metre")
+	var m: ShaderMaterial = (rain._layers[1].draw_pass_1 as QuadMesh).material
+	var falling: Vector2 = m.get_shader_parameter("size")
+	rain.freeze(1.0)
+	var hanging: Vector2 = m.get_shader_parameter("size")
+	rain.freeze(0.0)
+	_check(hanging.y < falling.y * 0.4 and (m.get_shader_parameter("size") as Vector2).is_equal_approx(falling), "in Overclock the drops gather, they do not hang like strings: %s, %s" % [falling, hanging])
+	var n := Node3D.new()
+	root.add_child(n)
+	var cloud: GPUParticles3D = vfx._smoke(n, 9, 0.7, 2.6, 0.7, Color(0.2, 0.21, 0.27, 0.45), 0.22, 0.8)
+	var puff: ShaderMaterial = (cloud.draw_pass_1 as QuadMesh).material
+	_check(puff.render_priority < 0 and is_equal_approx(puff.get_shader_parameter("dense"), 0.45), "smoke lies under every warning and never covers whole")
+	Engine.time_scale = 0.25
+	var pace: float = vfx.pace()
+	Engine.time_scale = 1.0
+	_check(is_equal_approx(pace, 4.0), "slowed time does not hold the smoke up: %.1f" % pace)
+	vfx.shield(Vector4.ZERO, Vector4(1, 2, -9, 1.7))
+	_check(puff.get_shader_parameter("clear_of") == Vector4(1, 2, -9, 1.7), "and it opens in front of Voss")
+	vfx.shield(Vector4.ZERO)
+	n.free()
 
 ## Spots go to the nearest lamps, stay within the tier's number, and leaves get their own light.
 func _lamps(look: Node3D) -> void:

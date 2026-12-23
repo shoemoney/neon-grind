@@ -4,6 +4,8 @@ render_mode blend_mix, depth_draw_never, cull_disabled, specular_disabled, shado
 uniform sampler2D noise_tex : hint_default_white, filter_linear_mipmap, repeat_enable;
 uniform float glow = 0.12;
 uniform float volume = 0.0; // 1: a ball with a lit and a dark side (smoke); 0: vapour, bright from any side
+uniform float dense = 1.0; // smoke: how much one cloud covers at its thickest
+uniform vec4 clear_of = vec4(0.0); // smoke: view-space centre and radius of the man behind it who has to be seen (Voss)
 varying float seed;
 
 void vertex() {
@@ -20,12 +22,27 @@ void fragment() {
 	vec2 out_ = (UV - 0.5) * vec2(2.0, -2.0) + (n - 0.5) * 0.7;
 	NORMAL = normalize(vec3(out_, 0.75));
 	ALBEDO = COLOR.rgb * mix(1.0, 0.35 + 1.3 * n, volume);
+	AO = 1.0 - 0.8 * volume; // the light of the sky on every side of it made it a white ball
 	EMISSION = COLOR.rgb * glow;
-	ALPHA = smoothstep(1.0, 0.1, d) * smoothstep(1.0, 0.7, length(UV - 0.5) * 2.0) * min(life * 1.3, 1.0) * smoothstep(0.6, 2.4, -VERTEX.z);
+	float body = smoothstep(1.0, 0.1, d) * min(life * 1.3, 1.0);
+	if (volume > 0.0) {
+		// it thins out from the first moment and tears open from the middle
+		float r = length(UV - 0.5) * 2.0;
+		float age = 1.0 - life;
+		float thick = 1.05 - r + (n - 0.5) * 1.5 - age * 0.95 - (1.0 - smoothstep(0.0, 0.7, r)) * age * 0.7;
+		body = mix(body, smoothstep(0.0, 0.6, thick) * smoothstep(0.0, 0.45, life), volume);
+		if (clear_of.w > 0.0 && VERTEX.z > clear_of.z) {
+			vec2 off = VERTEX.xy * (clear_of.z / VERTEX.z) - clear_of.xy;
+			body *= smoothstep(0.6, 1.3, length(off) / clear_of.w);
+		}
+	}
+	ALPHA = body * dense * smoothstep(1.0, 0.7, length(UV - 0.5) * 2.0) * smoothstep(0.6, 2.4, -VERTEX.z);
 }
 
 void light() {
 	// scatter from any side, like a cloud of droplets
 	float side = clamp(dot(NORMAL, LIGHT) * 0.6 + 0.4, 0.0, 1.0);
 	DIFFUSE_LIGHT += LIGHT_COLOR * ATTENUATION * mix(0.45, side * side, volume);
+	float most = max(DIFFUSE_LIGHT.r, max(DIFFUSE_LIGHT.g, DIFFUSE_LIGHT.b));
+	DIFFUSE_LIGHT *= min(1.0, mix(1.6, 0.8, volume) / max(most, 0.001)); // ten lamps on one cloud: their colour, not their sum
 }

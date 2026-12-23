@@ -120,6 +120,8 @@ static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
 	for i in bodies.size():
 		stage.add_child(bodies[i])
 		bodies[i].position = Vector3((i % 9 - 4) * 0.9, 0, -(i / 9) * 1.2)
+		if at.y < -30.0:
+			await tree.process_frame # behind the title: one a frame
 	# Voss's after-images: seen once here, then kept hidden until his last phase
 	var crowd := tree.get_first_node_in_group("crowd") as Crowd
 	var ghosts: Array[Node3D] = []
@@ -128,6 +130,8 @@ static func warm_up(parent: Node, at: Vector3 = Vector3.INF) -> void:
 	for i in ghosts.size():
 		ghosts[i].global_position = at + Vector3(i - 1.0, 0, -1.0)
 		ghosts[i].visible = true
+		if at.y < -30.0:
+			await tree.process_frame # behind the title: one a frame
 	for i in 6:
 		await tree.process_frame
 	for g in ghosts:
@@ -349,7 +353,7 @@ func bowl(flyer: Actor, vel: Vector3) -> void:
 			if d.x * d.x + d.z * d.z < 1.7 and absf(d.y) < 1.8 and not flyer.brushed.has(a.get_instance_id()):
 				flyer.brushed[a.get_instance_id()] = true
 				var man := a as GangsterT
-				var push := Vector3(vel.x, 0, vel.z) * 0.85 + Vector3.UP * 4.0
+				var push := Vector3(vel.x, 0, vel.z) * 0.85 + Vector3.UP * 2.4
 				U.sfx_at("land_hard", a.global_position, 0.0, 0.8)
 				# a brute is a wall: he rocks, his shield swings wide, and that is your opening
 				if flyer.pins < PINS and flyer._blow != "swept" and man.variant != "brute":
@@ -504,6 +508,10 @@ var bits: Dictionary = {} ## what they did so far, for tests
 
 
 func _direct() -> void:
+	var lies := U.player_down_now()
+	if _lay and not lies and G.hp > 0.0 and is_instance_valid(G.player):
+		_greet()
+	_lay = lies
 	# one real threat, always: when nobody has asked for the turn, somebody is sent
 	if not _tokens.is_empty() or U.now_ms() < _next_ms or not is_instance_valid(G.player) or U.player_down_now():
 		_calm = U.clock
@@ -575,6 +583,38 @@ func witness(man: Actor, push: Vector3) -> void:
 			near[i].wince(man.global_position, push)
 		else:
 			near[i].step_in(0.08 * i)
+
+
+## Two men and a blow need room: whoever stands within a step and a half of it is shoved or steps back, out of the picture.
+func stand_clear(man: Actor, at: Vector3, struck: Dictionary, way: Vector3) -> void:
+	for a: Actor in actors:
+		if a == man or not a.alive or not a is GangsterT or struck.has(a.get_instance_id()):
+			continue
+		var off := a.global_position - man.global_position
+		var mine := a.global_position - at
+		off.y = 0.0
+		mine.y = 0.0
+		if not man.alive and off.length() > 0.6 and off.angle_to(Vector3(way.x, 0, way.z)) < 0.7:
+			continue # in the line of flight: he gets the body
+		if minf(off.length(), mine.length()) < 1.7 and absf(a.global_position.y - man.global_position.y) < 1.6:
+			(a as GangsterT).give_way(mine.normalized() if mine.length() > 0.1 else off.normalized())
+
+
+## He is getting up: one of them has been waiting for that. He owes him a long warning.
+func _greet() -> void:
+	var p := U.player_pos()
+	var next: GangsterT = null
+	for a: Actor in actors:
+		if a.alive and a is GangsterT and a.tag != "police" and (a as GangsterT).may_greet() and absf(a.global_position.y - p.y) < 1.5:
+			if next == null or a.global_position.distance_squared_to(p) < next.global_position.distance_squared_to(p):
+				next = a as GangsterT
+	if next and next.global_position.distance_to(p) < 5.5 and _tokens.is_empty():
+		_tokens.append(next)
+		_next_ms = U.now_ms() + BEAT_MS
+		next.greet()
+
+
+var _lay := false
 
 
 func release_token(a: Node) -> void:

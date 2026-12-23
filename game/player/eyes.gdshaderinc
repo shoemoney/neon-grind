@@ -65,6 +65,8 @@ float draw_eyes(vec2 uv2, inout vec3 base, out vec3 n, out float flat_) {
 		base = mix(base, textureLod(eyes_tex, (pick - eyes_patch.xy) / eyes_patch.zw, 0.0).rgb, moved);
 		flat_ = moved * bell * smoothstep(0.0, 0.0015, abs(from - y));
 	}
+	// the root of the lashes: the line that draws an eye from three metres off
+	base *= 1.0 - 0.72 * smoothstep(0.0, 0.25, bell) * smoothstep(0.0013 + soft, 0.0002, abs(y - now_up - 0.0003)) - 0.3 * smoothstep(0.0, 0.25, bell) * smoothstep(0.0008 + soft, 0.0, abs(now_low - 0.0003 - y));
 	float open = smoothstep(-soft, soft, now_up - y) * smoothstep(-soft, soft, y - now_low) * step(abs(s), 0.985);
 	if (open <= 0.0) {
 		return 0.0;
@@ -84,7 +86,7 @@ float draw_eyes(vec2 uv2, inout vec3 base, out vec3 n, out float flat_) {
 	vec3 ring = iris_colour * mix(0.74, 1.2, fibre * smoothstep(1.0, 0.45, d)) * (1.0 + 0.35 * smoothstep(0.3, -0.9, e.y));
 	ring = mix(ring, iris_colour * 1.5 + 0.03, smoothstep(0.62, 0.42, d) * 0.35);
 	ring *= mix(1.0, 0.28, smoothstep(0.74, 1.0, d));
-	ring = mix(vec3(0.006), ring, smoothstep(0.36 - rim_soft, 0.36 + rim_soft, d));
+	ring = mix(vec3(0.006), ring, smoothstep(0.42 - rim_soft, 0.42 + rim_soft, d));
 	float corner = smoothstep(0.55, 1.0, abs(s));
 	vec3 white = eye_white * mix(vec3(1.0), vec3(0.78, 0.5, 0.46), corner);
 	vec3 ball = mix(ring, white, smoothstep(1.0 - rim_soft * 1.5, 1.0 + rim_soft * 1.5, d));
@@ -97,6 +99,7 @@ float draw_eyes(vec2 uv2, inout vec3 base, out vec3 n, out float flat_) {
 
 // One small light in each eye, high on the camera's left where the key of the night scenes sits.
 float eye_spark(vec3 normal, vec3 view, float far) { // far off it grows, or the eyes go out as two dark holes
-	vec3 h = normalize(view + normalize(vec3(-0.42, 0.62, 0.66)));
-	return pow(clamp(dot(normal, h), 0.0, 1.0), mix(650.0, 60.0, smoothstep(1.0, 4.0, far)));
+	vec3 h = normalize(view + normalize(vec3(-0.36, 0.34, 0.87)));
+	float away = smoothstep(1.8, 5.0, far);
+	return pow(clamp(dot(normal, h), 0.0, 1.0), mix(mix(700.0, 190.0, smoothstep(0.9, 1.7, far)), 60.0, away)); // near, it stands beside the pupil and not on it
 }

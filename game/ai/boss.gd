@@ -30,6 +30,7 @@ const DECK := 1.6 ## throne deck above the floor
 const LIGHT_COIN := 30.0 ## blaster coins below this only scratch the shield
 const STUN_CAP := 40.0 ## most one blow takes while he is open
 const OPENINGS := 3.0 ## openings a phase of the duel is worth: one good read never ends a phase
+const STING := 1.5 ## what a thousand points banked in front of him cost him
 const LAST_STAND := 50.0 ## what he keeps in the last phase until his beams and the limo have been through the arena
 const BREATHER := 10.0 ## health back for each phase won
 const BITE := 0.98 ## all his damage at once
@@ -203,6 +204,7 @@ func _ready() -> void:
 		mast.foe = self
 		mast.landed.connect(_mast_down)
 	G.player_down.connect(_on_player_down)
+	G.combo_banked.connect(_on_banked)
 	if checkpoint >= 2:
 		_resume(checkpoint)
 	else:
@@ -518,7 +520,8 @@ func _gloat() -> void:
 ## he would walk through him. Only his armour counts here, and never more than it takes off: a blow never costs a man with
 ## upgrades more than one without.
 static func bite() -> float:
-	return BITE * (0.9 + 0.1 * G.upgrade("armor"))
+	var armor := float(G.upgrade("armor"))
+	return BITE * (0.9 + 0.1 * armor + 0.025 * maxf(0.0, armor * (armor - 1.0)))
 
 
 static func _kit() -> int:
@@ -542,6 +545,11 @@ static func openings() -> float:
 func _hurt(damage: float, from: Vector3, how: String = "heavy") -> void:
 	if U.hurt(damage * bite(), from, how, TITLE_NAME):
 		_gloat()
+
+
+## How long a man who has just got up is left alone: a second and a half, less for one who has bought himself speed.
+static func mercy() -> float:
+	return 1.5 - 2.0 * maxf(0.0, pace() - 1.0)
 
 
 func _speak(delta: float) -> void:
@@ -627,6 +635,8 @@ func _set_mode(m: int) -> void:
 			arena.sink_pillar(0.3)
 	mode = m
 	mode_t = 0.0
+	if _arms and phase > 1 and _arms.get("kind") != "":
+		_arms.call("drop")
 	_beam_sound(false)
 	if vis and phase > 1:
 		vis.position.y = 0.0
@@ -875,8 +885,7 @@ func _stand() -> void:
 		_seat.queue_free()
 		_seat = null
 	if _arms:
-		_arms.queue_free()
-		_arms = null
+		_arms.call("drop")
 	_tell = -1
 
 
@@ -1362,7 +1371,7 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 			if dash_len <= 0.0:
 				_crash()
 		STUNNED:
-			pose_move(0.0, delta)
+			_hurting(delta)
 			_stun_star.rotation.y += delta * 8.0
 			if mode_t > _stun_len or open_hits >= 3 and mode_t > 0.25:
 				var spent := _window <= 1.0
@@ -1440,6 +1449,8 @@ func _next_attack(p: Vector3) -> void:
 			_lens.add(arena.pillar)
 			_strip = U.lane(self, U.HOSTILE, global_position, end, 2.2, true)
 			_do("block_a", "voss_point")
+			if _arms:
+				_arms.call("show_", "bull") # head down, like the beast on his throne
 			U.sfx_at("siren_blip", global_position, 0.0, 0.6)
 		LASER:
 			sweep = atan2(p.z - global_position.z, p.x - global_position.x) - 1.8
@@ -1447,7 +1458,56 @@ func _next_attack(p: Vector3) -> void:
 			_high_next = not _high_next
 			G.toast.emit("DUCK: HOLD OLLIE OR MANUAL" if sweep_high else "JUMP THE BEAM", "bad")
 			_do("combo_a", "taunt")
+			if _arms:
+				_arms.call("show_", "beam")
 			U.sfx_at("heat_up", global_position, 0.0, 1.4)
+
+
+## Open, and never still: he reels back, goes down on a knee and curses, reaches for the nearest lamp to pull himself up
+## by, gets half way up and drops again. The last bit he spends getting up.
+func _hurting(delta: float) -> void:
+	var k := mode_t / maxf(_stun_len, 0.1)
+	var what := "reel"
+	if k > 0.86:
+		what = "up"
+	elif k > 0.62:
+		what = "knee" if fmod(mode_t, 0.7) < 0.35 else "up"
+	elif k > 0.38:
+		what = "lamp"
+	elif k > 0.16:
+		what = "knee"
+	var walk := 0.0
+	if what == "reel":
+		walk = 2.2 * (1.0 - k / 0.16)
+		_walk(global_basis.z * walk, delta)
+	pose_move(walk, delta)
+	if _arms and _arms.get("kind") != what:
+		_arms.call("show_", what)
+		match what:
+			"knee":
+				if k < 0.4:
+					U.sfx_at("land_hard", global_position, -4.0, 0.7)
+					_curse()
+			"lamp":
+				var near: Node3D = null
+				for mast: Node3D in arena.masts:
+					if not mast.down and (near == null or mast.global_position.distance_squared_to(global_position) < near.global_position.distance_squared_to(global_position)):
+						near = mast
+				var to := to_local(near.global_position if near else U.player_pos())
+				_arms.set("turn", clampf(Vector3.FORWARD.signed_angle_to(Vector3(to.x, 0, to.z), Vector3.UP), -1.5, 1.0))
+
+
+var _cursed := 0
+const CURSES: PackedStringArray = ["Damn you, Shoemoney!", "My knee! You filthy little curb rat!", "Hell! Get up, Voss. Get up!"]
+
+
+func _curse() -> void:
+	if not U.voice_free(1) or U.clock < _threat_end:
+		return
+	var n := _cursed % CURSES.size()
+	_cursed += 1
+	if U.voice("voss_curse_%d" % (n + 1), CURSES[n], global_position + Vector3.UP * 2.0, 1) <= 0.0:
+		U.sfx_at("grunt", global_position, 2.0, 0.72)
 
 
 ## The lane stays painted while he runs it.
@@ -1462,7 +1522,7 @@ func _set_mode_keep_lane(m: int) -> void:
 func _crash() -> void:
 	_stun_len = 1.3 if _dash_hit else 3.2
 	open_hits = 0
-	_window = max_hp / 3.0 / openings() * (0.5 if _dash_hit else 1.02)
+	_window = max_hp / 3.0 / openings() * (0.46 if _dash_hit else 0.94)
 	_set_mode(STUNNED)
 	_do("stagger", "cower")
 	Juice.shake(0.6)
@@ -1883,6 +1943,17 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	_apply(damage)
 	if alive and not _show_on:
 		knock = impulse * 0.05
+
+
+## A good line under his nose costs him something as well, wherever he stands: a few points, never the last ones.
+func _on_banked(points: int, _label: String) -> void:
+	if not alive or phase == 1 or _show_on or mode == FALL or points < 500 or U.player_pos().distance_to(global_position) > 22.0:
+		return
+	var sting := minf(minf(points / 1000.0 * STING, STING * 3.0), hp - _bound(phase) - 1.0)
+	if sting > 0.5:
+		if mode == IDLE:
+			_do("hit_front", "hit")
+		_apply(sting)
 
 
 func _throne_hit(damage: float, source: String, boosted: bool) -> void:

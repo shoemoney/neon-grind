@@ -15,6 +15,7 @@ const MOODS := {
 	"grimace": {"brows": -0.9, "lids": 0.5, "mouth": -0.75, "jaw": 0.32, "low": 0.8},
 	"grin": {"brows": 0.35, "lids": 0.12, "mouth": 1.0, "jaw": 0.16, "low": 0.75},
 	"smile": {"brows": 0.15, "lids": 0.05, "mouth": 0.6, "jaw": 0.0, "low": 0.4},
+	"sure": {"brows": 0.15, "lids": 0.07, "mouth": 0.5, "jaw": 0.0, "low": 0.3}, # on the title: he knows how this ends
 	"scorn": {"brows": -0.55, "lids": 0.3, "mouth": -0.45, "jaw": 0.0, "low": 0.3},
 }
 

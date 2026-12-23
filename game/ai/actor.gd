@@ -46,6 +46,7 @@ var _fall := "" ## the captured fall he was given: fall_back, fall_front, fall_s
 var _fall_yaw := INF ## the way he has to face for that fall to run along the blow
 var _blow := ""
 var _whirl := 0.0 ## radians he still has to turn while he flies: somebody hit round the side goes round
+var beside := false ## the blow was for the man next to him: he is swept along, without a flash of his own
 var caught := 0.0 ## until then the blow that is coming at him decides where he stands
 var _seen_until := 0.0 ## the blow and what it does to him are shown, however near the lens he is
 static var _last_blow := ""
@@ -141,14 +142,21 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
 	hp -= damage
-	caught = U.clock + 0.03 # the fist stays on him for as long as a beaten man's fall waits, then nothing holds him
+	caught = U.clock + 0.05 # the fist stays on him for as long as a beaten man's fall waits, then nothing holds him
 	_seen_until = U.clock + 0.7
 	give(impulse, source, damage)
 	U.sfx_at("coin_hit" if source == "coin" else ("punch_heavy" if damage >= 40.0 else "punch_light"), global_position)
 	var at := aim_point() - impulse.normalized() * radius
 	# one burst, for the man the board itself met, in the skater's own blue; the rest shed chips
 	if source == "bash":
-		Fx.impact(at, impulse, OURS, 1.0 if damage >= 40.0 else 0.75)
+		var fist: Variant = null
+		var arm := get_tree().get_first_node_in_group("combat")
+		if arm and not beside:
+			fist = arm.call("contact", self)
+		if fist is Vector3:
+			Fx.impact(fist, impulse, OURS, 0.8 if damage >= 40.0 else 0.6)
+		else:
+			Fx.debris(at, impulse, OURS, 0.3)
 	elif source == "coin":
 		Fx.impact(at, impulse, U.GOLD, 0.45)
 	else:
@@ -180,7 +188,9 @@ func give(impulse: Vector3, source: String, damage: float) -> void:
 	var combat := get_tree().get_first_node_in_group("combat") if source == "bash" else null
 	if combat:
 		# by the way the board came: from above, straight through him, or round the side
-		how = {"air": "chop", "heavy": "", "light": "hook"}.get(combat.get("strike"), "")
+		how = {"air": "chop", "heavy": "whip", "light": "hook"}.get(combat.get("strike"), "")
+		if how == "whip" and combat.get("hitting") in ["belly", "knee"]:
+			how = "" # low: he doubles up over it
 	r.call("strike", impulse, strength, source == "bash" and how != "hook" and (hp <= 0.0 or damage >= 40.0), how, _side_of(impulse))
 
 
@@ -254,6 +264,8 @@ func die(impulse: Vector3, source: String) -> void:
 	hp = 0.0
 	collision_layer = 0
 	collision_mask = 7 # a flying body also hits cars, crates and bystanders
+	if G.player is PhysicsBody3D: # but not the man who threw him, rolling on behind
+		add_collision_exception_with(G.player)
 	dead_t = 0.0
 	knock = _launch_for(impulse, source)
 	if kind == "boss":
@@ -277,10 +289,10 @@ func die(impulse: Vector3, source: String) -> void:
 ## into the floor from above, or thrown by a swing. Each reels, flies and lands in its own time.
 func _launch_for(impulse: Vector3, source: String) -> Vector3:
 	var fling := impulse
-	if source == "pin":
+	if source == "pin" or beside:
 		_blow = "swept"
 		_freeze = 0.03
-		fling.y = 3.0
+		fling.y = 2.2
 	elif source == "coin":
 		_blow = "folded"
 		_freeze = 0.08
@@ -298,7 +310,7 @@ func _launch_for(impulse: Vector3, source: String) -> Vector3:
 		ways.erase(_last_blow)
 		_blow = ways.pick_random() if kind != "boss" else "thrown"
 		_last_blow = _blow
-		_freeze = 0.04
+		_freeze = 0.07 # head and shoulders first; then the rest of him leaves
 		match _blow:
 			"dropped":
 				_freeze = 0.09
@@ -306,9 +318,10 @@ func _launch_for(impulse: Vector3, source: String) -> Vector3:
 				fling = Vector3(fling.x * 0.32, 1.3, fling.z * 0.32)
 			"spun":
 				_whirl = _side_of(impulse) * randf_range(4.0, 5.6)
-				fling = Vector3(fling.x * 0.8, 4.0 + fling.length() * 0.1, fling.z * 0.8)
+				fling = Vector3(fling.x * 0.85, 3.0, fling.z * 0.85)
 			_:
-				fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
+				_whirl = randf_range(-0.9, 0.9)
+				fling.y = 3.2 if kind != "boss" else maxf(fling.y, 4.0 + fling.length() * 0.14) # low and far: high up he would hang there on his back
 	_fold *= randf_range(0.85, 1.2) # nobody goes down in step with the next man
 	return fling
 
@@ -394,8 +407,10 @@ func _fly(delta: float) -> void:
 					if not far:
 						U.burst(global_position, "bail_dust")
 	else:
-		knock = knock.move_toward(Vector3.ZERO, 22.0 * delta)
+		knock = knock.move_toward(Vector3.ZERO, (18.0 if kind != "boss" else 22.0) * delta) # he slides on, and takes the feet from under whoever stands there
 		knock.y = 0.0
+		if crowd and Vector2(knock.x, knock.z).length() > 5.0:
+			crowd.call("bowl", self, knock)
 		# slid over an edge: he falls like anything else
 		velocity = knock + Vector3.UP * (-1.0 if is_on_floor() else velocity.y - GRAVITY * delta)
 		move_and_slide()
@@ -516,7 +531,7 @@ func _choose_fall(along: Vector3) -> void:
 	var free := Moves.blow(_fall)
 	if not free.is_empty():
 		head = deg_to_rad(float(free.lies)) - PI
-	_fall_yaw = atan2(along.x, along.z) - head + randf_range(-0.2, 0.2)
+	_fall_yaw = atan2(along.x, along.z) - head + randf_range(-0.45, 0.45)
 
 
 ## A body met a wall or a car at speed.
