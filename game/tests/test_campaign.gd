@@ -1105,6 +1105,7 @@ func c_second_wall() -> void:
 	var reach: Node3D = m.get("_reach")
 	var lane: Array = (m.get("_wall_coins") as Array).filter(func(c: Node3D) -> bool: return c.position.distance_to(wall) < 10.0)
 	check(lane.size() >= 3 and lane.all(func(c: Node3D) -> bool: return absf((c.position - wall).dot(face)) < 3.8), "coins lie in the lane along the paint (%d)" % lane.size())
+	m.set("_voice_until", float(m.get("_clock")) + 60.0) # the whole street is shouting
 	var said: PackedStringArray = await tips(func() -> void:
 		for i in 3:
 			put(wall + face * 30.0 + Vector3.UP * 0.2)

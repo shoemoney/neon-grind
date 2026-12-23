@@ -157,6 +157,9 @@ var _nearest: Node3D
 var _hostile_near := false
 var _scale_was := 1.0 ## time scale at the last picture
 var _long_way := 0.0 ## which way round him the lens goes when the short way is through a wall
+var _beside := 0.0 ## the chase looks this far past him, away from a wall,
+var _beside_goal := 0.0
+var _beside_n := 0
 var _drawn: Node ## the rider as drawn
 var _ring_on := false ## a fight is being filmed
 var _ring_left := 0.0 ## seconds it still is after the last one has gone
@@ -463,6 +466,8 @@ func _fight_yaw(hero: Vector3, steer: float) -> float:
 func _pick_view(pos: Vector3, vel: Vector3, yaw: float, dt: float) -> void:
 	_find_props()
 	var ahead := pos + Vector3(vel.x, 0.0, vel.z) * VIEW_AHEAD
+	if vel.y < -1.0: # coming down beside a wall that he is still above
+		ahead.y += maxf(vel.y * VIEW_AHEAD, _ground_y(ahead) - pos.y)
 	for i in VIEWS_PER_FRAME:
 		_view_cost[_view_next] = _judge_view(_view_next, pos, ahead, yaw)
 		_view_next = (_view_next + 1) % VIEWS
@@ -807,6 +812,7 @@ func _chase(player: Node3D, dt: float) -> void:
 		_boss_w = 0.0
 		_grind_t = 9.0
 		_ring_on = false
+		_beside = 0.0
 		_ring_ease = 0.0
 		_ring_left = 0.0
 		_long_way = 0.0
@@ -1017,6 +1023,18 @@ func _chase(player: Node3D, dt: float) -> void:
 	look += sway * 0.5
 
 	var basis := Basis.looking_at(look - want_pos, Vector3.UP)
+
+	# Landing or rolling right beside a wall: look a little past him, away from it, or it is half the picture.
+	_beside_n = (_beside_n + 1) % 3
+	if _beside_n == 0:
+		_beside_goal = 0.0
+		var upright: bool = state != 4 and player.global_basis.y.y > 0.95 # (riding the wall itself has its own shot)
+		if not _ring_on and upright and _vert_w < 0.01 and _boss == null and get_world_3d() != null:
+			var wall := _wall_share(get_world_3d(), want_pos, Vector3(-basis.z.x, 0.0, -basis.z.z).normalized(), 0.0, NEAR_FACE)
+			_beside_goal = signf(wall.y) * 0.4 * smoothstep(0.2, 0.34, wall.x)
+	_beside = lerpf(_beside, _beside_goal, 1.0 - exp(-5.0 * dt))
+	if absf(_beside) > 0.005:
+		basis = Basis(Vector3.UP, _beside) * basis
 
 	_ring_left = 0.7 if _foes.size() > 1 or _foes.size() == 1 and (_ring_on or _wants_a_look(pos)) else _ring_left - dt
 	if _ring_left > 0.0 and _boss == null and not vert and _wall_w < 0.3 and _moment <= 0.0:
@@ -1637,7 +1655,7 @@ func _judge_side(i: int, pos: Vector3, vel: Vector3) -> float:
 
 
 ## The share of the picture the biggest steep face takes, and on which side of it that is (x, right is more than 0).
-func _wall_share(world: World3D, eye: Vector3, view: Vector3, up: float) -> Vector2:
+func _wall_share(world: World3D, eye: Vector3, view: Vector3, up: float, within: float = 12.0) -> Vector2:
 	var basis := Basis.looking_at(view + Vector3.DOWN * (0.05 + 0.5 * up), Vector3.UP)
 	var t := tan(deg_to_rad(camera.fov) * 0.5)
 	var faces := {}
@@ -1645,7 +1663,7 @@ func _wall_share(world: World3D, eye: Vector3, view: Vector3, up: float) -> Vect
 	for x: float in [-0.84, -0.5, -0.17, 0.17, 0.5, 0.84]:
 		for y: float in [-0.6, 0.0, 0.6]:
 			_probe.from = eye
-			_probe.to = eye + (basis * Vector3(x * t * 1.777, y * t, -1.0)).normalized() * 12.0
+			_probe.to = eye + (basis * Vector3(x * t * 1.777, y * t, -1.0)).normalized() * within
 			var hit := world.direct_space_state.intersect_ray(_probe)
 			if hit.is_empty() or absf((hit.normal as Vector3).y) > 0.5:
 				continue

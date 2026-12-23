@@ -147,6 +147,7 @@ var _tag_hold := 0.0
 var _wall_coins: Array[Node3D] = []
 var _tag_by := false ## he is riding past a marked wall
 var _tag_missed := 0 ## how often he has left one again without a drop of paint
+var _tag_due := 0.0 ## and until when the hint waits for a quiet moment
 var _straight_t := 0.0 ## rolling without ever having steered
 var _drain_t := 0.0 ## down in The Cut while the goal is up in the streets
 var _logos: Array[Node3D] = []
@@ -2001,7 +2002,7 @@ func _tick_wall_coins(pos: Vector3) -> void:
 			VFX.burst(c.position, "coin")
 			play_sfx("coin_hit")
 
-## Twice past a marked wall and nothing on it: the next time he comes near she says what is missing.
+## Twice past a marked wall and nothing on it: she says what is missing while he is still around.
 func _tick_pass(pos: Vector3) -> void:
 	var gap := INF
 	for t in _tags:
@@ -2013,12 +2014,14 @@ func _tick_pass(pos: Vector3) -> void:
 		_tag_by = false
 	elif gap < 16.0:
 		_tag_by = true
-		if _tag_missed >= 2 and _clock >= _voice_until:
-			_tag_missed = 0
-			tip("Closer, hotshot. Ride right along the paint and hold [C]  /  (L3).")
 	elif gap > 22.0 and _tag_by:
 		_tag_by = false
 		_tag_missed += 1
+		_tag_due = _clock + 4.0
+	# as soon as nobody talks, but in a street full of shouting he is told all the same
+	if _tag_missed >= 2 and gap < 45.0 and (_clock >= _voice_until or _clock >= _tag_due):
+		_tag_missed = 0
+		tip("Closer, hotshot. Ride right along the paint and hold [C]  /  (L3).")
 
 ## The walls of The Cut throw a beginner back in. After a while down there the marker shows the nearest ramp out.
 func _tick_drain(pos: Vector3, delta: float) -> void:
