@@ -1101,6 +1101,8 @@ func step(delta: float) -> void:
 		room = 0.9
 	if mode != CHARGE:
 		_keep_off(room, delta)
+	if U.clock >= caught and not far:
+		_clear_of_lens(delta)
 	if velocity.x * velocity.x + velocity.z * velocity.z > 0.01 or not is_on_floor():
 		move_and_slide()
 	if (mode == STAGGER or mode == DOWN) and knock.length_squared() > 4.0 and _no_ramp():

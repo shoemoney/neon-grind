@@ -647,6 +647,70 @@ func _steer_off(a: Vector3, b: Vector3, room: float, near: float) -> Vector3:
 	return side * (lim - d) * 7.0
 
 
+const LENS_ROOM := 2.5 ## metres round the lens nobody enters
+static var _lens_at := Vector3.ZERO
+static var _lens_v := Vector3.ZERO
+static var _lens_tick := -1
+
+
+## Where the lens is and how fast it travels, once a tick for everybody.
+func _follow_lens(delta: float) -> bool:
+	var cam := get_viewport().get_camera_3d()
+	if cam == null:
+		return false
+	var tick := Engine.get_physics_frames()
+	if tick != _lens_tick:
+		var at := cam.global_position
+		var v := (at - _lens_at) / (maxf(delta, 0.0001) * maxi(1, tick - _lens_tick))
+		_lens_v = _lens_v.lerp(v, 0.35) if v.length() < 40.0 else Vector3.ZERO # a cut is no journey
+		_lens_at = at
+		_lens_tick = tick
+	return true
+
+
+## The lens rides along behind the skater at his speed, and whoever keeps his distance from him ends up where it comes past.
+## A wish to walk aside (camera_steer) is too slow for that: he is moved out of its way as fast as it comes, to the side he
+## is on already, and off the line from it to the skater as well.
+func _clear_of_lens(delta: float) -> void:
+	if not _follow_lens(delta) or not is_instance_valid(G.player):
+		return
+	var above := maxf(0.0, _lens_at.y - global_position.y - height)
+	if above >= LENS_ROOM or _lens_at.y < global_position.y - 1.0:
+		return
+	var room := sqrt(LENS_ROOM * LENS_ROOM - above * above)
+	var rel := global_position - _lens_at
+	rel.y = 0.0
+	var gap := rel.length()
+	if gap > room + 6.0:
+		return
+	var sight := U.player_pos() - _lens_at
+	sight.y = 0.0
+	var way := sight.length()
+	if way < 0.5:
+		return
+	sight /= way
+	var right := sight.cross(Vector3.UP)
+	var ahead := rel.dot(sight)
+	var aside := rel.dot(right)
+	var hand := 1.0 if aside >= 0.0 else -1.0
+	var push := Vector3.ZERO
+	if gap < room:
+		# before the lens he goes to the side; behind it, straight away from it
+		var out := (right * hand + rel / maxf(gap, 0.05) * 0.5).normalized() if ahead > 0.0 else rel / maxf(gap, 0.05)
+		push = out * (room - gap)
+	elif ahead > 0.0 and ahead < way - 1.6 and absf(aside) < 0.8:
+		push = right * hand * (0.8 - absf(aside))
+	if push == Vector3.ZERO:
+		return
+	var closing := maxf(0.0, ((_lens_v - velocity) * Vector3(1, 0, 1)).dot(push.normalized()))
+	var step_ := push.limit_length((7.0 + Vector2(_lens_v.x, _lens_v.z).length() * 0.6 + closing) * delta)
+	if test_move(global_transform.translated(Vector3.UP * 0.3), step_):
+		step_ = step_ - right * step_.dot(right) * 2.0 # a wall on that side
+		if test_move(global_transform.translated(Vector3.UP * 0.3), step_):
+			return
+	global_position += step_
+
+
 ## Is this the man to look at just now?
 func stays() -> bool:
 	return U.clock < _seen_until
@@ -668,7 +732,9 @@ func _process(delta: float) -> void:
 		return
 	var near := Vector3(rel.x, rel.y - clampf(rel.y, 0.0, height), rel.z).length() - radius
 	# begins to go at three metres and a bit from the lens, gone at two and a half: nobody looms over the picture
-	var fade := clampf((3.4 - near) / 0.9, 0.0, 1.0)
+	# (and sooner when it comes at him: he has a sixth of a second to go in)
+	var coming := clampf((_lens_v - velocity).dot(-rel.normalized()), 0.0, 14.0) * 0.17
+	var fade := clampf((3.4 + coming - near) / 0.9, 0.0, 1.0)
 	if kind == "boss":
 		fade = clampf((1.6 - near) / 0.6, 0.0, 1.0)
 	elif stays():

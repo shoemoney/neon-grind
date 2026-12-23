@@ -165,7 +165,11 @@ var _posts: Array[MeshInstance3D] = []
 var _lasers: Array[MeshInstance3D] = []
 var _chips: Array[GPUParticles3D] = [] ## sparks where the blades end
 var _speed := Vector3.ZERO ## on foot: what he weighs, he has to get moving and to stop
-var _told := false ## Della's word on the ring and the charge: it comes with the first ring, and the charge right after it
+var _ring_at := -1.0 ## off his throne: Della has said her line, and then comes the ring she speaks of
+var _up_since := -1.0
+var _rang := false
+var _down_there := false ## he has landed
+var _ring_first := false ## the first thing he does off his throne is still to come
 var _told_at := -100.0
 var _steps := 0.0
 var _bombs: Array[Dictionary] = []
@@ -218,7 +222,8 @@ func _ready() -> void:
 	reset_physics_interpolation()
 	_emit_hp()
 	_music_on()
-	_advise(WARNINGS[phase], 4.8)
+	if phase != 2: # there it comes just ahead of the ring it speaks of (_rise_up)
+		_advise(WARNINGS[phase], 4.8)
 	U.sfx("heat_up")
 
 
@@ -588,7 +593,10 @@ func _resume(to: int) -> void:
 	arena.drop_couplings()
 	global_position = center
 	_wreck_throne(center + Vector3(0, 0, -9.0))
-	_set_mode(IDLE)
+	_set_mode(FALL)
+	_ring_first = true
+	_rang = false
+	_down_there = true
 	if to >= 3:
 		hp = max_hp / 3.0
 		_enter_phase3()
@@ -619,6 +627,7 @@ func _enter_phase3() -> void:
 			mast.reset()
 	_clear_bombs() # a new phase starts on a clean floor
 	phase = 3
+	_ring_first = false
 	attack_i = -1
 	_set_mode(IDLE)
 	limo_t = 2.0
@@ -1198,6 +1207,11 @@ func _knock_down() -> void:
 	arena.drop_couplings()
 	arena.call_ramps(false)
 	_set_mode(FALL)
+	_ring_at = -1.0
+	_up_since = -1.0
+	_ring_first = true
+	_rang = false
+	_down_there = false
 	U.loop("throne_loop", 0.0)
 	var wreck_at := Vector3(global_position.x, center.y, global_position.z)
 	var off := Vector3(wreck_at.x - center.x, 0, wreck_at.z - center.z)
@@ -1220,7 +1234,6 @@ func _knock_down() -> void:
 	_do("fall_back", "stagger")
 	G.toast.emit("THRONE DOWN", "good")
 	_threaten("taunt_3", true)
-	_told = false # she speaks when the ring she speaks of is on its way
 
 
 ## The chariot stays where it fell, tipped over: it burns in the last phase.
@@ -1297,7 +1310,7 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 		_lob(p)
 	if down and mode != IDLE and mode != FALL and not _show_on:
 		_set_mode(IDLE)
-	if U.player_state() == 2 and d < 4.6 and _clock > _rail_ready and not _show_on and not mode in [FALL, STUNNED] and Vector2(p.x - center.x, p.z - center.z).length() < ArenaT.LEASH:
+	if U.player_state() == 2 and d < 4.6 and _clock > _rail_ready and not _show_on and mode != STUNNED and not _flung_off() and Vector2(p.x - center.x, p.z - center.z).length() < ArenaT.LEASH:
 		_rail_ready = _clock + RAIL_REST
 		Fx.impact(focus_point(), -dir, U.BLUE, 1.2)
 		U.sfx_at("couple_short", global_position, 2.0)
@@ -1308,15 +1321,18 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 		G.toast.emit("BASH THE LAMP ONTO HIM", "info")
 	match mode:
 		FALL:
-			# the leap off the falling chariot
-			var k := clampf(mode_t / 0.9, 0.0, 1.0)
-			_walk(dash_dir * 4.0 * (1.0 - k), delta)
-			global_position.y = center.y + (1.0 - k) * DECK + sin(k * PI) * 1.6
-			if mode_t > 1.1:
+			if not _down_there: # the leap off the falling chariot
+				var k := clampf(mode_t / 0.9, 0.0, 1.0)
+				_walk(dash_dir * 4.0 * (1.0 - k), delta)
+				global_position.y = center.y + (1.0 - k) * DECK + sin(k * PI) * 1.6
+				_down_there = mode_t > 1.1
+			else:
 				global_position.y = center.y
-				_set_mode(IDLE)
+				_rise_up(delta, dir, d, down)
 		INTRO:
 			_set_mode(IDLE)
+		IDLE when _ring_first:
+			_set_mode(FALL)
 		IDLE:
 			var v := Vector3.ZERO
 			if down:
@@ -1440,8 +1456,57 @@ func _wind_slam() -> void:
 		_arms.call("show_", "slam")
 
 
+## Off his throne: he gets up from his knee, says his threat, comes round the skater. Then Della's line, and only when that
+## is under way the ring it begins with; the charge it ends with is the attack after it. No other voice can cost the player
+## the line: the ring waits for it, and after WAIT_VOICE seconds it is shown over whoever is still talking.
+## A rail or a lamp may still stagger him meanwhile: then he takes up where he was.
+const WAIT_VOICE := 2.5
+const AHEAD := 0.8
+
+
+func _flung_off() -> bool:
+	return mode == FALL and not _down_there
+
+
+func _rise_up(delta: float, dir: Vector3, d: float, down: bool) -> void:
+	if _up_since < 0.0:
+		_up_since = U.clock
+		if _arms:
+			_arms.call("show_", "up")
+	var up := U.clock - _up_since
+	if up > 0.9 and _arms and _arms.get("kind") == "up":
+		_arms.call("drop")
+		_do("taunt_a", "voss_point")
+	var v := Vector3.ZERO
+	if up > 1.1:
+		v = dir * minf(3.2, (d - 5.0) * 2.0) if d > 5.5 else Vector3(-dir.z, 0, dir.x) * 1.8
+	_speed = _speed.move_toward(v, 12.0 * delta)
+	_walk(_speed, delta)
+	_tread(delta)
+	pose_move(_speed.length(), delta)
+	if down: # nobody is told or attacked while he lies there
+		return
+	if _ring_at < 0.0:
+		var since := U.clock - maxf(_threat_end, _up_since)
+		if since > 0.0 and (U.voice_free(2) or since > WAIT_VOICE):
+			_ring_at = U.clock + AHEAD
+			_told_at = U.clock
+			_advise(WARNINGS[2], 4.5)
+			_advice_t = 0.0
+			_speak(0.0)
+	elif U.clock >= _ring_at:
+		_ring_first = false
+		_rang = true
+		_set_mode(SLAM_WARN)
+		_wind_slam()
+		U.sfx_at("heat_up", global_position)
+
+
 func _next_attack(p: Vector3) -> void:
 	attack_i += 1
+	if attack_i == 2 and phase == 2 and _rang: # the ring of the first round has been: it came before everything else
+		attack_i = 3
+		_rang = false
 	# only the charge leaves him open. Off his throne he charges at once: whoever broke it gets his chance now.
 	# After that he makes him wait: three openings, one phase, take eight attacks
 	var order: Array[int] = [DASH_WARN, SWIPE, SLAM_WARN, DASH_WARN, SWIPE, SLAM_WARN, SWIPE]
@@ -1457,12 +1522,6 @@ func _next_attack(p: Vector3) -> void:
 			m = SWIPE
 	elif m == SLAM_WARN:
 		_came = false
-	if m == SLAM_WARN and phase == 2 and not _told and order[(attack_i + 1) % order.size()] == DASH_WARN and U.clock > _threat_end - 0.8: # once he has finished talking himself
-		# "Leave the circle. Jump the shockwave. Turn out of the charge, then hit him.": he does the three in that order
-		_told = true
-		_told_at = U.clock
-		_advise(WARNINGS[2], 4.5)
-		_advice_t = 0.8 # later it would be about something else
 	_set_mode(m)
 	match m:
 		SWIPE:
@@ -1591,7 +1650,7 @@ func _stagger(seconds: float, share: float, says: String) -> void:
 
 ## A mast has come down: was he under it?
 func _mast_down(from: Vector3, to: Vector3) -> void:
-	if not alive or phase == 1 or mode in [FALL, STUNNED]:
+	if not alive or phase == 1 or mode == STUNNED or _flung_off():
 		return
 	var at := Geometry3D.get_closest_point_to_segment(global_position, from, to)
 	if Vector2(at.x - global_position.x, at.z - global_position.z).length() < 1.7:
@@ -1704,7 +1763,7 @@ func _shockwave(delta: float, p: Vector3, to: Vector3) -> void:
 		_slam_hit = true
 		if p.y - center.y < 0.45:
 			_shove(Vector3(to.x, 0, to.z).normalized() * 8.0 + Vector3.UP * 5.0, "slam")
-			_hurt(13.0, global_position, "heavy")
+			_hurt(8.0 if U.clock - _told_at < 5.0 else 13.0, global_position, "heavy") # the first one is there to be learnt
 		else:
 			U.strike("Matador", 300)
 			G.toast.emit("MATADOR", "good")
@@ -1964,7 +2023,7 @@ func on_combo(total: int) -> void:
 
 
 func take_hit(damage: float, impulse: Vector3, source: String) -> void:
-	if not alive or mode == FALL:
+	if not alive or _flung_off():
 		return
 	# riding one of the ramps into him hits harder
 	var arm := _combat()
@@ -1989,7 +2048,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		damage *= 0.08 # guarded: a scratch
 		U.burst(focus_point(), "ricochet")
 		U.sfx_at("shield_clang", global_position, -4.0, 1.3)
-		if source == "bash" and mode == IDLE:
+		if source == "bash" and (mode == IDLE or mode == FALL):
 			_do("block_a", "block")
 	else:
 		if mode == STUNNED:
@@ -2020,11 +2079,11 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 
 ## A good line under his nose costs him something as well, wherever he stands: a few points, never the last ones.
 func _on_banked(points: int, _label: String) -> void:
-	if not alive or phase == 1 or _show_on or mode == FALL or points < 500 or U.player_pos().distance_to(global_position) > 22.0:
+	if not alive or phase == 1 or _show_on or _flung_off() or points < 500 or U.player_pos().distance_to(global_position) > 22.0:
 		return
 	var sting := minf(minf(points / 1000.0 * STING, STING * 3.0), hp - _bound(phase) - 1.0)
 	if sting > 0.5:
-		if mode == IDLE:
+		if mode == IDLE or mode == FALL:
 			_do("hit_front", "hit")
 		_apply(sting)
 

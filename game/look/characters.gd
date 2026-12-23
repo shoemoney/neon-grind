@@ -410,6 +410,15 @@ static func gear(from: Material) -> ShaderMaterial:
 	m.set_meta("gear", out)
 	return out
 
+## Fading, or not yet back from it. Asked at any distance: one who was knocked out of reach was drawn see-through instead,
+## and the first one stopped the game for 14 to 22 ms while the engine built what it needs for that.
+static func _going(person: Node3D) -> bool:
+	if person.has_meta("melting"):
+		return true
+	var owner_: Node = person.get_parent()
+	var gone: Variant = owner_.get("_fade") if owner_ else null
+	return gone is float and gone > 0.0
+
 ## A body that has to go goes dot by dot, as a solid figure. The transparency its owner gave it would show a
 ## heap of its inner surfaces instead.
 func _melt(person: Node3D, bodies: Array) -> void:
@@ -614,6 +623,11 @@ func _process(delta: float) -> void:
 	var refresh := _wait <= 0.0
 	if refresh:
 		_wait = 0.25
+		# only those who left: with the whole list gone nobody's melting was looked after until the next round, and all who
+		# were on their way out jumped back to plain see-through
+		for id: int in _bodies.keys():
+			if not is_instance_id_valid(id):
+				_bodies.erase(id)
 	_clear_view(cam, delta)
 	var eye := cam.global_position
 	var near: Array[Node3D] = []
@@ -626,7 +640,6 @@ func _process(delta: float) -> void:
 		var p: Variant = _people[i]
 		if not is_instance_valid(p):
 			_people.remove_at(i)
-			_bodies.clear() # refilled within a quarter second
 			continue
 		var person := p as Node3D
 		if not person.is_inside_tree() or not person.is_visible_in_tree():
@@ -639,7 +652,7 @@ func _process(delta: float) -> void:
 			_bodies[person.get_instance_id()] = _fit(person, parts)
 			for m: Node in parts:
 				Look.set_layers(m as MeshInstance3D, bits | ((m as MeshInstance3D).layers & Cinema.LAYER))
-		if not is_hero and d < 14.0 and _bodies.has(person.get_instance_id()):
+		if not is_hero and (d < 14.0 or _going(person)) and _bodies.has(person.get_instance_id()):
 			_melt(person, _bodies[person.get_instance_id()])
 		if not is_hero and d < 9.0 and _bodies.has(person.get_instance_id()):
 			var chest: Vector3 = person.global_transform * (person.call("bone_position", "chest") as Vector3) if person.has_method("bone_position") else person.global_position + Vector3.UP
