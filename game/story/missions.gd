@@ -15,6 +15,7 @@ const INTRO_TIME := 2.5
 const TAG_HOLD := 0.8
 const TAG_REACH := 3.8
 const QUIET := 5.0 ## seconds without anything before something is put in his way
+const PULL := 5.5 ## metres from which those coins fly to him
 const Secrets := preload("res://world/parks/secrets.gd")
 const Cut := preload("res://world/parks/cut.gd")
 const DRAIN_AFTER := 10.0 ## seconds down in The Cut before the marker shows the way out
@@ -2070,7 +2071,10 @@ func _tick_wall_coins(pos: Vector3) -> void:
 func _tick_quiet(p: Node3D, pos: Vector3, state: int, speed: float, delta: float) -> void:
 	for c: Node3D in _loose.duplicate():
 		c.rotation.y = _clock * 3.0
-		var had := c.position.distance_to(pos + Vector3.UP * 0.8) < 2.1
+		var chest := pos + Vector3.UP * 0.8
+		if c.position.distance_to(chest) < PULL: # they came up for him: near enough is enough, they fly to him
+			c.position = c.position.move_toward(chest, (speed + 9.0) * delta)
+		var had := c.position.distance_to(chest) < 2.1
 		if had:
 			G.add_money(CoinTrail.COIN_CASH)
 			VFX.burst(c.position, "coin")
@@ -2107,7 +2111,7 @@ func _spring(p: Node3D, pos: Vector3, speed: float) -> bool:
 		var lane := _lane(pos, ahead.rotated(Vector3.UP, yaw), maxf(9.0, speed * 1.2) if speed > 4.0 else 5.0)
 		if lane.size() > spots.size():
 			spots = lane
-		if spots.size() >= 3:
+		if spots.size() >= 3 or yaw == 0.0 and spots.size() == 2: # straight ahead two are better than four at his side
 			break
 	if spots.size() < 2:
 		return false
