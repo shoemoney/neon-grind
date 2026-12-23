@@ -1225,6 +1225,7 @@ func _tick_side_markers() -> void:
 			(n.get_node(^"logo") as Node3D).visible = false
 	for phone in phones:
 		(phone.get_node(^"word") as Node3D).visible = free and not near(here, phone.position, 2.0)
+		(phone.get_node(^"post") as Node3D).visible = eye.distance_to(phone.global_position + Vector3.UP * 1.4) > 1.7 # never a green slab across the lens
 
 func tick(delta: float) -> void:
 	if G.state != "play":
