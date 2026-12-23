@@ -7,6 +7,7 @@ const PUSH_GAP := 0.45 ## a little under Skater.PUSH_PERIOD
 const LoadLog := preload("res://core/load_log.gd")
 const Swatches := preload("res://core/swatches.gd")
 const Preload := preload("res://core/preload.gd")
+const Prime := preload("res://core/prime.gd")
 const Rehearsal := preload("res://core/rehearsal.gd")
 const Shelf := preload("res://core/shelf.gd")
 const Kit := preload("res://ui/ui_kit.gd")
@@ -53,8 +54,8 @@ func _ready() -> void:
 	# that stands still, and few pixels, for nobody sees them
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_physics_steps_per_frame = 1
-	if OS.get_environment("NG_PRELOAD") != "0":
-		Preload.request()
+	if DisplayServer.get_name() != "headless":
+		add_child(Prime.new())
 	menus = Menus.new()
 	menus.name = "Menus"
 	add_child(menus)
@@ -65,6 +66,9 @@ func _ready() -> void:
 	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	get_viewport().scaling_3d_scale = 0.4
 	await _step(0.2, "Pouring wet asphalt") # draws the sky once, which settles what every material needs
+	# not a frame earlier: core/prime.gd says what loader threads did to the first picture
+	if OS.get_environment("NG_PRELOAD") != "0":
+		Preload.request()
 	if fresh and OS.get_environment("NG_SWATCH") != "0":
 		if OS.get_name() == "macOS" or OS.has_environment("NG_BATCH"):
 			swatches = await Swatches.lay_out(self, func(done: int, all: int) -> void:

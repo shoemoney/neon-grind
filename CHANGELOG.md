@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 (2026-12-23)
 
 - Skating: riding, tricks and idles from captured motion, eight more tricks, ten grabs redone as whole-body poses, shoulders and feet that work in every flip, knees that answer rails and curves, falls with hands first, a slide and a rest, a camera that goes round bodies, right stick look-around in the air, and bowls you can always ride out of. Falls follow what caused them: over the board, a roll, a push-up and back on. Arms balance instead of pointing at the sky, and he works to stay on a rail. Posts and walls stop a falling man, and the lens steps aside for what is thin and tall. Hit by a car he goes head over heels and slides out, instead of running on in the air.
 - Hero: a new face with eyes that move, pores, stubble and a shaved hairline, knees and elbows that keep their shape, one outfit system for every coat in the shop. His face redone from the portrait, and the title shows him from the hips up.
@@ -11,7 +11,7 @@
 - Story: mission 3 opens with a dam going up, a new street job "Long Haul" runs from the mega ramp to a fight in the Yard, missions 2 and 3 teach on the way, missions 10 and 11 and the flood are harder, "Sign it" comes down to you after each miss. Mission 2 starts in front of its first wall and nothing stays quiet for long. A second try at the last leg of mission 12 starts at the drop, facing down it.
 - Sound: eighteen of the hero's lines and his grunts and laughs are recorded by himself, new grinds, blows and landings, Della has seven new lines, a line comes back after ten minutes at the earliest instead of half a minute, music stays present in every district, 39 new effects for falls, steps, rail joints and hard landings. Rails ring like steel, hits have weight, rain has three layers, speech stands clear of the music.
 - Interface: the last four tricks show what each one pays, signs in the world step back while you trick or fight, pages slide, the score corner is kept free, two banners at most, page changes in sequence, a tricks page, a second hasty press no longer takes off what you just bought. A quieter screen in fights, a compact setting, and a dark card for what lies behind you. Frame limit and frame pacing are yours to choose. Nothing lies across his face on the settings pages.
-- Speed: 48 shaders before the title instead of 95, steadier frames in fights and in the plaza, no wait on the audio clock. The freeze when the first passer-by carried something is gone. A first launch on a processor with few threads no longer hangs. It takes 40 to 60 seconds, once.
+- Speed: 48 shaders before the title instead of 95, steadier frames in fights and in the plaza, no wait on the audio clock. The freeze when the first passer-by carried something is gone. A first launch on a processor with few threads no longer hangs. It takes 40 to 60 seconds, once. In about one start in a hundred the city stayed black behind sky, rain and signs; the cause is gone.
 - macOS: shaders are compiled into the package, so the first launch takes seconds instead of minutes on an M1 (166 to 24 s) and the package is about 780 MB. Apple Silicon needs macOS 14 or later.
 - Docs: list known issues in 1.0 and correct the build-from-source steps (import twice).
 - Docs: new README, install guide, player guide, making-of and developer guide, with gameplay GIFs.

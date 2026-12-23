@@ -1,5 +1,5 @@
 extends RefCounted
-## Files the last part of loading needs, asked for at the very start: the engine reads them on its own threads while
+## Files the last part of loading needs, asked for once the first sky is drawn (core/prime.gd): the engine reads them on its own threads while
 ## the city is being built. Whoever load()s one later gets it at once.
 
 const MODELS: PackedStringArray = ["hero", "boss", "drone", "enforcer", "thug", "brawler", "gunner", "brute", "rider", "ped", "ped2", "ped3", "ped4", "throne", "arena_props", "cars/car_cop", "cars/car_lux", "cars/drone"]
