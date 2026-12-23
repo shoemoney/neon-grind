@@ -26,8 +26,13 @@ const STALE_AFTER := 1.2
 const SPEECH_W := 800.0 ## between the left column and the toasts, the boss bar's width
 const SPEECH_LINES := 2
 const SPEECH_MAX := 5.0 ## seconds a page of speech may stay
+const SPEECH_TAIL := 0.4 ## and this long after the voice has stopped
+const STRIP_H := 42.0 ## speech in a boss fight: one line, right under his bar
 const WAY_INSET := 60.0 ## a target this close to the rim of the screen counts as out of view
 const WAY_ARROW := 60.0
+const WAY_NEAR := 5.0 ## metres; he is there
+const PLATE := Color(0.008, 0.015, 0.035, 0.92)
+const COMPACT_MAP := 0.72
 const BOARD_LINE := "Legend Line: "
 const THREAT_MAX := 2
 const PRAISE_H := 84.0
@@ -91,6 +96,8 @@ var sub_time := 0.0
 var _sub_pages: Array[PackedStringArray] = [] ## the line cut into pages of SPEECH_LINES
 var _sub_page_t := 0.0 ## seconds each page gets
 var _sub_age := 0.0
+var _sub_voiced := false ## a voice is heard with it: the words go when the voice does
+var _sub_strip := false
 var _speech_y := 24.0
 var boxes: Dictionary = {} ## widget -> the rect it last drew, for the layout test
 var card_title := "" ## objective card, split into rows
@@ -108,6 +115,7 @@ var _way_a := 0.0
 var _way_want := Vector2.INF
 var _way_lag := Vector2.ZERO
 var _way_slide := 0.0
+var _way_there := false
 var _way_in := 1.0 ## 0 where the marker has just come up in a new place
 var foe: Node3D ## the man a goal is about, when it is one: the marker stays on him through the fight
 const MISS_TIME := 6.0
@@ -171,7 +179,7 @@ func _ready() -> void:
 	feed.draw.connect(_draw_feed)
 	combo.bank_arrived.connect(func() -> void:
 		_money_punch = 1.0
-		cash.queue_redraw())
+		_redraw(cash))
 
 	money = G.money
 	money_shown = money
@@ -207,24 +215,24 @@ func _ready() -> void:
 			_hurt = 1.0
 			_fight_t = 5.0
 		hp_frac = f
-		vitals.queue_redraw())
+		_redraw(vitals))
 	G.special_changed.connect(func(v: float) -> void:
 		special = v
-		vitals.queue_redraw())
+		_redraw(vitals))
 	G.overclock_changed.connect(func(on: bool) -> void:
 		overclock = on
-		vitals.queue_redraw())
+		_redraw(vitals))
 	G.heat_changed.connect(func(level: int) -> void:
 		if level > heat:
 			_heat_flash = 2.0
 		heat = level
-		cash.queue_redraw())
+		_redraw(cash))
 	G.toast.connect(push_toast)
 	G.subtitle.connect(func(speaker: String, t: String, duration: float) -> void:
 		sub_speaker = speaker
 		sub_text = t
 		_page_speech(duration)
-		feed.queue_redraw())
+		_redraw(feed))
 	G.mission_started.connect(func(_id: String, title: String) -> void:
 		mission_title = title
 		objective = ""
@@ -243,7 +251,7 @@ func _ready() -> void:
 		_split_objective())
 	G.mission_timer.connect(func(s: float) -> void:
 		timer = s
-		mission.queue_redraw())
+		_redraw(mission))
 	G.mission_finished.connect(func(_id: String, _title: String, _ok: bool, _reward: int) -> void:
 		mission_title = ""
 		objective = ""
@@ -257,7 +265,9 @@ func _ready() -> void:
 		if f >= 0.0:
 			boss_title = title
 		boss_frac = f
-		boss.queue_redraw())
+		if f >= 0.0 and sub_time > SPEECH_TAIL and not _sub_strip: # his bar comes up in the middle of a line: that goes on in the strip
+			_page_speech(sub_time - SPEECH_TAIL)
+		_redraw(boss))
 	G.waypoint_changed.connect(func(on: bool, pos: Vector3) -> void:
 		minimap.waypoint_active = on
 		minimap.waypoint = pos
@@ -343,7 +353,7 @@ func push_toast(t: String, kind: String) -> void:
 	if not toast.is_empty() and toast.key == key:
 		toast.text = t
 		toast_t = minf(toast_t, 0.3)
-		feed.queue_redraw()
+		_redraw(feed)
 		return
 	for q in toasts:
 		if q.key == key:
@@ -358,7 +368,7 @@ func push_toast(t: String, kind: String) -> void:
 		toasts.pop_at(1 if toasts[0].kind == "bad" else 0)
 	if toast.is_empty():
 		_next_due_toast() # not simply the first: small talk may be waiting for the fight to end
-	feed.queue_redraw()
+	_redraw(feed)
 
 
 ## Small talk waits until the trick line has been banked; warnings and fight cues never wait.
@@ -447,7 +457,7 @@ func _split_objective() -> void:
 	if changed:
 		_fresh = FRESH_TIME
 		_row_flash.clear()
-	mission.queue_redraw()
+	_redraw(mission)
 
 
 func has_toast(t: String) -> bool:
@@ -491,17 +501,17 @@ func _milestone(total: int) -> void:
 	if _tier >= _peak or _peak_t <= 0.0:
 		_peak = _tier
 		_peak_t = LADDER_REST
-	feed.queue_redraw()
+	_redraw(feed)
 
 
 func _say_praise() -> void:
-	if _praise.is_empty() or in_combat() or banners("callout") >= banner_max:
+	if _praise.is_empty() or in_combat() or compact() or banners("callout") >= banner_max:
 		return
 	callout = _praise.text
 	callout_step = _praise.step
 	callout_t = CALLOUT_TIME
 	_praise = {}
-	feed.queue_redraw()
+	_redraw(feed)
 
 
 ## What the waypoint points at: a mission, job or named mark close to it, else the district.
@@ -539,7 +549,7 @@ func _on_money(amount: int, delta: int) -> void:
 	money_delta = money_delta + delta if adding else delta
 	_money_delta_t = 2.2
 	_cash_t = CASH_TIME
-	cash.queue_redraw()
+	_redraw(cash)
 
 
 func _input(event: InputEvent) -> void:
@@ -556,7 +566,20 @@ func _follow_device() -> void:
 		c.queue_redraw()
 
 
+var _due: Array[CanvasItem] = []
+
+## Godot draws what was asked for after every physics step, up to eight times a frame. What physics changes waits for the frame.
+func _redraw(part: CanvasItem) -> void:
+	if not Engine.is_in_physics_frame():
+		part.queue_redraw()
+	elif part not in _due:
+		_due.append(part)
+
+
 func _process(delta: float) -> void:
+	for part in _due:
+		part.queue_redraw()
+	_due.clear()
 	# Kept apart from `visible`, which the game toggles: any open menu page hides the widgets.
 	var m := get_tree().get_first_node_in_group("menus")
 	root.visible = m == null or not m.call("is_open")
@@ -567,6 +590,8 @@ func _process(delta: float) -> void:
 	_dt = dt
 	_follow_device()
 	root.modulate.a = move_toward(root.modulate.a, 1.0, dt * 7.0) if root.visible else 0.0
+	combo.small = compact()
+	combo.most = 1 if combo.small else (2 if in_combat() else combo.ROWS)
 	combo.tick(dt)
 	# The score never moves, but it goes glassy while the camera has him behind it.
 	combo.self_modulate.a = move_toward(combo.self_modulate.a, 0.4 if combo.mode != "idle" and _behind(combo.bounds) else 1.0, dt * 5.0)
@@ -606,7 +631,7 @@ func _process(delta: float) -> void:
 			_ammo_t = AMMO_TIME
 			redraw_vitals = true
 	if redraw_vitals:
-		vitals.queue_redraw()
+		_redraw(vitals)
 	if absf(money_shown - money) > 0.5 or _money_punch > 0.0 or _money_delta_t > 0.0 or _heat_shown() or _heat_flash > 0.0:
 		money_shown = lerpf(money_shown, money, 1.0 - exp(-9.0 * dt))
 		if absf(money_shown - money) < 1.0:
@@ -615,7 +640,7 @@ func _process(delta: float) -> void:
 		if not in_combat():
 			_money_delta_t = maxf(0.0, _money_delta_t - dt)
 		_heat_flash = maxf(0.0, _heat_flash - dt)
-		cash.queue_redraw()
+		_redraw(cash)
 	var feed_dirty: bool = callout_t > 0.0 or minimap.district_t > 0.0
 	callout_t = maxf(0.0, callout_t - dt)
 	if not _praise.is_empty():
@@ -636,17 +661,21 @@ func _process(delta: float) -> void:
 	if sub_time > 0.0:
 		sub_time -= dt
 		_sub_age += dt
+		var heard := _voice_on()
+		if _sub_voiced and not heard:
+			sub_time = minf(sub_time, SPEECH_TAIL)
+		_sub_voiced = heard
 		feed_dirty = true
 	_speech_y = Kit.glide(_speech_y, 24.0 + 82.0 * _boss_a, 22.0, dt) if sub_time > 0.0 else 24.0 + 82.0 * _boss_a
 	_tick_card(dt)
 	if boss_frac >= 0.0 or _boss_a > 0.0:
 		_boss_a = move_toward(_boss_a, 1.0 if boss_frac >= 0.0 else 0.0, dt * 6.0)
 		_boss_shown = move_toward(_boss_shown, maxf(0.0, boss_frac), dt * 0.35)
-		boss.queue_redraw()
+		_redraw(boss)
 	if feed_dirty:
-		feed.queue_redraw()
+		_redraw(feed)
 	if timer >= 0.0 and timer < 10.0:
-		mission.queue_redraw()
+		_redraw(mission)
 
 
 ## The bank goal of the running step. Story gives the points and the row; what the line is worth right now is known here.
@@ -666,7 +695,7 @@ func _tick_goal(dt: float) -> void:
 		_miss_t = 0.0
 	if next != goal:
 		goal = next
-		mission.queue_redraw()
+		_redraw(mission)
 
 
 ## The line under a combo goal's bar.
@@ -699,7 +728,7 @@ func cheer(word: String, line: String = "") -> void:
 			_row_flash[i] = 1.0
 			_hold_t = HOLD_TIME
 			_fresh = maxf(_fresh, 2.0)
-			mission.queue_redraw()
+			_redraw(mission)
 			break
 
 
@@ -723,7 +752,7 @@ func _tick_card(dt: float) -> void:
 			_row_flash[i] -= dt * 2.0
 			if _row_flash[i] <= 0.0:
 				_row_flash.erase(i)
-		mission.queue_redraw()
+		_redraw(mission)
 
 
 ## Advice about a blow goes once the player has skated out of reach.
@@ -776,20 +805,20 @@ func _context(dt: float) -> void:
 	var ammo_a := move_toward(_ammo_a, 1.0 if _ammo_t > 0.0 or fight or (max_ammo > 0 and ammo < max_ammo) else 0.0, dt * 4.0)
 	if ammo_a != _ammo_a:
 		_ammo_a = ammo_a
-		vitals.queue_redraw()
+		_redraw(vitals)
 	# In a fight the arrows do the pointing and the map goes.
 	_map_a = move_toward(_map_a, 0.0 if fight else (0.7 if combo.mode == "live" else 1.0), dt * 3.0)
 	minimap.modulate.a = _map_a
 	minimap.visible = _map_a > 0.01
-	minimap.scale = Vector2.ONE * lerpf(0.9, 1.0, clampf(_map_a / 0.7, 0.0, 1.0))
-	_way_a = move_toward(_way_a, _way_goal(fight), dt * 5.0)
+	minimap.scale = Vector2.ONE * lerpf(0.9, 1.0, clampf(_map_a / 0.7, 0.0, 1.0)) * (_map_size() / MAP_SIZE)
+	_way_a = move_toward(_way_a, _way_goal(fight), dt * 8.0)
 	if hp_a != _hp_a:
 		_hp_a = hp_a
-		vitals.queue_redraw()
+		_redraw(vitals)
 	if heat_a != _heat_a or cash_a != _cash_a:
 		_heat_a = heat_a
 		_cash_a = cash_a
-		cash.queue_redraw()
+		_redraw(cash)
 
 
 ## What stands below moves aside first; with nothing there the room is simply open.
@@ -802,15 +831,28 @@ func _toast_y() -> float:
 
 
 ## In a fight only the man the goal is about is marked. In a line or a trick nothing is, unless a clock runs: then he has
-## to know where while he skates.
+## to know where while he skates. It is there or not: faint words on a wall full of paint cannot be read.
 func _way_goal(fight: bool) -> float:
 	if boss_frac >= 0.0:
 		return 0.0
+	if not foe and minimap.waypoint_active and is_instance_valid(G.player):
+		_way_there = G.player.global_position.distance_to(minimap.waypoint) < WAY_NEAR + (1.5 if _way_there else 0.0)
+		if _way_there:
+			return 0.0
 	if foe and (fight or _rest_t > CALM_AFTER):
 		return 1.0
 	if fight or boxes.has("reticle"):
 		return 0.0
-	return 1.0 if _rest_t > CALM_AFTER else (0.6 if timer >= 0.0 else 0.0)
+	return 1.0 if _rest_t > CALM_AFTER or timer >= 0.0 else 0.0
+
+
+func compact() -> bool:
+	return bool(G.settings.get("hud_compact", false))
+
+
+## Side of the small map as it stands on screen.
+func _map_size() -> float:
+	return MAP_SIZE * (COMPACT_MAP if compact() else 1.0)
 
 
 func _follow_foe() -> void:
@@ -877,12 +919,18 @@ func _draw_vitals() -> void:
 	var full := special >= 0.999
 	var glow := 0.5 + 0.5 * sin(_time * 7.0) * Kit.flash
 	var bar := Rect2(x, 10, 250, 16)
-	Kit.bar(ci, bar, special, Kit.BLUE.lerp(Kit.WHITE, 0.2 + 0.4 * glow) if full or overclock else Kit.BLUE, Color(0.02, 0.04, 0.08, 0.72), 3)
-	Kit.outline(ci, Kit.bar_points(bar), Color(1, 1, 1, 0.28), 1.0)
-	_box("special", vitals, bar)
 	if full and not overclock:
-		var gw := Kit.glyph(ci, Vector2(x + 272, 18), "overclock", 32)
-		_box("key", vitals, Rect2(x + 272, 2, gw, 32))
+		# Full: the bar turns into the button and says what the key does.
+		var gw := Kit.glyph(ci, Vector2(x, 18), "overclock", 32)
+		_box("key", vitals, Rect2(x, 2, gw, 32))
+		bar = Rect2(x + gw + 10.0, 3, maxf(160.0, 240.0 - gw), 30)
+		ci.draw_colored_polygon(Kit.bar_points(bar), Kit.BLUE.lerp(Kit.WHITE, 0.1 + 0.35 * glow))
+		var word := Kit.fit("OVERCLOCK", 24, bar.size.x - 24.0, Kit.NUM)
+		Kit.text(ci, Vector2(bar.get_center().x + 3, 18 + Kit.fs(word) * 0.35), "OVERCLOCK", word, Kit.INK, Kit.NUM, 1, 0.0)
+	else:
+		Kit.bar(ci, bar, special, Kit.BLUE.lerp(Kit.WHITE, 0.2 + 0.4 * glow) if overclock else Kit.BLUE, Color(0.02, 0.04, 0.08, 0.72), 3)
+		Kit.outline(ci, Kit.bar_points(bar), Color(1, 1, 1, 0.28), 1.0)
+	_box("special", vitals, bar)
 	if _hp_a > 0.01:
 		var low := hp_frac <= 0.3
 		var ink := Color(Kit.BAD if low else Kit.WHITE, _hp_a)
@@ -896,7 +944,7 @@ func _draw_vitals() -> void:
 		_box("hp", vitals, Rect2(x, 54 - Kit.fs(22) * 0.42, 250 + 22 + tw, Kit.fs(22) * 0.84))
 	var cy := lerpf(54.0, 90.0, _hp_a)
 	var fx := x
-	if (flow > 0 or _flow_pulse > 0.0) and not in_combat():
+	if (flow > 0 or _flow_pulse > 0.0) and not in_combat() and not compact():
 		fx += Kit.text(ci, Vector2(fx, cy + Kit.fs(20) * 0.36), "FLOW", 20, Kit.WHITE, Kit.NUM) + 14.0
 		for i in 3:
 			var at := Vector2(fx + i * 21.0, cy)
@@ -907,13 +955,18 @@ func _draw_vitals() -> void:
 			ci.draw_colored_polygon(pip, Kit.BLUE.lerp(Kit.WHITE, fresh) if lit else Color(0.02, 0.04, 0.08, 0.75))
 			Kit.outline(ci, pip, Kit.WHITE if lit else Color(1, 1, 1, 0.3), 1.5)
 		fx += 72.0
-	# Coin blaster: a coin and a count, while it is in use.
+	# Coin blaster: two shells and a count, while it is in use. No $: that sign is for money alone.
 	if max_ammo > 0 and _ammo_a > 0.0:
 		var c := Vector2(fx + 13.0, cy)
 		var ink := Color(Kit.WHITE if ammo > 0 else Kit.BAD, _ammo_a)
-		ci.draw_circle(c, 13.0, Color(0.02, 0.04, 0.08, 0.8 * _ammo_a), true, -1.0, true)
-		ci.draw_arc(c, 13.0, 0, TAU, 24, ink, 2.5, true)
-		Kit.text(ci, c + Vector2(0, 7), "$", 20, ink, Kit.NUM, 1, 0.0)
+		for side: float in [-7.5, 7.5]:
+			var x0 := c.x + side - 5.0
+			var hull := PackedVector2Array([Vector2(x0, c.y + 6), Vector2(x0, c.y - 8), Vector2(x0 + 3, c.y - 14), Vector2(x0 + 7, c.y - 14), Vector2(x0 + 10, c.y - 8), Vector2(x0 + 10, c.y + 6)])
+			var foot := Rect2(x0 - 1.0, c.y + 7, 12, 6)
+			Kit.outline(ci, hull, Color(0.02, 0.04, 0.08, 0.85 * _ammo_a), 4.0)
+			ci.draw_rect(foot.grow(2.0), Color(0.02, 0.04, 0.08, 0.85 * _ammo_a))
+			ci.draw_colored_polygon(hull, Color(Kit.BLUE if ammo > 0 else Kit.BAD, _ammo_a))
+			ci.draw_rect(foot, ink)
 		fx += 36.0 + Kit.text(ci, c + Vector2(23, Kit.fs(22) * 0.36), "%d / %d" % [ammo, max_ammo], 22, ink, Kit.NUM, 0, 0.7 * _ammo_a)
 	if fx > x:
 		_box("row3", vitals, Rect2(x, cy - 14, fx - x, 28))
@@ -1059,7 +1112,15 @@ func _draw_boss() -> void:
 	Kit.text(boss, Vector2(w - 26, 27), "%d%%" % ceili(maxf(0.0, boss_frac) * 100.0), 24, Color(Kit.WHITE, a), Kit.NUM, 2)
 	var bar := Rect2(24, 36, w - 54, 18)
 	Kit.bar(boss, bar, _boss_shown, Color(Kit.WHITE, 0.85 * a), Color(1, 1, 1, 0.12 * a))
-	Kit.bar(boss, bar, boss_frac, Color(col, a), Color(0, 0, 0, 0), 10)
+	var phased := boss_title.contains(" // ")
+	Kit.bar(boss, bar, boss_frac, Color(col, a), Color(0, 0, 0, 0), 9 if phased else 10)
+	# Where the next phase begins: every third cut is gold. Inside the bar, never up into the words.
+	if phased:
+		for i in [1, 2]:
+			for part: Array in [[9.0, Color(0.01, 0.01, 0.03, a)], [3.0, Color(Kit.GOLD, a)]]:
+				var x: float = bar.position.x + bar.size.x * i / 3.0 - float(part[0]) * 0.5
+				var lean := bar.size.y * Kit.SLANT
+				boss.draw_colored_polygon(PackedVector2Array([Vector2(x + lean, bar.position.y), Vector2(x + lean + float(part[0]), bar.position.y), Vector2(x + float(part[0]), bar.end.y), Vector2(x, bar.end.y)]), part[1])
 
 
 func _toast_life() -> float:
@@ -1135,7 +1196,7 @@ func _draw_feed() -> void:
 	if _district_on:
 		var t: float = minimap.district_t
 		var a := clampf(minf((3.5 - t) / 0.18, t / 0.4), 0.0, 1.0)
-		var at := Vector2(M + 4, feed.size.y - M - MAP_SIZE - 32)
+		var at := Vector2(M + 4, feed.size.y - M - _map_size() - 32)
 		var over := -2.0 - Kit.fs(34) * 0.75 # clear of the name at every text size
 		_box("district", feed, Rect2(at + Vector2(0, over - Kit.fs(20)), Vector2(Kit.text_size(minimap.district.to_upper(), 34, Kit.NUM).x, 16.0 + Kit.fs(20) - over)))
 		Kit.text(feed, at + Vector2(0, over), "ENTERING", 20, Color(Kit.BLUE, a), Kit.NUM)
@@ -1148,16 +1209,63 @@ func _draw_feed() -> void:
 func _page_speech(duration: float) -> void:
 	_sub_pages.clear()
 	_sub_age = 0.0
-	var lines := balanced(Kit.rich_text(sub_text), SPEECH_W - 142.0, _speech_size(), Kit.BODY)
+	_sub_voiced = false
+	_sub_strip = boss_frac >= 0.0
+	var lines := _strip_lines(Kit.rich_text(sub_text)) if _sub_strip else balanced(Kit.rich_text(sub_text), SPEECH_W - 142.0, _speech_size(), Kit.BODY)
+	var rows := 1 if _sub_strip else SPEECH_LINES
 	while not lines.is_empty():
-		_sub_pages.append(lines.slice(0, SPEECH_LINES))
-		lines = lines.slice(SPEECH_LINES)
+		_sub_pages.append(lines.slice(0, rows))
+		lines = lines.slice(rows)
 	_sub_page_t = clampf(duration / maxi(1, _sub_pages.size()), 1.0, SPEECH_MAX)
-	sub_time = _sub_page_t * _sub_pages.size()
+	sub_time = _sub_page_t * _sub_pages.size() + SPEECH_TAIL
 
 
 func _speech_size() -> int:
 	return [28, 34, 42][clampi(int(G.settings.get("subtitle_size", 0)), 0, 2)]
+
+
+## Is anybody heard talking? The mixer knows, also when a line is cut short.
+func _voice_on() -> bool:
+	var sfx := get_node_or_null(^"/root/Sfx")
+	if sfx == null or not sfx.has_method("_talking"):
+		return false
+	var waiting: Variant = sfx.get("_lines_waiting")
+	return bool(sfx.call("_talking")) or waiting is Array and not (waiting as Array).is_empty()
+
+
+## What is left for the words beside the name in the strip.
+func _strip_room() -> float:
+	return SPEECH_W - 58.0 - Kit.text_size(sub_speaker, 22, Kit.NUM).x
+
+
+## Whole sentences to a line as long as they fit: "Red lane: get out of it" is not cut after "Red".
+func _strip_lines(words: String) -> PackedStringArray:
+	var out: PackedStringArray = []
+	var line := ""
+	for part in words.split(". ", false):
+		var said := part if words.ends_with(part) else part + "."
+		var longer := said if line.is_empty() else line + " " + said
+		if not line.is_empty() and Kit.rich_width(longer, _speech_size(), Kit.BODY) > _strip_room():
+			out.append_array(Kit.wrap(line, _strip_room(), _speech_size(), Kit.BODY))
+			longer = said
+		line = longer
+	out.append_array(Kit.wrap(line, _strip_room(), _speech_size(), Kit.BODY))
+	return out
+
+
+## One line that hangs from the boss's bar, so his body stays free.
+func _draw_strip(w: float, words: String, a: float) -> void:
+	var size := _speech_size()
+	var back: float = [0.88, 0.97, 0.6][clampi(int(G.settings.get("subtitle_back", 0)), 0, 2)]
+	var col := Kit.faction_color(sub_speaker)
+	var name_w := Kit.text_size(sub_speaker, 22, Kit.NUM).x
+	var wide := name_w + 58.0 + Kit.rich_width(words, size, Kit.BODY)
+	var h := maxf(STRIP_H, Kit.fs(size) + 14.0)
+	var r := Rect2((w - wide) * 0.5, 22.0 + 66.0 + 6.0, wide, h)
+	_box("speech", feed, r)
+	feed.draw_colored_polygon(Kit.bar_points(r), Color(0.0, 0.008, 0.02, back * a))
+	Kit.text(feed, Vector2(r.position.x + 20, r.get_center().y + Kit.fs(22) * 0.36), sub_speaker, 22, Color(col, a), Kit.NUM)
+	Kit.rich(feed, Vector2(r.position.x + 20 + name_w + 16, r.get_center().y + Kit.fs(size) * 0.34), words, size, Color(Kit.WHITE, a), Kit.BODY)
 
 
 ## Speech has a place of its own under the top edge: never on the skater, the combo or the balance arc.
@@ -1170,6 +1278,9 @@ func _draw_speech(w: float) -> void:
 	var back: float = [0.8, 0.96, 0.0][clampi(int(G.settings.get("subtitle_back", 0)), 0, 2)]
 	var step := Kit.fs(size) * 1.22
 	var a := minf(1.0, sub_time / 0.2) * Kit.ease_out(_sub_age / 0.12)
+	if _sub_strip:
+		_draw_strip(w, lines[0], a)
+		return
 	var col := Kit.faction_color(sub_speaker)
 	var tw := Kit.text_size(sub_speaker, 22, Kit.NUM).x + 60.0
 	for l in lines:
@@ -1325,18 +1436,13 @@ func aim_marker(world: Vector3) -> Dictionary:
 	return {"edge": true, "dir": dir, "at": view * 0.5 + dir * reach, "behind": front < -0.4}
 
 
-## The words of the marker: its size and where it sits seen from the arrow or the diamond.
-func _way_plate(lines: PackedStringArray, dir: Vector2) -> Rect2:
+## The words of the marker: their size, and where they sit seen from the diamond.
+func _way_plate(lines: PackedStringArray) -> Rect2:
 	var w := 0.0
 	for l in lines:
 		w = maxf(w, Kit.text_size(l, 24, Kit.NUM).x)
 	var s := Vector2(w + 28.0, lines.size() * (Kit.fs(24) + 3.0) + 12.0)
-	if dir == Vector2.ZERO:
-		return Rect2(Vector2(-s.x * 0.5, -s.y - 23.0 if foe else 21.0), s) # over a man's head, not over the man
-	# Beside the arrow at the sides and at the bottom, under it at the top.
-	if absf(dir.x) < 0.5 and dir.y < 0.0:
-		return Rect2(Vector2(-s.x * 0.5, WAY_ARROW * 0.5 + 8.0), s)
-	return Rect2(Vector2(WAY_ARROW * 0.5 + 10.0 if dir.x < 0.0 else -WAY_ARROW * 0.5 - 10.0 - s.x, -s.y * 0.5), s)
+	return Rect2(Vector2(-s.x * 0.5, -s.y - 23.0 if foe else 21.0), s) # over a man's head, not over the man
 
 
 ## Where he and the people near enough to matter stand in the picture.
@@ -1398,7 +1504,7 @@ func _draw_waypoint() -> void:
 	if not minimap.waypoint_active or not is_instance_valid(G.player):
 		return
 	var dist := G.player.global_position.distance_to(minimap.waypoint)
-	var a := (1.0 if foe else clampf((dist - 2.0) / 6.0, 0.0, 1.0)) * _way_a
+	var a := _way_a
 	if a <= 0.0:
 		return
 	var m := aim_marker(minimap.waypoint)
@@ -1413,16 +1519,16 @@ func _draw_waypoint() -> void:
 	if lines.is_empty():
 		lines.append("NEXT")
 	var hue := Kit.MAGENTA if foe else Kit.BLUE
-	var plate := _way_plate(lines, dir)
-	var head := Rect2(-WAY_ARROW * 0.5, -WAY_ARROW * 0.5, WAY_ARROW, WAY_ARROW) if m.edge else Rect2(-14, -18, 28, 36)
-	var inward := ((overlay.size * 0.5 - (m.at as Vector2)) as Vector2).normalized()
-	var along := Vector2.RIGHT
 	if m.edge:
-		var side: bool = absf((m.at as Vector2).x - overlay.size.x * 0.5) > overlay.size.x * 0.5 - WAY_INSET - 1.0
-		along = Vector2.DOWN if side else Vector2.RIGHT
-		inward = Vector2(-signf(dir.x), 0) if side else Vector2(0, -signf(dir.y))
-	else:
-		inward = Vector2.UP # over his head when he rides straight at it
+		_way_want = Vector2.INF
+		_way_lag = Vector2.ZERO
+		_way_in = 1.0
+		_draw_way_card(m, lines, hue, a)
+		return
+	var plate := _way_plate(lines)
+	var head := Rect2(-14, -18, 28, 36)
+	var inward := Vector2.UP # over his head when he rides straight at it
+	var along := Vector2.RIGHT
 	var whole := head.merge(plate)
 	var taken := _taken()
 	var want := _free_place(m.at, whole, along, inward, taken + people_in_view())
@@ -1447,23 +1553,52 @@ func _draw_waypoint() -> void:
 	var p := want + _way_lag
 	way = {"edge": m.edge, "dir": dir, "at": want, "behind": m.behind, "lines": lines, "drawn": Rect2(p + whole.position, whole.size)}
 	_box("waypoint", overlay, Rect2(want + whole.position, whole.size))
-	if m.edge:
-		var tip := dir * WAY_ARROW * 0.5
-		var side := dir.orthogonal() * WAY_ARROW * 0.44
-		var arrow := PackedVector2Array([p + tip, p - tip + side, p - tip * 0.45, p - tip - side])
-		Kit.outline(overlay, arrow, Color(0, 0.01, 0.03, 0.9 * a), 8.0)
-		overlay.draw_colored_polygon(arrow, Color(hue, a))
-		Kit.outline(overlay, arrow, Color(Kit.WHITE, a), 2.5)
-	else:
-		var d := PackedVector2Array([p + Vector2(0, -18), p + Vector2(13, -2), p + Vector2(0, 14), p + Vector2(-13, -2)])
-		overlay.draw_colored_polygon(d, Color(hue, 0.9 * a))
-		Kit.outline(overlay, d, Color(Kit.WHITE, a), 2.0)
-	overlay.draw_colored_polygon(Kit.panel_points(Rect2(p + plate.position, plate.size), 9), Color(0.008, 0.015, 0.035, 0.86 * a))
-	var y := p.y + plate.position.y + Kit.fs(24) + 2.0
+	var d := PackedVector2Array([p + Vector2(0, -18), p + Vector2(13, -2), p + Vector2(0, 14), p + Vector2(-13, -2)])
+	overlay.draw_colored_polygon(d, Color(hue, 0.9 * a))
+	Kit.outline(overlay, d, Color(Kit.WHITE, a), 2.0)
+	_way_words(Rect2(p + plate.position, plate.size), lines, hue, a, true)
+
+
+## Its place while the target is out of the picture: at the foot of the screen beside the map, always the same. Only the arrow turns.
+func _way_card(lines: PackedStringArray) -> Rect2:
+	var s := _way_plate(lines).size
+	s = Vector2(s.x + WAY_ARROW + 26.0, maxf(s.y, WAY_ARROW + 20.0))
+	return Rect2(Vector2(M + _map_size() + 20.0, overlay.size.y - M - s.y), s)
+
+
+func _draw_way_card(m: Dictionary, lines: PackedStringArray, hue: Color, a: float) -> void:
+	var r := _way_card(lines)
+	way = {"edge": true, "dir": m.dir, "at": r.get_center(), "behind": m.behind, "lines": lines, "drawn": r}
+	_box("waypoint", overlay, r)
+	# The plate opens first and is dark from its first frame on.
+	var wide := r.size.x * lerpf(0.3, 1.0, Kit.ease_out(a)) if Kit.motion > 0.0 else r.size.x
+	_way_plate_at(Rect2(r.position, Vector2(wide, r.size.y)), a)
+	var c := Vector2(r.position.x + 14.0 + WAY_ARROW * 0.5, r.get_center().y)
+	var tip: Vector2 = m.dir * WAY_ARROW * 0.5
+	var side: Vector2 = (m.dir as Vector2).orthogonal() * WAY_ARROW * 0.33 # slim: nearly as wide as long, one cannot tell its point from its wings
+	var arrow := PackedVector2Array([c + tip, c - tip + side, c - tip * 0.3, c - tip - side])
+	overlay.draw_colored_polygon(arrow, Color(hue, minf(1.0, a * 2.0)))
+	Kit.outline(overlay, arrow, Color(Kit.WHITE, minf(1.0, a * 2.0)), 2.5)
+	_way_words(Rect2(c.x + WAY_ARROW * 0.5, r.position.y, r.end.x - c.x - WAY_ARROW * 0.5, r.size.y), lines, hue, a, false)
+
+
+func _way_plate_at(r: Rect2, a: float) -> void:
+	var pts := Kit.panel_points(r, 11)
+	overlay.draw_colored_polygon(pts, Color(PLATE, PLATE.a * minf(1.0, a * 4.0)))
+	Kit.outline(overlay, pts, Color(1, 1, 1, 0.3 * minf(1.0, a * 4.0)), 1.5)
+
+
+## Words come once their plate is dark, and go before it does.
+func _way_words(r: Rect2, lines: PackedStringArray, hue: Color, a: float, plated: bool) -> void:
+	if plated:
+		_way_plate_at(r, a)
+	var ink_a := clampf(a * 2.0 - 1.0, 0.0, 1.0)
+	var step := Kit.fs(24) + 3.0
+	var y := r.get_center().y - lines.size() * step * 0.5 + Kit.fs(24) - 2.0
 	for i in lines.size():
-		var ink := hue.lerp(Kit.WHITE, 0.55) if lines[i] == waypoint_name and i < lines.size() - 1 else Kit.WHITE
-		Kit.text(overlay, Vector2(p.x + plate.get_center().x, y), lines[i], 24, Color(ink, a), Kit.NUM, 1)
-		y += Kit.fs(24) + 3.0
+		var ink := hue.lerp(Kit.WHITE, 0.6) if lines[i] == waypoint_name and i < lines.size() - 1 else Kit.WHITE
+		Kit.text(overlay, Vector2(r.get_center().x if plated else r.position.x + 14.0, y), lines[i], 24, Color(ink, ink_a), Kit.NUM, 1 if plated else 0)
+		y += step
 
 
 func _draw_reticle() -> void:

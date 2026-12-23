@@ -140,6 +140,8 @@ void fragment() {
 			dress = mix(dress, vec3(dot(dress, vec3(0.33))) * 0.55 + 0.006, rubbed * 0.75);
 			dress *= mix(0.62, 1.0, smoothstep(-0.32, -0.05, place.y - print_at.x));
 			fold = pow(fold, 1.45);
+		} else {
+			fold = pow(fold, 1.25); // cloth keeps its shadows, dyed or not
 		}
 		base = mix(base, dress * fold, top * 0.96);
 		top = 0.0;
@@ -209,7 +211,6 @@ void fragment() {
 		base = mix(base, vec3(0.3 * min(base.r, min(base.g, base.b)) + 0.012), smoothstep(1.5, 2.0, base.g / max(base.r, 0.004)) * smoothstep(0.7, 0.85, base.g / max(base.b, 0.004)) * (1.0 - zone.r));
 	}
 	float cloth = (1.0 - zone.r) * (1.0 - orm.b);
-	ALBEDO = base;
 	vec3 relief = texture(normal_tex, UV).rgb;
 	relief = mix(relief, vec3(0.5, 0.5, 1.0), bare_leg * 0.75);
 	float pore = 0.0;
@@ -217,14 +218,15 @@ void fragment() {
 		bool strip = UV.y < 0.3334; // the head has a finer part of the picture
 		vec4 g = texture(grain_tex, UV * vec2(1.0, 1.5) * (strip ? 7.0 : 15.0)) - 0.5;
 		float near = smoothstep(4.5, 1.6, -VERTEX.z);
-		relief.xy += (g.rg * cloth * (1.0 - leather) * 0.16 + g.ba * zone.r * 0.13) * near;
+		base *= 1.0 - (abs(g.b) + abs(g.a)) * zone.r * 0.35 * near;
+		relief.xy += (g.rg * cloth * (1.0 - leather) * 0.16 + g.ba * zone.r * 0.21) * near;
 		pore = (abs(g.b) + abs(g.a)) * zone.r * near;
 	}
 	NORMAL_MAP = relief;
 	// rain sits on shoulders, heads and thighs
 	float up = smoothstep(0.35, 0.9, normalize(world_normal).y);
 	float rough = mix(orm.g, max(orm.g, 0.74), cloth * (1.0 - leather)); // woven cloth is dull, skin is oily, leather is waxed
-	rough = mix(rough, clamp(orm.g * 0.88 + pore * 0.3, 0.36, 0.62), zone.r);
+	rough = mix(rough, clamp(orm.g * 0.92 + pore * 0.5, 0.42, 0.74), zone.r);
 	rough = mix(rough, clamp(orm.g * 0.78, 0.46, 0.62) + 0.2 * rubbed, leather);
 	ROUGHNESS = rough * (1.0 - 0.24 * up * cloth);
 	METALLIC = orm.b;

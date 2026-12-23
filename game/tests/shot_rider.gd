@@ -52,7 +52,10 @@ class MockSkater extends Node3D:
 
 	## The road under him lies at 0, as Skater._cast would find it.
 	func _cast(from: Vector3, _to: Vector3) -> Dictionary:
-		return {"position": Vector3(from.x, 0.0, from.z)}
+		return {"position": Vector3(from.x, step_high if from.z > step_z else 0.0, from.z)}
+
+	var step_high := 0.0 ## a ledge under him as far as step_z
+	var step_z := 0.0
 
 	func reset() -> void:
 		rail = null
@@ -76,6 +79,7 @@ class MockSkater extends Node3D:
 		bail_reason = ""
 		reach_t = 0.0
 		reach_kind = ""
+		step_high = 0.0
 		_rail_offset = Vector3.ZERO
 		_rail_blend = 0.0
 		body_varial_t = 0.0

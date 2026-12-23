@@ -139,14 +139,16 @@ void fragment() {
 	ROUGHNESS = rough * (1.0 - 0.24 * up * cloth);
 	METALLIC = orm.b * (1.0 - wet);
 	SPECULAR = mix(mix(0.45, 0.4, skin), 0.75, wet);
-	AO = mix(1.0, orm.r, 0.7);
-	AO_LIGHT_AFFECT = 0.35;
-	SSS_STRENGTH = skin * 0.4;
+	float far = smoothstep(3.0, 11.0, length(VERTEX));
+	float face = skin * (1.0 - far); // near the lens a face gets the light a photographer would give it
+	NORMAL_MAP_DEPTH = 1.0 + 0.35 * (1.0 - far);
+	AO = mix(1.0, orm.r, mix(0.7, 1.0, face));
+	AO_LIGHT_AFFECT = mix(0.35, 0.7, face);
+	SSS_STRENGTH = skin * 0.5;
 	RIM = cloth * smoothstep(0.35, 0.8, orm.g) * 0.3;
 	RIM_TINT = 0.6;
 	float facing = clamp(dot(normalize(NORMAL), VIEW), 0.0, 1.0);
 	float rim = pow(1.0 - facing, 3.0) * (0.55 + 0.45 * up);
-	float far = smoothstep(3.0, 11.0, length(VERTEX));
 	float block = mix(mix(1.0, mix(mix(1.0, 1.25, top), 0.75, legs), far), mix(1.0, 1.35, far), skin);
 	ALBEDO = base * block / max(1.0, dot(base * block, vec3(0.2126, 0.7152, 0.0722)) / mix(0.24, 0.36, skin)); // white cloth in a dark street, not a lamp
 	vec3 n = normalize(NORMAL);
@@ -154,5 +156,14 @@ void fragment() {
 	float side = wrap * wrap * key * mix(0.55, 1.35, far) * (1.0 - 0.6 * orm.b);
 	rim *= mix(1.0, 1.9, far) * (0.45 + 0.75 * smoothstep(-0.4, 0.7, n.y + 0.35 * abs(n.x)));
 	float pale = 1.0 - 0.75 * smoothstep(0.12, 0.3, dot(ALBEDO, vec3(0.2126, 0.7152, 0.0722))) * (1.0 - skin);
-	EMISSION = ALBEDO * (lift + side) * pale * orm.r + edge.rgb * rim * edge.a * pale * (1.0 - wet);
+	EMISSION = ALBEDO * (lift + side) * pale * orm.r;
+	// soft from above and one side, red where the skin turns away from it, dark in the folds, and a little oil on brow, nose and cheek
+	const vec3 LAMP = vec3(-0.49, 0.62, 0.61);
+	float lit = smoothstep(-0.3, 0.95, dot(n, LAMP));
+	vec3 flesh = mix(vec3(0.5, 0.13, 0.07), vec3(1.0, 0.96, 0.9), smoothstep(0.02, 0.6, lit)) * lit;
+	float hollow = orm.r * orm.r;
+	float shine = pow(max(dot(n, normalize(LAMP + VIEW)), 0.0), 26.0) * (1.0 - orm.g * 0.7);
+	EMISSION = mix(EMISSION, (ALBEDO * (lift * 0.35 + flesh * key * 1.25) + vec3(0.9, 0.95, 1.0) * shine * 0.035) * hollow, face);
+	EMISSION += wet * (1.0 - far) * pow(max(dot(n, normalize(vec3(-0.35, 0.75, 0.56) + VIEW)), 0.0), 220.0) * 0.55; // light in the eye
+	EMISSION += edge.rgb * rim * edge.a * pale * (1.0 - wet);
 }

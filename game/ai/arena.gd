@@ -70,6 +70,7 @@ func build(at: Vector3) -> void:
 		mast.center = center
 		mast.global_position = center + Vector3(cos(deg_to_rad(deg)), 0, sin(deg_to_rad(deg))) * 12.6
 		mast.rotation.y = atan2(cos(deg_to_rad(deg)), sin(deg_to_rad(deg)))
+		mast.visible = false # nothing to win with them while he flies: they come up when he is on his feet
 		masts.append(mast)
 	_dim_floor()
 	# a cool light that stays with the skater, so he keeps an edge whatever is burning behind him
@@ -326,7 +327,7 @@ func break_coupling(i: int) -> void:
 	_nodes[i].visible = false
 	_tethers[i].visible = false
 	# sparks and a blue burst: a fireball washed the floor orange, and the red lane with it
-	U.burst(couplings[i] + Vector3.UP * 1.1, "ricochet")
+	U.burst(couplings[i] + Vector3.UP * 1.1, "smash")
 	Fx.impact(couplings[i] + Vector3.UP * 1.1, Vector3.UP, U.BLUE, 1.6)
 	U.sfx_at("couple_short", couplings[i], 3.0)
 	U.sfx_at("break_glass", couplings[i])

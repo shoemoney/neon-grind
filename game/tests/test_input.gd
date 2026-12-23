@@ -39,7 +39,7 @@ func _run() -> void:
 	rig = main.get("rig")
 	menus = main.get("menus")
 	g.set("missions_done", {"m1": true})
-	main.call("_on_start", false)
+	await main.call("_on_start", false)
 	sk.connect("attacked", func() -> void: signals_seen["attacked"] = true)
 	sk.connect("blasted", func() -> void: signals_seen["blasted"] = true)
 	sk.connect("teleported", func() -> void: signals_seen["teleported"] = true)
@@ -57,6 +57,7 @@ func _run() -> void:
 	await clip_tricks()
 	await held_into_balance()
 	await mouse_look()
+	await films()
 	print("%d checks, %d failed" % [checks, fails])
 	print("ALL PASS" if fails == 0 else "FAILED")
 	quit(0 if fails == 0 else 1)
@@ -341,6 +342,32 @@ func clip_tricks() -> void:
 			if want[2] != "":
 				send(on[want[2]], false)
 			await frames(2)
+
+
+## Both films from the title page: each starts, can be skipped, and the title is back.
+func films() -> void:
+	for row: Array in [["intro", "res://intro/intro.gd"], ["intro_long", "res://intro/cut_director.gd"]]:
+		if not ResourceLoader.exists(row[1]):
+			continue
+		main.call("_to_title")
+		menus.call("show_title")
+		menus.call("_open", "title")
+		await frames(30)
+		for i in (menus.get("items") as Array).size():
+			if menus.get("items")[i].id == row[0]:
+				menus.set("sel", i)
+		check(menus.call("selected_id") == row[0], "%s has its row" % row[0])
+		menus.call("activate")
+		await frames(60)
+		var film: Node = null
+		for n: Node in main.get_children():
+			if n.get_script() and (n.get_script() as Script).resource_path == row[1]:
+				film = n
+		check(film != null and menus.get("page") == "", "%s runs, with no menu over it" % row[0])
+		if film:
+			film.call("skip")
+		await frames(60)
+		check(not menus.get("_intro_on") and str(menus.get("page")).begins_with("title"), "%s: skipped, the title is back (%s)" % [row[0], menus.get("page")])
 
 
 ## A press and release that both land between two physics ticks (hit-stop) still counts once.

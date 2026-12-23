@@ -29,6 +29,9 @@ var _habit := 0 ## what this one does when something happens, and to pass the ti
 var _show := 0 ## how many of his AMAZED he has been through about the trick he is watching
 var _saw := 0.0 ## seconds until the next trick is news to him again
 var _look_t := 0.0 ## and how much longer his eyes stay on the skater
+var _winced := 0.0 ## until he starts back from a near miss again
+var _down_for := 1.3 ## how long a blow takes him out of what he was doing
+var _up_at := 0.0 ## when he gets up again, on the clock of his mode
 var _back := 0.0 ## seconds of stepping back he has left
 var _probe := 0.0 ## until he feels for the ground in front of his feet again
 var _shift := Vector3.ZERO ## where he shuffles to while he waits about, from his post
@@ -36,7 +39,7 @@ var _shuffle := 0.0
 var _turned := 0.0 ## and how far he turns away from the way he faced
 var _faced := INF
 var fresh := true ## nobody has seen him yet
-var _body := ""
+var look: Array = [] ## what he looks like: an entry of People.everybody()
 var person := -1 ## who he is (Crowd deals them so that nobody stands near his double); -1 is anybody
 var _knocked := false
 var _looking := false
@@ -52,12 +55,14 @@ var _feel := 0.0
 
 const CLEAR := 0.8 ## metres between him and the skater
 const BODY := 0.62 ## two people never stand closer than this, middle to middle
+const SPACE := 1.15 ## and this much two take who are excited about something
 const PASS := 0.85 ## and this is how far they stay apart when they see it coming
 const KERB := 2.0 ## as far to the side of the line as there is pavement
 ## What each habit does while waiting about, and when somebody pulls a trick in front of them.
 const PASTIME := [["idle_phone", "idle_phone", "crossed"], ["crossed", "drink", ""], ["talk", "laugh", ""],
 	["smoke", "", "crossed"], ["", "talk", "idle_phone"], ["drink", "wave", ""]]
 const AMAZED := [["film"], ["point", "watch"], ["cheer", "wow"], ["watch", "laugh"], ["film", "wave"], ["wave", "laugh"]]
+const WIDE := ["cheer", "wow", "roar", "point", "watch"] ## both arms out: only with nobody beside him
 const CAPTURED := ["watch", "wow"] ## of these; without the bought moves he just stands and looks
 const STEP := 0.4 ## no pavement is higher or lower than this one pace further on: that is a wall, or the edge of the Cut
 const HUES := [0.0, 0.11, 0.23, 0.36, 0.49, 0.62, 0.75, 0.88]
@@ -77,7 +82,7 @@ func _init() -> void:
 
 func _ready() -> void:
 	super()
-	stature = randf_range(0.94, 1.06)
+	stature = randf_range(0.93, 1.07)
 	vis.scale = Vector3.ONE * stature
 	_habits += 1 # one after the other: neighbours mostly came one after the other too
 	_habit = (_habits * 5 + _habits / 6) % AMAZED.size()
@@ -92,13 +97,6 @@ func _ready() -> void:
 
 func make_visual() -> Node3D:
 	return Humanoid.create(model, person) if person >= 0 else super()
-
-
-## Which body plays him: a name of People's, or his kind when he is one of our own.
-func body() -> String:
-	if _body == "":
-		_body = People.cast(model, person) if person >= 0 else model
-	return _body
 
 
 func brolly() -> Brolly:
@@ -136,6 +134,7 @@ func think(dt: float) -> void:
 		U.place(self, walk.sample(dist))
 	# someone pulling a trick nearby turns every head; those who wait about stop for it, of those who walk one in three
 	_saw -= dt
+	_winced -= dt
 	_look_t -= dt
 	if d < 22.0 and mode != FLEE:
 		var st := U.player_state()
@@ -165,6 +164,9 @@ func think(dt: float) -> void:
 			var miss := (to - v / speed * along).length()
 			if along > -0.3 and along < speed * _nerve and miss < 1.35:
 				_dive(to, v)
+			elif along > 0.0 and along < speed * 0.3 and miss < 2.6 and speed > 5.0 and _winced <= 0.0 and mode == WALK and not has_meta("pair"):
+				_winced = 4.0 # near enough to feel the wind of it: shoulders up, no more
+				anim("flinch")
 	if mode == DIVE and not _knocked and d < 1.9 and U.player_vel().length() > 7.0 and crowd:
 		crowd.call("shave", self)
 
@@ -185,6 +187,10 @@ func _dive(to: Vector3, v: Vector3) -> void:
 
 func cheer() -> void:
 	if mode == WALK and alive:
+		_look_round()
+		if _tight():
+			film()
+			return
 		var plain := "cheer" if randf() < 0.6 else "taunt"
 		if Moves.ready() and not far:
 			_hear("roar" if _habit % 2 == 0 else "wow")
@@ -198,7 +204,11 @@ func cheer() -> void:
 ## The skater has come off in front of him. Without the captured move he just looks.
 func pity() -> void:
 	if mode == WALK and alive and not far:
-		_hear("ouch")
+		_look_t = 3.0
+		if global_position.distance_to(U.player_pos()) < 4.0 or _habit % 3 == 0:
+			_hear("show") # close by he makes room first; some get their phones out, they always do
+		else:
+			_hear("ouch")
 
 
 func _hear(news: String) -> void:
@@ -212,6 +222,10 @@ func _react(id: String, secs: float) -> bool:
 	if not Moves.ready():
 		return false
 	_hold_phone(false)
+	_look_round()
+	if _tight() and id != "ouch": # arms in the air need room
+		_watch_him()
+		return true
 	var beside: bool = is_instance_valid(mate) and get_meta("beside", false) and mate.get("mode") == WALK
 	var lead: bool = not beside or get_meta("lead", false)
 	var both := beside and Moves.pair(vis if lead else mate.vis, mate.vis if lead else vis, id, {"blend": 0.25})
@@ -261,7 +275,7 @@ func _watch_him() -> void:
 	# whoever is close gives him room first
 	var away := global_position - U.player_pos()
 	away.y = 0.0
-	if away.length() < 9.0 and _habit % 2 == 1 and _solid(global_position + away.normalized() * 0.6):
+	if (away.length() < 4.0 or away.length() < 9.0 and _habit % 2 == 1) and _solid(global_position + away.normalized() * 0.6) and _solid(global_position + away.normalized() * 0.95):
 		_back = 0.6
 	else:
 		_be_amazed()
@@ -274,6 +288,9 @@ func _be_amazed() -> void:
 		return
 	var what: String = mine[_show]
 	_show += 1
+	_look_round()
+	if what in WIDE and _tight():
+		what = ["film", "laugh", "wave"][(_habit + _show) % 3] if _held == null else "laugh"
 	if not what in CAPTURED:
 		anim(what)
 	elif Moves.ready():
@@ -286,6 +303,14 @@ func _ways() -> Array:
 	if _held:
 		return [] if _held.what == "popcorn" else ["wave", "cheer"]
 	return AMAZED[_habit]
+
+
+## Somebody stands within reach of his arms.
+func _tight() -> bool:
+	for a: Variant in _near:
+		if is_instance_valid(a) and (a as Node3D).global_position.distance_squared_to(global_position) < 2.4:
+			return true
+	return false
 
 
 ## There is pavement at that place, at the height he stands on.
@@ -333,7 +358,7 @@ func step(delta: float) -> void:
 			if _feel <= 0.0:
 				_feel = 0.2
 				_look_round()
-		_elbow_room()
+		_elbow_room(delta)
 	if mode == FILM:
 		var to := p - global_position
 		face(to, delta, 2.5 + 0.6 * _habit)
@@ -361,7 +386,10 @@ func step(delta: float) -> void:
 					pose_move(pace, delta)
 			elif not _keep_company(delta):
 				_act_t -= delta
-				_shuffle_about(delta)
+				if _look_t > 0.0 and absf(angle_difference(rotation.y, atan2(global_position.x - p.x, global_position.z - p.z))) > 1.1:
+					face(p - global_position, delta, 3.0) # over the shoulder only goes so far
+				else:
+					_shuffle_about(delta)
 				if _act_t <= 0.0:
 					_act_t = randf_range(2.0, 5.0)
 					var next: String = PASTIME[_habit][randi() % (PASTIME[_habit] as Array).size()] if _held == null else ""
@@ -386,19 +414,32 @@ func step(delta: float) -> void:
 		if _probe <= 0.0: # he does not jump off the edge of anything, nor through a wall
 			_probe = 0.08
 			_rise = U.ground_y(self, global_position + dive_vel * 0.12)
+			if not _solid(global_position + dive_vel * 0.12 + dive_vel.limit_length(0.3)): # his feet reach further than his middle
+				dive_vel = Vector3.ZERO
 			if absf(_rise - global_position.y) > STEP:
 				dive_vel = Vector3.ZERO
 				_rise = global_position.y
 		global_position += dive_vel * delta
 		global_position.y = move_toward(global_position.y, _rise, 4.0 * delta)
-		face(-dive_vel, delta)
-		if mode_t > (2.3 if _knocked else 1.1):
+		if not _knocked: # whoever is off his feet falls the way he was pushed
+			face(-dive_vel, delta)
+		if _up_at > 0.0 and mode_t > _up_at: # he has lain there long enough
+			_up_at = 0.0
+			anim("getup")
+		if mode_t > (_down_for if _knocked else 1.1):
 			mode = WALK
 			_rise = 0.0
+			var was := _knocked
 			_knocked = false
-			# shaken: most of them do not hang about
-			if randf() < 0.5:
+			_saw = 4.0
+			if randf() < (0.4 if was else 0.2): # shaken: some do not hang about
 				flee(p)
+			elif was or randf() < 0.5: # and some tell him what they think of it
+				mode = CHEER
+				mode_t = 0.0
+				_seen_for = 2.4
+				_look_t = 3.0
+				anim("taunt")
 	elif mode == FLEE:
 		_run(delta)
 	elif mode == CHEER:
@@ -434,9 +475,9 @@ func _path(delta: float) -> Vector3:
 		var there := _height(next + right * _want, next.y)
 		if absf(there - up) > 0.07: # a step: he feels for it with every foot
 			_feel = 0.05
-		if not _clear(next, right, _want):
+		if absf(there) > 0.22 or not _clear(next, right, _want): # a rail can be so thin that it fits between his shoulders
 			for side: float in [_home(), 0.0, -_home(), _home() + PASS, -_home() - PASS, KERB, -KERB]:
-				if _clear(next, right, side):
+				if _clear(next, right, side) and absf(_height(next + right * side, next.y)) <= 0.22:
 					_want = side
 					break
 	_aside = move_toward(_aside, _want, 1.5 * delta)
@@ -553,7 +594,7 @@ func _mind_others(at: Vector3, ahead: Vector3, right: Vector3) -> void:
 
 
 ## Shoulders are solid. Somebody waiting there keeps his place; two who walk give way by half each.
-func _elbow_room() -> void:
+func _elbow_room(delta: float) -> void:
 	for a: Variant in _near:
 		if not is_instance_valid(a):
 			continue
@@ -564,6 +605,8 @@ func _elbow_room() -> void:
 		gap.y = 0.0
 		var d := gap.length()
 		if d >= BODY:
+			if d < SPACE and (mode == FILM or mode == CHEER) and _solid(global_position + gap / d * 0.35): # whoever cheers wants room for it, and takes it bit by bit
+				global_position += gap / d * 0.5 * delta
 			continue
 		var out := gap / d if d > 0.02 else global_basis.x
 		var push := out * (BODY - d) * (1.0 if other.get("loiter") and other.get("mode") == WALK else 0.5)
@@ -643,9 +686,19 @@ func _bumped() -> void:
 	var side := Vector3(-v.z, 0, v.x).normalized()
 	if side.dot(global_position - U.player_pos()) < 0.0:
 		side = -side
-	dive_vel = v * 0.35 + side * 4.0
+	dive_vel = v * 0.45 + side * 2.2
 	_probe = 0.0
-	anim("dive")
+	# the way the blow comes from decides how he goes over; a slow one only makes him stagger
+	var blow := global_basis.inverse() * dive_vel
+	if v.length() > 5.5 and vis is Humanoid:
+		(vis as Humanoid)._fell = "side" if absf(blow.x) > absf(blow.z) * 1.6 else ("back" if blow.z > 0.0 else "front")
+		anim("fall")
+		_up_at = 1.5 + 0.12 * _habit
+		_down_for = _up_at + 1.4
+	else:
+		_up_at = 0.0
+		_down_for = 1.3
+		anim("stagger")
 	U.sfx_at("punch_light", global_position, -8.0)
 	U.react("boo", global_position)
 	if randf() < 0.2:

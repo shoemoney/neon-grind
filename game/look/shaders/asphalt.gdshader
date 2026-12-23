@@ -19,8 +19,9 @@ void fragment() {
 	float flatness = smoothstep(0.85, 0.99, n.y);
 	// gutters and random low spots hold water
 	float level = big.r * 0.72 + mid.g * 0.28;
-	float puddle = smoothstep(-0.02, 0.13, level - (0.74 - puddle_amount * 0.3)) * flatness;
-	float damp = smoothstep(-0.16, 0.02, level - (0.74 - puddle_amount * 0.3)) * flatness;
+	float flood = 0.74 - puddle_amount * 0.3 * soak(wpos);
+	float puddle = smoothstep(-0.02, 0.13, level - flood) * flatness;
+	float damp = smoothstep(-0.16, 0.02, level - flood) * flatness;
 	// patched tarmac
 	float patch_m = step(0.66, texture(noise_tex, floor(uv / 3.7) * 0.131 + 0.5).g) * step(0.5, mid.r);
 	vec3 col = vec3(0.07, 0.068, 0.07) * (0.65 + agg.b * 0.9) * (0.8 + mid.g * 0.4);

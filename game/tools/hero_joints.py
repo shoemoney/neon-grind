@@ -34,6 +34,24 @@ def nearest(p, k):
     return far, idx
 
 
+def collar(out):
+    """The stand-up collar sat on the chest like a pipe and cut through his chin when he looked down over his shoulder. Its rim
+    goes most of the way with the neck now, its foot stays on the jacket. The light along the rim goes with it."""
+    glb = Glb(MODEL)
+    d = glb.doc
+    names = [d["nodes"][n]["name"] for n in d["skins"][0]["joints"]]
+    chest, neck = names.index("chest"), names.index("neck")
+    for prim in d["meshes"][0]["primitives"]:
+        if d["materials"][prim["material"]]["name"] in ("collar_leather", "collar_glow"):
+            a = prim["attributes"]
+            y = glb.get(a["POSITION"])[:, 1].astype(float)
+            w = 0.8 * smoothstep(1.49, 1.585, y)
+            a["JOINTS_0"] = glb.add(np.tile(np.array([chest, neck, 0, 0]), (len(y), 1)), 5121, "VEC4", 34962)
+            a["WEIGHTS_0"] = glb.add(np.stack([1 - w, w, 0 * w, 0 * w], 1), 5126, "VEC4", 34962)
+    glb.compact()
+    glb.save(out)
+
+
 def main(out):
     glb = Glb(MODEL)
     d = glb.doc
@@ -100,4 +118,7 @@ def main(out):
 
 
 if __name__ == "__main__":
-    main(Path(sys.argv[1]) if len(sys.argv) > 1 else MODEL)
+    target = Path(sys.argv[1]) if len(sys.argv) > 1 else MODEL
+    main(target)
+    if target == MODEL:
+        collar(target)

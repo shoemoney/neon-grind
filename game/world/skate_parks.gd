@@ -11,7 +11,7 @@ const PARTS: Array = [
 	preload("res://world/parks/walls.gd"), preload("res://world/parks/layers.gd"), preload("res://world/parks/edges.gd"), preload("res://world/parks/den.gd"),
 	preload("res://world/parks/grime.gd"), preload("res://world/parks/ground.gd"),
 	preload("res://world/parks/secrets.gd"), preload("res://world/parks/furniture.gd"),
-	preload("res://world/parks/portable.gd"),
+	preload("res://world/parks/portable.gd"), preload("res://world/parks/lived.gd"),
 ]
 
 var kit: Kit

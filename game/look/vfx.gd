@@ -121,6 +121,15 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_chips(n, 22, 0.55, Vector3.UP * 0.6, 0.9, 6.0, 1.0, -1.2)
 			_smoke(n, 4, 0.5, 1.2, 0.34, Color(0.42, 0.42, 0.46, 0.34), 0.08, 0.5)
 			_flash(n, Color(1.0, 0.9, 0.76), 1.8, 3.4, 0.12)
+		"smash": # something big and hard is struck: a mast, the throne
+			Look.impact(0.5)
+			life = 1.5
+			_star(n, 1.7, 0.09)
+			_chips(n, 70, 1.0, Vector3.UP * 0.7, 0.95, 11.0, 2.4, -1.6)
+			_streaks(n, 22, 0.32, Color(1.0, 0.86, 0.62, 1.0), 16.0, 180.0, 0.035, 0.7, 2.8)
+			_quads(n, 18, 1.3, 0.15, 7.5, 80.0, _debris_mesh())
+			_smoke(n, 16, 1.4, 3.4, 1.35, Color(0.42, 0.42, 0.46, 0.75), 0.4, 1.0)
+			_flash(n, Color(1.0, 0.92, 0.78), 7.0, 9.0, 0.2) # white: gold and red on the floor are warnings
 		"ricochet":
 			_star(n, 0.55, 0.06)
 			_chips(n, 18, 0.45, Vector3.UP * 0.5, 0.9, 7.0, 1.0, -1.2)
@@ -166,7 +175,7 @@ static func shield(hero: Vector4) -> void:
 		m.set_shader_parameter("hero", hero)
 
 ## Every burst kind, for the warm-up.
-const KINDS: PackedStringArray = ["land", "shockwave", "boost", "overclock", "bail_dust", "coin", "cash", "explosion", "hit", "ricochet", "spray"]
+const KINDS: PackedStringArray = ["land", "shockwave", "boost", "overclock", "bail_dust", "coin", "cash", "explosion", "hit", "ricochet", "spray", "smash"]
 
 ## Drops every burst still in the air: warm-up smoke must not hang in front of the first frame of play.
 static func clear() -> void:

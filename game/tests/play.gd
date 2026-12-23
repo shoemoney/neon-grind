@@ -208,7 +208,7 @@ func _scene(name: String, c: Dictionary) -> void:
 	hud.call("reset")
 	hud.set("money_shown", float(g.get("money")))
 	hud.set("_money_delta_t", 0.0)
-	((root.get_node("Sfx") as Node).get("_voice") as AudioStreamPlayer).stop()
+	(root.get_node("Sfx") as Node).set("_cut_left", 0.12) # she fades out, and her radio with her
 	for i in 12: # the camera finds him behind the curtain
 		await process_frame
 	if _film_from < 0:

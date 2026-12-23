@@ -233,6 +233,7 @@ static func lane(parent: Node, color: Color, a: Vector3, b: Vector3, width: floa
 
 static func set_lane(mi: MeshInstance3D, from: Vector3, dir: Vector3, length: float, width: float, progress: float) -> void:
 	mi.visible = true
+	warned[mi.get_instance_id()] = [clock, from + dir * length * 0.6]
 	mi.global_transform = Transform3D(Basis.looking_at(dir, Vector3.UP).scaled_local(Vector3(width, 1, length)), from + dir * length * 0.5 + Vector3.UP * 0.045)
 	mi.set_instance_shader_parameter("lane", Vector2(width, length))
 	mi.set_instance_shader_parameter("progress", progress)
@@ -241,6 +242,43 @@ static func set_lane(mi: MeshInstance3D, from: Vector3, dir: Vector3, length: fl
 const ARC := preload("shaders/arc.gdshader")
 
 static var _arc_mats: Dictionary = {}
+
+
+## What is painted on the floor just now: id -> [clock, where]. Sparks keep off it (fx.gd).
+static var warned: Dictionary = {}
+
+
+static func warning_near(at: Vector3, reach: float) -> bool:
+	for id: int in warned.keys():
+		if clock - float(warned[id][0]) > 0.1:
+			warned.erase(id)
+		elif (warned[id][1] as Vector3).distance_squared_to(at) < reach * reach:
+			return true
+	return false
+
+
+static func warnings() -> int:
+	warning_near(Vector3.INF, 0.0)
+	return warned.size()
+
+
+static var _sign_mat: ShaderMaterial
+
+
+## Ring (gold) or cross (red) over somebody's head: see sign.gdshader.
+static func sign_(parent: Node, color: Color, up: float) -> MeshInstance3D:
+	if _sign_mat == null:
+		_sign_mat = ShaderMaterial.new()
+		_sign_mat.shader = preload("shaders/sign.gdshader")
+		_sign_mat.render_priority = 6
+	var q := QuadMesh.new()
+	q.size = Vector2.ONE
+	var mi := mesh_node(q, _sign_mat, parent, Vector3(0, up, 0))
+	mi.set_instance_shader_parameter("tint", color)
+	mi.set_instance_shader_parameter("cross_", 1.0 if color.g < 0.5 else 0.0)
+	mi.extra_cull_margin = 1.0
+	mi.visible = false
+	return mi
 
 
 ## Closing arc on a darkened patch of ground; drive it with set_arc(). Bold for boss-sized zones.
@@ -252,6 +290,7 @@ static func arc(parent: Node, color: Color, radius: float, bold: bool = false) -
 		m.set_shader_parameter("tint", color)
 		m.set_shader_parameter("width", 0.045 if bold else 0.018)
 		m.set_shader_parameter("shade", 0.5 if bold else 0.24)
+		m.set_shader_parameter("teeth", 1.0 if color.g < 0.5 else 0.0)
 		_arc_mats[key] = m
 	var plane := PlaneMesh.new()
 	plane.size = Vector2.ONE * (radius + 0.12) * 2.0
@@ -265,6 +304,7 @@ static func arc(parent: Node, color: Color, radius: float, bold: bool = false) -
 
 static func set_arc(mi: MeshInstance3D, at: Vector3, progress: float) -> void:
 	mi.visible = true
+	warned[mi.get_instance_id()] = [clock, at]
 	mi.global_position = at + Vector3.UP * 0.05
 	mi.set_instance_shader_parameter("progress", progress)
 
@@ -331,6 +371,54 @@ static func player_vel() -> Vector3:
 		return Vector3.ZERO
 	var v: Variant = G.player.get("velocity")
 	return v if v is Vector3 else Vector3.ZERO
+
+
+static var _body: Node3D
+static var _body_of := 0
+
+
+## The hero's own body, whoever carries it (the game's skater or a stand-in). Null without one.
+static func hero_body() -> Node3D:
+	if not is_instance_valid(G.player):
+		return null
+	if _body_of != G.player.get_instance_id() or not is_instance_valid(_body) or not _body.is_inside_tree():
+		_body_of = G.player.get_instance_id()
+		_body = null
+		var rider := G.player.get_parent().get_node_or_null("RiderVisual") if G.player.is_inside_tree() else null
+		if rider:
+			_body = rider.get("hero")
+			return _body
+		for n: Node in G.player.find_children("*", "Node3D", true, false):
+			if n is Humanoid:
+				_body = n
+				break
+	return _body
+
+
+## A spot on somebody's skin, `out` from the middle of that bone toward `from`: what a blow lands on, in the frame that is drawn.
+static func skin(body: Node3D, bone: String, up: float, out: float, from: Vector3) -> Vector3:
+	var sk: Variant = body.get("skeleton") if body and is_instance_valid(body) and body.is_inside_tree() else null
+	if not sk is Skeleton3D:
+		return Vector3.INF
+	var s := sk as Skeleton3D
+	var i := s.find_bone(bone)
+	if i < 0:
+		return Vector3.INF
+	var here := s.get_global_transform_interpolated()
+	var layer := s.get_node_or_null("Recoil")
+	var seen: Variant = layer.call("pose", bone) if layer else null
+	var at: Transform3D = seen if seen is Transform3D else s.get_bone_global_pose(i)
+	var p := here * at.origin
+	var size := here.basis.get_scale().y
+	p += (here.basis.orthonormalized() * (at.basis.orthonormalized() * s.get_bone_global_rest(i).basis.orthonormalized().inverse() * Vector3.UP)) * up * size
+	var way := from - p
+	way.y *= 0.4
+	return p + way.normalized() * out * size
+
+
+## Where a blow from `from` meets the hero: the near side of his ribs.
+static func hero_mark(from: Vector3) -> Vector3:
+	return skin(hero_body(), "chest", 0.16, 0.15, from)
 
 
 static func player_facing() -> Vector3:

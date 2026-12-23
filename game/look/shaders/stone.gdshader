@@ -76,19 +76,20 @@ void fragment() {
 		}
 		rough = mix(rough, 0.22, max(dirt.gum, dirt.marks * 0.7) * floor_k);
 		// wet film: darker, glossier, pooling in patches
-		float film = smoothstep(0.48, 0.68, big.r * 0.7 + mid.r * 0.3) * floor_k * wet;
+		float here = wet * soak(wpos);
+		float film = smoothstep(0.48, 0.68, big.r * 0.7 + mid.r * 0.3) * floor_k * here;
 		// small tiles are polished granite, big ones honed stone, everything else matte concrete
 		float polish = tile_size > 0.0 ? (tile_size < 1.0 ? 1.0 : 0.62) : 0.12;
 		col *= mix(0.68, 1.0, smoothstep(0.12, 0.6, polish)); // poured concrete stays below the rider in value
-		col *= 1.0 - wet * mix(0.42, 0.08, polish) - film * (1.0 - polish) * 0.25;
-		rough = mix(rough, mix(0.52, 0.12, polish), wet * 0.8 * mix(0.5, 1.0, floor_k));
+		col *= 1.0 - here * mix(0.42, 0.08, polish) - film * (1.0 - polish) * 0.25;
+		rough = mix(rough, mix(0.52, 0.12, polish), here * 0.8 * mix(0.5, 1.0, floor_k));
 		rough = mix(rough, mix(0.2, 0.05, polish), smoothstep(0.0, 0.6, film));
 		nx *= 1.0 - film * 0.9;
 		// pooled water is pushed towards a mirror so neon streaks across the stone
 		float mirror = clamp((film * 0.9 + polish * polish * 0.18 * floor_k) * polish, 0.0, 0.68);
 		// real puddles with a damp margin: near mirrors against the matte stone around them
-		float level_k = smoothstep(0.93, 0.995, n.y) * smoothstep(0.25, 0.5, wet);
-		vec2 pool = pooling(uv, wet * 0.75) * level_k;
+		float level_k = smoothstep(0.93, 0.995, n.y) * smoothstep(0.25, 0.5, here);
+		vec2 pool = pooling(uv, here * 0.75) * level_k;
 		nx = mix(nx, swell(uv) + rain_rings(uv, dist) * 0.24, pool.x);
 		nx += rain_rings(uv, dist) * (0.1 * pool.y + 0.05 * film * polish) * (1.0 - pool.x); // drops ring in the damp film too
 		rough = mix(rough + (mid.g - 0.5) * 0.22 * floor_k, min(rough, 0.2), pool.y);
@@ -104,6 +105,9 @@ void fragment() {
 		ROUGHNESS = clamp(rough + joint * 0.2, 0.03, 1.0);
 		SPECULAR = 0.45;
 		vec3 wn = bump(n, t, b, nx);
+		if (wpos.x < -108.0) {
+			EMISSION += col * bank_light(wpos, wn);
+		}
 		float shine = max(max(mirror, pool.x), pool.y * 0.25);
 		if (shine > 0.02 && dist < 60.0) {
 			EMISSION += sign_streaks(wpos, wn, CAMERA_POSITION_WORLD) * shine * 0.7;

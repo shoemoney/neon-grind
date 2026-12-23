@@ -27,8 +27,8 @@ const RING_BACK := 6.2
 const CLEAR := 1.2 ## nobody stands closer to the skater than this, measured to his middle
 const LANE := 0.95 ## width of the path he will ride or charge along
 const LANE_WIDE := 1.5
-const SIGHT := 4.0 ## the sight shows which way he points, the ring on the ground where it ends
-const LAST := 0.5 ## a path is painted this long before the blow, no longer
+const SIGHT := 1.8 ## the sight shows which way he points, the ring on the ground where it ends
+const LAST := 0.35 ## a path or a sight is painted this long before the blow, no longer: until then the sign over his head says it
 const REACH := U.BLUE ## outline of the man the next bash will find
 ## variant -> [model, accent, scale]
 const LOOKS := {
@@ -43,7 +43,8 @@ const BARKS: PackedStringArray = ["There he is! Box him in!", "Baldy's in the ya
 ## strike actions and the second at which each one's clip lands the blow (Poses.CLIPS "lead")
 const COMBOS := {"punch": 0.2, "swing_a": 0.4, "swing_b": 0.34, "kick": 0.35}
 ## and the captured blows for what each of them has in his hands (Moves.blow() knows when they land)
-const BLOWS := {"pipe": ["bat_right", "bat_over", "bat_left", "bat_low", "bat_over", "kick_push"], "shield": ["cross", "hook", "kick_push"], "bare": ["jab", "cross", "hook", "kick_round", "kick_push"]}
+const BLOWS := {"pipe": ["bat_right", "bat_over", "bat_left", "bat_low"], "shield": ["cross", "hook"], "bare": ["jab", "cross", "hook", "uppercut"]}
+const IRON := 0.66 ## metres from his hand to the part of the pipe that hits
 const COMING := Color(0.62, 0.9, 1.0, 2.3) ## the line round the man whose turn it is, until his blow turns it gold or red
 
 static var _last_bark := -10000
@@ -117,6 +118,12 @@ var bit_t := 0.0
 var bit_at := 0.0 ## and when he last did something
 var _bit_done := false
 var _dim := 0.0
+var _sign: MeshInstance3D
+var _sign_red := false
+var _step_at := 0.0
+var _step_to := Vector2.ZERO
+var _flat_until := 0.0
+var _flat_turn := 0.0
 
 
 func _init() -> void:
@@ -201,6 +208,8 @@ func _ready() -> void:
 func _rehearse() -> void:
 	set_physics_process(false)
 	U.set_arc(_ring, global_position, 0.5)
+	_sign = U.sign_(self, PARRY, height + 0.55)
+	_sign.visible = true
 	U.charge_beam(_laser, muzzle(), muzzle() + Vector3(0, 0, -3), 0.5)
 	_marker.visible = true
 	if _lane:
@@ -319,6 +328,7 @@ func _shade(delta: float) -> void:
 func _process(delta: float) -> void:
 	super(delta)
 	_shade(delta)
+	_grips()
 	if _hull_hit > 0.0:
 		# by the real clock: the stop on impact would hold him up as a white dummy for a third of a second
 		_mark_hit(maxf(0.0, _hull_hit - delta / clampf(Engine.time_scale, 0.02, 1.0) * 8.0))
@@ -373,21 +383,38 @@ func _threat_ring() -> void:
 		if mode == WINDUP and (mounted or charging) and due < LAST and to.length() > 0.3 and _may_warn():
 			lined = true
 			var wide := LANE_WIDE if charging else LANE
-			var long := clampf(to.length() + 1.8, 3.0, 7.5 if charging else 4.8)
+			var long := clampf(to.length() + 0.9, 2.4, 4.6 if charging else 3.4)
 			U.set_lane(_lane, global_position, to.normalized(), long, wide, clampf(1.0 - due / LAST, 0.0, 1.0))
 		elif mode == CHARGE and _may_warn() and mode_t < 0.2:
 			lined = true # where it was: he has set off along it
 		else:
 			_lane.visible = false
-	if winding() and mode != POUND and mode != CHARGE and not lined and not gunner:
+	_show_sign()
+	if winding() and mode != POUND and mode != CHARGE and not lined and not gunner and not mounted and not charging and _may_warn():
 		U.set_arc(_ring, global_position, urgency())
 	else:
 		_ring.visible = false
 	if _aim_ring:
-		if mode == AIM:
+		if mode == AIM and AIM_TIME - mode_t < LAST and _may_warn():
 			U.set_arc(_aim_ring, Vector3(aim_at.x, aim_at.y - 0.85, aim_at.z), urgency())
 		else:
 			_aim_ring.visible = false
+
+
+## Gold ring: swing now and it is turned aside. Red cross: be gone. Over his own head, so eyes stay on the man.
+func _show_sign() -> void:
+	var on := winding() and mode != SHOOT and _fade < 0.5
+	if on:
+		if _sign == null:
+			_sign = U.sign_(self, PARRY if not (variant == "brute" or gunner or charging) else HEAVY, height + 0.55)
+		var red := variant == "brute" or gunner or kind == "enforcer" and mode == AIM or charging or mode in [CHARGE, POUND]
+		if red != _sign_red:
+			_sign_red = red
+			_sign.set_instance_shader_parameter("tint", HEAVY if red else PARRY)
+			_sign.set_instance_shader_parameter("cross_", 1.0 if red else 0.0)
+		_sign.set_instance_shader_parameter("progress", urgency())
+	if _sign:
+		_sign.visible = on
 
 
 func _may_warn() -> bool:
@@ -579,7 +606,11 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 				out += 1.6 if n < INNER else -2.2
 			"circle":
 				prowl += 48.0 * strafe
-		var spot := p + face_.rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + prowl)) * out
+		# footwork: every second or so he picks another spot a step or two from the last one
+		if U.clock > _step_at:
+			_step_at = U.clock + randf_range(0.6, 1.3)
+			_step_to = Vector2(randf_range(-14.0, 14.0), randf_range(-0.3, 0.8))
+		var spot := _level(p, face_.rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + prowl + _step_to.x)), out + _step_to.y)
 		var gap := spot - global_position
 		gap.y = 0.0
 		_move = (gap * (2.5 if bit == "" else 4.0)).limit_length(top)
@@ -600,6 +631,29 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		crowd.call("release_token", self)
 	elif cool <= 0.0 and d < (3.2 if mounted else 2.4) and absf(to.y) < 1.8 and _token():
 		_start_combo()
+
+
+## A place in the ring on ground a man can stand on: not on the face of a ramp, not a floor above or below him.
+func _level(p: Vector3, way: Vector3, out: float) -> Vector3:
+	var want := p + way * out
+	if U.clock < _flat_until and _flat_turn == 0.0:
+		return want
+	if U.clock >= _flat_until:
+		_flat_until = U.clock + randf_range(0.35, 0.5)
+		_flat_turn = 0.0
+		if not _stands(want, p.y):
+			_flat_turn = 999.0
+			for turn: float in [25.0, -25.0, 50.0, -50.0, 80.0, -80.0, 120.0, -120.0]:
+				if _stands(p + way.rotated(Vector3.UP, deg_to_rad(turn)) * out, p.y):
+					_flat_turn = turn
+					break
+	return p + way.rotated(Vector3.UP, deg_to_rad(_flat_turn)) * out if _flat_turn < 900.0 else want
+
+
+func _stands(at: Vector3, floor_: float) -> bool:
+	var q := PhysicsRayQueryParameters3D.create(at + Vector3.UP * 2.2, at + Vector3.DOWN * 2.5, 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	return not hit.is_empty() and (hit.normal as Vector3).y > 0.94 and absf((hit.position as Vector3).y - floor_) < 1.6
 
 
 ## Stay with a moving skater: the rider at matching speed, the rest sprinting to head him off.
@@ -733,6 +787,11 @@ func do_bit(what: String) -> void:
 				anim("punch")
 		"circle":
 			strafe = -strafe
+
+
+## How near he comes to strike.
+func _arms_length() -> float:
+	return 1.3 if _weapon else 1.0
 
 
 func _do_bit(delta: float, to: Vector3) -> void:
@@ -881,15 +940,16 @@ func step(delta: float) -> void:
 				_swung = true
 				if COMBOS.has(_swing_name) or not Moves.fight(vis, _swing_name, strike_at - mode_t):
 					anim(_swing_name if COMBOS.has(_swing_name) else "swing_a")
+				_reach_out(strike_at - mode_t)
 			if not mounted:
 				# brawlers step in with each blow
 				var close := Vector3(to.x, 0, to.z)
-				_move = close.normalized() * 5.5 if not charging and close.length() > 1.45 else Vector3.ZERO
+				_move = close.normalized() * 5.5 if not charging and close.length() > _arms_length() else Vector3.ZERO
 				# a rolling skater gets a running swing: he keeps up while he winds up
 				var pv := U.player_vel()
 				pv.y = 0.0
 				if not charging and pv.length() > 3.0 and variant != "brute":
-					_move = (pv + close.normalized() * (4.0 if close.length() > 1.45 else 0.0)).limit_length(13.0 if not rookie else ROOKIE_SPEED)
+					_move = (pv + close.normalized() * (4.0 if close.length() > _arms_length() else 0.0)).limit_length(13.0 if not rookie else ROOKIE_SPEED)
 			face(to, delta, 8.0)
 			# light runs over the weapon as the parry window opens
 			if not _glinted and strike_at - mode_t < 0.2:
@@ -918,7 +978,8 @@ func step(delta: float) -> void:
 				aim_at = p + Vector3.UP * 0.9
 			face(aim_at - global_position, delta, 14.0)
 			var from := muzzle()
-			U.charge_beam(_laser, from, from + (aim_at - from).limit_length(SIGHT), urgency(), 1.0)
+			if AIM_TIME - mode_t < LAST:
+				U.charge_beam(_laser, from, from + (aim_at - from).limit_length(SIGHT), urgency(), 1.0)
 			if mode_t >= AIM_TIME:
 				shots_left = 3
 				_set_mode(SHOOT)
@@ -984,11 +1045,17 @@ func step(delta: float) -> void:
 	var want := _move
 	if _wince_t > 0.0 and mode == CHASE and to.length() < 8.0:
 		want = -Vector3(to.x, 0, to.z).normalized() * 2.6 + U.player_vel() * Vector3(0.7, 0, 0.7)
-	if mode != IDLE and mode != DOWN:
+	if U.clock < caught: # the fist is on its way: he stands there and takes it
+		want = Vector3.ZERO
+	elif mode != IDLE and mode != DOWN:
 		want += camera_steer()
 	var grip := 60.0 if mounted or mode == CHARGE else 30.0
 	velocity.x = move_toward(velocity.x, want.x + knock.x, grip * delta)
 	velocity.z = move_toward(velocity.z, want.z + knock.z, grip * delta)
+	if _flung != Vector3.ZERO: # off at full speed when the fist lets go, or the skater rolls through him before he has moved
+		velocity = _flung if U.clock >= caught else Vector3.ZERO
+		if U.clock >= caught:
+			_flung = Vector3.ZERO
 	velocity.y = -1.0 if is_on_floor() and velocity.y <= 0.0 else velocity.y - GRAVITY * delta
 	knock = knock.move_toward(Vector3.ZERO, 25.0 * delta)
 	# bodies do not share space with his
@@ -996,9 +1063,11 @@ func step(delta: float) -> void:
 	off.y = 0.0
 	var near := off.length()
 	var room := maxf(CLEAR + 0.06, radius + 0.8)
+	if U.clock < caught or mode == WINDUP and _weapon == null:
+		room = 0.4 if U.clock < caught else 0.8
 	if near < room and near > 0.01 and absf(to.y) < 1.4 and mode != CHARGE:
 		var out := off / near
-		global_position += out * (room - near)
+		global_position += out * minf(room - near, (5.0 + Vector2(U.player_vel().x, U.player_vel().z).length()) * delta) # a step, never a jump
 		velocity -= out * minf(0.0, velocity.dot(out))
 	if velocity.x * velocity.x + velocity.z * velocity.z > 0.01 or not is_on_floor():
 		move_and_slide()
@@ -1177,7 +1246,7 @@ func _strike(to: Vector3) -> void:
 	U.sfx_at("whoosh", global_position, -3.0)
 	hits_left -= 1
 	var fwd := -global_transform.basis.z
-	var reach := 2.7 if mounted else 2.1 # an arm and a pipe: no blow lands from where it cannot touch
+	var reach := 2.3 if mounted else (1.8 if _weapon else 1.5) # no blow lands from where it cannot touch
 	var combat := get_tree().get_first_node_in_group("combat")
 	var near := Vector2(to.x, to.z).length() <= reach and fwd.dot(Vector3(to.x, 0, to.z).normalized()) >= 0.2 and absf(to.y) < reach
 	if near and combat:
@@ -1187,8 +1256,12 @@ func _strike(to: Vector3) -> void:
 		if combat.call("try_parry", self):
 			parried()
 			return
+	var arm: SkeletonModifier3D = Recoil.on(vis)
+	if arm:
+		arm.call("land" if near else "let_go")
 	if near:
-		U.sfx_at("punch_heavy" if variant == "brute" else "punch_light", U.player_pos())
+		_jolt(to)
+		U.sfx_at("iron_body" if is_instance_valid(_weapon) else ("punch_heavy" if variant == "brute" else "punch_light"), U.player_pos())
 		if U.hurt(14.0 if variant == "brute" else (4.0 if rookie else 8.0), global_position, "heavy" if variant == "brute" else ("light" if rookie else "melee"), who()):
 			_show_hit()
 			if crowd:
@@ -1198,6 +1271,48 @@ func _strike(to: Vector3) -> void:
 	else:
 		cool = randf_range(1.0, 2.0) * (1.6 if rookie else 1.0)
 		_set_mode(RECOVER)
+
+
+## Pipe or fist is led to his ribs, to be there when the blow counts.
+func _reach_out(due: float) -> void:
+	var arm: SkeletonModifier3D = Recoil.on(vis) if not far else null
+	if arm == null:
+		return
+	arm.set("rod", _weapon)
+	var iron := IRON if _weapon and not gunner else 0.0
+	arm.call("touch", "L" if _swing_name == "jab" else "R", due, func() -> Vector3:
+		return U.hero_mark(global_position + Vector3.UP * 1.3) if alive and mode in [WINDUP, RECOVER] and U.player_pos().distance_squared_to(global_position) < 7.0 else Vector3.INF, iron)
+
+
+## What a parry meets: the middle of the pipe, or his wrist.
+func iron_at() -> Vector3:
+	if _weapon and is_instance_valid(_weapon) and _weapon.is_inside_tree():
+		return _weapon.get_global_transform_interpolated() * Vector3(0, -0.1, 0)
+	var at := U.skin(vis, "hand.R", 0.0, 0.0, Vector3.ZERO)
+	return at if at.is_finite() else muzzle()
+
+
+## The hero's own body takes it, in the direction of the blow, before he does anything about it.
+func _jolt(way: Vector3) -> void:
+	var r: SkeletonModifier3D = Recoil.on(U.hero_body()) if U.hero_body() and U.can_hurt() else null
+	if r:
+		r.call("strike", Vector3(way.x, 0, way.z), 1.0 if variant == "brute" else 0.75, false, "hook" if _swing_name in ["bat_right", "bat_left", "hook"] else "", 1.0 if _swing_name == "bat_left" else -1.0)
+
+
+## Both hands on the pipe for as long as he stands or swings with both.
+func _grips() -> void:
+	if far or gunner or _weapon == null or variant == "brute" or not alive:
+		return
+	var arm: SkeletonModifier3D = Recoil.on(vis)
+	if arm == null:
+		return
+	var doing := Moves.playing(vis)
+	var two: bool = not mounted and mode != IDLE and mode != DOWN and mode != STAGGER and (doing == "" and not _gesturing() or doing.begins_with("guard") or bool(Moves.blow(doing).get("two", false)))
+	arm.set("rod", _weapon)
+	arm.set("both", two)
+	arm.set("carry", two and doing == "")
+	if two:
+		arm.active = true
 
 
 ## The blow is seen where it lands: a red burst on the skater's side of the pipe.
@@ -1275,6 +1390,9 @@ func _show_guard(delta: float) -> void:
 		at.y = maxf(0.84, at.y - 0.06)
 	var k := 1.0 - exp(-14.0 * delta)
 	_shield.position = _shield.position.lerp(at, k)
+	var arm: SkeletonModifier3D = Recoil.on(vis)
+	if arm and not far:
+		_shield.position -= (global_basis.inverse() * (arm.get("slack") as Vector3)).limit_length(0.2)
 	_shield.rotation = _shield.rotation.lerp(turn, k)
 	_guard.visible = _guard_hit > 0.02
 	_guard.set_instance_shader_parameter("hit", _guard_hit)
@@ -1329,6 +1447,7 @@ func _reel(damage: float, impulse: Vector3) -> void:
 	if not solid and (how == "heavy" or damage >= 45.0 or hp < max_hp * 0.6 and randf() < 0.45):
 		knock_down(impulse)
 		return
+	_flung = Vector3(knock.x, 0.0, knock.z)
 	_set_mode(STAGGER)
 	mode_t = randf_range(-0.55, -0.15)
 	if how == "light" and not solid and randf() < 0.6:
@@ -1339,6 +1458,9 @@ func _reel(damage: float, impulse: Vector3) -> void:
 		mode_t = minf(mode_t, -0.45)
 
 
+var _flung := Vector3.ZERO ## the speed a blow has given him, still to come
+
+
 ## Off his feet, but not out: he falls like a beaten man, lies there a moment and gets up in his own way.
 func knock_down(push: Vector3) -> void:
 	if mounted or variant == "brute":
@@ -1347,8 +1469,8 @@ func knock_down(push: Vector3) -> void:
 	_set_mode(DOWN)
 	_whirl = 0.0
 	_blow = "thrown"
-	knock = flat.limit_length(9.0)
-	velocity.y = 3.0
+	knock = flat.limit_length(11.0)
+	_flung = Vector3(knock.x, 3.0, knock.z)
 	_start_fall(flat)
 	var due: Variant = vis.get("_clip")
 	if due is Dictionary and (due as Dictionary).has("ground"):
@@ -1457,6 +1579,8 @@ func _on_death(source: String) -> void:
 	_marker.visible = false
 	_ring.visible = false
 	_pound_ring.visible = false
+	if _sign:
+		_sign.visible = false
 	if _lane:
 		_lane.visible = false
 	if _aim_ring:

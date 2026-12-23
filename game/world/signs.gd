@@ -126,14 +126,24 @@ void fragment() {
 		float plant = step(fract(uv.y / 14.0), 0.075);
 		float used = h(vec2(id.y, floor(uv.x / 48.0)));
 		float run = h(vec2(floor(uv.x / 3.0 + used * 7.0), id.y));
-		float lit = step(1.0 - COLOR.a * (used > 0.72 ? 1.25 : 0.12), run) * step(0.14, fract(uv.x)) * step(0.34, fract(uv.y)) * step(fract(uv.y), 0.88);
+		// how it is glazed goes by the building: runs of rooms, bright ribbons right round a floor, tall slots, or single windows
+		float own = h(floor(COLOR.rg * 61.0) + floor(COLOR.b * 61.0));
+		vec2 hold = vec2(step(0.14, fract(uv.x)), step(0.34, fract(uv.y)) * step(fract(uv.y), 0.88));
+		if (own > 0.75) { run = h(vec2(floor(uv.x / 11.0), id.y)); hold.x = 1.0; hold.y = step(0.5, fract(uv.y)) * step(fract(uv.y), 0.86); }
+		else if (own > 0.5) { run = h(vec2(id.x, floor(uv.y / 4.0 + used))); hold = vec2(step(0.55, fract(uv.x)), step(0.06, fract(uv.y / 4.0))); }
+		else if (own > 0.25) { run = h(id + 3.0); hold = vec2(step(0.3, fract(uv.x)) * step(fract(uv.x), 0.72), step(0.4, fract(uv.y)) * step(fract(uv.y), 0.8)); }
+		// lights out over whole parts of the front
+		used *= step(0.3, h(floor(uv / vec2(13.0, 9.0) + used)));
+		float lit = step(1.0 - COLOR.a * (used > 0.72 ? 1.25 : 0.12), run) * hold.x * hold.y;
 		lit *= (1.0 - pier) * (1.0 - plant) * side * step(0.001, COLOR.a);
 		vec3 lamp = mix(vec3(1.0, 0.62, 0.3), vec3(0.45, 0.7, 1.0), step(0.62, h(vec2(id.y, 3.0))));
 		col *= 1.0 + side * step(0.001, COLOR.a) * (pier * 0.7 - plant * 0.55 - 0.25 * step(fract(uv.y), 0.3) * (1.0 - pier));
 		col += lamp * lit * 0.24 * (0.4 + 0.6 * fract(uv.y));
 		vec3 haze = vec3(0.035, 0.022, 0.07);
 		ALBEDO = mix(col, haze, 0.18 + 0.3 * (1.0 - smoothstep(10.0, 90.0, wp.y)));
-		ALBEDO *= 1.0 - 0.8 * hush * smoothstep(55.0, 85.0, wp.x) * smoothstep(-55.0, -85.0, wp.z);
+		float back = hush * smoothstep(55.0, 85.0, wp.x) * smoothstep(-55.0, -85.0, wp.z);
+		// behind the throne its gold goes out and turns to cold steel: Voss is the only gold up there
+		ALBEDO = mix(ALBEDO, dot(ALBEDO, vec3(0.3, 0.55, 0.15)) * vec3(0.75, 0.9, 1.3), back) * (1.0 - 0.95 * back);
 	} else if (kind == 1) {
 		ALBEDO = calm(base * COLOR.a * 4.0, length(VERTEX)) * (1.0 - hush * smoothstep(55.0, 85.0, wp.x) * smoothstep(-55.0, -85.0, wp.z));
 	} else {
@@ -481,6 +491,7 @@ shader_type spatial;
 render_mode cull_disabled;
 uniform sampler2D card : source_color, filter_linear_mipmap_anisotropic;
 uniform float reach = 0.0;
+varying flat float tone;
 void vertex() {
 	if (reach > 0.0) {
 		// street clutter leaves one by one, by its own distance, not a whole cell at a time
@@ -490,9 +501,14 @@ void vertex() {
 	float sway = sin(TIME * 1.3 + at.x * 0.7 + at.z) * 0.035 + sin(TIME * 3.1 + at.z * 2.0) * 0.012;
 	VERTEX.xy += vec2(sway, sway * 0.4) * (UV.y < 0.5 ? 1.0 : 0.4);
 	NORMAL = normalize((inverse(MODEL_MATRIX) * vec4(0.15, 1.0, 0.1, 0.0)).xyz);
+	tone = 0.62 + 0.6 * fract(sin(dot(at.xz + at.y, vec2(12.9898, 78.233))) * 43758.5453);
 }
 void fragment() {
 	vec4 t = texture(card, UV);
+	// a card stands for a ball of leaves: it is lit as one, bright on the crown side, dark underneath and in the middle
+	vec2 at = UV * 2.0 - 1.0;
+	NORMAL = normalize(vec3(at.x, -at.y, 0.0) * 0.9 + vec3(0.0, 0.0, 0.55) + NORMAL * 0.5);
+	t.rgb *= tone * (0.62 + 0.85 * smoothstep(0.0, 1.0, length(at)));
 	// night foliage: muted, darker towards the inside of the clump
 	ALBEDO = mix(vec3(dot(t.rgb, vec3(0.3, 0.6, 0.1))), t.rgb, 1.0) * pow(COLOR.rgb, vec3(2.2)) * (0.45 + 0.75 * (1.0 - UV.y));
 	ALPHA = t.a;
@@ -797,13 +813,15 @@ void fragment() {
 		vec3 lamp = vec3(1.0, 0.8, 0.55);
 		float cut = 0.3;
 		float span = 1.0;   // bays one room covers
+		float own = h21(floor(base.rg * 900.0) + floor(base.b * 900.0) * 3.0); // the same all over one building
 		float metal = 0.05;
 		float rough = 0.7;
 		if (lang == 0) {
 			// curtain wall: glass from edge to edge, thin mullions, whole zones of a floor in use, plant floors dark
 			cut = 0.14;
 			float plant = step(0.93, h21(vec2(id.y, 2.0)));
-			vec4 o = vec4(0.05, 0.2, 0.97, 1.02);
+			// four ways to glaze an office, one to a building: sheet glass, ribbons round the floors, slots up the front, wide frames
+			vec4 o = own < 0.3 ? vec4(0.05, 0.2, 0.97, 1.02) : own < 0.55 ? vec4(-1.0, 0.44, 2.0, 0.9) : own < 0.8 ? vec4(0.3, -1.0, 0.76, 2.0) : vec4(0.1, 0.16, 0.9, 0.84);
 			hole = box(f, o, w) * (1.0 - plant);
 			deep = box(f + slide * cut * detail, o, w);
 			float zone = vnoise(vec2(id.x * 0.16 + id.y * 3.7, id.y * 0.61));
@@ -941,6 +959,11 @@ void fragment() {
 			metal = mix(0.2, 0.75, fin);
 			rough = 0.32;
 		}
+		// whole blocks of rooms are empty tonight, in patches as big as a dozen flats, more of them in some houses than in others
+		on *= step(0.26 + 0.26 * own, vnoise(vec2(id.x / 5.0 + own * 40.0, id.y / 3.5)));
+		// blinds: up, half way, down, never the same two in a row
+		float drop = max(0.0, fract(r.x * 7.31 + r.w * 3.7) * 1.7 - 0.7) * (lang < 2 ? 1.0 : 0.0);
+		float blind = step(1.0 - drop * 0.86, f.y);
 		// far off a window is smaller than a pixel: settle on the average instead of sparkling
 		vec2 raw = fwidth(UV);
 		float blur = smoothstep(0.3, 0.8, max(raw.x / (lang == 2 ? 2.5 : lang == 4 ? 2.0 : 1.0), raw.y / (lang == 4 ? 4.0 : 1.0)));
@@ -966,6 +989,7 @@ void fragment() {
 				room = 0.34;
 			}
 			room = mix(0.55, room, detail);
+			room = mix(room, 0.2 + 0.08 * step(0.35, fract(f.y * 26.0)) * detail, blind); // lit from behind, thin lines of light between the slats
 		}
 		float level = lang == 1 ? 0.22 + 1.0 * r.y * r.y : 0.65 + 0.5 * r.w;
 		vec3 light = lamp * lamp * room * on * level * 1.25;
@@ -1001,9 +1025,18 @@ void fragment() {
 	else if (kind < 0.36) { top += sqrt(max(0.0, 0.2 - fx * fx)) * 0.16 - 0.04; }
 	else if (kind < 0.5) { top += step(abs(fx), 0.09) * 0.06; }
 	else if (kind < 0.62) { top -= step(0.0, fx) * 0.09; }
-	if (up > top || abs(fx) > 0.46) { discard; }
+	else if (kind < 0.72) { top -= smoothstep(0.1, 0.46, abs(fx)) * 0.16; } // a cone
+	else if (kind < 0.84) { top -= floor(abs(fx) / 0.12) * 0.055; } // steps
+	else if (kind < 0.92) { top += step(abs(fx + 0.2), 0.02) * 0.09 + step(abs(fx - 0.15), 0.012) * 0.05; } // aerials
+	float broad = 0.3 + 0.17 * h(vec2(col, 17.0));
+	if (up > top || abs(fx) > broad) { discard; }
+	float glaze = h(vec2(col, 21.0));
 	vec2 w = vec2(x * 16.0, up * 70.0);
-	float lit = step(0.84, h(floor(w) + col)) * step(0.3, h(vec2(col, 13.0))) * step(0.3, fract(w.x)) * step(0.35, fract(w.y));
+	vec2 hold = vec2(step(0.3, fract(w.x)), step(0.35, fract(w.y)));
+	if (glaze > 0.75) { w = vec2(x * 3.0, up * 58.0); hold = vec2(1.0, step(0.55, fract(w.y))); }
+	else if (glaze > 0.5) { w = vec2(x * 21.0, up * 15.0); hold = vec2(step(0.6, fract(w.x)), step(0.1, fract(w.y))); }
+	else if (glaze > 0.3) { w = vec2(x * 26.0, up * 110.0); hold = vec2(step(0.45, fract(w.x)), step(0.45, fract(w.y))); }
+	float lit = step(0.84, h(floor(w) + col)) * step(0.3, h(vec2(col, 13.0))) * hold.x * hold.y * step(0.38, h(floor(vec2(x * 2.6, up * 9.0)) + 31.0));
 	float pick = h(floor(w) * 1.7 + col);
 	vec3 wc = pick < 0.35 ? vec3(1.0, 0.5, 0.15) : (pick < 0.6 ? vec3(1.0, 0.75, 0.42) : (pick < 0.85 ? vec3(0.2, 0.6, 0.9) : vec3(0.95, 0.28, 0.55)));
 	// haze colour depends on which way you look: magenta south-east, gold north-east, cyan elsewhere

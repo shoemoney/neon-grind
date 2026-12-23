@@ -14,6 +14,7 @@ var _from := Vector3.ZERO
 var _to := Vector3.ZERO
 var _t := -1.0
 var _hit := false
+var _struck := true ## the Yard blows up under him; otherwise he just has a look
 var _dip := 7.0 ## how far down he comes for a look
 var _pace := PACE / (FAR * 2.0) ## share of the way per second
 
@@ -47,11 +48,12 @@ func rest() -> void:
 
 
 ## Over `at`, from the side the player is running to, so that he sees him come.
-func fly(at: Vector3, out: Vector3) -> void:
+func fly(at: Vector3, out: Vector3, struck := true) -> void:
 	_from = at + out * FAR + Vector3.UP * 15.0
 	_to = at - out * FAR + Vector3.UP * 24.0
 	_t = 0.0
-	_hit = false
+	_hit = not struck
+	_struck = struck
 	_dip = 7.0
 	_pace = PACE / (FAR * 2.0)
 	process_mode = Node.PROCESS_MODE_INHERIT
@@ -92,7 +94,7 @@ func _process(delta: float) -> void:
 	var p := _from.lerp(_to, _t)
 	p.y -= sin(_t * PI) * _dip # down for a look, up again
 	var tilt := 0.0
-	if _t > HIT_AT:
+	if _t > HIT_AT and _struck:
 		if not _hit:
 			_hit = true
 			VFX.burst(global_position + Vector3.DOWN * 0.8, "explosion")

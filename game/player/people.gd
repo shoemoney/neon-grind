@@ -13,10 +13,11 @@ const SIZES := DIR + "people.json"
 ## out now and then: the man in the turban. (Not of ped2, ped3, ped4, ped13: they borrow heads in crew.gd,
 ## and every further sculpt costs 21 MB.)
 const CAST: Dictionary = {
-	"ped": ["ped22", "ped42", "ped30"], "ped2": ["ped20", "ped45"], "ped3": ["ped21"], "ped4": ["ped31"], "ped8": ["ped40", "ped26", "ped46", "ped32", "ped27"],
-	"ped9": ["", "ped41", "ped23", "ped24"], "ped13": ["ped43", "ped28", "ped44", "ped25", "ped29"],
-	# they work here: cooks, waiters, somebody from the counter
-	"ped6": ["ped35", "ped37"], "ped7": ["ped33", "ped38"], "ped10": ["ped34", "ped36"],
+	"ped": ["ped22", "ped42", "ped30", "ped52"], "ped2": ["ped20", "ped45", "ped48"], "ped3": ["ped21", "ped47"], "ped4": ["ped31", "ped50"],
+	"ped8": ["ped40", "ped26", "ped46", "ped32", "ped27", "ped51"],
+	"ped9": ["", "ped41", "ped23", "ped24", "ped49"], "ped13": ["ped43", "ped28", "ped44", "ped25", "ped29"],
+	# they work here: cooks, waiters, somebody from the counter; in a coat of ours they are on their way home
+	"ped6": ["ped35", "ped37", "ped55"], "ped7": ["ped33", "ped38", "ped53"], "ped10": ["ped34", "ped36", "ped54"],
 }
 ## Dressed for the rain: their head on the coat of one of our own sculpts (parka, duster, long coat), put together as player/crew.gd
 ## does it. Body, head, girth, then one line per person: top, trousers, hair ("" as photographed), what he carries.
@@ -28,14 +29,27 @@ const COATS: Dictionary = {
 	"ped44": ["ped4", "ped29", 1.0, [["5a3a5c", "26272d", "", ""], ["2f5a56", "2b2d33", "", "umbrella"], ["8a7a5a", "3a332c", "", "umbrella"]]],
 	"ped45": ["ped5", "ped20", 1.0, [["4a4d52", "", "", ""], ["5a3826", "", "", "umbrella"], ["2c3a46", "", "", ""]]],
 	"ped46": ["ped4", "ped27", 0.98, [["34383f", "26272d", "", "umbrella"], ["9a6a34", "2b2d33", "", ""], ["6a2f3a", "26272d", "", "umbrella"]]],
+	"ped47": ["ped2", "ped21", 1.04, [["6d4a2c", "2b2d33", "", ""], ["3f5560", "3a332c", "2a1c14", "pack"], ["55593f", "26282e", "", "umbrella"]]],
+	"ped48": ["ped2", "ped20", 1.06, [["b08a52", "26272d", "", ""], ["3c4a3f", "2b2d33", "", "umbrella"], ["5e6470", "3a332c", "", "sling"]]],
+	"ped49": ["ped5", "ped23", 1.04, [["3d3a35", "", "", ""], ["6b4a2e", "", "", ""], ["2f3b33", "", "", "umbrella"]]],
+	"ped50": ["ped2", "ped31", 0.9, [["a8772f", "2b3550", "", ""], ["35506b", "26282e", "3a2a22", "phones"], ["6b6e72", "2c2d33", "", "pack"]]],
+	"ped51": ["ped4", "ped26", 1.0, [["2e4660", "26272d", "", "umbrella"], ["7c6a55", "2b2d33", "2a1e18", ""], ["4a2c2c", "26272d", "", ""]]],
+	"ped52": ["ped5", "ped22", 0.96, [["55483a", "", "2a1d16", ""], ["23272f", "", "", "phones"], ["6a6456", "", "", ""]]],
+	"ped53": ["ped4", "ped33", 1.02, [["6b7078", "26272d", "", ""], ["8c5a2b", "2b2d33", "2c1d15", "umbrella"], ["2f4a44", "26272d", "", ""]]],
+	"ped54": ["ped5", "ped36", 1.0, [["2a3040", "", "", ""], ["4e4a3c", "", "", "umbrella"], ["5c3c30", "", "", ""]]],
+	"ped55": ["ped2", "ped37", 1.08, [["2c3f55", "26282e", "", "pack"], ["5f4a34", "2b2d33", "", ""], ["474c45", "3a332c", "", "umbrella"]]],
 }
+## The top each of them was photographed in, roughly: two in the same colour side by side read as twins from across the road.
+const PHOTO: Dictionary = {"ped20": "5a4632", "ped21": "d88a8c", "ped22": "4a4a30", "ped23": "3d5570", "ped24": "24304a", "ped25": "1e1f24", "ped26": "5a78a8",
+	"ped27": "c89aa0", "ped28": "8a6c44", "ped29": "2a2c30", "ped30": "b03038", "ped31": "5a7898", "ped32": "a08a4a", "ped33": "d8d4cc", "ped34": "4a4e58", "ped35": "dcd8d0",
+	"ped36": "4c5058", "ped37": "d0ccc4", "ped38": "d8d4cc"}
 const STAFF: PackedStringArray = ["ped6", "ped7", "ped10"]
 const OWN := Color(1, 1, 1, 0) ## as he was photographed
 ## Per body: colours of the top, of the trousers, of the hair; what he may carry; and for bare arms, chest and legs
 ## [sleeve down to (0.8 wrist), chest, legs]: a jersey and tights, because it rains and this is a street, not a party.
 const WHO: Dictionary = {
 	"ped20": [[OWN, Color("5a3b2a"), Color("3d4a3a"), Color("6a6d74")], [OWN, Color("3a3d45"), Color("5a5142")], [OWN], ["", "umbrella", "sling"], []], # blazer and jeans
-	"ped21": [[Color("3a5a74"), Color("8a4a2c"), Color("4a5a3c"), OWN, Color("8d8f94"), Color("7a2f35")], [OWN, Color("2c3850"), Color("4c4438")], [OWN, Color("2a1c14"), Color("8a6a42")], ["", "pack", "umbrella"], []], # bomber jacket
+	"ped21": [[Color("3a5a74"), Color("8a4a2c"), Color("4a5a3c"), Color("c0a070"), Color("8d8f94"), Color("7a2f35")], [OWN, Color("2c3850"), Color("4c4438")], [OWN, Color("2a1c14"), Color("8a6a42")], ["", "pack", "umbrella"], []], # bomber jacket
 	"ped22": [[OWN, Color("f0b8a0"), Color("a8e0d0"), Color("f0e0a8")], [Color("2b3448"), OWN, Color("4a4538"), Color("2c2d32")], [OWN, Color("2a1d16"), Color("8a4a2a")], ["", "phones", "sling"], []], # printed shirt
 	"ped23": [[OWN, Color("4b4a48"), Color("6a4a30"), Color("384a3a")], [OWN, Color("2c2d33"), Color("5c5444")], [OWN], ["", "umbrella", "phones"], []], # lined denim jacket
 	"ped24": [[OWN, Color("3a3b40"), Color("5a4a3a"), Color("5c2f34"), Color("6d7076")], [OWN], [OWN], ["umbrella", "", "umbrella"], []], # suit
@@ -74,6 +88,7 @@ static var _scenes: Dictionary = {}
 static var _heads: Dictionary = {}
 static var _facts: Dictionary = {}
 static var _there := -1
+static var _shared: Array[Resource] = []
 static var asked: PackedStringArray = [] ## requests still open, Preload.drop() closes them
 
 
@@ -98,6 +113,63 @@ static func cast(kind: String, person: int) -> String:
 	return bodies[posmod(person * 7 + person / 3, bodies.size())]
 
 
+## Everybody who can walk in, once in each of his clothes: [kind, person, who he is, his face, the cut of his coat, the colour of his
+## top, whether he works here]. With the bought people that is them, without them our own cast; the same rules hold for both.
+static var _all: Array = []
+static var _all_for := -1
+
+
+static func everybody() -> Array:
+	if _all_for == int(ready()):
+		return _all
+	_all_for = int(ready())
+	_all = []
+	var seen := {}
+	for kind: String in (CAST if ready() else Array(Humanoid.STREET)):
+		if not ready() and not ResourceLoader.exists("res://assets/models/%s.glb" % kind):
+			continue
+		for person in (420 if ready() else 60):
+			var who := cast(kind, person)
+			if who == "" and ready():
+				continue
+			var e: Array
+			if COATS.has(who):
+				var l := coat(who, person)
+				e = [kind, person, who, l.head, l.body, (l.paint as Array)[0]]
+			elif who != "":
+				var c: Color = WHO[who][0][int(pick(who, person).top)]
+				e = [kind, person, who, who, who, c if c.a > 0.0 else Color(str(PHOTO[who]))]
+			elif Crew.has(kind) and not Crew.look(kind, person).is_empty():
+				var l := Crew.look(kind, person)
+				e = [kind, person, l.body + "+" + l.head, l.head, l.body, (l.paint as Array)[0]]
+			else:
+				var c: Color = Outfit.WARDROBE[kind][0][int(Outfit.own(kind, person).top)]
+				e = [kind, person, kind, kind, kind, c]
+			e.append(kind in STAFF and ready() and not COATS.has(who))
+			var key := "%s %s %s" % [e[0], e[2], e[5]]
+			if not seen.has(key):
+				seen[key] = true
+				_all.append(e)
+	return _all
+
+
+## How much further apart than twins these two may look alike: 1 they are twins, INF nobody would take one for the other.
+static func likeness(a: Array, b: Array) -> float:
+	if a[2] == b[2]:
+		return 1.0
+	if a[3] == b[3]: # the same man in another coat
+		return 1.4
+	if a[4] == b[4]:
+		return 1.8 if not _same_colour(a[5], b[5]) else 1.2
+	return 3.0 if _same_colour(a[5], b[5]) else INF
+
+
+static func _same_colour(a: Color, b: Color) -> bool:
+	if a.a == 0.0 or b.a == 0.0 or a.s < 0.3 or b.s < 0.3 or a.v < 0.3 or b.v < 0.3:
+		return false # greys and darks: half of any street
+	return absf(wrapf(a.h - b.h, -0.5, 0.5)) < 0.07
+
+
 static func scene(who: String) -> PackedScene:
 	if not _scenes.has(who): # held: a scene nobody holds is read from disk again for the next one
 		_scenes[who] = load(DIR + who + ".scn")
@@ -106,11 +178,24 @@ static func scene(who: String) -> PackedScene:
 		_heads[who] = top.get_meta("head")
 		_facts[who] = top.get_meta("facts")
 		for mi: MeshInstance3D in top.find_children("*", "MeshInstance3D", true, false):
+			_settle(mi.mesh.surface_get_material(0) as ShaderMaterial)
 			(mi.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("eye_y", float(fit(who).eye.y))
 			(load("res://look/look.gd") as GDScript).call("cut_away_material", mi.mesh.surface_get_material(0))
 			(_heads[who] as ArrayMesh).surface_set_material(0, mi.mesh.surface_get_material(0))
 		top.free()
 	return _scenes[who]
+
+
+## Read on a loader's thread, once in a while a material reaches the renderer without its pictures ("Uniforms were never supplied"),
+## and everybody who wears it is a black cut-out until the game ends. Told once more on the main thread, it has them.
+static func _settle(m: ShaderMaterial) -> void:
+	var shader := m.shader
+	m.shader = null
+	m.shader = shader
+	for u: Dictionary in shader.get_shader_uniform_list():
+		var v: Variant = m.get_shader_parameter(u.name)
+		if v is Texture2D:
+			m.set_shader_parameter(u.name, v)
 
 
 static func head_mesh(who: String) -> ArrayMesh:
@@ -140,6 +225,8 @@ static func coat(name_: String, person: int) -> Dictionary:
 ## Ask the loader for all of them, on its own threads. For the start of loading.
 static func request() -> void:
 	if ready() and DisplayServer.get_name() != "headless":
+		if _shared.is_empty(): # what all of them use is there before the threads begin, and stays
+			_shared = [load("res://player/people.gdshader"), load("res://assets/models/chars/grain.png"), load("res://assets/models/chars/boar.png")]
 		for who: String in WHO:
 			if not _scenes.has(who) and not ResourceLoader.has_cached(DIR + who + ".scn"):
 				if ResourceLoader.load_threaded_request(DIR + who + ".scn") == OK:

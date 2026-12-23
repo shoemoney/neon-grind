@@ -14,11 +14,12 @@ const SHADOW_RANGE := 20.0
 const SHADOW_TIER := [6, 10, SHADOWS]
 const RIMS := 8 ## back lights shared by the nearest people
 const RIM_RANGE := 15.0
+const BOSS_RANGE := 45.0 ## he is the one to be seen from across the arena
 ## Whose side somebody is on, in the light on their back: it cuts jacket and legs out of the dark street,
 ## the neutral key on the other side leaves the face its own colour.
 const ROLE_RIM: Dictionary = {
 	"razorback": [Color(0.94, 0.46, 0.95), 1.9], "nova": [Color(1.0, 0.74, 0.36), 1.9],
-	"boss": [Color(1.0, 0.5, 0.26), 3.2], "civil": [Color(0.6, 0.78, 1.0), 1.5],
+	"boss": [Color(0.72, 0.84, 1.0), 7.0], "civil": [Color(0.6, 0.78, 1.0), 1.5],
 }
 const GLOW_CAP := 0.85 ## luminance an unshaded actor material may reach before it burns out to white
 const LAMP_CAP := 1.3
@@ -109,6 +110,12 @@ static func role(kind: String) -> String:
 		return "boss"
 	return "nova" if kind in ["enforcer", "drone", "cop"] else "razorback"
 
+static func _is_boss(who: Node3D) -> bool:
+	return role(str(who.get("kind"))) == "boss"
+
+static func _rim_reach(who: Node3D) -> float:
+	return BOSS_RANGE if _is_boss(who) else RIM_RANGE
+
 ## A light stays with its person and fades; it only changes hands in the dark, so nobody blinks.
 func _back_light(near: Array[Node3D], cam: Camera3D, refresh: bool, real: float) -> void:
 	var eye := cam.global_position
@@ -117,9 +124,9 @@ func _back_light(near: Array[Node3D], cam: Camera3D, refresh: bool, real: float)
 		var want: Array[Node3D] = []
 		var stay: Array[Node3D] = [] # a little longer than `want`, so two people at the edge do not trade it back and forth
 		for p in near:
-			if p.global_position.distance_to(eye) < RIM_RANGE and stay.size() < _rim_count + 2:
+			if p.global_position.distance_to(eye) < _rim_reach(p) and stay.size() < _rim_count + 2:
 				stay.append(p)
-			if want.size() < _rim_count and p.global_position.distance_to(eye) < RIM_RANGE:
+			if want.size() < _rim_count and p.global_position.distance_to(eye) < _rim_reach(p):
 				want.append(p)
 		for i in RIMS:
 			var who: Variant = _rim_on[i]
@@ -141,7 +148,8 @@ func _back_light(near: Array[Node3D], cam: Camera3D, refresh: bool, real: float)
 		var level := 0.0
 		if there and _rim_keep[i]:
 			var d := (who as Node3D).global_position.distance_to(eye)
-			level = (1.0 - smoothstep(RIM_RANGE - 4.0, RIM_RANGE, d)) * smoothstep(1.6, 3.6, d) # nobody at the lens needs lifting out
+			var reach := _rim_reach(who)
+			level = (1.0 - smoothstep(reach - 4.0, reach, d)) * smoothstep(1.6, 3.6, d) # nobody at the lens needs lifting out
 		_rim_level[i] = move_toward(_rim_level[i], level, real * 4.0)
 		_rims[i].visible = _rim_level[i] * _share > 0.01
 		_rims[i].light_energy = _rim_level[i] * _share * float(_rims[i].get_meta("power", 0.0))
@@ -150,7 +158,13 @@ func _back_light(near: Array[Node3D], cam: Camera3D, refresh: bool, real: float)
 			var away := at - eye
 			away.y = 0.0
 			away = away.normalized()
-			_rims[i].global_position = at + away * 0.85 + away.cross(Vector3.UP) * 0.55 + Vector3(0.0, 1.35, 0.0)
+			var big := _is_boss(who)
+			_rims[i].omni_range = 5.0 if big else 1.9
+			if big: # over his shoulder: head and coat get a cold edge against all the gold
+				var chest: Vector3 = (who as Node3D).global_transform * ((who as Node3D).call("bone_position", "chest") as Vector3)
+				_rims[i].global_position = chest + away * 1.5 + away.cross(Vector3.UP) * 0.9 + Vector3(0.0, 1.3, 0.0)
+			else:
+				_rims[i].global_position = at + away * 0.85 + away.cross(Vector3.UP) * 0.55 + Vector3(0.0, 1.35, 0.0)
 
 ## The ground under somebody, asked for ten times a second: he runs up banks and over kerbs.
 func _under(person: Node3D, now: float) -> Plane:
@@ -529,7 +543,7 @@ func _process(delta: float) -> void:
 		var d := person.global_position.distance_to(eye)
 		var is_hero := str(person.get("kind")) == "hero"
 		if refresh and not is_hero:
-			var bits := PEOPLE | NPC_LAYER if d < FILL_RANGE else PEOPLE
+			var bits := PEOPLE | NPC_LAYER if d < (BOSS_RANGE if _is_boss(person) else FILL_RANGE) else PEOPLE
 			var parts := person.find_children("*", "MeshInstance3D", true, false)
 			_bodies[person.get_instance_id()] = parts
 			for m: Node in parts:
@@ -542,7 +556,7 @@ func _process(delta: float) -> void:
 			for m: Variant in _bodies[person.get_instance_id()]:
 				if is_instance_valid(m) and (m as MeshInstance3D).mesh and Look.cuts_away((m as MeshInstance3D).get_active_material(0)):
 					_outline(m, clear)
-		if d < 22.0:
+		if d < 22.0 or (d < BOSS_RANGE and _is_boss(person)):
 			if not is_hero:
 				near.append(person)
 			# each person breathes on their own clock

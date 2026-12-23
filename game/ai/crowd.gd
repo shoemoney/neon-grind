@@ -12,7 +12,7 @@ const DroneT := preload("drone.gd")
 const BossT := preload("boss.gd")
 const Fx := preload("fx.gd")
 const THINK_SLICES := 12 ## every actor thinks 10 times a second
-const MAX_ATTACKERS := 2 ## with fists; one shooter may come on top of them once the crew is big enough
+const MAX_ATTACKERS := 2 ## fists or guns: nobody can read three at once
 const BEAT_MS := 450 ## least time between two wind-ups starting
 const BREATH_MS := 350 ## and the gap after one ends
 
@@ -20,7 +20,7 @@ var actors: Array = []
 var music_lock := false
 var auto_populate := true
 var ambient_gangs := true
-var ped_count := 30
+var ped_count := 20 ## and up to 12 stand about in knots: 28 of our own can walk in, 32 of the bought ones, and with more than that about somebody is there twice
 var cluster_size := 4
 var _clusters: PackedVector3Array = []
 var auto_variants := true ## give unnamed thugs a mix of roles
@@ -189,12 +189,9 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 	a.kind = kind
 	if a is PedT:
 		var ped := a as PedT
-		if People.ready():
-			var one := _next_person(pos, opts.has("post"))
-			ped.model = one[0]
-			ped.person = one[1]
-		else:
-			ped.model = _next_body(pos)
+		ped.look = _next_person(pos, opts.has("post"))
+		ped.model = ped.look[0]
+		ped.person = ped.look[1]
 		if opts.has("post"):
 			ped.loiter = true
 			ped.post = opts.post
@@ -210,10 +207,10 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 			ped.walk = opts.walk
 			ped.dist = opts.dist
 			ped.walk_dir = 1.0 if randf() < 0.5 else -1.0
-			if ped.person >= 0: # doubles go the same way at the same pace, so they never meet
-				var face_: int = _faces.find(_face(ped.body()))
-				ped.walk_dir = 1.0 if face_ % 2 == 0 else -1.0
-				ped.pace = 1.05 + 0.6 * fposmod(face_ * 0.618, 1.0)
+			# doubles go the same way at the same pace, so they never meet
+			var face_: int = absi(str(ped.look[3]).hash()) % 97
+			ped.walk_dir = 1.0 if face_ % 2 == 0 else -1.0
+			ped.pace = 1.05 + 0.6 * fposmod(face_ * 0.618, 1.0)
 	a.tag = opts.get("tag", "")
 	if kind == "enforcer":
 		a.hp = 65.0 # vest and helmet: one bash at cruising speed is not enough
@@ -229,85 +226,58 @@ func spawn(kind: String, pos: Vector3, opts: Dictionary = {}) -> Actor:
 	return a
 
 
-static var _deck: Array = []
 
 
 ## Everybody the bought cast can play: [kind, body]. Our own sculpts stay out: beside these they look like dolls.
-static var _players: Array = []
-static var _faces: PackedStringArray = []
-static var _person := 0
 const STROLL: PackedStringArray = ["ped34", "ped36", "ped37"] ## those of the staff who may be on their way home: no apron
+const TWINS := 27.0 ## metres between two of one body; the looser the likeness, the closer they may come (People.likeness)
+static var _dealt: Dictionary = {} ## who has been out how often, so that everybody gets his turn
 
 
-static func _face(who: String) -> String:
-	return People.COATS[who][1] if People.COATS.has(who) else who
-
-
-## What two of them may not have in common within one view: the body in its clothes, and the cut of the coat.
-static func _alike(one: String, two: String) -> bool:
-	return one == two or People.COATS.has(one) and People.COATS.has(two) and People.COATS[one][0] == People.COATS[two][0]
-
-
-## How far the nearest double of `who` is from there; 60 when there is none.
-static func _double(who: String, pos: Vector3, among: Array[PedT], me: PedT = null) -> float:
+## How far the nearest double of `who` is from there, twins counted in full; 60 when there is none.
+static func _double(who: Array, pos: Vector3, among: Array[PedT], me: PedT = null) -> float:
 	var gap := 60.0
 	for a in among:
-		if a != me and _alike(who, a.body()):
-			gap = minf(gap, a.global_position.distance_to(pos))
-		elif a != me and _face(who) == _face(a.body()): # the same man in another coat: not side by side
-			gap = minf(gap, a.global_position.distance_to(pos) * 2.5)
+		if a != me and not a.look.is_empty():
+			var d := a.global_position.distance_to(pos)
+			if d < gap:
+				gap = minf(gap, d * People.likeness(who, a.look))
 	return gap
 
 
-## Of all who could come, one whose nearest double is furthest away: [kind, person].
+## Of all who could come, one whose nearest double is furthest away: an entry of People.everybody().
 func _next_person(pos: Vector3, at_stall: bool) -> Array:
-	if _players.is_empty():
-		for kind: String in People.CAST:
-			for who: String in People.CAST[kind]:
-				if who != "":
-					_players.append([kind, who])
-					if not _face(who) in _faces:
-						_faces.append(_face(who))
 	var out: Array[PedT] = []
+	var about := {} # how many of him are in the city now, near or far: they all wander
 	for a: Actor in actors:
-		if a is PedT and a.global_position.distance_squared_to(pos) < 3600.0:
-			out.append(a as PedT)
+		if a is PedT and not (a as PedT).look.is_empty():
+			about[a.look[2]] = int(about.get(a.look[2], 0)) + 1
+			if a.global_position.distance_squared_to(pos) < 3600.0:
+				out.append(a as PedT)
 	# cooks and waiters wait at a counter, one here and one there
 	var staff := at_stall and randf() < 0.45 and not out.any(func(a: PedT) -> bool: return a.model in People.STAFF and a.global_position.distance_to(pos) < 14.0)
 	var best: Array = []
-	var top := -99.0
-	for p: Array in _players:
-		if (p[0] in People.STAFF) != staff and (staff or not p[1] in STROLL):
+	var top := -INF
+	var all := People.everybody()
+	var first := randi() % all.size()
+	for i in all.size(): # a hundred lines, a tenth of what his body costs to build
+		var p: Array = all[(first + i) % all.size()]
+		if p[6] and not staff and not p[2] in STROLL:
 			continue
-		var gap := _double(p[1], pos, out) + randf() * 6.0
-		if p[1] in STROLL and not staff: # rather somebody in clothes of his own
+		var twin := _double(p, pos, out)
+		var gap := minf(twin, 45.0) - 4.0 * int(_dealt.get(p[2], 0)) + randf() * 5.0
+		gap -= 200.0 * int(about.get(p[2], 0)) # the same man twice only if everybody else is out already
+		if twin < TWINS: # and nobody in his coat or with his face right beside him
+			gap -= 40.0 if twin > 18.0 else 140.0
+		if p[6] and not staff: # rather somebody in clothes of his own
 			gap -= 25.0
+		elif staff and p[6]:
+			gap += 200.0
 		if gap > top:
 			top = gap
 			best = p
-	for n in 40: # his number settles which body, which clothes and which clips he gets
-		_person += 1
-		if People.cast(best[0], _person) == best[1]:
-			break
-	return [best[0], _person]
-
-
-## Deal the street cast like a deck, so nobody comes back before everybody has been out, and never two of one
-## sculpt close together.
-func _next_body(pos: Vector3) -> String:
-	if _deck.size() < 4:
-		var more := Array(Humanoid.STREET).filter(func(k: String) -> bool: return U.has_model(k) and not _deck.has(k))
-		more.shuffle()
-		_deck = more + _deck
-	for i in range(_deck.size() - 1, -1, -1):
-		var twin := false
-		for a: Actor in actors:
-			if a is PedT and a.model == _deck[i] and a.global_position.distance_squared_to(pos) < 900.0:
-				twin = true
-				break
-		if not twin:
-			return _deck.pop_at(i)
-	return _deck.pop_back() if not _deck.is_empty() else "ped"
+	_dealt[best[2]] = int(_dealt.get(best[2], 0)) + 1
+	return best
 
 
 const MIX: PackedStringArray = ["", "pistol", "rider", "", "brute", ""] ## slot 3 wears the thug body
@@ -464,7 +434,7 @@ func clear(tag: String) -> void:
 
 ## One of them connected: the others let him recover before anybody else has a go.
 func landed() -> void:
-	_next_ms = maxi(_next_ms, U.now_ms() + 1600)
+	_next_ms = maxi(_next_ms, U.now_ms() + 1200)
 
 
 ## Who may attack now. Whoever has waited longest goes first, one wind-up per beat, a breath after
@@ -488,8 +458,7 @@ func request_token(a: Node, ranged: bool = false) -> bool:
 	var shooter := false
 	for t: Node in _tokens:
 		shooter = shooter or t.get("gunner") == true
-	var extra := 1 if (shooter or ranged) and fighting() >= 4 else 0
-	if _tokens.size() >= MAX_ATTACKERS + extra or now < _next_ms:
+	if _tokens.size() >= MAX_ATTACKERS or now < _next_ms:
 		return false
 	if ranged and shooter:
 		return false
@@ -528,12 +497,27 @@ func turn_taken() -> bool:
 const THROW_GAP := 4.5
 const SHOVE_GAP := 5.0
 var _bit_at := 0.0
+var _calm := 0.0
 var _throw_at := 0.0
 var _shove_at := 0.0
 var bits: Dictionary = {} ## what they did so far, for tests
 
 
 func _direct() -> void:
+	# one real threat, always: when nobody has asked for the turn, somebody is sent
+	if not _tokens.is_empty() or U.now_ms() < _next_ms or not is_instance_valid(G.player) or U.player_down_now():
+		_calm = U.clock
+	elif U.clock - _calm > 0.3:
+		_calm = U.clock
+		var at := U.player_pos()
+		var next: GangsterT = null
+		for a: Actor in actors:
+			if a.alive and a is GangsterT and not a.far and (a as GangsterT).mode == GangsterT.CHASE and not (a as GangsterT).rookie and (a as GangsterT).cool < 4.0 and a.tag != "police" and a.global_position.distance_squared_to(at) < 100.0:
+				if next == null or a.global_position.distance_squared_to(at) < next.global_position.distance_squared_to(at):
+					next = a as GangsterT
+		if next:
+			next.cool = 0.0
+			next.bit = ""
 	if U.clock < _bit_at or not is_instance_valid(G.player) or U.player_down_now():
 		return
 	_bit_at = U.clock + randf_range(0.5, 0.85)
@@ -555,7 +539,7 @@ func _direct() -> void:
 		if slow and d < 4.6 and U.clock > _shove_at and randf() < 0.5:
 			what = "shove"
 			_shove_at = U.clock + SHOVE_GAP
-		elif d > 3.0 and U.clock > _throw_at and fighting() >= 3 and randf() < 0.55:
+		elif d > 3.0 and U.clock > _throw_at and fighting() >= 3 and U.warnings() == 0 and randf() < 0.55:
 			what = "throw"
 			_throw_at = U.clock + THROW_GAP
 	bits[what] = int(bits.get(what, 0)) + 1
@@ -572,7 +556,7 @@ func may_warn(a: Node) -> bool:
 	for other: int in _warns.keys():
 		if U.clock - float(_warns[other]) > 0.12:
 			_warns.erase(other)
-	if not _warns.has(id) and _warns.size() >= BIG:
+	if not _warns.has(id) and maxi(_warns.size(), U.warnings()) >= BIG:
 		return false
 	_warns[id] = U.clock
 	return true
@@ -948,23 +932,21 @@ func _tidy_street(walks: Array) -> void:
 			elif b.away and wet < round_him / 4 and (a.far or a.fresh):
 				b.away = false
 		a.fresh = false
-	if not People.ready():
-		return
 	var cam := get_viewport().get_camera_3d()
 	var sent := 0
 	for a in peds:
-		if a.loiter or a.mode != PedT.WALK or a.global_position.distance_squared_to(p) < 100.0:
+		if a.loiter or a.mode != PedT.WALK:
 			continue
-		var gap := _double(a.body(), a.global_position, peds, a)
-		if gap < 20.0 and (a.far or cam and not cam.is_position_in_frustum(a.global_position + Vector3.UP)):
+		var gap := _double(a.look, a.global_position, peds, a)
+		if gap < TWINS * 1.35 and a.global_position.distance_squared_to(p) > 100.0 and (a.far or cam and not cam.is_position_in_frustum(a.global_position + Vector3.UP)):
 			_send_off(a, walks)
 			sent += 1
 			if sent == 3:
 				return
 			continue
-		if gap < 20.0 and gap > 5.0 and a.walk: # before everybody's eyes he can only turn round in time
+		if gap < TWINS and gap > 5.0 and a.walk: # before everybody's eyes he can only turn round in time
 			for b in peds:
-				if b != a and _alike(a.body(), b.body()) and a.global_position.distance_to(b.global_position) < 20.0 \
+				if b != a and a.global_position.distance_to(b.global_position) * People.likeness(a.look, b.look) < TWINS \
 						and (b.global_position - a.global_position).dot(a.walk.tangent(a.dist) * a.walk_dir) > 0.0:
 					a.walk_dir = -a.walk_dir
 					return
@@ -975,15 +957,15 @@ func _send_off(ped: PedT, walks: Array) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var peds: Array[PedT] = []
 	for a: Actor in actors:
-		if a is PedT and ped.person >= 0:
+		if a is PedT:
 			peds.append(a as PedT)
 	var best: Dictionary = {}
 	var top := -1.0
-	for n in 8: # not only far off, or the pavement round the skater runs empty
-		var s := _walk_point(walks, 14.0, 50.0)
+	for n in 8 if People.ready() else 16: # not only far off, or the pavement round the skater runs empty
+		var s := _walk_point(walks, 14.0, 46.0 if People.ready() else 55.0)
 		if s.is_empty():
 			continue
-		var good := _double(ped.body(), s.pos, peds, ped)
+		var good := _double(ped.look, s.pos, peds, ped)
 		if cam and cam.is_position_in_frustum((s.pos as Vector3) + Vector3.UP):
 			good *= 0.4 if (s.pos as Vector3).distance_to(cam.global_position) > 28.0 else 0.05
 		if good > top:
@@ -1009,12 +991,12 @@ func _keep_peds() -> void:
 	for a: Actor in actors:
 		if a is PedT and not (a as PedT).loiter:
 			have += 1
-			if is_instance_valid(G.player) and a.global_position.distance_to(p) > 70.0 and not (a as PedT).loiter:
+			if is_instance_valid(G.player) and a.global_position.distance_to(p) > 58.0 and not (a as PedT).loiter:
 				_send_off(a as PedT, walks)
 	if not _due.is_empty():
 		return
-	for i in mini(ped_count - have, 4):
-		var s := _walk_point(walks, 6.0, 55.0 if have > 10 else 90.0)
+	for i in mini(ped_count - (0 if People.ready() else 4) - have, 4):
+		var s := _walk_point(walks, 6.0, 46.0 if have > 10 else 90.0)
 		if s.is_empty():
 			return
 		arrive("ped" if randf() < 0.5 else "ped2", s.pos, {"tag": "civ", "walk": s.walk, "dist": s.dist})

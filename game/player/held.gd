@@ -3,7 +3,7 @@ extends BoneAttachment3D
 ## What some people on the pavement carry in the right hand: popcorn, a sign, a glow stick. Bought (tools/people_props.py), so
 ## there may be nothing to give: then give() answers null and the hand stays empty.
 
-const Plain := preload("res://look/plain.gd")
+const Characters := preload("res://look/characters.gd")
 const DIR := "res://assets/people_bought/props/"
 const KINDS: PackedStringArray = ["popcorn", "star", "stick", "popcorn", "heart", "stick"]
 
@@ -20,7 +20,8 @@ static func mesh(name_: String) -> Mesh:
 		var path := DIR + name_ + ".res"
 		var m: Mesh = load(path) if People.ready() and ResourceLoader.exists(path) else null
 		if m:
-			Plain.tidy(m.surface_get_material(0) as StandardMaterial3D)
+			# finished before it is first shown: look/ dressed the first one in play, and the new shader text stopped the game for 60 ms
+			Characters.wear(m.surface_get_material(0) as StandardMaterial3D, "")
 		_meshes[name_] = m
 	return _meshes[name_]
 

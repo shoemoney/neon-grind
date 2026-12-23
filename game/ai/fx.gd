@@ -156,6 +156,8 @@ static func glint(pos: Vector3, color: Color) -> void:
 ## Hot chips off something solid: they bounce, cool and light the dust (look/vfx.gd). None right at the lens.
 static func debris(pos: Vector3, dir: Vector3, _color: Color, size: float = 0.55) -> void:
 	var cam := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
+	if load("res://ai/ai_util.gd").call("warning_near", pos, 2.6):
+		size *= 0.3 # not over something he has to read
 	if cam == null or cam.global_position.distance_to(pos) > 2.2:
 		VFX.strike(pos, dir, size)
 
@@ -306,14 +308,14 @@ static func ko(victim: Node3D, height: float) -> void:
 	_ko.modulate = Color.WHITE
 	_ko.scale = Vector3.ONE * 0.7
 	var cam := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
-	# off his shoulder, on the side away from the middle of the frame, where the skater is not
-	var side := Vector3.ZERO
+	# over his own head. Where the skater is in front of him in the picture it goes higher, never onto the skater
+	var at := victim.global_position + Vector3.UP * (height + 0.35)
 	if cam:
-		var right := cam.global_basis.x
 		# right at the lens it would fill the picture
 		_ko.scale *= clampf(cam.global_position.distance_to(victim.global_position) / 5.0, 0.25, 1.0)
-		side = right * (0.75 if (victim.global_position - cam.global_position).dot(right) >= 0.0 else -0.75)
-	_float(_ko, victim.global_position + Vector3.UP * (height + 0.5) + side, 0.25, 0.7)
+		if is_instance_valid(G.player) and _seen_gap(at, G.player.global_position + Vector3.UP * 1.2) < 1.1:
+			at.y = maxf(at.y, G.player.global_position.y + 2.5)
+	_float(_ko, at, 0.25, 0.7)
 
 
 ## How far apart two points look, in metres at their own distance.

@@ -16,17 +16,18 @@ const Photo := preload("res://ui/photo_mode.gd")
 const Bind := preload("res://ui/bindings.gd")
 const Assist := preload("res://ui/assist.gd")
 const INTRO := "res://intro/intro.gd" ## see _watch_intro()
+const DIRECTORS_CUT := "res://intro/cut_director.gd" ## the long version; its row is there when the file is
 const LISTEN_TIME := 6.0 ## a rebind that hears nothing gives up, so nobody is stuck in it
 ## Settings by tab: [id, label, kind, ...]. slider: min, max, step. choice: names. Every key is written to G.settings.
 const SETTINGS := {
 	"SOUND": [["music", "MUSIC", "slider", 0.0, 1.0, 0.1], ["sfx", "SOUND FX", "slider", 0.0, 1.0, 0.1], ["voice", "VOICE", "slider", 0.0, 1.0, 0.1]],
-	"DISPLAY": [["quality", "QUALITY", "choice", ["LOW", "MEDIUM", "HIGH"]], ["fullscreen", "FULLSCREEN", "toggle"], ["vsync", "VSYNC", "toggle"], ["north_up", "MINIMAP", "choice", ["TURNS WITH YOU", "NORTH UP"]]],
+	"DISPLAY": [["quality", "QUALITY", "choice", ["LOW", "MEDIUM", "HIGH"]], ["fullscreen", "FULLSCREEN", "toggle"], ["vsync", "VSYNC", "toggle"], ["north_up", "MINIMAP", "choice", ["TURNS WITH YOU", "NORTH UP"]], ["hud_compact", "ON-SCREEN INFO", "choice", ["FULL", "COMPACT"]]],
 	"CAMERA": [["sensitivity", "CAMERA SENSITIVITY", "slider", 0.2, 2.0, 0.1], ["camera_distance", "CAMERA DISTANCE", "slider", 0.8, 1.3, 0.05], ["shake", "CAMERA SHAKE", "slider", 0.0, 1.0, 0.1], ["invert_y", "INVERT CAMERA Y", "toggle"]],
 	"CONTROLS": [["rebind", "CHANGE KEYS AND BUTTONS", "button"], ["toggle_boost", "BOOST", "choice", ["HOLD", "TOGGLE"]], ["toggle_grab", "GRAB", "choice", ["HOLD", "TOGGLE"]], ["toggle_skitch", "SKITCH", "choice", ["HOLD", "TOGGLE"]], ["swap_sticks", "SWAP STICKS", "toggle"], ["pad_icons", "PAD ICONS", "choice", ["AUTO", "A B X Y", "SHAPES", "B A Y X"]]],
 	"ACCESSIBILITY": [["text_size", "TEXT SIZE", "choice", ["NORMAL", "LARGE", "LARGEST"]], ["subtitles", "SUBTITLES", "toggle"], ["subtitle_size", "SUBTITLE SIZE", "choice", ["NORMAL", "LARGE", "LARGEST"]], ["subtitle_back", "SUBTITLE BACKGROUND", "choice", ["SOFT", "SOLID", "NONE"]], ["colour_cues", "COLOUR CUES", "choice", ["STANDARD", "RED-GREEN SAFE", "BLUE-YELLOW SAFE"]], ["reduce_flash", "REDUCE FLASHES", "toggle"], ["reduce_motion", "REDUCE MENU MOTION", "toggle"], ["hints", "HINTS", "toggle"], ["hints_again", "SHOW ALL HINTS AGAIN", "button"]],
 }
 const TABS: PackedStringArray = ["SOUND", "DISPLAY", "CAMERA", "CONTROLS", "ACCESSIBILITY"]
-const DEFAULTS := {"fullscreen": false, "vsync": true, "camera_distance": 1.0, "north_up": false, "toggle_boost": false, "toggle_grab": false, "toggle_skitch": false, "swap_sticks": false, "pad_icons": 0, "text_size": 0, "subtitle_size": 0, "subtitle_back": 0, "colour_cues": 0, "reduce_flash": false, "reduce_motion": false, "hints": true}
+const DEFAULTS := {"fullscreen": false, "vsync": true, "camera_distance": 1.0, "north_up": false, "hud_compact": false, "toggle_boost": false, "toggle_grab": false, "toggle_skitch": false, "swap_sticks": false, "pad_icons": 0, "text_size": 0, "subtitle_size": 0, "subtitle_back": 0, "colour_cues": 0, "reduce_flash": false, "reduce_motion": false, "hints": true}
 ## What we suggest for each setting; the page marks it and says so.
 const SUGGESTED := {"music": 0.7, "sfx": 0.9, "voice": 1.0, "sensitivity": 1.0, "shake": 1.0, "quality": 2, "invert_y": false, "subtitles": true}
 ## One plain sentence per setting.
@@ -34,6 +35,7 @@ const ABOUT := {
 	"music": "How loud the soundtrack plays.", "sfx": "Wheels, grinds, hits and the city.", "voice": "Everybody who talks to you, on the street and on the radio.",
 	"quality": "HIGH has every reflection and light. Go down a step if the picture stutters.", "fullscreen": "Fill the whole screen, or stay in a window.",
 	"vsync": "Stops the picture tearing. Turn it off only if the controls feel late.", "north_up": "The small map can turn with you or keep north at the top.",
+	"hud_compact": "COMPACT keeps a smaller map, the score and your newest trick. No praise, no flow.",
 	"sensitivity": "How fast the camera follows the mouse or the stick.", "camera_distance": "How far back the camera rides.", "shake": "How hard landings and hits rattle the camera.",
 	"invert_y": "Push up to look down.",
 	"rebind": "Give every move the key or button you want.", "toggle_boost": "Keep the button down, or press once to start and again to stop.", "toggle_grab": "Keep the button down, or press once to grab and again to let go.",
@@ -420,6 +422,8 @@ func _build(id: String) -> Array[Dictionary]:
 			out.append(_item("howto", "HOW TO PLAY"))
 			if ResourceLoader.exists(INTRO):
 				out.append(_item("intro", "WATCH INTRO"))
+			if ResourceLoader.exists(DIRECTORS_CUT):
+				out.append(_item("intro_long", "WATCH THE DIRECTOR'S CUT"))
 			out.append(_item("quit", "QUIT"))
 		"confirm_new":
 			out.append(_item("keep", "KEEP MY SAVE", {"recommended": true}))
@@ -876,7 +880,8 @@ func activate() -> void:
 			howto_tab = 0 if G.state == "title" else 1 # "how to play" on the title, "trick list" in play
 			_push(id)
 		"settings", "map": _push(id)
-		"intro": _watch_intro()
+		"intro": _watch_intro(INTRO)
+		"intro_long": _watch_intro(DIRECTORS_CUT)
 		"shop": open_shop()
 		"photo":
 			_push("photo")
@@ -947,18 +952,21 @@ func _capture() -> void:
 
 ## main plays it, and the title follows in the same frame. While it runs no page is open,
 ## so every key reaches the intro, which has its own way to skip.
-func _watch_intro() -> void:
+func _watch_intro(which: String) -> void:
 	if _intro_on:
 		return
 	_intro_on = true
 	close_all()
 	var main := get_parent()
-	if main.has_method("play_intro"):
+	if main.has_method("play_intro") and main.get_method_argument_count("play_intro") > 0:
+		await main.call("play_intro", which)
+	elif main.has_method("play_intro") and which == INTRO:
 		await main.call("play_intro")
 	else:
-		var intro: Node = (load(INTRO) as GDScript).new()
+		var intro: Node = (load(which) as GDScript).new()
 		main.add_child(intro)
-		await intro.call("play")
+		intro.call("play")
+		await Signal(intro, "finished") # at its end, and when it is skipped
 	_intro_on = false
 	if main.has_method("_to_title"):
 		main.call("_to_title")

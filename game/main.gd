@@ -29,6 +29,7 @@ signal intro_over
 
 var swatches: Node3D
 var ready_to_play := false
+var warming := false ## the title is up and what only the street needs is still being made behind it
 var _leaving := false
 var _last_hp := 100.0
 var pushes := 0 ## foot plants heard so far
@@ -82,6 +83,13 @@ func _ready() -> void:
 	G.city = city
 	city.build()
 	LoadLog.mark("city built")
+	var film := _wants_intro()
+	# straight to the title: it comes first, and he looks at it while the rest is made
+	var behind := not film and swatches == null and not rehearse and DisplayServer.get_name() != "headless" and OS.get_environment("NG_BEHIND") != "0" \
+		and (OS.get_environment("NG_BEHIND") == "1" or not OS.has_environment("NG_NOSAVE")) \
+		and not OS.has_environment("NG_AUTOSTART") and not OS.has_environment("NG_BENCH")
+	if behind: # nobody sees the world yet, and its first picture costs seconds on a small card: paint it once, for the title
+		get_viewport().disable_3d = true
 	Preload.settle()
 	await _step(0.65, "Waxing every ledge in Dallas")
 	skater = Skater.new()
@@ -132,11 +140,10 @@ func _ready() -> void:
 	G.heat_changed.connect(_on_heat)
 	G.hp_changed.connect(_on_hp)
 	skater.teleport(_mark("spawn", Vector3(0, 0.3, 38)), Vector3.FORWARD)
-	await _warm_up()
+	await _warm_up(behind)
 	DisplayServer.window_set_vsync_mode(vsync)
 	Engine.max_physics_steps_per_frame = steps
 	get_viewport().disable_3d = false
-	var film := _wants_intro()
 	if swatches:
 		_finish_swatches()
 		while Swatches.progress() < 1.0:
@@ -161,6 +168,26 @@ func _ready() -> void:
 				await _wait_for_swatches()
 				menus.show_loading(1.0, "")
 		_to_title()
+		if behind:
+			_warm_behind()
+
+## The bodies of the street, made behind the title a few milliseconds a frame. Whoever is quicker than that waits in _on_start().
+func _warm_behind() -> void:
+	warming = true
+	await get_tree().create_timer(0.5, true, false, true).timeout # the page slides in first
+	await _warm_street(skater.global_position + Vector3(0, -60, -7), false)
+	warming = false
+	LoadLog.mark("all warm")
+
+func _wait_warm() -> void:
+	if not warming:
+		return
+	get_viewport().disable_3d = true # nothing to look at now: the frames it is waiting for come faster
+	while warming:
+		menus.show_loading(0.96, "Lacing up")
+		await get_tree().process_frame
+	get_viewport().disable_3d = false
+	menus.show_loading(1.0, "")
 
 ## Without the film to hide behind, the bar stays up for what is left of a first launch: a few seconds now, or freezes
 ## in the first fight.
@@ -185,10 +212,11 @@ func _wants_intro() -> bool:
 
 ## The opening film. Also behind WATCH INTRO on the title page: close the menus, await this, then _to_title().
 ## Whoever waits goes on in the frame it ends in, so its last picture runs into the title's first.
-func play_intro() -> void:
-	if not ResourceLoader.exists(INTRO):
+func play_intro(which: String = INTRO) -> void:
+	if not ResourceLoader.exists(which):
 		return
-	var intro: Node = (load(INTRO) as GDScript).new()
+	await _wait_warm()
+	var intro: Node = (load(which) as GDScript).new()
 	skater.set_input_enabled(false)
 	hud.visible = false
 	G.settings["intro_seen"] = true # before it plays: if it ever fails, it fails once
@@ -204,30 +232,57 @@ func play_intro() -> void:
 		intro.queue_free()
 
 ## Draws every enemy and effect once behind the loading screen, so shaders and models never hitch in play.
-func _warm_up() -> void:
+func _warm_up(behind := false) -> void:
 	rig.follow()
 	for i in 3:
 		await get_tree().process_frame
 	Shelf.take()
 	Outfit.warm()
 	Shelf.put()
-	var ahead := skater.global_position + Vector3(0, 0.2, -7)
 	LoadLog.mark("outfits")
+	if behind:
+		for mood: String in ["chase", "overclock", "boss", "play"]:
+			look.set_mood(mood)
+			await get_tree().process_frame
+	else:
+		await _warm_street(skater.global_position + Vector3(0, 0.2, -7), true)
+	LoadLog.mark("moods, props")
+	await menus.warm_up()
+	LoadLog.mark("menus warm")
+
+func _warm_street(ahead: Vector3, moods: bool) -> void:
+	var held: Array = []
+	if not moods: # a few milliseconds of files a frame: Crowd.warm_up() and Missions.warm_up() then find them all in memory
+		var since := Time.get_ticks_msec()
+		for path: String in Preload.for_the_street():
+			held.append(load(path))
+			if Time.get_ticks_msec() - since > 6:
+				await get_tree().process_frame
+				since = Time.get_ticks_msec()
+		LoadLog.mark("files")
 	await visual.warm_clips() # the first use of each would cost up to 12 ms in the middle of a trick
+	LoadLog.mark("clips")
 	await Moves.warm(self) # the captured moves, when they are there
+	LoadLog.mark("moves")
 	await Kit.warm_glyphs(self)
+	LoadLog.mark("clips, glyphs")
 	await Crowd.warm_up(self, ahead) # models, motion clips and a shelf of finished bodies
-	crowd.spawn_wave("thug", 6, ahead + Vector3(0, 0, -3), 4.0, "warm")
+	for i in (1 if moods else 6): # behind the title one a frame
+		crowd.spawn_wave("thug", 6 if moods else 1, ahead + Vector3(0, 0, -3), 4.0, "warm")
+		if not moods:
+			await get_tree().process_frame
 	for kind in VFX.KINDS:
 		VFX.burst(ahead + Vector3.UP, kind)
 	combat.fire_enemy(ahead + Vector3(-3, 1, 0), ahead + Vector3(3, 1, -20), 0.0, 40.0, Color("ff2e88"))
 	LoadLog.mark("crowd warm")
 	var props := missions.warm_up(ahead)
+	LoadLog.mark("props")
 	var sparks := VFX.sparks(self, Color(1.0, 0.7, 0.3))
 	sparks.global_position = ahead
 	sparks.emitting = true
 	for mood: String in ["chase", "overclock", "boss", "play"]:
-		look.set_mood(mood)
+		if moods:
+			look.set_mood(mood)
 		for i in 5:
 			await get_tree().process_frame
 	sparks.queue_free()
@@ -236,9 +291,6 @@ func _warm_up() -> void:
 	VFX.clear()
 	for i in 3:
 		await get_tree().process_frame
-	LoadLog.mark("moods, props")
-	await menus.warm_up()
-	LoadLog.mark("menus warm")
 
 func _step(p: float, tip: String) -> void:
 	LoadLog.mark("before: " + tip)
@@ -264,6 +316,7 @@ func _to_title() -> void:
 	menus.show_title()
 
 func _on_start(new_game: bool) -> void:
+	await _wait_warm()
 	if new_game:
 		missions.leave()
 		(load("res://ai/boss.gd") as GDScript).call("reset_checkpoint")

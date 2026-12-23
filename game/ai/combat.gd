@@ -6,6 +6,7 @@ const U := preload("ai_util.gd")
 const DroneT := preload("drone.gd")
 const CarT := preload("car.gd")
 const Fx := preload("fx.gd")
+const Recoil := preload("recoil.gd")
 const BASH_RADIUS := 1.75 ## from the skater to the near side of a body: the length of a swung board
 const COIN_SPEED := 45.0
 const RANGE := 30.0
@@ -43,6 +44,7 @@ const CONTACT := 0.115 ## the arm needs this long from the button to the blow (r
 const SWING_TIME := 0.3 ## how long a bash stays live after the button
 const LUNGE := 5.5 ## a swing steers onto somebody this far ahead
 var _swing_left := 0.0
+var _nearer := Vector3.ZERO ## how much closer than an arm's length the man has to stand for this blow
 var _swing_speed := 0.0
 var strike := "light" ## light | heavy | air: what the live swing is, for the rider's pose
 var _chain_n := 0 ## swings in a row; every third is heavy
@@ -196,6 +198,73 @@ func do_bash() -> void:
 	_parries()
 	_lunge()
 	_marked.assign(_actors().filter(func(a: Actor) -> bool: return _in_reach(a)))
+	_reach_for(_marked)
+
+
+var _arm: SkeletonModifier3D ## the hero's own, see recoil.gd
+var _goal: Actor ## the one his fist goes for
+var hitting := "" ## what of his man the fist is going for: jaw, light (ribs), heavy, air
+
+
+func _hero_arm() -> SkeletonModifier3D:
+	if not is_instance_valid(_arm) or not _arm.is_inside_tree():
+		_arm = Recoil.on(U.hero_body()) if U.hero_body() else null
+	return _arm
+
+
+## The chrome fist goes for the nearest of them, and arrives when the blow is counted.
+func _reach_for(men: Array[Actor]) -> void:
+	var arm := _hero_arm()
+	var best: Actor = null
+	for a in men:
+		if not a is DroneT and (best == null or a.global_position.distance_squared_to(U.player_pos()) < best.global_position.distance_squared_to(U.player_pos())):
+			best = a
+	_goal = best
+	_nearer = Vector3.ZERO
+	if arm == null or best == null:
+		return
+	var how := strike
+	var body_ := U.hero_body()
+	if how == "light" and best.kind != "boss" and best.mark("jaw", U.player_pos()).y < U.skin(body_, "upper_arm.L", 0.0, 0.0, Vector3.ZERO).y + 0.28:
+		how = "jaw" # not over his own head
+	if best.kind != "boss" and body_: # he may stand higher or lower than the skater: what is level with his shoulder
+		var level := U.skin(body_, "upper_arm.L", 0.0, 0.0, Vector3.ZERO).y
+		for spot: String in ["belly", "knee"]:
+			if best.mark(how, U.player_pos()).y > level + 0.42:
+				how = spot
+	hitting = how
+	arm.call("touch", "L", _wait, func() -> Vector3:
+		if not is_instance_valid(best):
+			return Vector3.INF
+		var body := U.hero_body()
+		if body == null:
+			return Vector3.INF
+		var from := U.skin(body, "upper_arm.L", 0.0, 0.0, Vector3.ZERO)
+		var at := best.mark(hitting, from)
+		if best.kind != "boss" and _wait > 0.0 and at.distance_to(from) > 0.8: # the ground went up or down on the way: what is nearest now
+			for spot: String in ["jaw", "belly", "knee"]:
+				var other := best.mark(spot, from)
+				if other.distance_to(from) < at.distance_to(from) - 0.15:
+					at = other
+					hitting = spot
+		return at)
+
+
+## He looks at whoever is about to hit him, or else at whoever he is about to hit.
+func _watch() -> void:
+	var arm := _hero_arm()
+	if arm == null:
+		return
+	var at := Vector3.INF
+	var near := 36.0
+	if U.player_state() in [0, 1] and not is_down():
+		for a: Actor in _actors():
+			if a.alive and a.hostile and (a == bash_target or a.has_method("winding") and a.call("winding")) and a.global_position.distance_squared_to(U.player_pos()) < near and a.kind != "boss":
+				near = a.global_position.distance_squared_to(U.player_pos())
+				at = a.global_position + Vector3.UP * a.height * 0.9
+	arm.set("gaze", at)
+	if at.is_finite():
+		arm.set("active", true)
 
 
 ## Keep the fight inside the skater's line: hits, parries and takedowns hold the live combo open.
@@ -262,6 +331,7 @@ func _parries() -> void:
 
 ## The arm is on its way: whoever he picked is drawn to the length of it, so that board and body really meet.
 func _wind(delta: float) -> void:
+	var left := maxf(_wait, delta)
 	_wait -= delta
 	if not _trailed and _wait < CONTACT * 0.45 and _marked.is_empty():
 		_trailed = true
@@ -269,18 +339,34 @@ func _wind(delta: float) -> void:
 	var p := U.player_pos()
 	var fwd := _heading()
 	for a: Variant in _marked:
-		if not is_instance_valid(a) or not (a as Actor).alive or a is DroneT or (a as Actor).kind == "boss" or (a as Actor).get("variant") == "brute":
+		if not is_instance_valid(a) or not (a as Actor).alive or a is DroneT or (a as Actor).kind == "boss":
 			continue
 		var man := a as Actor
 		var rel := man.global_position - p
 		rel.y = 0.0
 		var side := signf(rel.dot(fwd.cross(Vector3.UP)))
-		var spot := p + fwd * 1.15 + fwd.cross(Vector3.UP) * side * minf(0.5, absf(rel.dot(fwd.cross(Vector3.UP))))
-		var way := spot - man.global_position
+		var spot := p + fwd * (0.62 + (man.radius - 0.35) * 1.6) + fwd.cross(Vector3.UP) * side * minf(0.25, absf(rel.dot(fwd.cross(Vector3.UP)))) # an arm's length
+		if man == _goal and _hero_arm():
+			var miss: Vector3 = _hero_arm().get("miss")
+			miss.y = 0.0
+			var to_go := Vector2(spot.x - _nearer.x - man.global_position.x, spot.z - _nearer.z - man.global_position.z).length()
+			_nearer = (_nearer + miss.limit_length(maxf(0.0, miss.length() - to_go)) * 0.7).limit_length(0.22) # kept, or he would step back as soon as it fits
+			spot -= _nearer
+		man.caught = U.clock + 0.2
+		# he is there when the fist is, however fast the two of them pass each other
+		var way := spot + U.player_vel() * Vector3(1, 0, 1) * delta - man.global_position
 		way.y = 0.0
-		var step_ := way.limit_length(9.0 * delta)
-		if way.length() > 0.15 and not man.test_move(man.global_transform, step_):
-			man.global_position += step_
+		var step_ := (way * delta / left).limit_length(26.0 * delta)
+		if way.length() > 0.04:
+			if man.test_move(man.global_transform.translated(Vector3.UP * 0.4), step_):
+				man.move_and_collide(step_) # as far as the wall lets him
+			else:
+				man.global_position += step_
+	if strike == "air" and is_instance_valid(_goal) and "velocity" in _player:
+		var over := p.y - _goal.global_position.y - 0.45 # down onto him, or there would be a metre of air under the blow
+		if over > 0.0 and _goal.kind != "boss" and not _goal is DroneT:
+			var v: Vector3 = _player.get("velocity")
+			_player.set("velocity", Vector3(v.x, minf(v.y, -minf(over / left, 11.0)), v.z))
 
 
 ## Could the board reach him from here?
@@ -295,7 +381,7 @@ func _in_reach(a: Actor) -> bool:
 		return false
 	var d := rel.length() - a.radius
 	# drones hang high: an air bash reaches further up
-	if d > BASH_RADIUS + (0.5 if strike == "heavy" else 0.0) + (1.0 if a.kind == "boss" and airborne else 0.0) or dy > ((4.2 if a.kind == "boss" else 3.2) if airborne else 1.8) or dy < -2.0:
+	if d > BASH_RADIUS + (0.5 if strike == "heavy" else 0.0) + (1.0 if a.kind == "boss" and airborne else 0.0) or dy > ((4.2 if a.kind == "boss" else 3.2) if airborne else 1.3) or dy < (-1.5 if a.kind != "boss" else -2.0):
 		return false
 	# front arc, widened by 25 degrees of magnetism
 	return d <= 0.6 or _heading().angle_to(rel.normalized() if rel.length() > 0.05 else _heading()) <= deg_to_rad(75.0 + 25.0)
@@ -311,7 +397,20 @@ func _swing() -> void:
 	var airborne := state == 1 or strike == "air" # as he was when he swung: he may have touched down since
 	var hit := 0
 	var downed := false
-	for a: Actor in _actors().duplicate():
+	var men := _actors().duplicate()
+	if is_instance_valid(_goal) and _goal in men: # the one the fist is on comes first
+		men.erase(_goal)
+		men.push_front(_goal)
+	elif _marked.is_empty() and _swing_left > 0.06:
+		# somebody ran into a blow that was meant for nobody: the arm still has to get to him
+		var late: Array[Actor] = []
+		late.assign(men.filter(func(a: Actor) -> bool: return not _swing_hit.has(a.get_instance_id()) and not a is DroneT and _in_reach(a)))
+		if not late.is_empty():
+			_marked = late
+			_wait = 0.07
+			_reach_for(late)
+			return
+	for a: Actor in men:
 		if _swing_hit.has(a.get_instance_id()) or not _in_reach(a) and not (a in _marked and a.alive and a.global_position.distance_to(p) < (3.4 if a.kind != "boss" else 5.0)):
 			continue
 		var rel := a.global_position - p
@@ -331,11 +430,11 @@ func _swing() -> void:
 			out = (mate + right * signf(lean) * 0.12).normalized()
 		# speed is the weapon: a push hurts, a cruise drops an ordinary man, a boost nearly anybody
 		var damage := minf(22.0 + 3.5 * _swing_speed, 75.0)
-		var impulse := out * power + Vector3.UP * (3.5 + speed * 0.12)
+		var impulse := out * power + Vector3.UP * (3.0 + speed * 0.1)
 		if strike == "heavy":
 			damage = clampf(damage * 1.25, 50.0, 90.0)
 			power *= 1.35
-			impulse = out * power + Vector3.UP * (4.5 + speed * 0.12)
+			impulse = out * power + Vector3.UP * (3.8 + speed * 0.1) # along, not up: weight
 		elif strike == "air" and a.kind != "boss" and not a is DroneT:
 			# driven down and away: he bounces off the floor instead of sailing
 			damage = maxf(damage, 60.0)
@@ -365,6 +464,8 @@ func _swing() -> void:
 			Juice.shake(0.4)
 			Juice.rumble(0.7, 0.3, 0.12)
 			continue
+		if a == _goal and _hero_arm():
+			_hero_arm().call("land")
 		a.take_hit(damage, impulse, "bash")
 		if crowd and hit == 0:
 			crowd.call("witness", a, impulse)
@@ -489,6 +590,7 @@ func _pick_target() -> void:
 func _physics_process(delta: float) -> void:
 	_bind()
 	_track_down(delta)
+	_watch()
 	_swing_left -= delta
 	if _swing_left > 0.0 and _player and not is_down():
 		_parries()
@@ -684,6 +786,11 @@ func _parry_pays(attacker: Node3D) -> void:
 	U.strike("Parry", 150)
 	hold_combo(2.0)
 	G.add_special(0.08)
+	# chrome on iron: his forearm is there in the frame that holds
+	var arm := _hero_arm()
+	if arm and attacker.has_method("iron_at") and (attacker.call("iron_at") as Vector3).distance_to(U.player_pos() + Vector3.UP * 1.2) < 1.15:
+		hitting = "iron"
+		arm.call("touch", "L", 0.0, func() -> Vector3: return attacker.call("iron_at") if is_instance_valid(attacker) else Vector3.INF)
 	Juice.hitstop(0.07)
 	Juice.shake(0.3)
 	U.sfx_at("board_clang", attacker.global_position)

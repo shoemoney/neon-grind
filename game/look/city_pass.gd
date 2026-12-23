@@ -273,8 +273,8 @@ static func _drain(city: Node, cells: Dictionary) -> void:
 		l.light_volumetric_fog_energy = 0.6
 		l.light_cull_mask = 0xFFFFF & ~(1 << 10) # he brings his own light
 		l.distance_fade_enabled = true
-		l.distance_fade_begin = 50.0
-		l.distance_fade_length = 18.0
+		l.distance_fade_begin = 38.0
+		l.distance_fade_length = 14.0
 		l.add_to_group("look_drain")
 		city.add_child(l)
 

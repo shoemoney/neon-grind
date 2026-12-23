@@ -657,6 +657,14 @@ static func _build(item: String, f: Dictionary, hue: int, skinned: bool, face: D
 				roll.append(arches[i][23] + Vector3(0.006, 0.0, 0.0))
 			m.tube(CLOTH, wool.lightened(0.05), roll, 0.021, -1.0, 8)
 			m.tube(CLOTH, wool.darkened(0.5), seam, 0.0028, -1.0, 5)
+			# and his crew's kerchief pulled up under the chin: it closes the neck, and as part of the hood it is no draw of its own
+			var tie := MAGENTA.darkened(0.52)
+			for turn: Array in [[0.002, 0.024, 0.066], [-0.034, 0.028, 0.074], [-0.068, 0.030, 0.082]]:
+				var ring := PackedVector3Array()
+				for i in 21:
+					var u := TAU * i / 20.0 + PI # the join lies at the nape
+					ring.append(Vector3(sin(u) * float(turn[2]), chin + float(turn[0]) - 0.012 * maxf(0.0, cos(u)) + 0.004 * sin(u * 3.0), float(face.get("depth", 0.0)) + 0.010 - cos(u) * float(turn[2]) * 0.98))
+				m.tube(CLOTH, tie.darkened(0.12 * absf(float(turn[0])) / 0.06), ring, float(turn[1]), -1.0, 8, false)
 			for at: Array in [[4, 12], [4, 6], [4, 18]]:
 				m.meet(arches[at[0]][at[1]])
 		"goggles":
@@ -990,7 +998,7 @@ static func _mantle(m: Maker, f: Dictionary) -> void:
 			var dir := (comb + up * lerpf(0.62, 0.34, out) * rng.randf_range(0.6, 1.3) + beside * rng.randf_range(-stray, stray)).normalized()
 			var size := rng.randf_range(0.044, 0.07) * lerpf(0.8, 1.15, out)
 			var fall := Vector3.DOWN * size
-			var grey := Color("5a5361").lerp(Color("cfc7d2"), clampf(out * 0.6 + rng.randf_range(-0.06, 0.2), 0.0, 1.0))
+			var grey := Color("443e4b").lerp(Color("d2cad6"), clampf(out * 0.6 + rng.randf_range(-0.06, 0.2), 0.0, 1.0))
 			var across := (beside + up * rng.randf_range(-0.5, 0.5)).normalized() * size * rng.randf_range(0.2, 0.3)
 			m.stiff = PackedFloat32Array()
 			m.stiff = m.grip(root)

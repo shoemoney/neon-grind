@@ -33,7 +33,8 @@ const ROLES := {"brawler": "fists", "thug": "fists", "gunner": "guns", "rider": 
 ## body, head, top, legs, hair (alpha 0: as sculpted), second colour, cloth, sleeve 0..1 of the arm, marks, worn things, girth, war paint, height.
 ## One crew, one wardrobe: worn black leather, dark denim, rust and bone, and the pink of the Razorbacks on everybody, but as what
 ## each made of it: one jacket in it to a role, for the rest panels, a sleeve, a scarf, a painted boar. Nobody is told from the next
-## by a colour alone: bare arms, hood, long coat, shorts, vest, parka, bulk and height (0.90 to 1.10) differ from look to look.
+## by a colour alone: bare arms, hood, long coat, shorts, vest, parka, bulk and height (0.90 to 1.10) differ from look to look,
+## and so does how light the cloth is: black, rust, denim and bone stand in every role, for the eye that is thirty metres away.
 static var LOOKS: Dictionary = {
 	"fists": [
 		_l("brawler", "brawler", "9e2052", "28374c", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | PRINT_FRONT | BIG | BONE, ["chain"], 1.03, 0, 1.04),
@@ -42,19 +43,19 @@ static var LOOKS: Dictionary = {
 		_l("ped5", "ped13", "1d1c20", "28374c", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | BIG, ["scarf"], 0.97, 0, 1.07),
 		_l("ped2", "gunner", "2a2b30", "4a4334", "", "2a2b30", LEATHER, 0.0, PRINT_BACK | PRINT_FRONT | BIG, ["hood"], 1.02, 0, 0.95),
 		_l("brawler", "ped2", "1d1c20", "3b3a35", "9e2052", "1d1c20", LEATHER, 0.8, GLOVES | PRINT_BACK | PRINT_FRONT | BIG | SHORTS, ["chain"], 0.9, 0, 0.93),
-		_l("ped2", "rider", "1d1c20", "28374c", "4a2c1e", "9e2052", YOKE, 0.0, PRINT_BACK | BIG | BONE | SHORTS, [], 1.0, 0, 0.94),
+		_l("ped2", "rider", "8d8270", "1d1c20", "4a2c1e", "9e2052", YOKE, 0.0, PRINT_BACK | BIG | BONE | SHORTS, [], 1.0, 0, 0.94),
 		_l("thug", "ped3", "64331d", "28374c", "", "1d1c20", LEATHER, 0.0, INK | GLOVES | SHORTS, ["spikes", "scarf"], 0.95, 0, 0.97),
 		_l("ped5", "ped5", "64331d", "28374c", "", "64331d", LEATHER, 0.0, SLEEVE | PRINT_BACK | BIG, [], 0.98, 0, 1.03),
 		_l("brawler", "ped13", "8d8270", "1d1c20", "", "1d1c20", LEATHER, 0.0, INK | GLOVES | PRINT_BACK | PRINT_FRONT | BIG, [], 1.08, 0, 1.02),
-		_l("thug", "gunner", "64331d", "1d1c20", "7a2a1c", "1d1c20", LEATHER, 0.62, SLEEVE | GLOVES | STRIPE, ["spikes", "goggles", "scarf"], 0.9, 0, 0.95),
-		_l("ped13", "ped3", "2a2b30", "3b3a35", "", "9e2052", SASH, 0.0, STRIPE | SLEEVE | SHORTS, ["hood"], 0.96, 0, 1.0),
+		_l("thug", "gunner", "3a4c66", "1d1c20", "7a2a1c", "1d1c20", LEATHER, 0.62, SLEEVE | GLOVES | STRIPE, ["spikes", "goggles", "scarf"], 0.9, 0, 0.95),
+		_l("ped13", "ped3", "3a4c66", "3b3a35", "", "9e2052", SASH, 0.0, STRIPE | SLEEVE | SHORTS, ["hood"], 0.96, 0, 1.0),
 	],
 	"guns": [
 		_l("gunner", "gunner", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | BONE, ["rifle"], 1.0, 0, 0.98),
-		_l("ped4", "ped8", "1d1c20", "28374c", "", "1d1c20", LEATHER, 0.0, SLEEVE | PRINT_BACK | BIG, ["rifle", "scarf"], 1.05, 0, 1.03),
+		_l("ped4", "ped8", "8d8270", "28374c", "", "8d8270", LEATHER, 0.0, SLEEVE | PRINT_BACK | BIG, ["rifle", "scarf"], 1.05, 0, 1.03),
 		_l("ped2", "ped2", "2a2b30", "4a4334", "", "9e2052", VEST, 0.0, STRIPE, ["rifle"], 0.98, 0, 0.94),
 		_l("ped5", "ped4", "28374c", "1d1c20", "8a6a42", "28374c", LEATHER, 0.0, SLEEVE | PRINT_BACK | BIG, ["rifle", "goggles"], 0.94, 0, 0.96),
-		_l("ped", "rider", "28374c", "1d1c20", "1c1a1e", "9e2052", YOKE, 0.0, STRIPE, ["rifle", "hood"], 1.0),
+		_l("ped", "rider", "3a4c66", "1d1c20", "1c1a1e", "9e2052", YOKE, 0.0, STRIPE, ["rifle", "hood"], 1.0),
 		_l("ped4", "ped", "64331d", "1d1c20", "2b2124", "1d1c20", LEATHER, 0.0, SLEEVE, ["rifle", "scarf"], 0.96, 0, 0.97),
 		_l("ped5", "ped5", "8d8270", "28374c", "", "8d8270", LEATHER, 0.0, KNEE | PRINT_BACK | BIG, ["rifle", "scarf"], 1.0, 0, 1.06),
 		_l("ped13", "ped7", "1d1c20", "3b3a35", "", "9e2052", SASH, 0.0, STRIPE | SHORTS, ["rifle"], 0.9, 0, 0.95),
@@ -63,8 +64,8 @@ static var LOOKS: Dictionary = {
 		_l("rider", "rider", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, KNEE | PRINT_BACK | BIG | BONE, ["batons", "lamp"], 1.0),
 		_l("ped7", "thug", "1d1c20", "", "2f8f9a", "9e2052", YOKE, 0.0, STRIPE, ["batons"], 1.02, 0, 1.04),
 		_l("rider", "ped7", "64331d", "28374c", "", "9e2052", VEST, 0.0, KNEE, ["batons", "goggles"], 0.97, 0, 0.95),
-		_l("ped2", "ped2", "2a2b30", "28374c", "202226", "2a2b30", LEATHER, 0.0, SLEEVE | PRINT_BACK | PRINT_FRONT | BIG, ["batons", "hood"], 1.03, 0, 1.0),
-		_l("ped", "gunner", "1d1c20", "1d1c20", "6a4a2c", "9e2052", SASH, 0.0, STRIPE | SLEEVE, ["batons", "goggles"], 0.98, 0, 0.97),
+		_l("ped2", "ped2", "3a4c66", "1d1c20", "202226", "3a4c66", LEATHER, 0.0, SLEEVE | PRINT_BACK | PRINT_FRONT | BIG, ["batons", "hood"], 1.03, 0, 1.0),
+		_l("ped", "gunner", "8d8270", "1d1c20", "6a4a2c", "9e2052", SASH, 0.0, STRIPE | SLEEVE, ["batons", "goggles"], 0.98, 0, 0.97),
 		_l("thug", "ped7", "1d1c20", "3b3a35", "", "1d1c20", LEATHER, 0.0, INK | GLOVES | STRIPE | PRINT_FRONT | BIG | SHORTS, ["batons", "scarf"], 0.92, 0, 0.94),
 		_l("rider", "ped13", "8d8270", "28374c", "", "1d1c20", LEATHER, 0.0, SLEEVE, ["batons", "scarf"], 1.05, 0, 1.05),
 		_l("ped2", "ped", "28374c", "1d1c20", "d8b23a", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["batons", "goggles"], 0.96, 0, 0.96),
@@ -74,10 +75,10 @@ static var LOOKS: Dictionary = {
 		_l("brute", "ped13", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, INK | PRINT_FRONT | BIG | BONE, ["stacks"], 1.02),
 		_l("brute", "ped5", "64331d", "28374c", "", "9e2052", VEST, 0.0, KNEE | PRINT_FRONT | BIG | BONE, ["stacks", "spikes"], 0.98, 0, 1.06),
 		_l("brute", "thug", "8d8270", "1d1c20", "b5522a", "1d1c20", LEATHER, 0.0, SLEEVE, ["stacks", "scarf"], 1.0, 0, 0.95),
-		_l("brute", "ped2", "1d1c20", "28374c", "17181c", "9e2052", YOKE, 0.85, GLOVES | PRINT_FRONT | BIG | BONE, ["stacks", "spikes"], 1.08, 0, 0.97),
-		_l("brute", "brawler", "1d1c20", "3b3a35", "", "9e2052", SASH, 0.0, INK | SHORTS, ["stacks", "goggles"], 1.0),
+		_l("brute", "ped2", "8d8270", "28374c", "17181c", "9e2052", YOKE, 0.85, GLOVES | PRINT_FRONT | BIG | BONE, ["stacks", "spikes"], 1.08, 0, 0.97),
+		_l("brute", "brawler", "3a4c66", "3b3a35", "", "9e2052", SASH, 0.0, INK | SHORTS, ["stacks", "goggles"], 1.0),
 		_l("brute", "ped3", "2a2b30", "1d1c20", "", "2a2b30", LEATHER, 0.0, INK | KNEE | PRINT_FRONT | BIG, ["stacks", "hood"], 0.95, 0, 1.02),
-		_l("brute", "ped7", "1d1c20", "64331d", "", "1d1c20", LEATHER, 0.8, SLEEVE | GLOVES | PRINT_FRONT | BIG, ["stacks", "scarf"], 0.94, 0, 0.93),
+		_l("brute", "ped7", "64331d", "1d1c20", "", "64331d", LEATHER, 0.8, SLEEVE | GLOVES | PRINT_FRONT | BIG, ["stacks", "scarf"], 0.94, 0, 0.93),
 	],
 	# Pavement: some of a kind are the sculpt as it is, dressed by Outfit ({}), the others are somebody else. No crew colours.
 	"big": [

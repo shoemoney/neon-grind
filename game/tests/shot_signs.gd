@@ -13,7 +13,7 @@ func _run() -> void:
 	while not main.get("ready_to_play"):
 		await process_frame
 	root.get_node("G").set("missions_done", {"m1": true, "m2": true})
-	main.call("_on_start", false)
+	await main.call("_on_start", false)
 	var m: Node = main.get("missions")
 	m.call("abort")
 	main.get("hud").offset = Vector2(0, 5000) # out of the picture, but alive: it says when signs may show

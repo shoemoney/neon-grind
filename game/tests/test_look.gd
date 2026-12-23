@@ -472,7 +472,7 @@ func _run() -> void:
 	var sp: GPUParticles3D = vfx.sparks(holder, Color.ORANGE)
 	sp.emitting = true
 	_check(vfx.trail(holder, Color.CYAN, 0.1, 0.3) != null, "trail")
-	for kind: String in ["land", "coin", "explosion", "hit", "bail_dust", "ricochet", "cash", "spray", "shockwave", "boost", "overclock"]:
+	for kind: String in ["land", "coin", "explosion", "hit", "bail_dust", "ricochet", "cash", "spray", "shockwave", "boost", "overclock", "smash"]:
 		vfx.burst(Vector3.ZERO, kind)
 	for i in 10:
 		holder.position.x += 0.3
@@ -482,6 +482,7 @@ func _run() -> void:
 	await _sight(look_script)
 	await _contact()
 	_reflections()
+	_places(look_script, look)
 	await _behaviours_live(vfx, look)
 	print("test_look: %d failure(s) in %d checks" % [_fails, _checks])
 	quit(1 if _fails > 0 else 0)
@@ -590,6 +591,35 @@ func _reflections() -> void:
 	var by: Array = m.around(Vector3(0, 1, -16))
 	_check(by[2] > 0.5 and (by[0] as Color).r > 0.9 and (by[0] as Color).b < 0.1 and (by[1] as Vector3).z < 0.0, "beside a red sign the light is red and comes from there")
 	m.free()
+
+## The arena stands in front of haze, Voss is lit from behind across all of it, and a fight takes the warnings' colours off the lamps.
+func _places(look_script: GDScript, look: Node3D) -> void:
+	var moods: Dictionary = look_script.MOODS
+	_check(moods.boss.fog_far < 100.0 and moods.boss.fog_near >= 18.0 and moods.play.fog_far > 200.0, "the towers behind the throne sink back, the men on the floor do not")
+	var people: GDScript = load("res://look/characters.gd")
+	var kinds: Array = []
+	for kind: String in ["boss", "thug"]:
+		var body: Node3D = (load("res://player/humanoid.gd") as GDScript).create(kind)
+		kinds.append(people._rim_reach(body))
+		body.free()
+	var edge: Color = people.ROLE_RIM["boss"][0]
+	_check(kinds[0] > 40.0 and kinds[1] < 20.0 and edge.b > edge.r, "Voss alone keeps his cold edge from across the arena: %s" % [kinds])
+	var floods: Node3D = (load("res://look/floods.gd") as GDScript).new()
+	var rig := Node3D.new()
+	root.add_child(rig)
+	floods._rig = rig
+	floods._hang(Vector3.ZERO, Color("ffb27a"), 8.0)
+	floods._hang(Vector3.ZERO, Color("b4ccff"), 8.0)
+	var cold: Color = floods.spots[1].light_color
+	floods.hush(1.0)
+	var calm: Color = floods.spots[0].light_color
+	_check(calm.b > calm.r - 0.1 and floods.spots[1].light_color == cold, "in a fight orange lamps go white: %s" % calm)
+	floods.hush(0.0)
+	_check((floods.spots[0].light_color as Color).is_equal_approx(Color("ffb27a")), "and come back")
+	rig.free()
+	floods.free()
+	var e: Environment = look.environment
+	_check(e.get("glow_levels/5") < 0.2 and e.get("glow_levels/6") == 0.0 and e.glow_hdr_luminance_cap < 2.5, "a halo round the letters, no veil over them")
 
 ## Spots go to the nearest lamps, stay within the tier's number, and leaves get their own light.
 func _lamps(look: Node3D) -> void:

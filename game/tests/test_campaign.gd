@@ -274,7 +274,7 @@ func _run() -> void:
 	main.call("_on_start", true)
 	await play(3.0, func() -> Dictionary: return {}, func() -> bool: return m.get("active") == "m1")
 	var only := OS.get_environment("ONLY")
-	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_boss_checkpoint, c_phones, c_leaks, c_quit_down, c_fuse_quit, c_side_markers, c_paused_start, c_abort_crew, c_secret, c_ending, c_legends, c_jobs, c_turf, c_ring, c_second_wall, c_drain, c_lent, c_clock, c_steer]:
+	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_boss_checkpoint, c_phones, c_leaks, c_quit_down, c_fuse_quit, c_side_markers, c_paused_start, c_abort_crew, c_secret, c_ending, c_legends, c_jobs, c_turf, c_ring, c_second_wall, c_drain, c_lent, c_clock, c_steer, c_first_wall, c_quiet, c_voss_again]:
 		var name := String(part.get_method()).trim_prefix("c_")
 		if only != "" and name != only:
 			continue
@@ -1182,3 +1182,65 @@ func c_steer() -> void:
 			put(Vector3(-25, 0.25, -60), Vector3.RIGHT)
 			await wait(3.0, {"fwd": 1.0, "left": 1.0 if i == 0 else 0.0}))
 	check(not "|".join(said).contains("Steer:"), "and not to somebody who has steered")
+
+## From where the job starts the first wall stands in plain sight, and the four are close together.
+func c_first_wall() -> void:
+	await begin("m2")
+	var at: Vector3 = m.call("mark", "north_gate")
+	var space := city.get_world_3d().direct_space_state
+	var walls: Array = (m.get("_tags") as Array).filter(func(x: Dictionary) -> bool: return x["mission"])
+	var first: Dictionary = walls.reduce(func(a: Dictionary, b: Dictionary) -> Dictionary: return a if (a["pos"] as Vector3).distance_to(at) < (b["pos"] as Vector3).distance_to(at) else b)
+	var side: Vector3 = (first["normal"] as Vector3).cross(Vector3.UP)
+	var seen := 0
+	for k in 9:
+		var spot: Vector3 = first["pos"] + (first["normal"] as Vector3) * 0.25 + side * (k % 3 - 1) * 1.4 + Vector3.UP * (floori(k / 3.0) - 1) * 0.5
+		seen += 1 if space.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 1.9, spot, 1)).is_empty() else 0
+	check(seen >= 7 and (first["pos"] as Vector3).distance_to(at) < 40.0, "the first pink wall is seen from the start: %d of 9 points, %.0f m" % [seen, (first["pos"] as Vector3).distance_to(at)])
+	check(walls.all(func(a: Dictionary) -> bool: return walls.any(func(b: Dictionary) -> bool: return not is_same(a, b) and (a["pos"] as Vector3).distance_to(b["pos"]) < 50.0)), "and every wall has the next one within 50 m")
+
+## Rolling along with nothing going on: every ten seconds something does.
+func c_quiet() -> void:
+	m.call("abort")
+	g.set("missions_done", {"m1": true})
+	var last := {"t": t, "worst": 0.0}
+	var mark_ := func(_a: Variant = null, _b: Variant = null, _c: Variant = null) -> void:
+		last["worst"] = maxf(last["worst"], t - last["t"])
+		last["t"] = t
+	for s_: String in ["money_changed", "subtitle", "trick_landed", "toast"]:
+		g.connect(s_, mark_)
+	await wait(6.0) # what the start had to say
+	last["t"] = t
+	last["worst"] = 0.0
+	put(Vector3(-60, 0.3, 165), Vector3.FORWARD)
+	await play(34.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool: return pos().z < -160.0)
+	mark_.call()
+	for s_: String in ["money_changed", "subtitle", "trick_landed", "toast"]:
+		g.disconnect(s_, mark_)
+	check(last["worst"] <= 10.0 and int(m.get("_springs")) > 0, "just rolling: never more than %.1f s without anything (%d times coins sprang up)" % [last["worst"], m.get("_springs")])
+
+## Beaten by Voss twice: back in the ring at once, and told what to do about him.
+func c_voss_again() -> void:
+	await begin("m8")
+	put((city.get("marks")["boss_arena"] as Vector3) + Vector3(0, 0.2, 9))
+	m.call("_begin_step", 2)
+	await wait(0.5)
+	g.set("money", 100)
+	var worst := [0.0] # a lambda gets a copy of a number
+	var said: PackedStringArray = await tips(func() -> void:
+		for i in 2:
+			s.set("_invuln", 0.0)
+			g.set("hp", 1.0)
+			var began := t
+			var before := _voss()
+			g.call("damage_player", 50.0, pos() + Vector3.RIGHT)
+			while (m.get("active") != "m8" or _voss() == null or _voss() == before) and t < began + 40.0:
+				await physics_frame
+				t += 1.0 / 120.0
+			worst[0] = maxf(worst[0], t - began)
+			await wait(12.0))
+	check(worst[0] > 0.0 and worst[0] < 5.0 and pos().distance_to(city.get("marks")["boss_arena"]) < 25.0, "Voss won: back before him in %.1f s" % worst[0])
+	var advice: Dictionary = load("res://story/mission_data.gd").get_script_constant_map()["VOSS_ADVICE"]
+	check(Array(said).any(func(x: String) -> bool: return x in advice.values()), "the second time Della says what to do")
+	s.set("_invuln", 0.0)
+	m.call("fail", "You got dropped.")
+	check(String(m.get("fail_reason")).contains("would help"), "the third time the page names what to buy: %s" % m.get("fail_reason"))

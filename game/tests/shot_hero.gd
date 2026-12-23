@@ -33,8 +33,14 @@ func _run() -> void:
 		await wait(1.5)
 		var column := 0
 		# distance, side, how much of him the picture shows
-		for view: Array in [[1.0, 0.3, 0.36], [1.0, -1.0, 0.36], [3.0, 0.5, 1.1], [8.0, 0.4, 2.6]]:
+		var views: Array = [[1.0, 0.3, 0.36], [1.0, -1.0, 0.36], [3.0, 0.5, 1.1], [8.0, 0.4, 2.6]]
+		if OS.has_environment("OVER"): # Overclock, as the chase camera has him: his outline must not swallow him
+			views = [[4.0, 2.7, 2.2], [4.0, 0.6, 2.2], [8.0, 2.7, 4.0], [8.0, 3.6, 4.0]]
+		for view: Array in views:
 			for n in 12:
+				if OS.has_environment("OVER"):
+					g.set("special", 1.0)
+					s.set("overclock", true)
 				if hero.face:
 					hero.face.gaze(0.0, 0.0) # the same head in every run
 				await step({})

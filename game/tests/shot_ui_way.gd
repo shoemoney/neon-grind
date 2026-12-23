@@ -36,7 +36,7 @@ func _go() -> void:
 	var sk: Node3D = main.get("skater")
 	# The scout's case: the first mission, from its start, until a step's target is out of view.
 	G.missions_done = {}
-	main.call("_on_start", true)
+	await main.call("_on_start", true)
 	await rest(2.5)
 	var last := ""
 	G.connect("mission_objective", func(t: String, _p: float) -> void: last = t)

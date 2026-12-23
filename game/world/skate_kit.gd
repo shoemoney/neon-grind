@@ -19,10 +19,10 @@ const NEONS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": Color("
 const PAINTS: Dictionary = {"paint_white": Color(0.75, 0.78, 0.85, 0.25), "paint_blue": Color(0.05, 0.45, 0.85, 0.35),
 		"paint_magenta": Color(0.8, 0.1, 0.42, 0.35), "paint_amber": Color(0.85, 0.55, 0.08, 0.3), "scar": Color(0.55, 0.57, 0.62, 0.05),
 		"cloth": Color(0.14, 0.2, 0.36, 0.12), "banner": Color(0.3, 0.01, 0.05, 0.35), "brass": Color(0.55, 0.42, 0.2, 0.16),
-		"leaf": Color(0.08, 0.55, 0.4, 0.8), "grass": Color(0.2, 0.75, 0.55, 0.7), "lamp": Color(1.0, 0.85, 0.6, 2.2),
-		"plant": Color(0.04, 0.22, 0.1, 0.0), "foliage": Color(0.13, 0.42, 0.24, 0.1), "foliage_lit": Color(0.3, 0.58, 0.3, 0.14), "hazard_flat": Color(0.9, 0.65, 0.05, 0.1),
+		"leaf": Color(0.08, 0.55, 0.4, 0.8), "grass": Color(0.2, 0.75, 0.55, 0.7), "lamp": Color(1.0, 0.85, 0.6, 2.2), "lamp_cool": Color(0.81, 0.9, 1.0, 2.0),
+		"plant": Color(0.04, 0.22, 0.1, 0.0), "foliage": Color(0.13, 0.42, 0.24, 0.1), "leaf_dark": Color(0.05, 0.17, 0.1, 0.03), "foliage_lit": Color(0.3, 0.58, 0.3, 0.14), "hazard_flat": Color(0.9, 0.65, 0.05, 0.1),
 		"ember": Color(1.0, 0.1, 0.02, 1.1), "ply_a": Color(0.6, 0.45, 0.29, 0.03), "ply_b": Color(0.27, 0.18, 0.11, 0.01), "lumber": Color(0.4, 0.3, 0.2, 0.02), "lumber_new": Color(0.56, 0.43, 0.28, 0.03),
-		"inside": Color(0.11, 0.075, 0.05, 0.05), "under": Color(0.34, 0.23, 0.14, 0.16), "inner": Color(0.3, 0.21, 0.13, 0.07), "inner_lit": Color(0.62, 0.4, 0.2, 0.42), "rubble": Color(0.33, 0.33, 0.35, 0.01), "cone": Color(0.95, 0.27, 0.05, 0.25), "star_gold": Color(1.0, 0.72, 0.24, 0.7), "ivory": Color(0.66, 0.6, 0.5, 0.03), "ivory_dark": Color(0.4, 0.33, 0.25, 0.02)}
+		"inside": Color(0.11, 0.075, 0.05, 0.05), "under": Color(0.34, 0.23, 0.14, 0.16), "inner": Color(0.3, 0.21, 0.13, 0.07), "inner_lit": Color(0.62, 0.4, 0.2, 0.42), "rubble": Color(0.33, 0.33, 0.35, 0.01), "rubber": Color(0.045, 0.045, 0.05, 0.0), "cone": Color(0.95, 0.27, 0.05, 0.25), "star_gold": Color(1.0, 0.72, 0.24, 0.7), "ivory": Color(0.66, 0.6, 0.5, 0.03), "ivory_dark": Color(0.4, 0.33, 0.25, 0.02)}
 const WASHES: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.15), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
 		"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
 const WOOD_CHUNKS: Array = ["Mega", "Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den", "PortablePlaza", "PortableHeights", "PortableYard", "PatchedYard"]
@@ -447,6 +447,17 @@ func sweep(path: PackedVector3Array, outs: PackedVector3Array, profile: PackedVe
 		var d := profile[i + 1] - profile[i]
 		segn.append(Vector2(-d.y, d.x).normalized())
 	var count := path.size() if closed else path.size() - 1
+	# ramp wood knows where it lies: metres across, and rows of sheets up the ramp (solid.gdshader, birch)
+	var laid := mat == "ramp_ply" and not closed and path.size() == 2
+	var across := 1.0
+	var from := 0.0
+	var row := 1.22
+	var up := 0.0
+	if laid:
+		across = path[0].distance_to(path[1])
+		from = 4.88 * (1.0 + float(int(absf(path[0].x) * 3.0 + absf(path[0].z) * 7.0) % 40)) # no two ramps cut from the same boards
+		row = Dress.length(profile)
+		row /= maxf(1.0, roundf(row / 1.22))
 	for s in segn.size():
 		var n0 := segn[s]
 		var n1 := segn[s]
@@ -466,6 +477,13 @@ func sweep(path: PackedVector3Array, outs: PackedVector3Array, profile: PackedVe
 			var nb := outs[j] * n0.x + Vector3.UP * n0.y
 			var nc := outs[j] * n1.x + Vector3.UP * n1.y
 			var nd := outs[i] * n1.x + Vector3.UP * n1.y
+			if laid:
+				var lo := 2.0 + up / row
+				var hi := lo + p.distance_to(q) / row
+				tri(mat, a, b, c, na, nb, nc, collide, Vector2(from, lo), Vector2(from + across, lo), Vector2(from + across, hi))
+				tri(mat, a, c, d, na, nc, nd, collide, Vector2(from, lo), Vector2(from + across, hi), Vector2(from, hi))
+				up += p.distance_to(q)
+				continue
 			tri(mat, a, b, c, na, nb, nc, collide)
 			tri(mat, a, c, d, na, nc, nd, collide)
 

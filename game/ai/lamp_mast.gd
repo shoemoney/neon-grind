@@ -53,7 +53,7 @@ func _ready() -> void:
 
 ## The board, or the skater himself, meets it. True when it goes.
 func bash(at: Vector3, dir: Vector3) -> bool:
-	if _t >= 0.0 or down:
+	if _t >= 0.0 or down or not visible:
 		return false
 	var in_ := center - global_position
 	in_.y = 0.0
@@ -72,7 +72,7 @@ func bash(at: Vector3, dir: Vector3) -> bool:
 
 
 func _physics_process(delta: float) -> void:
-	if down:
+	if down or not visible:
 		return
 	if _t < 0.0:
 		var v := U.player_vel()
@@ -90,7 +90,7 @@ func _physics_process(delta: float) -> void:
 		_glow.visible = false
 		U.sfx_at("break_glass", end, 2.0)
 		U.sfx_at("break_metal", end, 0.0, 0.8)
-		U.burst(end, "ricochet")
+		U.burst(end, "smash")
 		U.burst(end, "land")
 		Juice.shake(0.35)
 		landed.emit(global_position, end)

@@ -69,9 +69,19 @@ static func accent(at: Node3D, color: Color, size: Vector3, pos: Vector3) -> voi
 	U.mesh_node(U.box(size), U.glow(color, 1.1), at, pos)
 
 
+## From the wrist to the middle of the closed right hand, as he stands at rest: what he holds goes through there.
+static func _palm(vis: Node3D) -> Vector3:
+	var sk: Variant = vis.get("skeleton")
+	if not sk is Skeleton3D or (sk as Skeleton3D).find_bone("forearm.R") < 0:
+		return Vector3.ZERO
+	var s := sk as Skeleton3D
+	var hand := s.get_bone_global_rest(s.find_bone("hand.R")).origin
+	return (hand - s.get_bone_global_rest(s.find_bone("forearm.R")).origin).normalized() * 0.085
+
+
 static func pipe(actor: Node3D, vis: Node3D, color: Color) -> Node3D:
 	var hand := _on_bone(actor, vis, "hand.R", Vector3(0.45, 0.9, -0.1))
-	var mi := U.mesh_node(_rod(0.035, 1.0), _metal(Color("aab0bc")), hand, Vector3(0, -0.34, 0))
+	var mi := U.mesh_node(_rod(0.028, 1.0), _metal(Color("aab0bc")), hand, Vector3(0, -0.34, 0) + _palm(vis))
 	U.mesh_node(_rod(0.055, 0.24), _metal(Color("5c616e")), mi, Vector3(0, -0.4, 0))
 	return mi
 

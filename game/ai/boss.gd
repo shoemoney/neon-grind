@@ -31,7 +31,7 @@ const LIGHT_COIN := 30.0 ## blaster coins below this only scratch the shield
 const STUN_CAP := 40.0 ## most one blow takes while he is open
 const OPENINGS := 3.0 ## openings a phase of the duel is worth: one good read never ends a phase
 const BREATHER := 10.0 ## health back for each phase won
-const BITE := 1.05 ## all his damage at once. Replays of an average player: 3 of 12 first tries lost without upgrades, 0 of 12 with a middle kit
+const BITE := 0.98 ## all his damage at once
 const RAMP_REST := 12.0 ## seconds before another ramp strike hurts him outside an opening
 const PUNCH_AT: PackedFloat32Array = [0.85, 1.3, 1.8]
 const PARRY_SHARE := 0.4 ## a parried blow opens him for a moment: this much of what a dodged charge is worth
@@ -161,7 +161,6 @@ var _bombs: Array[Dictionary] = []
 var _ghosts: Array[Node3D] = []
 var _trail: Array[Transform3D] = []
 var _trail_t := 0.0
-var _bar: CanvasLayer
 var _advice := "" ## waiting for whoever is talking to finish
 var _advice_s := 0.0
 var _advice_t := 0.0
@@ -198,7 +197,6 @@ func _ready() -> void:
 	for mast in arena.masts:
 		mast.foe = self
 		mast.landed.connect(_mast_down)
-	_build_bar()
 	G.player_down.connect(_on_player_down)
 	if checkpoint >= 2:
 		_resume(checkpoint)
@@ -243,19 +241,19 @@ func _dress() -> void:
 render_mode blend_add, unshaded, depth_draw_never, cull_back, shadows_disabled, fog_disabled;
 uniform vec4 tint : source_color;
 void fragment() {
-	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 3.5);
-	ALBEDO = tint.rgb * rim * 0.7;
+	float rim = pow(1.0 - clamp(dot(NORMAL, VIEW), 0.0, 1.0), 5.5);
+	ALBEDO = tint.rgb * rim * 0.5;
 }
 """
 		var mat := ShaderMaterial.new()
 		mat.shader = sheen
-		mat.set_shader_parameter("tint", Color(1.0, 0.72, 0.28))
+		mat.set_shader_parameter("tint", Color(0.78, 0.9, 1.0)) # pale and thin: gold round him made him one more part of the gold behind
 		_sheen = mat
 	for m: Node in vis.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).material_overlay = _sheen
 	# cool and from the front: warm light on a gold throne made it one more gold tower of the skyline behind it
 	_key = _lamp(self, Color(0.82, 0.92, 1.0), 3.2, 9.5, Vector3(1.4, 4.4, -3.4))
-	_rim = _lamp(self, Color(1.0, 0.68, 0.15), 2.2, 5.5, Vector3(-1.0, 4.2, 1.4))
+	_rim = _lamp(self, Color(0.8, 0.9, 1.0), 1.0, 5.5, Vector3(-1.0, 4.2, 1.4))
 
 
 func _lamp(parent: Node, color: Color, energy: float, reach: float, at: Vector3) -> OmniLight3D:
@@ -477,26 +475,6 @@ func _build_furniture() -> void:
 
 
 ## Two notches on the HUD's boss bar, one per phase boundary.
-func _build_bar() -> void:
-	_bar = CanvasLayer.new()
-	_bar.layer = 5
-	add_child(_bar)
-	var c := Control.new()
-	c.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_bar.add_child(c)
-	c.set_anchors_preset(Control.PRESET_CENTER_TOP)
-	c.offset_left = -380.0
-	c.offset_right = 380.0
-	c.offset_top = 24.0
-	c.offset_bottom = 64.0
-	c.draw.connect(func() -> void:
-		var w := c.size.x - 4.0
-		for i in [1, 2]:
-			var x: float = w * i / 3.0
-			c.draw_line(Vector2(x + 4.0, 20.0), Vector2(x - 2.0, 37.0), Color(0.01, 0.01, 0.03), 8.0)
-			c.draw_line(Vector2(x + 4.0, 20.0), Vector2(x - 2.0, 37.0), Color(1.0, 0.8, 0.27), 2.5))
-
-
 func _emit_hp() -> void:
 	G.boss_hp.emit("%s  //  %s" % [TITLE, PHASE_NAMES[phase]], hp / max_hp)
 
@@ -549,10 +527,10 @@ static func pace() -> float:
 	return clampf(1.0 + 0.012 * (_kit() - 5), 0.95, 1.15)
 
 
-## And he takes one or two openings more to bring down: with all that speed and firepower three were over in a minute.
-## One less for somebody who has bought next to nothing.
+## And he takes one opening more to bring down for every six upgrades, two at most: with all that speed and firepower
+## three were over in a minute. One less for somebody who has bought next to nothing.
 static func openings() -> float:
-	return OPENINGS + clampf(roundf((_kit() - 5) / 5.0), -1.0, 2.0)
+	return OPENINGS + clampf(floorf((_kit() - 4) / 6.0), -1.0, 2.0)
 
 
 func _hurt(damage: float, from: Vector3, how: String = "heavy") -> void:
@@ -798,7 +776,7 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 			Fx.pop(global_position + Vector3(randf_range(-1, 1), 0.1, randf_range(-1, 1)), U.GOLD, 1.4)
 	else:
 		_orbit += delta * 0.42
-		var reach := 6.6 + 1.4 * sin(_clock * 0.55)
+		var reach := 5.4 + 1.1 * sin(_clock * 0.55)
 		var round_ := Vector3(cos(_orbit), 0, sin(_orbit))
 		var cam := get_viewport().get_camera_3d()
 		if cam:
@@ -845,6 +823,9 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	for i in _fans.size():
 		_fans[i].rotate_object_local(Vector3.BACK, delta * (6.0 + _vel.length() * 1.5) * (1.0 if i == 0 else -1.0) * (0.35 if shield_down else 1.0))
 	U.loop("throne_loop", 0.7, 1.0 + _vel.length() * 0.02 - (0.3 if shield_down else 0.0))
+	var telling: bool = _arms.get("kind") != ""
+	_key.light_energy = move_toward(_key.light_energy, 7.0 if telling else 3.2, delta * 14.0) # and the light is on him while he does it
+	_rim.light_energy = move_toward(_rim.light_energy, 3.5 if telling else 1.0, delta * 10.0)
 	arena.feed(global_position + Vector3.UP * 0.2, delta)
 	_couple()
 	_throne_attacks(delta, p)
@@ -867,6 +848,8 @@ func _sit(delta: float) -> void:
 
 
 func _stand() -> void:
+	for mast in arena.masts:
+		mast.reset()
 	if _sits:
 		_sits.leave()
 	if _seat:
@@ -999,7 +982,7 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 	if _lob_cd <= TELL and _tell < 0 and _ram == 0 and _aim_t <= 0.0 and _arms.get("kind") == "" and not shield_down and not U.player_down_now():
 		_arms.call("show_", "coins")
 	if _lob_cd <= 0.0 and not U.player_down_now() and not shield_down:
-		_lob_cd = (4.4 + 0.6 * arena.left()) * _mercy()
+		_lob_cd = (3.6 + 0.4 * arena.left()) * _mercy()
 		_lob(p)
 	if _ram > 0:
 		return
@@ -1058,7 +1041,7 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 	if pick == 0 and (shield_down or _crew_t > 0.0 or crowd == null or int(crowd.call("count", "boss_wave")) > 0):
 		pick = 2
 	# angrier with every coupling he loses
-	_attack_t = minf((2.4 if shield_down else 0.9 + 0.3 * arena.left()) * _mercy() - TELL * 0.5, 3.0)
+	_attack_t = minf((1.9 if shield_down else 0.5 + 0.25 * arena.left()) * _mercy() - TELL * 0.5, 2.4)
 	_tell = pick
 	_tell_t = TELL
 	_arms.call("show_", ["crew", "coins", "aim", "ram"][pick])
@@ -1097,8 +1080,10 @@ func _attack(pick: int, p: Vector3) -> void:
 ## one after the other: his next attack comes while they fly, and three circles on the floor say nothing.
 func _lob(p: Vector3) -> void:
 	if _arms:
-		if _arms.get("kind") == "coins":
+		if _arms.get("kind") == "coins": # down comes the fist, and the coins fly out of the throne
 			_arms.call("let_go")
+			U.sfx_at("gauntlet_slam", global_position, -3.0, 1.15)
+			Juice.shake(0.18)
 	else:
 		_do("punch_b", "swing_a")
 	U.sfx_at("coin_shot", global_position, 2.0, 0.6)
@@ -1310,7 +1295,7 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 				_do("block_a", "voss_beckon")
 				G.toast.emit("KEEP MOVING", "bad")
 				U.sfx_at("pickup", global_position, 2.0, 0.4)
-			elif mode_t > (0.45 if phase == 3 else 0.55) / pace():
+			elif mode_t > (0.22 if phase == 3 else 0.3) / pace():
 				_next_attack(p)
 		SWIPE:
 			_combo_step(delta, dir, d, to.y)
@@ -1459,7 +1444,7 @@ func _crash() -> void:
 	_do("stagger", "cower")
 	Juice.shake(0.6)
 	U.burst(global_position + dash_dir * 1.2, "land")
-	U.burst(global_position + dash_dir * 1.2 + Vector3.UP * 3.0, "ricochet")
+	U.burst(global_position + dash_dir * 1.2 + Vector3.UP * 3.0, "smash")
 	U.sfx_at("land_hard", global_position, 3.0, 0.6)
 	U.sfx_at("break_metal", global_position + dash_dir * 1.2, 2.0, 0.8)
 	if not _dash_hit:
@@ -1527,7 +1512,7 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 			vis.position.y = sin(clampf(1.0 - left / LEAP, 0.0, 1.0) * PI) * 1.1
 		if mode_t > lead - 0.6:
 			U.set_arc(_gold_ring, _leap_to, clampf(1.0 - (lead - mode_t) / 0.6, 0.0, 1.0))
-	elif _punch < 3 and d > 2.0:
+	elif _punch < 3 and d > 1.5:
 		# then he surges into each follow-up
 		v = dir * (13.0 if PUNCH_AT[_punch] - mode_t < 0.24 else 4.0)
 	_walk(v, delta)
@@ -1535,8 +1520,12 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 	if _punch < 3 and _swung < _punch and PUNCH_AT[_punch] - mode_t < 0.3:
 		# the arm sets off with the glint, and is there when the blow is
 		_swung = _punch
+		var arm: SkeletonModifier3D = Recoil.on(vis)
+		if arm and d < 5.0: # the gauntlet goes for him, not for the air above his head
+			arm.call("touch", "R", PUNCH_AT[_punch] - mode_t, func() -> Vector3:
+				return U.hero_mark(focus_point()) if alive and mode == SWIPE and U.player_pos().distance_squared_to(global_position) < 12.0 else Vector3.INF)
 		Fx.glint(_gauntlet.global_position, U.GOLD)
-		if not Moves.fight(vis, ["cross", "hook", "uppercut"][_punch], PUNCH_AT[_punch] - mode_t):
+		if not Moves.fight(vis, ["cross", "hook", "cross"][_punch], PUNCH_AT[_punch] - mode_t):
 			var moves: Array = [["punch_a", "punch"], ["punch_b", "swing_a"], ["punch_c", "swing_b"]]
 			_do(moves[_punch][0], moves[_punch][1])
 	if _punch > 0 and _punch < 3 and PUNCH_AT[_punch] - mode_t < 0.42:
@@ -1555,6 +1544,13 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 			return
 		if near and not (combat and combat.call("try_matador", self)):
 			U.sfx_at("punch_heavy", U.player_pos())
+			var fist: SkeletonModifier3D = Recoil.on(vis)
+			if fist:
+				fist.call("land")
+			var him: SkeletonModifier3D = Recoil.on(U.hero_body()) if U.hero_body() and U.can_hurt() else null
+			if him:
+				him.call("strike", dir, 1.15, false)
+			Juice.hitstop(0.06)
 			_hurt(10.0 if _punch == 3 else 7.5, global_position, "melee")
 	if mode_t > PUNCH_AT[2] + 0.55:
 		_set_mode(IDLE)
@@ -1716,7 +1712,7 @@ func _dress_limo(car: Node3D) -> void:
 
 func _end_limo() -> void:
 	limo_p = -1.0
-	limo_t = 7.0
+	limo_t = 5.5
 	if limo:
 		limo.queue_free()
 		limo = null
@@ -1969,7 +1965,6 @@ func _on_death(_source: String) -> void:
 	for n: Node3D in [_shield_fx, _stun_star, _halo, _mark, _gauntlet, _glow_disc]:
 		n.visible = false
 	_drop_ghosts()
-	_bar.visible = false
 	if arena:
 		arena.queue_free()
 		arena = null

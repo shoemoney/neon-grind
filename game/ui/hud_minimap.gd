@@ -16,6 +16,7 @@ var _mask := Control.new()
 var _back := ColorRect.new()
 var _map := Node2D.new()
 var _rails: MeshInstance2D = Rails.new(16.0, 3.0, 1.2, 0.0)
+var _rim := Control.new() ## the frame never changes: drawn once, under the marks
 var _marks := Control.new()
 var _missions: Array = []
 var _jobs: Array = []
@@ -27,7 +28,7 @@ func _ready() -> void:
 	_mask.clip_children = CanvasItem.CLIP_CHILDREN_ONLY
 	_mask.draw.connect(func() -> void: _mask.draw_colored_polygon(shape(), Color.WHITE))
 	_back.color = Color(0.012, 0.02, 0.038, 0.94)
-	for c: Control in [_mask, _back, _marks]:
+	for c: Control in [_mask, _back, _rim, _marks]:
 		c.set_anchors_preset(Control.PRESET_FULL_RECT)
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(_mask)
@@ -35,7 +36,9 @@ func _ready() -> void:
 	_mask.add_child(_map)
 	_map.add_child(_rails)
 	(_rails as Rails).set_scale_px(PX_PER_M)
+	add_child(_rim)
 	add_child(_marks)
+	_rim.draw.connect(_draw_rim)
 	# Drawn once in world metres; only its transform changes per frame.
 	_map.draw.connect(func() -> void: Kit.district_map(_map, G.turf, true))
 	_marks.draw.connect(_draw_marks)
@@ -106,10 +109,12 @@ func _project(world: Vector3) -> Vector2:
 	return _centre() + q
 
 
+func _draw_rim() -> void:
+	Kit.outline(_rim, shape(), Color(0, 0, 0, 0.7), 6.0)
+	Kit.outline(_rim, shape(), Kit.BLUE, 2.5)
+
+
 func _draw_marks() -> void:
-	var pts := shape()
-	Kit.outline(_marks, pts, Color(0, 0, 0, 0.7), 6.0)
-	Kit.outline(_marks, pts, Kit.BLUE, 2.5)
 	var o := _origin()
 	for j: Dictionary in _jobs:
 		if j.has("pos") and not str(j.get("id", "")).begins_with("daily_") and not j.get("done", false) and (j.pos as Vector3).distance_to(o) < 90.0:

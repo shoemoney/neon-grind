@@ -51,6 +51,21 @@ static func request() -> void:
 		_ask("res://assets/music/%s.ogg" % name_)
 
 
+## The same files as paths, for whoever wants them taken in one after the other.
+static func for_the_street() -> PackedStringArray:
+	var out: PackedStringArray = []
+	for name_: String in Array(MODELS) + Array(Humanoid.STREET):
+		out.append("res://assets/models/%s.glb" % name_)
+	if People.ready():
+		for who: String in People.WHO:
+			out.append(People.DIR + who + ".scn")
+	for name_ in SONGS:
+		out.append("res://assets/music/%s.ogg" % name_)
+	for path in ["res://intro/voss.gd"]:
+		out.append(path)
+	return PackedStringArray(Array(out).filter(func(path: String) -> bool: return ResourceLoader.exists(path)))
+
+
 static func _ask(path: String) -> void:
 	if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_request(path) == OK:
 		_asked.append(path)

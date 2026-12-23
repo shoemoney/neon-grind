@@ -3339,6 +3339,15 @@ func _street_tree(p: Vector3) -> void:
 		_part("glow", Transform3D(Basis.from_scale(Vector3(0.06, 0.08, 0.06)), tip + Vector3(0, -0.45, 0)), warm)
 	for i in 3:
 		_card(at + Vector3(rng.randf_range(-0.35, 0.35), 0.55 + i * 0.35, rng.randf_range(-0.35, 0.35)), 2.0 - i * 0.2, i * 1.1, green)
+	# smaller sprays all round the outside, tilted every way: they break the outline of the big cards
+	var own := RandomNumberGenerator.new()
+	own.seed = int(absf(p.x) * 17.0 + absf(p.z) * 5.0)
+	for i in 22:
+		var a := i * 2.4
+		var y := own.randf_range(-0.45, 1.5)
+		var wide := sqrt(maxf(0.05, 1.0 - pow((y - 0.45) / 1.25, 2.0))) * own.randf_range(1.0, 1.4)
+		var size := own.randf_range(0.6, 0.95)
+		_part("card", Transform3D(Basis(Vector3.UP, own.randf() * TAU) * Basis(Vector3.RIGHT, own.randf_range(-0.9, 0.9)) * Basis.from_scale(Vector3(size, size, 1.0)), at + Vector3(cos(a) * wide, y, sin(a) * wide)), green.darkened(own.randf_range(0.0, 0.35)))
 	_solid(p - Vector3(0.15, 0, 0.15), p + Vector3(0.15, 2.4, 0.15))
 
 ## Water running along every kerb, and a worn granite edge to the pavement above it.

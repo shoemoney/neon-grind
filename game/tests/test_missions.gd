@@ -1177,10 +1177,13 @@ func _test_onboarding() -> void:
 	G.money = 1020
 	put(Vector3(30, 0.2, 60))
 	tick(0.3)
-	check(m.wants_shop() and m._waypoint == m.mark("shop") and String(said.back()).contains("first upgrade"), "after m1 the marker leads to the shop")
+	check(not m.wants_shop() and m._waypoint == m.mark("north_gate") and String(said.back()).begins_with("Next: Paint the Town"), "after m1 straight on to the walls across the road")
+	G.missions_done = {"m1": true, "m2": true}
+	tick(0.3)
+	check(m.wants_shop() and m._waypoint == m.mark("shop") and String(said.back()).contains("first upgrade"), "after m2 the marker leads to the shop")
 	m.get_script().buy("pop")
 	tick(0.3)
-	check(not m.wants_shop() and m._waypoint == m.mark("hq") and String(said.back()).begins_with("Next: Paint the Town"), "then to the next mission")
+	check(not m.wants_shop() and m._waypoint == m.mark("cut_south") and String(said.back()).begins_with("Next: Drainage"), "then to the next mission")
 	G.mission_objective.disconnect(ear)
 	var tips: Array = []
 	var sub := func(_s: String, t: String, _d: float) -> void: tips.append(t)

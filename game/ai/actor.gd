@@ -46,6 +46,7 @@ var _fall := "" ## the captured fall he was given: fall_back, fall_front, fall_s
 var _fall_yaw := INF ## the way he has to face for that fall to run along the blow
 var _blow := ""
 var _whirl := 0.0 ## radians he still has to turn while he flies: somebody hit round the side goes round
+var caught := 0.0 ## until then the blow that is coming at him decides where he stands
 var _seen_until := 0.0 ## the blow and what it does to him are shown, however near the lens he is
 static var _last_blow := ""
 var brushed: Dictionary = {} ## who this body has already flown into
@@ -140,6 +141,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
 	hp -= damage
+	caught = U.clock + 0.03 # the fist stays on him for as long as a beaten man's fall waits, then nothing holds him
 	_seen_until = U.clock + 0.7
 	give(impulse, source, damage)
 	U.sfx_at("coin_hit" if source == "coin" else ("punch_heavy" if damage >= 40.0 else "punch_light"), global_position)
@@ -180,6 +182,27 @@ func give(impulse: Vector3, source: String, damage: float) -> void:
 		# by the way the board came: from above, straight through him, or round the side
 		how = {"air": "chop", "heavy": "", "light": "hook"}.get(combat.get("strike"), "")
 	r.call("strike", impulse, strength, source == "bash" and how != "hook" and (hp <= 0.0 or damage >= 40.0), how, _side_of(impulse))
+
+
+## Where on him a blow of that kind lands, on the side it comes from: the jaw, the ribs he folds over, the shoulder a blow
+## from above drives down. Follows him from frame to frame.
+func mark(how: String, from: Vector3) -> Vector3:
+	var at := Vector3.INF
+	if kind == "boss":
+		at = U.skin(vis, "chest" if how == "air" else "hips", 0.0, 0.17, from)
+	elif how == "air":
+		at = U.skin(vis, "chest", 0.26, 0.1, from)
+	elif how == "jaw":
+		at = U.skin(vis, "head", 0.02, 0.1, from)
+	elif how == "heavy":
+		at = U.skin(vis, "chest", 0.02, 0.16, from)
+	elif how == "belly":
+		at = U.skin(vis, "hips", 0.05, 0.15, from)
+	elif how == "knee":
+		at = U.skin(vis, "shin.L", 0.0, 0.07, from)
+	else:
+		at = U.skin(vis, "chest", 0.14, 0.16, from)
+	return at if at.is_finite() else aim_point()
 
 
 ## Which way round a blow turns him: 1 to his left, seen from above against the clock.
@@ -456,8 +479,8 @@ func _pace_fall() -> void:
 	var folded := due - 0.13 # off his feet and loose, not yet lying: the pose of the flight itself
 	if at < folded and air > 0.13:
 		vis.set("_rate", clampf((folded - at) / minf(air - 0.12, _fold), 0.0, 6.0))
-	elif air > 0.13:
-		vis.set("_rate", 0.0)
+	elif air > 0.13: # he is up there and has nothing to hold on to: arms and legs keep going, no pose hangs in the air
+		vis.set("_rate", (0.55 if fmod(dead_t, 0.36) < 0.18 else -0.55) if at > float((clip as Dictionary).get("onset", 0.0)) + 0.12 else 0.55)
 	elif at < due - 0.02:
 		vis.set("_rate", clampf((due - at) / maxf(air, 0.04), 0.0, 3.5))
 	elif drop > 0.25:
@@ -473,7 +496,7 @@ func _choose_fall(along: Vector3) -> void:
 	if _blow == "dropped" and local.z > 0.0: # his legs go and he folds over them, or he sits down and tips
 		fits.assign(["fall_front", "fall_front_m", "fall_slip", "fall_rug"])
 	elif local.z > 0.5 and _blow != "swept":
-		fits.assign(["fall_front", "fall_front_m"] if _blow == "driven" else ["fall_back", "fall_back_m", "fall_front", "fall_front_m", "fall_slip"])
+		fits.assign(["fall_front", "fall_front_m"] if _blow == "driven" else ["fall_back", "fall_back_m", "fall_front", "fall_front_m"]) # never the slip: thrown high he would sit on a chair that is not there
 	elif absf(local.x) > 0.35:
 		# struck from the side he goes over that shoulder
 		fits.assign(["fall_side_m" if local.x > 0.0 else "fall_side"])

@@ -8,6 +8,7 @@ const CELL := 15.0
 const HEIGHT := 8.0
 const APART := 15.0
 const ARENA_LAMPS := 5
+const ARENA_POWER := 20.0 ## the floor is black marble: it takes this much to lift it a shade off the coats that stand on it
 const HERO_LAYER := 1 << 10
 const COLORS := {
 	"Diamond Plaza": Color("ffc083"), "Neon Row": Color("ff9d7a"), "The Cut": Color("b4e4ee"),
@@ -17,6 +18,12 @@ const POWER := {"Diamond Plaza": 13.0, "Neon Row": 9.0, "The Cut": 11.0, "Razorb
 
 var spots: Array[SpotLight3D] = []
 var _rig: Node3D ## under the city, so that whatever turns the city's lights off reaches these too
+
+## A fight: lamps in the colour of a warning go white, so red and gold on the floor are the enemy's.
+func hush(k: float) -> void:
+	for l in spots:
+		if is_instance_valid(l) and l.has_meta("own"):
+			l.light_color = (l.get_meta("own") as Color).lerp(Color(0.84, 0.9, 1.0), 0.8 * k)
 
 func warm(_at: Vector3) -> void:
 	pass
@@ -58,7 +65,7 @@ func adopt(city: Node3D) -> void:
 	var arena: Vector3 = (city.get("marks") as Dictionary).get("boss_arena", Vector3.INF)
 	if arena.is_finite(): # cold steel light on the boss floor: red and gold warnings, and the people, stand out on it
 		for i in ARENA_LAMPS:
-			heads.append(_hang(arena + Vector3(cos(TAU * i / ARENA_LAMPS), 0.0, sin(TAU * i / ARENA_LAMPS)) * 11.5 + Vector3.UP * 11.0, Color("b4ccff"), 5.5))
+			heads.append(_hang(arena + Vector3(cos(TAU * i / ARENA_LAMPS), 0.0, sin(TAU * i / ARENA_LAMPS)) * 11.5 + Vector3.UP * 11.0, Color("b4ccff"), ARENA_POWER))
 			spots[-1].spot_range = 19.0
 			spots[-1].spot_angle = 38.0
 	for at in plan(city.get("rails")):
@@ -83,6 +90,8 @@ func _hang(at: Vector3, color: Color, power: float) -> Transform3D:
 	l.position = at
 	l.rotation_degrees = Vector3(-90.0, 0.0, 0.0)
 	l.light_color = color
+	if color.r > color.b + 0.2:
+		l.set_meta("own", color)
 	l.light_energy = power
 	l.light_cull_mask = 0xFFFFF & ~HERO_LAYER # he brings his own light: under these his black jacket went pale and back
 	l.spot_range = HEIGHT + 6.0

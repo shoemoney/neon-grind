@@ -49,7 +49,7 @@ func _run() -> void:
 func _all() -> void:
 	var only := OS.get_environment("ONLY").split(",", false) ## a few of them while working: ONLY=grabs,wall
 	for part: Callable in [_push, _flips, _strobe, _heelside, _manual, _stumbles, _skitch, _skid, _slow, _title, _limbs, _grabs,
-			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _flip_work, _half_turns, _long, _tap, _bails, _drop, _weight, _onto_rail, _rail_first, _rail_work, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _silhouettes, _hem]:
+			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _flip_work, _half_turns, _long, _tap, _bails, _drop, _off_a_ledge, _plain_air, _stays_up, _weight, _onto_rail, _rail_first, _rail_work, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _silhouettes, _hem]:
 		if only.is_empty() or String(part.get_method()).trim_prefix("_") in only:
 			part.call()
 
@@ -1057,8 +1057,8 @@ func _bails() -> void:
 				_fall_once(row[0], row[1], long, again == 0)
 	rider.remove_meta("force")
 	# what threw him and which way he moved decide how he goes down
-	for row: Array in [["yaw", Vector3(0, 0, -9.0), ["roll", "dive", "hip"]], ["wall", Vector3(0, 0, 4.0), ["seat", "hip"]], ["balance", Vector3(4.0, 0, -5.0), ["hip", "dive"]],
-			["yaw", Vector3(0, 0, -2.0), ["knees"]], ["manual", Vector3(0, 0, -7.0), ["seat", "hip"]]]:
+	for row: Array in [["yaw", Vector3(0, 0, -9.0), ["roll", "dive", "hip"]], ["wall", Vector3(0, 0, 4.0), ["seat"]], ["balance", Vector3(4.0, 0, -5.0), ["hip", "roll"]],
+			["yaw", Vector3(0, 0, -2.0), ["knees"]], ["manual", Vector3(0, 0, -7.0), ["seat", "hip"]], ["hit", Vector3(0, 0, -8.0), ["roll", "hip"]], ["hit", Vector3(0, 0, 5.0), ["seat"]]]:
 		_fresh()
 		mock.bail_reason = row[0]
 		rider._manual_dir = 1.0
@@ -1092,6 +1092,9 @@ func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
 	var headlong := 9.0 ## head over hips while he gets up
 	var calm := 0.0 ## longest he stays down and quiet before he gets up
 	var rest := 0.0
+	var frog := 0.0 ## widest angle between his thighs, seen from above, while he lies on his front
+	var split := 0.0 ## and in whichever direction
+	var wings := 0.0 ## seconds with both arms straight out to the sides on his way over
 	var aloft := 0.0 ## higher hand over the road once he lies there, a fall on the hip
 	var braced := 9.0 ## a hand under him while his chest is already off the road
 	var before: Array[Vector3] = []
@@ -1121,6 +1124,18 @@ func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
 			chest_at = i * DT
 		if kind != "roll":
 			bumped = minf(bumped, _at("head").y - mock.position.y)
+		var back := (_at("chest") - _at("hips")).normalized()
+		if rider._fall_down > 0.84 and rider._fall_up <= 0.1 and absf(back.y) < 0.5: # lying, not still on his way over
+			var legs: Array[Vector3] = [_at("shin.L") - _at("thigh.L"), _at("shin.R") - _at("thigh.R")]
+			split = maxf(split, rad_to_deg(legs[0].angle_to(legs[1])))
+			var plan := [Vector2(legs[0].x, legs[0].z), Vector2(legs[1].x, legs[1].z)]
+			if minf(plan[0].length(), plan[1].length()) > 0.24: # a thigh he kneels on points down, not to a side
+				frog = maxf(frog, rad_to_deg(absf((plan[0] as Vector2).angle_to(plan[1]))))
+		if kind != "hip" and rider._fall_down > 0.6 and rider._fall_up <= 0.0:
+			var reach_l := (_at("hand.L") - _at("upper_arm.L")).normalized()
+			var reach_r := (_at("hand.R") - _at("upper_arm.R")).normalized()
+			if absf(reach_l.dot(back)) < 0.5 and absf(reach_r.dot(back)) < 0.5 and reach_l.dot(reach_r) < -0.3 and (_at("hand.L") - _at("upper_arm.L")).length() > 0.42 and (_at("hand.R") - _at("upper_arm.R")).length() > 0.42:
+				wings += DT
 		if kind == "hip" and rider._fall_down > 0.95 and rider._fall_up <= 0.0:
 			aloft = maxf(aloft, maxf(_at("hand.L").y, _at("hand.R").y) - mock.position.y)
 		if rider._fall_up > 0.12:
@@ -1156,6 +1171,10 @@ func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
 	check(bumped > 0.1, "%s: lands on his head (%.2f m)" % [tag, bumped])
 	check(headlong > (-0.15 if long < 1.0 else -0.05), "%s: gets up head down (%.2f m)" % [tag, headlong])
 	check(calm > (0.08 if long > 1.3 else 0.04) or long < 1.0 or kind == "roll", "%s: up again before he has come to rest (%.2f s)" % [tag, calm])
+	if tell:
+		print("    legs on his front: %.0f degrees apart from above, %.0f at all, arms like wings for %.2f s" % [frog, split, wings])
+	check(frog < 40.0 and split < 45.0, "%s: lies there like a frog, thighs %.0f degrees apart from above, %.0f at all" % [tag, frog, split])
+	check(wings < 0.05, "%s: both arms out like wings for %.2f s" % [tag, wings])
 	check(aloft < 0.35, "%s: an arm hangs %.2f m up while he lies there" % [tag, aloft])
 	check(still > 0.01, "%s: lies still (%.3f m in a tenth of a second)" % [tag, still])
 	check(apart > 0.6, "%s: the board stays with him (%.2f m)" % [tag, apart])
@@ -1202,6 +1221,115 @@ func _drop() -> void:
 		check(lowest < 0.5 and under > -0.06, "%s from 1.6 m: chest down to %.2f m, lowest joint %.2f m" % [kind, lowest, under])
 		check(jump < 0.2, "%s from 1.6 m: his chest jumps %.2f m in a tick" % [kind, jump])
 	rider.remove_meta("force")
+
+
+## Thrown on a ledge and sliding off the end of it: he lies on whatever is under him, never on air, and no fall begins sitting.
+func _off_a_ledge() -> void:
+	for kind: String in ["roll", "dive", "hip", "seat"]:
+		_fresh()
+		mock.step_high = 0.5
+		mock.step_z = -2.6
+		mock.position = Vector3(0, 0.5, 0)
+		mock.velocity = Vector3(0, 0, -6.0)
+		mock.speed = 6.0
+		rider.set_meta("force", kind)
+		_steps(30)
+		mock.state = 6
+		var hover := 0.0
+		var under := 9.0
+		var sat := 0.0
+		var down := 0.0
+		for i in 178:
+			mock.bail_t = 1.5 - i * DT
+			var ground: float = 0.5 if mock.position.z > -2.6 else 0.0
+			mock.velocity.y -= 20.0 * DT
+			mock.velocity.z = move_toward(mock.velocity.z, 0.0, 6.0 * DT)
+			mock.position += mock.velocity * DT
+			if mock.position.y <= ground:
+				mock.position.y = ground
+				mock.velocity.y = 0.0
+			rider.step(DT)
+			var low := 9.0
+			for bone: String in ["hips", "chest", "head", "shin.L", "shin.R", "foot.L", "foot.R", "hand.L", "hand.R", "forearm.L", "forearm.R"]:
+				var at := _at(bone)
+				low = minf(low, at.y - (0.5 if at.z > -2.6 else 0.0))
+			under = minf(under, minf(_at("hips").y, _at("chest").y))
+			hover = hover + DT if low > 0.16 and mock.position.y < ground + 0.02 else 0.0
+			down = maxf(down, hover)
+			var trunk := rad_to_deg((_at("chest") - _at("hips")).angle_to(Vector3.UP))
+			if rider._fall_up <= 0.0 and _at("hips").y - mock.position.y < 0.36 and trunk < 40.0 and i * DT < 0.5:
+				sat += DT
+		print("  off a ledge: %s: hangs over the road for %.2f s, sits for %.2f s, lowest %.2f m" % [kind, down, sat, under])
+		check(down < 0.12, "%s off a ledge: hangs in the air for %.2f s" % [kind, down])
+		check(sat < 0.1, "%s: sits down for %.2f s at the start of it" % [kind, sat])
+		check(under > 0.03, "%s off a ledge: %.2f m into the road" % [kind, under])
+	rider.remove_meta("force")
+
+
+## A jump and nothing else: once it is level both shoes stand on the board until the wheels are down.
+func _plain_air() -> void:
+	for switched: bool in [false, true]:
+		for up: float in [5.0, 6.6]:
+			_fresh()
+			mock.switch_stance = switched
+			mock.speed = 7.0
+			mock.velocity = Vector3(0, 0, -7)
+			_steps(60)
+			for i in 40:
+				mock.crouch = i / 46.0
+				_steps(1)
+			mock.state = 1
+			mock.crouch = 0.0
+			mock.velocity.y = up
+			mock.ollied.emit(1.0)
+			var worst := 0.0
+			var steep := 0.0
+			var i := 0
+			while mock.position.y >= 0.0 and i < 200:
+				i += 1
+				mock.velocity.y -= (17.0 if mock.velocity.y > 0.0 else 21.0) * DT
+				mock.position += mock.velocity * DT
+				if mock.position.y < 0.0:
+					break
+				rider.step(DT)
+				if i * DT > 0.3:
+					for side: String in ["L", "R"]:
+						worst = maxf(worst, _on_deck(side).y - rider.hero.ankle_height())
+					steep = maxf(steep, rad_to_deg(rider.board.global_transform.basis.y.angle_to(Vector3.UP)))
+			print("  plain air: up %.1f, switch %s: a shoe %.3f m over the deck, board %.0f degrees steep" % [up, switched, worst, steep])
+			check(worst < 0.045, "plain air, up %.1f, switch %s: a shoe %.2f m over the deck" % [up, switched, worst])
+			check(steep < 32.0, "plain air, up %.1f, switch %s: board still %.0f degrees up" % [up, switched, steep])
+		mock.position = Vector3.ZERO
+
+
+## Down hard, braking and stumbling all at once: he is thrown about, but he stays up on his board. Lying down is for falls.
+func _stays_up() -> void:
+	for how: Array in [["hard landing", 12.0, 0.0, ""], ["landing into a slide", 11.0, 1.3, ""], ["landing, slide and stumble", 11.0, 1.3, "yaw"], ["the other way", 11.0, -1.3, "yaw"], ["stumble", 6.0, 0.0, "yaw"]]:
+		_fresh()
+		mock.speed = 11.0
+		mock.velocity = Vector3(0, 0, -11)
+		_steps(40)
+		mock.state = 1
+		mock.velocity.y = -how[1]
+		mock.position.y = 0.5
+		_steps(20)
+		mock.position.y = 0.0
+		mock.velocity.y = 0.0
+		mock.state = 0
+		mock.landed.emit(how[1])
+		if how[3] != "":
+			rider._on_stumbled(how[3])
+		var chest := 9.0
+		var head := 9.0
+		for i in 110:
+			mock.slide_angle = move_toward(mock.slide_angle, how[2], DT * 9.0)
+			mock.velocity.z = move_toward(mock.velocity.z, 0.0, 9.0 * DT)
+			mock.speed = absf(mock.velocity.z)
+			rider.step(DT)
+			chest = minf(chest, _at("chest").y)
+			head = minf(head, _at("head").y)
+		print("  stays up: %s: chest down to %.2f m, head to %.2f m" % [how[0], chest, head])
+		check(chest > 0.5 and head > 0.62, "%s: he lies down on his board (chest %.2f m, head %.2f m)" % [how[0], chest, head])
 
 
 ## The blow is made with all of him: the front shoe leaves the deck and is stamped down, his weight goes from the back foot

@@ -256,23 +256,34 @@ static func tree(k: Kit, at: Vector3) -> void:
 	k.box(at + Vector3(0, 0.006, 0), Vector3(1.5, 0.01, 1.5), 0.0, "wax", false)
 	for i in 9:
 		k.box(at + Vector3(-0.68 + i * 0.17, 0.012, 0), Vector3(0.09, 0.012, 1.42), 0.0, "ramp_steel", false)
-	k.taper(PackedVector3Array([at, at + Vector3(0.03, 1.5, 0), at + Vector3(-0.02, 2.7, 0.04)]), PackedFloat32Array([0.11, 0.08, 0.05]), "lumber", 7)
+	k.taper(PackedVector3Array([at, at + Vector3(0.03, 1.5, 0), at + Vector3(-0.02, 2.7, 0.04)]), PackedFloat32Array([0.11, 0.08, 0.05]), "ply_b", 7)
 	_solid(k, at + Vector3(0, 1.2, 0), Vector3(0.22, 2.4, 0.22), 0.0)
 	for i in 3: # guard hoops
 		k.tube(Kit.arc_points(at + Vector3(0, 0.35 + i * 0.4, 0), 0.2, 0.0, TAU, 12), 0.012, "metal_dark", true, 4)
 	for i in 12:
 		var limb := Vector3(cos(i * 2.4), rng.randf_range(-0.1, 0.7), sin(i * 2.4)) * rng.randf_range(0.6, 1.15)
 		var crown := at + Vector3(0, 2.75, 0)
-		k.tube(PackedVector3Array([at + Vector3(0, 1.9 + i * 0.06, 0), crown + limb]), 0.018, "lumber", false, 4)
-		for j in 24:
-			var out := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 1), rng.randf_range(-1, 1)).normalized()
-			var leaf := crown + limb + out * rng.randf_range(0.1, 0.46)
-			var tip := out * rng.randf_range(0.16, 0.26) + Vector3.DOWN * 0.06
-			var wide := out.cross(Vector3.UP).normalized() * 0.075
-			var n := (out + Vector3.UP * 0.8).normalized()
+		k.tube(PackedVector3Array([at + Vector3(0, 1.9 + i * 0.06, 0), crown + limb]), 0.018, "ply_b", false, 4)
+		tuft(k, crown, limb, 36, 0.5, rng)
+
+
+## Leaves on a limb: folded down the middle, so each half takes its own light, dark inside the crown and pale at the tips.
+static func tuft(k: Kit, crown: Vector3, limb: Vector3, count: int, reach: float, rng: RandomNumberGenerator) -> void:
+	for j in count:
+		var out := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.8, 1), rng.randf_range(-1, 1)).normalized()
+		var from := rng.randf_range(0.12, 1.0)
+		var at := crown + limb + out * from * reach
+		var along := (out + Vector3(rng.randf_range(-0.7, 0.7), rng.randf_range(-0.9, 0.2), rng.randf_range(-0.7, 0.7))).normalized() * rng.randf_range(0.11, 0.19)
+		var side := along.cross(Vector3(rng.randf_range(-1, 1), 1.0, rng.randf_range(-1, 1))).normalized() * rng.randf_range(0.04, 0.06)
+		var fold := side.cross(along).normalized() * 0.022
+		var tone := "leaf_dark" if from < 0.5 or out.y < -0.35 else "foliage_lit" if out.y > 0.45 and j % 3 == 0 else "foliage"
+		for s: float in [1.0, -1.0]:
+			var rib := at + along * 0.5 + fold
+			var n := (side * s).cross(along).normalized() * s
 			for face: float in [1.0, -1.0]:
-				k.tri("foliage" if j % 3 else "foliage_lit", leaf, leaf + tip * 0.5 + wide, leaf + tip, n * face, n * face, n * face, false)
-				k.tri("foliage" if j % 3 else "foliage_lit", leaf, leaf + tip, leaf + tip * 0.5 - wide, n * face, n * face, n * face, false)
+				var lit := (n * face + Vector3.UP * 0.35 + out * 0.5).normalized()
+				k.tri(tone, at, at + along * 0.45 + side * s, rib, lit, lit, lit, false)
+				k.tri(tone, rib, at + along * 0.45 + side * s, at + along, lit, lit, lit, false)
 
 
 static func road_case(k: Kit, at: Vector3, yaw: float, w: float) -> void:

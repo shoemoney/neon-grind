@@ -3,7 +3,7 @@ extends "res://tests/play_boss.gd"
 ## 1. Where he walks and where he waits there is ground under his soles, also while he dodges, steps back or watches.
 ## 2. Nobody hangs in the air: the lower of his two soles is never further than a hand's breadth from the ground.
 ## 3. Nobody is a statue: within 20 m of the camera head or hands of everybody move, second after second.
-## 4. At most one umbrella to three people, and with the bought cast no two of one body or one coat in one picture.
+## 4. At most one umbrella to three people, and no two of one body in one picture or within 25 m of each other in sight.
 ## godot --headless --fixed-fps 120 --path . --script res://tests/test_ped_feet.gd      (SEED=n, SECS=n for each place, HOP=1 must fail)
 
 const PLACES := {"cut": Vector3(-121, 0, -57), "neon_row": Vector3(0, 0.2, -77), "plaza": Vector3.INF} ## INF: where the game starts
@@ -16,7 +16,7 @@ const STATUE := 2.0
 var _bad: PackedStringArray = []
 var _high: Dictionary = {} # person -> seconds in the air
 var _was: Dictionary = {} # person -> [since, positions]
-var _stats := {"air": 0.0, "looked": 0.0, "statue": 0.0, "worst": 0.0, "through": 0.0, "dodged": 0.0, "hop": 0.0, "views": 0.0, "doubles": 0.0}
+var _stats := {"air": 0.0, "looked": 0.0, "statue": 0.0, "worst": 0.0, "through": 0.0, "dodged": 0.0, "hop": 0.0, "views": 0.0, "doubles": 0.0, "kin": 0.0, "touch": 0.0}
 
 
 func _run() -> void:
@@ -72,7 +72,7 @@ func _run() -> void:
 	print("both feet high in %.2f of %.1f s of dodging" % [_stats.hop, _stats.dodged])
 	if _stats.hop > _stats.dodged * 0.04:
 		_bad.append("they hop instead of stepping aside")
-	print("doubles within 25 m in %.1f of %.1f s" % [_stats.doubles, _stats.views])
+	print("twins in %.1f of %.1f s, the same coat or face within 10 m in %.1f s" % [_stats.doubles, _stats.views, _stats.kin])
 	if _stats.doubles > _stats.views * 0.1:
 		_bad.append("doubles in one picture")
 	if _stats.looked < 25.0:
@@ -124,6 +124,8 @@ func _look(place: String) -> void:
 			h._data = h._data.merged({"hop": true})
 		_stats.dodged += DT if a.mode == 1 else 0.0
 		if sole < -0.4: # that is no ground, that is a box or a bench he brushes against
+			if fmod(_stats.through, 0.5) < DT:
+				print("  %s: %s mode %d, %s, a foot %.2f m inside something at %s" % [place, a.model, a.mode, h._action, -sole, a.global_position.snappedf(0.1)])
 			_stats.through += DT
 		elif sole > (DODGE if a.mode in [1, 4] else HIGH) or sole < LOW:
 			_stats.air += DT
@@ -148,21 +150,33 @@ func _look(place: String) -> void:
 			_was[a] = [t, parts, 0.0]
 
 
-## Both on the screen, both near enough to know a face.
+## Two of one body in one kind of clothes, both on the screen and near enough to know a face, or within 25 m of each other.
 func _doubles(place: String) -> void:
-	if not People.ready():
-		return
 	var eye := root.get_camera_3d()
-	var here := _folk(25.0).filter(func(p: Node3D) -> bool: return eye.is_position_in_frustum(p.global_position + Vector3.UP * 1.5))
+	var here := _folk(40.0)
 	_stats.views += 0.25
 	var twice := ""
 	for i in here.size():
-		if People.cast(here[i].model, here[i].vis._seed) == "" and not here[i].model in _bad:
-			_bad.append("%s: %s is one of our own sculpts" % [place, here[i].model])
+		if People.ready() and People.cast(here[i].model, here[i].vis._seed) == "" and not "own %s" % here[i].model in _bad:
+			_bad.append("own %s" % here[i].model)
 		for j in range(i + 1, here.size()):
-			if crowd.call("_alike", here[i].body(), here[j].body()):
-				twice = "%s and %s, %.0f m apart" % [here[i].body(), here[j].body(), here[i].global_position.distance_to(here[j].global_position)]
+			var alike := People.likeness(here[i].look, here[j].look)
+			var d: float = here[i].global_position.distance_to(here[j].global_position)
+			var shown: bool = [here[i], here[j]].all(func(p: Node3D) -> bool: return eye.is_position_in_frustum(p.global_position + Vector3.UP * 1.5) and p.global_position.distance_to(eye.global_position) < 25.0)
+			if alike <= 1.0 and (shown or d < 25.0 and _seen(here[i], eye) and _seen(here[j], eye)):
+				var about: Array = (crowd.get("actors") as Array).filter(func(a: Node3D) -> bool: return a.has_method("brolly"))
+				var who := {}
+				for a: Node in about:
+					who[(a.get("look") as Array)[2]] = true
+				twice = "%s twice, %.0f m apart (%s, %s), %d people about, %d different" % [here[i].look[2], d,
+						"stands" if here[i].loiter else "walks", "stands" if here[j].loiter else "walks", about.size(), who.size()]
+			elif shown and alike < 2.0 and d < 10.0:
+				_stats.kin += 0.25
 	if twice != "":
-		if _stats.doubles == 0.0:
-			print("  %s: doubles in one picture: %s" % [place, twice])
+		if fmod(_stats.doubles, 1.0) == 0.0:
+			print("  %s: %s" % [place, twice])
 		_stats.doubles += 0.25
+
+
+func _seen(p: Node3D, eye: Camera3D) -> bool:
+	return eye.is_position_in_frustum(p.global_position + Vector3.UP * 1.5)

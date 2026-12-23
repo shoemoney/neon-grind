@@ -56,7 +56,7 @@ func boot() -> bool:
 	center = city.get("marks")["boss_arena"]
 	s.set("use_virtual_input", true)
 	g.set("missions_done", {"m1": true})
-	main.call("_on_start", false)
+	await main.call("_on_start", false) # it waits for the street behind the title: nothing is staged under the loading card
 	g.connect("player_down", func() -> void: downs += 1)
 	return true
 

@@ -43,7 +43,7 @@ func _go() -> void:
 	dir = OS.get_environment("OUTDIR")
 	menus = current_scene.get("menus")
 	G.missions_done = {"m1": true, "m2": true}
-	current_scene.call("_on_start", false)
+	await current_scene.call("_on_start", false)
 	await create_timer(1.0).timeout
 	G.money = 9200
 	(load("res://ui/ui_kit.gd") as GDScript).set("using_pad", OS.has_environment("PAD"))

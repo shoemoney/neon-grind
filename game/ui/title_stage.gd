@@ -5,6 +5,7 @@ const Kit := preload("res://ui/ui_kit.gd")
 const HERO_AT := Vector3(0.0, 0.2, 14.0)
 const SWAY := 0.3 ## radians either side of front-on
 const DIST := 2.85
+const RIM := 1.2 ## a blue line down one side; twice that drew a hard white bar beside his nose
 const LENS := -0.85 ## the lens is shifted so he stands right of the wordmark
 const LENS_ASIDE := -1.3 ## further out while a page of settings covers the middle
 
@@ -22,11 +23,12 @@ func _ready() -> void:
 		l.omni_range = 9.0
 		l.visible = false
 		add_child(l)
-	_key.light_color = Color(1.0, 0.93, 0.86)
-	_key.light_energy = 1.1
-	_key.light_specular = 0.4
+	_key.light_color = Color(1.0, 0.94, 0.88)
+	_key.light_energy = 1.05
+	_key.light_specular = 0.25
+	_key.light_size = 0.5
 	_rim.light_color = Color("19b5ff")
-	_rim.light_energy = 2.6
+	_rim.light_energy = RIM
 	_rim.light_specular = 0.12 # any more burns a white star into a bald head
 
 
@@ -120,6 +122,6 @@ func _process(delta: float) -> void:
 		if visual and "lens" in visual:
 			# h_offset really moves the lens, and global_position does not show it
 			visual.set("lens", G.camera.get_camera_transform().origin)
-	_key.global_position = hero + Vector3(-2.2, 2.6, 2.6)
-	_rim.light_energy = 2.6 * (1.0 + 0.1 * sin(_t * 1.7) * Kit.flash) # the city behind him flickers a little
-	_rim.global_position = hero + Vector3(1.8, 2.4, -1.6)
+	_key.global_position = hero + Vector3(-1.2, 1.85, 3.0) # low enough to get in under his brow
+	_rim.light_energy = RIM * (1.0 + 0.1 * sin(_t * 1.7) * Kit.flash) # the city behind him flickers a little
+	_rim.global_position = hero + Vector3(1.5, 2.3, -2.9)

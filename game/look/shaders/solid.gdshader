@@ -264,11 +264,12 @@ void fragment() {
 			nx *= 1.0 - 0.75 * sheet;
 			nx += (texture(soft_tex, vec2(wpos.z * 0.8, wpos.y * 0.5 + TIME * 0.22)).rg - 0.5) * 0.1 * sheet;
 		}
-		vec2 pool = pooling(uv, wet * 0.75) * smoothstep(0.93, 0.995, n.y) * smoothstep(0.05, 0.3, wet);
+		float here = wet * soak(wpos);
+		vec2 pool = pooling(uv, here * 0.75) * smoothstep(0.93, 0.995, n.y) * smoothstep(0.05, 0.3, here);
 		rough = mix(rough, 0.34, pool.y);
 		rough = mix(rough, 0.05, pool.x);
 		nx = mix(nx, swell(uv) + rain_rings(uv, dist) * 0.16, pool.x);
-		col *= 1.0 - wet * 0.3 - pool.y * 0.3;
+		col *= 1.0 - here * 0.3 - pool.y * 0.3;
 		float mirror = max(pool.x * 0.8, pool.y * 0.2);
 		ALBEDO = mix(col, vec3(0.2, 0.21, 0.24), mirror);
 		METALLIC = mirror;
@@ -276,66 +277,118 @@ void fragment() {
 		ROUGHNESS = clamp(rough + joint * 0.15, 0.04, 1.0);
 		SPECULAR = 0.4;
 		vec3 wn = bump(n, t, b, nx);
+		if (drain > 0.5) {
+			EMISSION += col * bank_light(wpos, wn);
+		}
 		float shine = max(max(pool.x, pool.y * 0.22), max(sheet * 0.3, film * 0.2));
 		if (shine > 0.02 && dist < 60.0) {
 			EMISSION += sign_streaks(wpos, wn, CAMERA_POSITION_WORLD) * shine * 0.7;
 		}
 		NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	} else if (kind == 2) {
-		// Ramp birch at board height: fine straight grain, cathedral figure, sheet seams, countersunk screws and thin black wheel lines. Matte enough that lamps do not burn a hole in it.
+		// Ramp birch. Where the mesh says where a point lies on the ramp (UV.x = metres across, UV.y = rows of sheets up it, both
+		// past 1) the boards follow the transition, so nothing stretches at the coping; loose panels are projected from outside.
+		// Every sheet has a tone, a figure and a past of its own, and what the wheels did is drawn as arcs, not taken from a picture.
 		if (!IN_SHADOW_PASS && abs(normalize(wnrm).y) < 0.995 && cut_away(VERTEX, FRAGCOORD.xy)) {
 			discard; // see-through between the lens and the rider
 		}
+		const float ROW = 1.22;
 		vec3 n = normalize(wnrm);
-		vec2 uv; vec3 t; vec3 b;
-		dom_axis(wpos, n, uv, t, b);
-		vec2 fw = max(fwidth(uv), vec2(1e-4));
+		vec2 p; vec3 t; vec3 b;
+		if (UV.x > 1.5) {
+			p = vec2(UV.x, UV.y * ROW);
+			t = normalize(vec3(n.z, 0.0, -n.x) + vec3(1e-4, 0.0, 1e-5));
+			b = cross(n, t);
+		} else {
+			dom_axis(wpos, n, p, b, t);
+			p = p.yx;
+		}
+		vec2 fw = max(fwidth(p), vec2(1e-4));
 		float dist = length(wpos - CAMERA_POSITION_WORLD);
 		float near = 1.0 - smoothstep(5.0, 18.0, dist);
-		vec2 sheet = vec2(1.22, 2.44);
-		vec2 g = uv / sheet;
-		g.y += 0.5 * mod(floor(g.x), 2.0);
-		vec3 h = hash32(floor(g));
-		vec2 d = (abs(fract(g) - 0.5) - 0.5) * sheet;
-		// cathedral arches: contour lines of a stretched field
-		float field = texture(noise_tex, vec2(uv.x * 0.75, uv.y * 0.14) + h.xy).g * 9.0 + uv.x * 3.0;
+		float steep = 1.0 - abs(n.y);
+		vec2 size = vec2(2.0 * ROW, ROW);
+		vec2 g = p / size;
+		g.x += 0.5 * mod(floor(g.y), 2.0);
+		vec2 cell = floor(g);
+		vec3 h = hash32(cell + 0.5);
+		vec3 h2 = hash32(cell.yx + 41.0);
+		vec2 f = fract(g);
+		vec2 d = (0.5 - abs(f - 0.5)) * size; // to the nearest edge of this sheet
+		float rim = min(d.x, d.y);
+		vec2 q = p + h.xy * 9.0;
+		// rotary-cut face: long flames of darker wood, fine fibre, both of this sheet only
+		float field = texture(noise_tex, vec2(q.x * 0.09, q.y * 0.41)).g * 8.0 + q.y * 1.3;
 		float ring = abs(fract(field) - 0.5) * 2.0;
-		float ring_k = clamp(0.35 / max(fwidth(field), 0.001), 0.0, 1.0);
-		float figure = mix(0.5, smoothstep(0.15, 0.95, ring), ring_k);
-		float fibre = texture(noise_tex, vec2(uv.x * 7.0, uv.y * 0.3) + h.yz).b;
-		float pore = texture(noise_tex, vec2(uv.x * 5.3, uv.y * 0.55) + h.zx).r * 0.55 + texture(noise_tex, vec2(uv.x * 8.7 + uv.y * 0.04, uv.y * 0.41) + h.xy).b * 0.45;
-		vec3 col = wood * (0.84 + h.x * 0.26);
-		col *= 0.84 + figure * 0.24;
-		col *= 0.86 + fibre * 0.28;
-		col *= 1.0 - smoothstep(0.53, 0.68, pore) * 0.24 * near;
-		col = mix(col, col * vec3(1.06, 0.92, 0.8), h.z * 0.6);
-		// open pores run with the grain; a few splinters have lifted; the glue line shows where the face has gone through
-		float ticks = grains(uv, vec2(230.0, 21.0), fw, 0.4);
-		float lifted = grains(uv + 0.7, vec2(90.0, 5.5), fw, 0.05);
-		vec2 slant = mat2(vec2(0.86, -0.51), vec2(0.51, 0.86)) * uv; // scraped by boards that went over sideways
-		float rub = hairline(texture(noise_tex, slant * vec2(0.8, 0.035) + h.xy).g, 0.0018) * smoothstep(0.45, 0.6, texture(noise_tex, uv * 0.23 + 0.6).b);
-		col *= 1.0 - ticks * 0.34;
-		col = mix(col, col * vec3(1.5, 1.42, 1.3) + 0.02, lifted * 0.7);
+		float figure = mix(0.5, smoothstep(0.1, 1.0, ring), clamp(0.35 / max(fwidth(field), 0.001), 0.0, 1.0));
+		float fibre = texture(noise_tex, vec2(q.x * 0.13, q.y * 2.3)).b * 0.6 + texture(noise_tex, vec2(q.x * 0.21 + 0.4, q.y * 3.7)).r * 0.4;
+		vec3 col = wood * (0.88 + h.x * 0.22);
+		col = mix(col, col * vec3(1.08, 0.93, 0.78), h.z * 0.7); // honey to grey
+		float fresh = step(0.92, h2.x); // put in last week
+		float old = step(h2.x, 0.1) * 0.5; // and some that saw every winter
+		col = mix(col, wood * vec3(1.32, 1.22, 1.02), fresh * 0.55);
+		col = mix(col, vec3(dot(col, vec3(0.4, 0.4, 0.2))) * vec3(0.72, 0.7, 0.7), old);
+		col *= (0.8 + figure * 0.3) * (0.78 + fibre * 0.44);
+		float ticks = grains(p.yx, vec2(230.0, 21.0), fw.yx, 0.4);
+		col *= 1.0 - ticks * 0.3;
+		// where people ride: the lacquer is gone, the wood pale and dusty; big shapes that never line up with the sheets
+		float place = texture(noise_tex, p * 0.061 + 0.13).r * 0.6 + texture(noise_tex, p.yx * 0.0373 + 0.57).g * 0.4;
+		float worn = smoothstep(0.4, 0.62, place) * (1.0 - fresh);
+		col = mix(col, vec3(dot(col, vec3(0.35, 0.45, 0.2))) * vec3(1.42, 1.24, 1.04), worn * 0.5);
+		// urethane: long carves of two wheels each, at three sizes, every one of its own radius and length
+		float marks = 0.0;
+		for (int k = 0; k < 3; k++) {
+			float span = 2.1 + 1.63 * float(k);
+			vec2 c = p + vec2(1.31, 0.77) * float(k);
+			vec2 at = floor(c / span);
+			vec3 a = hash32(at + 13.0 * float(k) + 3.0);
+			vec3 e = hash32(at.yx + 29.0 * float(k) + 71.0);
+			vec2 o = (fract(c / span) - 0.5) * span - vec2((a.x - 0.5) * 0.5, -0.32 - 0.3 * a.y) * span;
+			float r = length(o * vec2(1.0, 0.8 + 0.5 * e.x)) - span * (0.42 + 0.3 * a.z);
+			float w = 0.012 + 0.016 * e.y;
+			float pair = max(aa_line(r, w, fw.x + fw.y), aa_line(r - 0.13 - 0.05 * e.z, w * 0.8, fw.x + fw.y) * 0.8);
+			vec2 inside = smoothstep(vec2(0.5), vec2(0.36), abs(fract(c / span) - 0.5));
+			float along = atan(o.y, o.x) * 1.7;
+			pair *= inside.x * inside.y * smoothstep(0.3, 0.52, texture(noise_tex, vec2(along * 0.23 + a.x, a.y + r * 0.6)).g) * step(e.x, 0.78);
+			marks = max(marks, pair * (0.45 + 0.55 * e.z));
+		}
+		// a haze of rubber where those lanes lie on each other
+		float haze = smoothstep(0.46, 0.7, texture(noise_tex, vec2(p.x * 0.067 + p.y * 0.05, p.y * 0.047 - p.x * 0.02) + 0.3).g * 0.75 + place * 0.25);
+		haze *= 0.55 + 0.45 * smoothstep(0.35, 0.65, texture(noise_tex, vec2(p.x * 0.71 + p.y * 0.11, p.y * 0.037)).b);
+		col = mix(col, col * vec3(0.4, 0.38, 0.39), haze * 0.42);
+		col = mix(col, vec3(0.03, 0.028, 0.03), marks * (0.62 + 0.3 * fibre) * (1.0 - fresh * 0.6));
+		// scraped by boards that went over sideways
+		vec2 slant = mat2(vec2(0.86, -0.51), vec2(0.51, 0.86)) * p;
+		float rub = hairline(texture(noise_tex, slant * vec2(0.8, 0.035) + h.xy).g, 0.0018) * smoothstep(0.45, 0.6, texture(noise_tex, p * 0.23 + 0.6).b);
 		col = mix(col, col * 1.55 + 0.015, rub * 0.7);
-		float joint = max(aa_line(d.x, 0.0035, fw.x), aa_line(d.y, 0.0035, fw.y));
-		vec2 sp = vec2((fract(uv.x / 0.305) - 0.5) * 0.305, d.y + 0.035);
-		float screw = 1.0 - smoothstep(0.006, 0.007 + fw.x, length(sp));
-		// wheel lines: narrow, mostly along the ride, only where people roll
-		float lane = smoothstep(0.42, 0.62, texture(noise_tex, uv * 0.13).r);
-		float wheel = smoothstep(0.67, 0.74, texture(noise_tex, vec2(uv.x * 1.31 + uv.y * 0.12, uv.y * 0.043)).g) * lane;
-		wheel = max(wheel, smoothstep(0.69, 0.75, texture(noise_tex, vec2(uv.y * 1.17 - uv.x * 0.2, uv.x * 0.051) + 0.3).r) * lane * 0.7);
-		wheel *= 0.55 + 0.45 * step(0.45, fibre);
-		col = mix(col, vec3(0.035, 0.032, 0.034), wheel * 0.7);
-		col *= 1.0 - smoothstep(0.55, 0.85, texture(noise_tex, uv * 0.29 + 0.4).g) * 0.2;
-		col = mix(col, vec3(0.03), max(joint * 0.85, screw));
-		float damp = smoothstep(0.52, 0.66, texture(noise_tex, uv * 0.08).r);
+		// rain off the coping: dark tongues on the steep part, a tide mark where they stop
+		float tongue = texture(noise_tex, vec2(p.x * 0.113, 0.37)).g * 0.45 + texture(noise_tex, vec2(p.x * 0.29 + 0.2, p.y * 0.03)).r * 0.25 + texture(noise_tex, vec2(p.x * 0.031, 0.81)).b * 0.3;
+		float wet_ = smoothstep(0.5, 0.66, tongue) * smoothstep(0.3, 0.95, steep + (tongue - 0.5) * 0.9);
+		col *= 1.0 - wet_ * 0.36;
+		// each edge: swollen and dark, chipped through to pale ply, a black gap, countersunk screws gone to rust
+		float chip_n = texture(noise_tex, p * 1.7 + h.yz).b;
+		float swell_ = smoothstep(0.075, 0.0, rim) * (0.35 + 0.65 * smoothstep(0.35, 0.6, texture(noise_tex, p * 0.43 + 0.2).r));
+		col *= 1.0 - swell_ * 0.42;
+		float chipped = smoothstep(0.62, 0.66, chip_n + 0.24 * smoothstep(0.05, 0.004, rim) - 0.12) * smoothstep(0.05, 0.03, rim);
+		col = mix(col, wood * vec3(1.5, 1.36, 1.1), chipped * 0.8 * near);
+		float joint = max(aa_line(d.x, 0.004, fw.x), aa_line(d.y, 0.004, fw.y));
+		vec2 sp = d.x < d.y ? vec2(d.x - 0.035, (fract(p.y / 0.407 + 0.5) - 0.5) * 0.407) : vec2((fract(p.x / 0.488 + h2.z * 0.1) - 0.5) * 0.488, d.y - 0.035);
+		float to = length(sp);
+		float screw = (1.0 - smoothstep(0.0055, 0.0065 + fw.x * 0.7, to)) * (1.0 - smoothstep(0.004, 0.012, max(fw.x, fw.y))); // gone before they make a dotted line
+		col *= 1.0 - 0.45 * smoothstep(0.035, 0.008, to) * step(0.5, h2.y) * near;
+		col = mix(col, vec3(0.022, 0.02, 0.02), max(joint * 0.95, screw * 0.9));
+		float damp = smoothstep(0.54, 0.68, texture(noise_tex, p * 0.08).r) * (1.0 - steep);
 		ALBEDO = col * (1.0 - damp * 0.3);
-		ROUGHNESS = mix(0.68, 0.42, damp) - fibre * 0.08 + joint * 0.2;
-		SPECULAR = 0.32;
+		// lacquer shines where it is left, bare wood does not
+		ROUGHNESS = clamp(mix(mix(0.46, 0.74, worn), 0.34, max(damp, wet_ * 0.6)) + (fibre - 0.5) * 0.16 + joint * 0.2 - marks * 0.12, 0.2, 1.0);
+		SPECULAR = 0.36;
 		METALLIC = screw * 0.7;
 		EMISSION = ALBEDO * city_spill(wpos) * 0.18;
-		vec2 nx = vec2((fibre - 0.5) * 0.16 + (pore - 0.5) * 0.1, 0.0) * near;
-		nx += sign(fract(g) - 0.5) * vec2(aa_line(d.x, 0.007, fw.x), aa_line(d.y, 0.007, fw.y)) * 0.3;
+		// no sheet lies flat: it bows between its screws, tilts a hair, dips to its edges
+		vec2 nx = (f - 0.5) * vec2(0.05, 0.1) + (h.yz - 0.5) * 0.045;
+		nx += (texture(soft_tex, p * 0.37).rg - 0.5) * 0.09;
+		nx.y += ((fibre - 0.5) * 0.3 - ticks * 0.06 + (figure - 0.5) * 0.04) * near;
+		nx += sign(f - 0.5) * smoothstep(vec2(0.022), vec2(0.003), d) * 0.3 * near;
 		NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
 	} else if (kind == 3) {
 		// The bought props, taken into the night: their wood goes down to the tone of our birch, wheels have been over it, rain has stood on it. One atlas for all pieces. Tangents come from the derivatives, so the mesh needs none.

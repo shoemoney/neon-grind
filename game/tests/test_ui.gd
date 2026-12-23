@@ -932,6 +932,7 @@ func _test_hud() -> void:
 	other.free()
 	fighting.add_to_group("combat")
 	await _test_layout(skater)
+	await _test_fight_calm()
 	G.mission_finished.emit("m1", "Homecoming", true, 1)
 	check(hud.mission_title == "" and hud.objective == "" and hud.timer < 0.0, "mission_finished clears the panel")
 	menus.close_all()
@@ -1395,6 +1396,7 @@ func _test_marker() -> void:
 	hud.timer = 99.0
 	G.combo_updated.emit("360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + 180 Air", 88888, 14)
 	G.subtitle.emit("DELLA", "The long rail is behind you. Turn round and lock on.", 30.0)
+	var card := {}
 	for i in 16:
 		var a := TAU * i / 16.0
 		G.waypoint_changed.emit(true, skater.position + Vector3(sin(a), 0, -cos(a)) * 30.0)
@@ -1402,7 +1404,11 @@ func _test_marker() -> void:
 		await frames(20)
 		var bad := _touching(cam, skater)
 		check(bad.is_empty(), "marker at %d°: %s" % [roundi(rad_to_deg(a)), bad])
+		if not hud.way.is_empty() and hud.way.edge:
+			card[hud.way.drawn.position.x] = true
+			check(hud.way.drawn.end.y == hud.overlay.size.y - hud.M and hud.way.drawn.position.x > hud.M + hud.MAP_SIZE, "beside the map, at the foot: %s" % hud.way.drawn)
 		check(not hud.way.is_empty() and ("BEHIND YOU" in hud.way.lines) == (cos(a) < -0.4), "marker at %d° says it: %s" % [roundi(rad_to_deg(a)), hud.way])
+	check(card.size() == 1, "out of view it has one place, wherever the target is: %s" % [card.keys()])
 	menus.set_value("text_size", 0)
 	G.combo_lost.emit()
 	G.waypoint_changed.emit(false, Vector3.ZERO)
@@ -1584,7 +1590,7 @@ func _test_calm() -> void:
 	sk.state = 1
 	hud.timer = 30.0
 	await frames(5)
-	check(hud._way_goal(false) == 0.6, "a running clock keeps the marker, fainter")
+	check(hud._way_goal(false) == 1.0, "a running clock keeps the marker") # it used to be fainter; faint words over paint could not be read
 	hud.timer = -1.0
 	# In a fight: no map, no praise, no note of what the trick list has just said, no flow, and only what is left to do.
 	hud._fight_t = 9.0
@@ -1920,6 +1926,69 @@ func _test_layout(skater: FakeSkater) -> void:
 	cam.free()
 
 
+## A fight leaves two tricks on screen, a trick that has been read goes, Voss speaks in one line under his bar and his words
+## go when his voice does. The compact HUD keeps one trick and a smaller map.
+func _test_fight_calm() -> void:
+	menus.close_all()
+	G.set_state("play")
+	hud.reset()
+	hud._fight_t = 0.0
+	hud.threats = []
+	get_first_node_in_group("combat").threats.clear()
+	var c: Control = hud.combo
+	c.mode = "idle"
+	G.combo_updated.emit("Kickflip", 100, 1)
+	G.combo_updated.emit("Kickflip + Indy", 200, 2)
+	G.combo_updated.emit("Kickflip + Indy + Manual", 300, 3)
+	await frames(30)
+	check(c.row_alpha(0) == 1.0 and c.row_alpha(2) == 1.0, "three fresh tricks are listed: %s" % [c._ages])
+	hud._fight_t = 9.0
+	await frames(30)
+	check(c.row_alpha(1) == 1.0 and c.row_alpha(2) == 0.0, "two in a fight: %s" % c._room)
+	hud._fight_t = 0.0
+	await create_timer(2.0).timeout
+	check(c.row_alpha(0) == 1.0 and c.row_alpha(1) == 0.0, "the newest stays, the others have been read: %s" % [c._ages])
+	G.combo_banked.emit(900, "")
+	check(c._sum == "300 × 3", "the bank says what it was made of: %s" % c._sum)
+	await frames(20)
+	check(c.zone().encloses(c.bounds), "inside its corner: %s of %s" % [c.bounds, c.zone()])
+	c.mode = "idle"
+	G.subtitle.emit("DELLA", "Three couplings feed the shield. Grind them. Red lane: get out of it.", 5.0)
+	check(not hud._sub_strip, "speech has its own plate as long as nobody has a bar")
+	G.boss_hp.emit("Baron Voss  //  The Throne", 0.7)
+	check(hud._sub_strip and hud._sub_pages.all(func(p: Array) -> bool: return p.size() == 1), "and goes on in the strip when his bar comes up")
+	check(hud._sub_pages.map(func(p: Array) -> String: return p[0]) == ["Three couplings feed the shield. Grind them.", "Red lane: get out of it."], "whole sentences to a line: %s" % [hud._sub_pages])
+	G.subtitle.emit("VOSS", "I bought this city. I kept the receipt.", 4.8)
+	await frames(20)
+	var strip: Rect2 = hud.boxes.speech
+	check(strip.position.y >= (hud.boxes.boss as Rect2).end.y and strip.end.y < 150.0 and hud._sub_pages.size() == 1, "one line under his bar: %s" % strip)
+	G.subtitle.emit("BARON VOSS", "Unregistered skateboard detected. Dismount now and put your hands where every last drone can see them, boy.", 9.0)
+	check(hud._sub_pages.all(func(p: Array) -> bool: return p.size() == 1), "a long speech is cut into single lines")
+	var sfx := root.get_node_or_null(^"Sfx")
+	check(sfx != null, "the mixer is there")
+	(sfx.get("_lines_waiting") as Array).clear() # nobody else has anything to say here
+	sfx.set("_voice_left", 0.0)
+	G.subtitle.emit("VOSS", "Go.", 4.0)
+	sfx.set("_shout_left", 0.6)
+	await frames(20)
+	check(hud.sub_time > 2.0, "the words stay while he speaks: %.2f" % hud.sub_time)
+	sfx.set("_shout_left", 0.0)
+	await create_timer(0.6).timeout
+	check(hud.sub_time <= 0.0, "and are gone half a second after him: %.2f (voice %.2f, shout %.2f, waiting %s)" % [hud.sub_time, sfx.get("_voice_left"), sfx.get("_shout_left"), sfx.get("_lines_waiting")])
+	G.boss_hp.emit("", -1.0)
+	hud._fight_t = 0.0
+	menus.set_value("hud_compact", 1)
+	G.combo_updated.emit("Kickflip + Indy", 200, 2)
+	await frames(60)
+	check(c.row_alpha(0) == 1.0 and c.row_alpha(1) == 0.0 and c._big_size() == 66, "compact: one trick, the small score")
+	G.combo_lost.emit()
+	await create_timer(1.2).timeout
+	check((hud.boxes.map as Rect2).size.x < hud.MAP_SIZE * 0.75 and hud.root.get_rect().encloses(hud.boxes.map), "and a smaller map: %s" % hud.boxes.map)
+	menus.set_value("hud_compact", 0)
+	hud.reset()
+	await frames(2)
+
+
 ## Every page: something recommended and chosen, a way back on screen, and hints that follow the hands.
 func _test_every_page(missions: FakeMissions) -> void:
 	menus.close_all()
@@ -1984,7 +2053,7 @@ func _test_every_page(missions: FakeMissions) -> void:
 	await frames(30)
 	menus.activate()
 	for i in 6:
-		check(menus.view._ui.modulate.a == 1.0 and menus.view._map_a == 1.0, "a mission opens beside the map: map and header never dim, frame %d" % i)
+		check(menus.view.shown(menus.view._ui) == 1.0 and menus.view._map_a == 1.0, "a mission opens beside the map: map and header never dim, frame %d" % i)
 		await frames(1)
 	check(menus.selected_id() == "go_next", "locked: the open mission is suggested")
 	menus.activate()
@@ -2000,7 +2069,8 @@ func _test_every_page(missions: FakeMissions) -> void:
 	root.push_input(move, true)
 	check(menus.selected_id() == "mission:m3", "pointing at a pin chooses its row: %s" % menus.selected_id())
 	missions.lock_third = false
-	# Page changes are a sequence: the old page out, then the new one in. Never two readable at once, dark for two frames at most.
+	# Page changes are one short crossfade (wave 7; hard cuts read as jumps): the two share a few frames, never both readable,
+	# and the picture is never without a page. The bar is on its row before the page can be seen and does not travel.
 	var view: Control = menus.view
 	view.set_process(false)
 	for way: Array in [["pause", "map"], ["map", "pause"], ["pause", "shop"], ["pause", "settings"]]:
@@ -2014,17 +2084,22 @@ func _test_every_page(missions: FakeMissions) -> void:
 		var dark := 0
 		var shared := 0
 		var half := 0
+		var ran := ""
 		for i in 15:
 			view._process(1.0 / 60.0)
-			var old: float = view._ghost.modulate.a if view._ghost.visible else 0.0
-			var now: float = view._ui.modulate.a
+			var old: float = view.shown(view._ghost)
+			var now: float = view.shown(view._ui)
+			view._draw_page()
+			if now > 0.0 and way[1] != "shop" and (not view._hl_set or view._hl != view.rects[menus.sel]):
+				ran += "%d " % i
 			both = maxf(both, minf(old, now))
 			dark += int(maxf(old, now) < 0.3)
 			shared += int(minf(old, now) > 0.0)
 			half += int(now < 0.5)
-		check(both == 0.0 and shared == 0, "%s to %s: one page at a time (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
-		check(dark <= 2 and half <= 5, "%s to %s: dark for %d frames, readable after %d" % [way[0], way[1], dark, half])
-		check(view._ui.modulate.a == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within a quarter of a second" % [way[0], way[1]])
+		check(ran.is_empty(), "%s to %s: the bar stands on its row from the first frame: %s" % [way[0], way[1], ran])
+		check(both <= 0.4 and shared <= 5, "%s to %s: never two readable pages (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
+		check(dark <= 1 and half <= 6, "%s to %s: dark for %d frames, readable after %d" % [way[0], way[1], dark, half])
+		check(view.shown(view._ui) == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within a quarter of a second" % [way[0], way[1]])
 	# The logo is one thing on both title pages: it glides up and back, never twice on screen, never dimmer.
 	menus.close_all()
 	menus._open("title_press")
@@ -2040,7 +2115,7 @@ func _test_every_page(missions: FakeMissions) -> void:
 		last = view._mark_k
 	check(last > 0.99, "and has arrived within a third of a second (%.2f)" % last)
 	menus._push("settings")
-	for i in 5:
+	for i in 7: # as long as its page takes to go: 90 ms
 		view._process(1.0 / 60.0)
 	check(view._mark_a == 0.0, "and leaves with the title page")
 	view.set_process(true)

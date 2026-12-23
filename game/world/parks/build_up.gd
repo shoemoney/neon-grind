@@ -20,8 +20,11 @@ static func dress(k: RefCounted, origin: Vector3, yaw: float, width: float, p: P
 	if framed:
 		match kind:
 			"timber":
-				_inside(k, origin, yaw, width * 0.5, p, minf(1.5, width * 0.42) if top > 0.65 else 0.0)
-				_timber(k, origin, yaw, width * 0.5, p, top, rng)
+				if top > 1.7:
+					_clad(k, origin, yaw, width * 0.5, p)
+				else:
+					_inside(k, origin, yaw, width * 0.5, p, minf(1.5, width * 0.42) if top > 0.65 else 0.0)
+					_timber(k, origin, yaw, width * 0.5, p, top, rng)
 			"steel": _steel(k, origin, yaw, width * 0.5, p, top)
 			_: _cast(k, origin, yaw, width * 0.5, p, top, rng)
 		_foot(k, origin, yaw, width * 0.5, p, rng)
@@ -109,6 +112,52 @@ static func _timber(k: RefCounted, origin: Vector3, yaw: float, hw: float, p: Pa
 			while _y(p, end) < 1.35 and end > x: # landings run the other way: high first
 				end -= 0.05
 			_bar(k, "lumber", base + f * x + Vector3.UP * 1.2, base + f * end + Vector3.UP * 1.2, 0.085, out, 0.034)
+
+
+## The tall ones stand where people fight: an open frame filled the picture with black holes whenever the lens passed it. Their
+## ends are closed with pale boards on battens, painted, and lit from a lamp at the top.
+static func _clad(k: RefCounted, origin: Vector3, yaw: float, hw: float, p: PackedVector2Array) -> void:
+	var f: Vector3 = k.fwd(yaw)
+	var r: Vector3 = k.side(yaw)
+	var len := p[p.size() - 1].x
+	for s: float in [-1.0, 1.0]:
+		var out := r * s
+		var base := origin + out * hw
+		for i in p.size() - 1:
+			var ya := maxf(0.0, p[i].y - 0.02)
+			var yb := maxf(0.0, p[i + 1].y - 0.02)
+			if ya + yb > 0.01:
+				k.quad("ramp_ply", base + f * p[i].x, base + f * p[i + 1].x, base + f * p[i + 1].x + Vector3.UP * yb, base + f * p[i].x + Vector3.UP * ya, out, false)
+		var x := len - 0.05
+		while x > 0.2:
+			var h := _y(p, x) - 0.1
+			if h > 0.3:
+				_bar(k, "lumber", base + f * x + Vector3.UP * 0.09, base + f * x + Vector3.UP * h, 0.07, out, 0.03)
+			x -= 1.22
+		var start := 0.0
+		while _y(p, start) < 0.2 and start < len:
+			start += 0.05
+		_bar(k, "ramp_steel", base + f * start + Vector3.UP * 0.07, base + f * len + Vector3.UP * 0.07, 0.14, out, 0.05)
+		# the high end carries the paint and the lamp
+		var top := 0.0
+		var at := 0.0
+		for q: Vector2 in p:
+			if q.y > top + 0.01:
+				top = q.y
+				at = q.x
+		var mid := (at + len) * 0.5 if at < len - 0.3 else maxf(0.9, at - 0.9) if at > 0.5 else minf(0.9, len - 0.3)
+		var fit := minf(_y(p, clampf(mid - 1.0, 0.0, len)), _y(p, clampf(mid + 1.0, 0.0, len)))
+		if fit > 1.6:
+			var c := base + f * mid
+			k.decal("tag:tag_rival" if k._region(String(k._chunk.name)) == "Yard" else "tag:tag_shoe", c + out * 0.034 + Vector3.UP * minf(fit * 0.5, 1.55), out, Vector3.UP, 2.3, 0.99)
+			k.box(c + out * 0.1 + Vector3.UP * (fit - 0.28), Vector3(0.34, 0.09, 0.2), yaw + PI / 2, "metal_dark", false)
+			k.box(c + out * 0.11 + Vector3.UP * (fit - 0.34), Vector3(0.26, 0.05, 0.14), yaw + PI / 2, "lamp", false)
+			var w := minf(1.5, minf(mid, len - mid))
+			for sx: float in [-1.0, 1.0]: # half a pool, bright under the lamp
+				var o := c + out * 0.04 + Vector3.UP * (fit - 0.36)
+				var drop := Vector3.DOWN * (fit - 0.5)
+				k.tri("pool", o, o + f * sx * w * 0.35, o + f * sx * w + drop * 0.7, out, out, out, false, Vector2(0.5, 0.62), Vector2(0.5 + sx * 0.3, 0.62), Vector2(0.5 + sx * 0.4, 0.86))
+				k.tri("pool", o, o + f * sx * w + drop * 0.7, o + drop, out, out, out, false, Vector2(0.5, 0.62), Vector2(0.5 + sx * 0.4, 0.86), Vector2(0.5, 1.0))
 
 
 ## What you see through the studs: the back of the riding surface with its joists, a second row of studs and
@@ -342,7 +391,7 @@ static func _face(k: RefCounted, origin: Vector3, yaw: float, width: float, p: P
 			var s1 := total - rng.randf_range(0.0, total * 0.35)
 			Dress.patch(k, "px:stain", origin, yaw, p, maxf(0.1, s1 - rng.randf_range(1.8, 4.5)), s1, x, x + w, 0.0085)
 			x += w + rng.randf_range(0.8, 3.4)
-	for i in int(width * total / 14.0): # squares cut out and filled again
+	for i in int(width * total / 40.0): # squares cut out and filled again; more of them turned a pale ramp into a chessboard from above
 		var s := rng.randf_range(0.3, maxf(0.4, total - 1.2))
 		var lat := rng.randf_range(-hw + 0.2, hw - 1.1)
 		var w := rng.randf_range(0.5, 0.9)

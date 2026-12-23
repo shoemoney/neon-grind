@@ -47,7 +47,7 @@ func _go() -> void:
 	var menus: Node = current_scene.get("menus")
 	if OS.has_environment("TEXT"):
 		menus.set_value("text_size", int(OS.get_environment("TEXT")))
-	current_scene.call("_on_start", false)
+	await current_scene.call("_on_start", false)
 	menus.close_all()
 	await create_timer(2.0).timeout
 	var here: Vector3 = G.player.global_position

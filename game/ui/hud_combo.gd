@@ -12,7 +12,8 @@ const EDGE := 36.0
 const ROWS := 4
 const ROW_SIZE := 26
 const SCORE_H := 92.0
-const BANK_TIME := 1.1
+const OLD_TIME := 2.0 ## seconds a trick stays in the list once there is a newer one
+const BANK_TIME := 1.4
 const SHATTER_TIME := 0.9
 const CHEER_TIME := 1.7
 const SPECIAL := Color("ffe9a8") ## gold-white, special tricks only
@@ -33,6 +34,11 @@ var bounds := Rect2() ## what was last drawn
 var _rows: Array[Dictionary] = [] ## rows() of the live line, kept until it changes
 var _rolls := true ## the last trick opened a row of its own
 var _gone := {} ## the row that has just rolled off the top
+var _ages: PackedFloat32Array = [] ## per row: seconds since a newer one came
+var most := ROWS ## rows wanted now: fewer in a fight
+var _room := float(ROWS) ## eases to `most`
+var small := false ## the compact HUD
+var _sum := "" ## how the banked total came about
 signal bank_arrived
 
 var _t := 0.0
@@ -46,6 +52,7 @@ func set_combo(line: String, p: int, m: int, paid: Array = []) -> void:
 	var next := line.split(SEP, false)
 	if mode != "live":
 		_rows = []
+		_ages = []
 	var grew := next.size() > tricks.size() or mode != "live"
 	if grew:
 		_snap = 0.0
@@ -64,11 +71,16 @@ func set_combo(line: String, p: int, m: int, paid: Array = []) -> void:
 		_rolls = _rows.is_empty() or _rows[0].name != now[0].name
 		_gone = _rows[-1] if _rolls and _rows.size() == ROWS else {}
 	_rows = now
-	queue_redraw()
+	if grew and _rolls:
+		_ages.insert(0, 0.0)
+	_ages.resize(_rows.size())
+	if not Engine.is_in_physics_frame(): # then tick() asks for it, once a frame and not after every physics step
+		queue_redraw()
 
 
 func bank(total: int) -> void:
 	banked_total = total
+	_sum = "%s × %d" % [Kit.num_str(points), mult] if mode == "live" and mult > 1 and points * mult == total else ""
 	mode = "bank"
 	_t = 0.0
 	queue_redraw()
@@ -95,6 +107,9 @@ func cheer(word: String, line: String) -> void:
 
 
 func tick(delta: float) -> void:
+	_room = move_toward(_room, most, delta * 8.0)
+	for i in range(1, _ages.size()):
+		_ages[i] += delta
 	if mode == "idle":
 		return
 	_t += delta
@@ -187,6 +202,8 @@ func _grouped() -> Array[Dictionary]:
 
 
 func _big_size() -> int:
+	if small:
+		return 66
 	return 66 + 10 * int(minf(sqrt(float(points * mult)) * 0.013, 3.0)) # four sizes: the digits of each new one are drawn afresh, mid-fight
 
 
@@ -289,12 +306,23 @@ func _draw_rows(right: float, foot: float) -> void:
 	var k := Kit.ease_out(_snap) if _rolls else 1.0
 	var push := (1.0 - k) * step * Kit.motion
 	var w := list_width()
+	var up := 0
 	for i in list.size():
 		var y := foot - step * (i + 1) + (push if i > 0 else 0.0)
-		_draw_row(list[i], Rect2(right - w, y, w, step - 3.0), [1.0, 0.92, 0.8, 0.66][i] * (0.3 + 0.7 * k if i == 0 else 1.0), i == 0)
-	if not _gone.is_empty() and k < 1.0:
+		var stays := row_alpha(i)
+		if stays > 0.0:
+			up = i + 1
+		_draw_row(list[i], Rect2(right - w, y, w, step - 3.0), stays * [1.0, 0.92, 0.8, 0.66][i] * (0.3 + 0.7 * k if i == 0 else 1.0), i == 0)
+	if not _gone.is_empty() and k < 1.0 and row_alpha(list.size() - 1) >= 1.0:
 		_draw_row(_gone, Rect2(right - w, foot - step * ROWS, w, step - 3.0), 0.66 * maxf(0.0, 1.0 - k * 1.6), false)
-	bounds = bounds.merge(Rect2(right - w, foot - step * list.size(), w + 8.0, step * list.size()))
+	if up > 0:
+		bounds = bounds.merge(Rect2(right - w, foot - step * up, w + 8.0, step * up))
+
+
+## An older trick has been read after a moment: it goes, from the top down. The newest stays as long as the line runs.
+func row_alpha(i: int) -> float:
+	var a := clampf(_room - i, 0.0, 1.0)
+	return a if i == 0 or i >= _ages.size() else a * clampf((OLD_TIME - _ages[i]) / 0.3 + 1.0, 0.0, 1.0)
 
 
 func _draw_row(row: Dictionary, r: Rect2, a: float, newest: bool) -> void:
@@ -341,7 +369,7 @@ func _draw_bank() -> void:
 	modulate.a = 1.0 - out
 	var s := Kit.num_str(banked_total)
 	var half := Kit.digits(null, Vector2.ZERO, s, 84) * 0.5 + 100.0
-	var start := Vector2(size.x - 10.0 - half, _score_y() - 34.0)
+	var start := Vector2(size.x - 10.0 - half, _score_y() - 48.0)
 	var base := start + Vector2(0, 62)
 	var p := start + Vector2(0, out * 18.0 * Kit.motion)
 	var k := lerpf(1.0 + 0.3 * Kit.motion, 1.0, Kit.ease_out(slam))
@@ -355,6 +383,13 @@ func _draw_bank() -> void:
 		for side: float in [-1.0, 1.0]:
 			var x := base.x + side * (w + spread * 20.0)
 			draw_colored_polygon(Kit.bar_points(Rect2(x - 40, start.y - 4, 80, 10)), Color(Kit.BLUE, 1.0 - spread * 0.5))
-		var tag := Kit.text_size("BANKED", 28, Kit.NUM).x + 36.0
-		draw_colored_polygon(Kit.bar_points(Rect2(base.x - tag * 0.5, base.y + 14 - Kit.fs(28), tag, Kit.fs(28) + 6)), Color(0.008, 0.015, 0.035, 0.82))
-		Kit.text(self, base + Vector2(0, 10), "BANKED", 28, Kit.BLUE.lerp(Kit.WHITE, 0.3), Kit.NUM, 1)
+		# Upright letters with air between them: slanted and tight it was read as another word. And why: the line is over, this is safe.
+		var word := "B A N K E D"
+		var why := "LINE OVER, SCORE SAFE" + ("  ·  " + _sum if _sum != "" else "")
+		var small_size := Kit.fit(why, 20, half * 2.0 + 60.0 if half > 200.0 else 420.0, Kit.BOLD)
+		var tag := maxf(Kit.text_size(word, 34, Kit.BOLD).x, Kit.text_size(why, small_size, Kit.BOLD).x) + 44.0
+		var plate := Rect2(minf(base.x - tag * 0.5, size.x - 14.0 - tag), base.y - 22, tag, Kit.fs(34) + Kit.fs(small_size) + 18.0)
+		draw_colored_polygon(Kit.bar_points(plate), Color(0.008, 0.015, 0.035, 0.9))
+		Kit.text(self, Vector2(plate.get_center().x, plate.position.y + Kit.fs(34) + 1), word, 34, Kit.WHITE, Kit.BOLD, 1, 0.0)
+		Kit.text(self, Vector2(plate.get_center().x, plate.end.y - 9), why, small_size, Kit.SKY, Kit.BOLD, 1, 0.0)
+		bounds = bounds.merge(plate)

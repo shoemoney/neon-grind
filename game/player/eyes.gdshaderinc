@@ -89,14 +89,14 @@ float draw_eyes(vec2 uv2, inout vec3 base, out vec3 n, out float flat_) {
 	vec3 white = eye_white * mix(vec3(1.0), vec3(0.78, 0.5, 0.46), corner);
 	vec3 ball = mix(ring, white, smoothstep(1.0 - rim_soft * 1.5, 1.0 + rim_soft * 1.5, d));
 	// the lids and lashes throw a shadow on it
-	ball *= mix(0.3, 1.0, smoothstep(0.0, 0.0034, now_up - y)) * mix(0.7, 1.0, smoothstep(0.0, 0.0009, y - now_low));
+	ball *= mix(0.45, 1.0, smoothstep(0.0, 0.0028, now_up - y)) * mix(0.7, 1.0, smoothstep(0.0, 0.0009, y - now_low));
 	base = mix(base, ball, open);
 	n = normalize(mix(dir, look, 0.0) + (right * e.x + over * e.y) * 0.22 * smoothstep(1.05, 0.85, d));
 	return open;
 }
 
 // One small light in each eye, high on the camera's left where the key of the night scenes sits.
-float eye_spark(vec3 normal, vec3 view) {
+float eye_spark(vec3 normal, vec3 view, float far) { // far off it grows, or the eyes go out as two dark holes
 	vec3 h = normalize(view + normalize(vec3(-0.42, 0.62, 0.66)));
-	return pow(clamp(dot(normal, h), 0.0, 1.0), 650.0);
+	return pow(clamp(dot(normal, h), 0.0, 1.0), mix(650.0, 60.0, smoothstep(1.0, 4.0, far)));
 }

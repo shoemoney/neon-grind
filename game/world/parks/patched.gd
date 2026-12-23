@@ -316,21 +316,21 @@ static func _rim_lamp(k: Kit, bank: PackedVector2Array, foot: Vector3, yaw: floa
 	var p := Dress.point(foot, yaw, bank, 7.45, 0.0, 0.0)
 	var n := Dress.normal(yaw, bank, 7.45)
 	k.box(p + n * 0.06 + Vector3(0, 0.1, 0), Vector3(0.12, 0.09, 0.42), 0.0, "ramp_steel", false)
-	k.box(p + n * 0.05, Vector3(0.08, 0.07, 0.26), 0.0, "lamp", false)
-	_cone(k, func(lat: float, down: float) -> Vector3: return Dress.point(foot, yaw, bank, 7.4 - down, lat, 0.024), n, 3.4, 4.2)
+	k.box(p + n * 0.05, Vector3(0.08, 0.07, 0.26), 0.0, "lamp_cool", false)
+	_cone(k, func(lat: float, down: float) -> Vector3: return Dress.point(foot, yaw, bank, 7.4 - down, lat, 0.024), n, 3.4, 4.2, 0.68)
 
 
 ## Light down a wall from a lamp: a fan that is brightest under the shade and soft along both sides. Every row spans the
 ## pool picture from rim to rim, so it has no edge.
-static func _cone(k: Kit, on: Callable, n: Vector3, half: float, drop: float) -> void:
+static func _cone(k: Kit, on: Callable, n: Vector3, half: float, drop: float, from: float = 0.42) -> void:
 	var rows := 10
 	for i in rows:
 		var a := float(i) / rows
 		var b := float(i + 1) / rows
 		var wa := half * lerpf(0.1, 1.0, pow(a, 0.7))
 		var wb := half * lerpf(0.1, 1.0, pow(b, 0.7))
-		var ra := lerpf(0.42, 1.0, a) # not from the middle of the picture: close up that was a sheet of yellow
-		var rb := lerpf(0.42, 1.0, b)
+		var ra := lerpf(from, 1.0, a) # not from the middle of the picture: close up that was a sheet of yellow
+		var rb := lerpf(from, 1.0, b)
 		var ua := sqrt(1.0 - ra * ra) * 0.5
 		var ub := sqrt(1.0 - rb * rb) * 0.5
 		for s: float in [-1.0, 1.0]:

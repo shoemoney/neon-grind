@@ -2,6 +2,7 @@
 ## sculpture, bollards, food cart and a brass inlay that leads the eye down each line.
 const Kit := preload("res://world/skate_kit.gd")
 const Ground := preload("res://world/parks/ground.gd")
+const Furniture := preload("res://world/parks/furniture.gd")
 const Y := 0.15
 
 
@@ -89,16 +90,7 @@ static func _planter(k: Kit, at: Vector3, length: float) -> void:
 			var limb := Vector3(cos(i * 2.4), rng.randf_range(-0.15, 0.5), sin(i * 2.4)) * rng.randf_range(0.5, 0.85)
 			k.tube(PackedVector3Array([root + Vector3(0, 1.45 + i * 0.09, 0), crown + limb]), 0.014, "metal_dark", false, 4)
 			# a tuft of folded leaves at the end of every limb
-			for j in 26:
-				var out := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.7, 1), rng.randf_range(-1, 1)).normalized()
-				var at_leaf := crown + limb + out * rng.randf_range(0.08, 0.36)
-				var tip := out * rng.randf_range(0.12, 0.2) + Vector3.DOWN * 0.05
-				var wide := out.cross(Vector3.UP).normalized() * 0.055
-				var n := (out + Vector3.UP * 0.8).normalized()
-				var tone := "foliage" if j % 3 else "foliage_lit"
-				for face: float in [1.0, -1.0]:
-					k.tri(tone, at_leaf, at_leaf + tip * 0.5 + wide, at_leaf + tip, n * face, n * face, n * face, false)
-					k.tri(tone, at_leaf, at_leaf + tip, at_leaf + tip * 0.5 - wide, n * face, n * face, n * face, false)
+			Furniture.tuft(k, crown, limb, 28, 0.38, rng)
 
 
 ## "The Arc": a curved steel blade you can wallride, with a lit top edge and art on both faces.

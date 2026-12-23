@@ -102,7 +102,7 @@ func _go() -> void:
 	pick("howto")
 	await strip("q_title_to_howto", func() -> void: menus.activate())
 	await shot("05_howto")
-	current_scene.call("_on_start", false)
+	await current_scene.call("_on_start", false)
 	menus.close_all()
 	await rest(2.5)
 	for step: Array in [["h0_twelve", "360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + 180 Air + Manual + Heelflip + Tailgrab", 7400, 12], ["h0_repeats", "Rampage x2 + 50-50 + Rampage x3 + Manual + 50-50 + Kickflip + Indy + Melon + Indy + Kickflip", 5400, 9], ["h1_solid", "Kickflip + 50-50 + Indy", 4000, 3], ["h2_diamond", "Kickflip + 50-50 + Indy + Manual + Tre Flip", 9000, 7], ["h3_best", "Kickflip + 50-50 + Indy + Manual + Tre Flip + Melon", 12000, 9]]:

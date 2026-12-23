@@ -5,6 +5,7 @@ render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabl
 uniform vec4 tint : source_color = vec4(1.0);
 uniform float width = 0.02; // half the line, metres
 uniform float shade = 0.3;
+uniform float teeth = 0.0; // 1: get out of it (red, toothed, filling up); 0: turn it aside (gold, a clean ring that closes)
 instance uniform float progress = 0.0;
 instance uniform float radius = 0.8;
 instance uniform vec2 lane = vec2(0.0); // width and length in metres: then the quad is a path, start at its near end
@@ -28,10 +29,24 @@ void fragment() {
 		// the quad is 2 * (radius + 0.12) metres wide
 		vec2 p = (UV - 0.5) * 2.0 * (radius + 0.12);
 		float r = length(p);
+		float a = fract(atan(p.x, -p.y) / TAU);
+		if (teeth > 0.5) {
+			// a saw blade, points inward: another shape, not only another colour
+			float n = max(8.0, floor(radius * 9.0));
+			float saw = abs(fract(a * n) - 0.5) * 2.0;
+			float rim = radius * 0.985 - saw * min(0.2, radius * 0.22);
+			float body = (1.0 - smoothstep(-0.02, 0.0, r - radius)) * smoothstep(-0.015, 0.015, r - rim);
+			float back = (1.0 - smoothstep(0.03, 0.05, r - radius)) * smoothstep(-0.06, -0.04, r - rim);
+			float full = step(r, rim);
+			float fill = full * step(r, radius * progress);
+			vec3 c = mix(vec3(0.02, 0.0, 0.0), tint.rgb * 0.5, fill * 0.6);
+			c = mix(c, tint.rgb * mix(0.8, 1.3, progress), body);
+			ALBEDO = c;
+			ALPHA = max(max(full * shade * 0.8 + fill * 0.22, back * 0.75), body);
+		} else {
 		float d = abs(r - radius);
 		float line = 1.0 - smoothstep(width * 0.8, width, d);
 		float border = 1.0 - smoothstep(width * 1.7, width * 1.9, d);
-		float a = fract(atan(p.x, -p.y) / TAU);
 		float on = step(a, progress);
 		// the danger also grows out from the middle, so time left reads without following the arc round
 		float grow = step(r, radius * progress) * step(r, radius);
@@ -41,5 +56,6 @@ void fragment() {
 		col = mix(col, tint.rgb * mix(0.55, 1.15, on), line);
 		ALBEDO = col;
 		ALPHA = max(alpha, line * mix(0.6, 1.0, on));
+		}
 	}
 }

@@ -6,13 +6,16 @@ extends Node3D
 const Cinema := preload("res://look/cinema.gd")
 const KEY := 1.65 ## a soft neutral base; the rest comes from the neon beside him
 const BOUNCE := 0.35
-const NEON := 1.7
+const NEON := 1.35
+const BACK := 1.5 ## his cyan back light: a line on shoulder and jaw, not a wash over the jacket
+const FACE := 0.36 ## a small soft lamp of his own close to the lens side of his face: it opens eyes and cheeks that the key leaves dark
 const POOL := 1.5
 const LAYER := 1 << 10 ## render layer only the hero's meshes carry
 
 var _key: SpotLight3D
 var _bounce: OmniLight3D
 var _rim: OmniLight3D
+var _face: OmniLight3D
 var _edge: ShaderMaterial
 var _pool: SpotLight3D
 var _scan := 0.0
@@ -28,7 +31,8 @@ func set_share(k: float) -> void:
 	_key.light_energy = KEY * k
 	_bounce.light_energy = BOUNCE * k
 	_pool.light_energy = POOL * k
-	for l: Light3D in [_key, _bounce, _pool, _rim, _neon]:
+	_face.light_energy = FACE * k
+	for l: Light3D in [_key, _bounce, _pool, _rim, _neon, _face]:
 		l.visible = k > 0.01
 	set_overclock(_over, _kick)
 
@@ -52,11 +56,14 @@ func _ready() -> void:
 	_key.shadow_caster_mask = LAYER
 	_key.shadow_bias = 0.03
 	_key.shadow_normal_bias = 0.6
-	_key.shadow_blur = 1.6
-	_key.shadow_opacity = 0.85
+	_key.shadow_blur = 2.4
+	_key.shadow_opacity = 0.62 # his brow does not black out his eyes
 	add_child(_key)
 	_bounce = _make(Color(1.0, 0.72, 0.52), BOUNCE, 3.5)
-	_rim = _make(Color(0.35, 0.72, 1.0), 2.6, 4.5)
+	_rim = _make(Color(0.45, 0.76, 1.0), BACK, 4.5)
+	_face = _make(Color(1.0, 0.95, 0.9), FACE, 1.15) # reaches head and collar, no further; casts nothing
+	_face.omni_attenuation = 0.6
+	_face.light_specular = 0.0 # it lay as a grey film over his irises
 	_neon = _make(Color.WHITE, 0.0, 4.5)
 	_neon.light_specular = 0.3 # a sign glints on wet leather
 	_edge = Look.light("hero_edge", {"color": Color(0.45, 0.8, 1.0), "strength": 0.5, "fill": 0.012})
@@ -106,7 +113,7 @@ func set_overclock(k: float, kick: float) -> void:
 	_kick = kick
 	_edge.set_shader_parameter("color", EDGE.lerp(Color(0.2, 0.75, 1.0), k).lerp(APART, _apart_now()))
 	_edge.set_shader_parameter("around", maxf(k, kick))
-	_rim.light_energy = 2.6 * (1.0 + 0.6 * k + kick) * _share
+	_rim.light_energy = BACK * (1.0 + 0.5 * k + kick) * _share
 
 ## Harder rim when the background is on fire.
 func set_heat(k: float) -> void:
@@ -193,4 +200,6 @@ func _process(delta: float) -> void:
 	_light_by_signs(delta / maxf(Engine.time_scale, 0.01), base, right, to_cam)
 	_bounce.global_position = base + to_cam * 1.0 + right * 0.9 + Vector3(0.0, 0.25, 0.0)
 	_pool.global_position = base - to_cam * 0.5 + Vector3(0.0, 4.6, 0.0)
-	_rim.global_position = base - to_cam * 1.3 + right * 0.8 + Vector3(0.0, 2.0, 0.0)
+	_rim.global_position = base - to_cam * 1.7 + right * 0.7 + Vector3(0.0, 2.0, 0.0)
+	var head := Face.star if Face.star.is_finite() and Face.star.distance_squared_to(base) < 9.0 else base + Vector3(0.0, 1.62, 0.0)
+	_face.global_position = head + ((cam.global_position - head).normalized() + right * 0.35).normalized() * 0.75 + Vector3(0.0, 0.10, 0.0)

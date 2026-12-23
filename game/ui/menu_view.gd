@@ -5,12 +5,12 @@ const Kit := preload("res://ui/ui_kit.gd")
 const MapView := preload("res://ui/map_view.gd")
 const HeroStage := preload("res://ui/hero_stage.gd")
 const LOGO: Texture2D = preload("res://assets/tex/ui/logo.png")
-## A page change is one movement: the old page leaves to one side in 50 ms, the new one slides in from the other, the bar
-## glides from the row he pressed to its place on the new page, and the picture behind moves along. Settled within 215 ms.
-## Two headers are never readable at once. Presses count from the first frame.
-const FADE_WAIT := 0.034
-const FADE_IN := 0.07
-const FADE_OUT := 0.05
+## A page change is one crossfade of 130 ms: the old page leaves to one side while the new one slides in from the other, with
+## its bar already on the chosen row, and the picture behind moves along. Settled within 215 ms.
+## Each page fades as one picture, plates and words together. Two headers are never readable at once. Presses count from the first frame.
+const FADE_WAIT := 0.03
+const FADE_IN := 0.1
+const FADE_OUT := 0.09
 const SLIDE := 170.0
 const SLIDE_TIME := 0.18
 const PRESS_TIME := 0.07
@@ -84,7 +84,7 @@ func _ready() -> void:
 	var mat := ShaderMaterial.new()
 	mat.shader = sh
 	_blur.material = mat
-	for c: Control in [_blur, _art, hero, map, _ghost, _ui, _fx]:
+	for c: CanvasItem in [_blur, _art, hero, map, _group(_ghost), _group(_ui), _fx]:
 		add_child(c)
 	for c: Control in [_blur, _art, _ghost, _ui, _fx]:
 		c.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -99,12 +99,28 @@ func _ready() -> void:
 				_draw_page())
 
 
+## A page is put together first and faded as one picture. Faded piece by piece, dark words sink into their white plate.
+func _group(page: Control) -> CanvasGroup:
+	var g := CanvasGroup.new()
+	g.fit_margin = 0.0
+	g.clear_margin = 0.0
+	g.add_child(page)
+	return g
+
+
+func _fade(page: Control, a: float) -> void:
+	(page.get_parent() as CanvasGroup).self_modulate.a = a
+
+
+## How much of a page is seen, 0..1.
+func shown(page: Control) -> float:
+	return (page.get_parent() as CanvasGroup).self_modulate.a if page.visible else 0.0
+
+
 ## A new page swaps canvases: the old one keeps its last drawing and leaves while the new one arrives.
 func opened(from: String = "", back: bool = false) -> void:
 	_t = 0.0
-	# The bar goes along to the new page, unless one of the two shows its choice in another way.
-	var barless: PackedStringArray = ["title_press", "shop", "photo", ""]
-	_hl_set = _hl_set and (from == menus.page or not from in barless and not menus.page in barless)
+	_hl_set = false # the bar stands where it belongs before the page can be seen; it glides only from row to row
 	var titles: PackedStringArray = ["title_press", "title"]
 	_mark_rides = not (from in titles and menus.page in titles)
 	_slide = 0.0 if from == "" and menus.page == "title_press" else (SLIDE if _mark_rides else 60.0) * Kit.motion # the film ends on this very page: it must not move
@@ -118,11 +134,11 @@ func opened(from: String = "", back: bool = false) -> void:
 	if pair or from != "" and from == menus.page:
 		_dir = -1.0 if back else 1.0
 		_swap(_changing(from))
+		_lead = FADE_OUT * 0.7 # the new rows stand exactly where the old ones do: those go first
 		if menus.page in ["shop", "howto"]:
 			_ghost_t = 1.0 # full cards over full cards: a clean cut, and the new ones rise into place
 			_lead = 0.0
 		_page_t = 1.0
-		_hl_set = false
 		_val.clear()
 		_on.clear()
 	elif from != menus.page:
@@ -168,7 +184,7 @@ func _swap(part: Rect2 = Rect2()) -> void:
 	_ui.visible = true
 	rects.clear()
 	_ghost = old
-	move_child(_ui, _ghost.get_index())
+	move_child(_ui.get_parent(), _ghost.get_parent().get_index())
 	for c: Control in [_ui, _ghost]:
 		var clip: bool = c == _ghost and part.has_area()
 		RenderingServer.canvas_item_set_custom_rect(c.get_canvas_item(), true, part if clip else Rect2(Vector2.ZERO, size))
@@ -285,9 +301,7 @@ func _ease(dt: float) -> void:
 	var sel: int = menus.sel
 	if sel < mini(rects.size(), menus.items.size()) and rects[sel].size.x > 0.0:
 		var deep := 1.0 if menus.items[sel].kind in ["slider", "toggle", "choice", "bind"] else 0.0
-		if _hl_set and Kit.motion > 0.0 and _page_t <= _wait:
-			pass # it waits for the new page
-		elif not _hl_set or Kit.motion <= 0.0:
+		if not _hl_set or Kit.motion <= 0.0:
 			_hl = rects[sel]
 			_hl_deep = deep
 			_hl_set = true
@@ -338,7 +352,10 @@ func _draw_fx() -> void:
 			if k >= 1.0:
 				return
 		# Mostly a frame that jumps outwards: a full flash would wash out the word he just chose.
-		var ring := Kit.panel_points(_press_r.grow(12.0 * Kit.ease_out(k) * Kit.motion), 16)
+		var on := _press_r
+		if _ghost_t <= _press_t + 0.001: # it leaves together with the row it frames
+			on.position.x += _ghost.position.x
+		var ring := Kit.panel_points(on.grow(12.0 * Kit.ease_out(k) * Kit.motion), 16)
 		_fx.draw_colored_polygon(ring, Color(1, 1, 1, 0.14 * Kit.flash * (1.0 - k)))
 		Kit.outline(_fx, ring, Color(1, 1, 1, Kit.flash * (1.0 - k)), 4.0)
 	if _shutter > 0.0:
@@ -393,12 +410,14 @@ func _redraw() -> void:
 	# In fast, out fast: the street is back while the last page is still going.
 	var going: bool = menus.page == "" or menus.page == "photo"
 	(_blur.material as ShaderMaterial).set_shader_parameter("amount", pow(_blur_a, 3.0) if going else Kit.ease_out(_blur_a))
-	_ui.modulate.a = smoothstep(0.0, 1.0, (_page_t - _wait) / FADE_IN)
+	for c: Control in [_ui, _ghost]: # under a group they have no frame to fill by themselves
+		c.size = size
+	_fade(_ui, smoothstep(0.0, 1.0, (_page_t - _wait) / FADE_IN))
 	(_blur.material as ShaderMaterial).set_shader_parameter("pan", _pan)
 	_ui.position.x = _slide_x()
 	var out := clampf(_ghost_t / FADE_OUT, 0.0, 1.0)
 	_ghost.visible = out < 1.0
-	_ghost.modulate.a = 1.0 - out
+	_fade(_ghost, 1.0 - smoothstep(0.0, 1.0, out))
 	_ghost.position.x = -_dir * _ghost_way * out * Kit.motion
 	_art.queue_redraw()
 	_ui.queue_redraw()
@@ -499,10 +518,15 @@ func _header(title: String, sub: String = "") -> void:
 
 ## The one bar every list shares. It glides, so the eye never loses it.
 func _highlight() -> void:
-	var r := Rect2(_hl.position + Vector2(14.0 * (1.0 - _hl_deep), 0), _hl.size)
+	var r := _hl_box()
 	var a := _row_in(menus.sel)
 	_ui.draw_colored_polygon(Kit.panel_points(r, 16), _bar_ink())
-	_ui.draw_colored_polygon(Kit.bar_points(Rect2(_hl.position.x - 8, _hl.position.y, 8, _hl.size.y)), Color(Kit.WHITE, a))
+	_ui.draw_colored_polygon(Kit.bar_points(Rect2(_hl.position.x - 8 + _row_x(menus.sel), _hl.position.y, 8, _hl.size.y)), Color(Kit.WHITE, a))
+
+
+## The bar rides with its row while the rows come in: words and bar are one thing.
+func _hl_box() -> Rect2:
+	return Rect2(_hl.position + Vector2(14.0 * (1.0 - _hl_deep) + _row_x(menus.sel), 0), _hl.size)
 
 
 func _bar_ink() -> Color:
@@ -511,7 +535,7 @@ func _bar_ink() -> Color:
 
 ## The glass of a row, always behind the bar: where the bar is passing, that part of it is laid on top again.
 func _glass(r: Rect2, cut: float, a: float) -> void:
-	var on := Rect2(_hl.position + Vector2(14.0 * (1.0 - _hl_deep), 0), _hl.size)
+	var on := _hl_box()
 	var here: bool = _hl_set and (menus.page != "shop" or menus.sel == menus.items.size() - 1) # cards have a frame, not a bar
 	var part := on.intersection(r) if here else Rect2()
 	if part.size.y > r.size.y * 0.98 and part.size.x > 0.0:
@@ -630,9 +654,10 @@ func _page_press() -> void:
 func _page_title() -> void:
 	var n: int = menus.items.size()
 	var tall := 34.0 if menus.items[0].has("note") else 0.0
-	var y := size.y - 116.0 - n * 74.0 - tall
+	var step := 74.0 if n < 7 else 68.0 # with the director's cut it would touch the wordmark
+	var y := size.y - 116.0 - n * step - tall
 	for i in n:
-		var h := 62.0 + (tall if i == 0 else 0.0)
+		var h := step - 12.0 + (tall if i == 0 else 0.0)
 		_button(i, Rect2(120, y, 620, h), 32)
 		y += h + 12.0
 	_footer([["nav", "MOVE"], ["accept", "SELECT"]])

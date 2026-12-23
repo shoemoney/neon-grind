@@ -66,37 +66,13 @@ static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profi
 		k.tri(mat, a, c, d, na, nb, nb, false, ta, tc, td)
 
 
-## Sheets as they get laid and re-laid: staggered rows, thin joints with screws, replaced boards, a bolted patch,
-## a steel threshold, and the black lanes people actually ride.
+## What lies on the boards (joints, screws, tones and wheel marks are in the birch itself, solid.gdshader): a steel
+## threshold, bolted patches over soft spots, water, a few deep gouges.
 static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profile: PackedVector2Array) -> void:
 	var total := length(profile)
-	var rows := maxi(1, roundi(total / 1.22))
-	var rh := total / rows
 	var hw := width * 0.5
 	var rng := RandomNumberGenerator.new()
 	rng.seed = int(absf(origin.x) * 13.0 + absf(origin.z) * 7.0)
-	for r in rows:
-		var s0 := r * rh
-		var s1 := s0 + rh
-		var x := -hw - (SHEET * 0.5 if r % 2 else 0.0)
-		while x < hw - 0.05:
-			var a := maxf(x, -hw)
-			var b := minf(x + SHEET, hw)
-			if rng.randf() < 0.2 and b - a > 0.3:
-				patch(k, "ply_dark", origin, yaw, profile, s0, s1, a, b, 0.0035)
-			if x > -hw + 0.05:
-				patch(k, "metal_dark", origin, yaw, profile, s0, s1, x - 0.005, x + 0.005, 0.006)
-				for d: float in [-0.05, 0.05]:
-					for i in 3:
-						var s := lerpf(s0 + 0.12, s1 - 0.12, i / 2.0)
-						patch(k, "wax", origin, yaw, profile, s - 0.009, s + 0.009, x + d - 0.009, x + d + 0.009, 0.007)
-			x += SHEET
-		if r > 0:
-			patch(k, "metal_dark", origin, yaw, profile, s0 - 0.005, s0 + 0.005, -hw, hw, 0.006)
-			var sx := -hw + 0.15
-			while sx < hw - 0.1:
-				patch(k, "wax", origin, yaw, profile, s0 - 0.055, s0 - 0.037, sx - 0.009, sx + 0.009, 0.007)
-				sx += 0.41
 	# threshold plate, its bolts and the bright line boards have worn along it
 	patch(k, "ramp_steel", origin, yaw, profile, 0.0, 0.34, -hw, hw, 0.008)
 	patch(k, "chrome", origin, yaw, profile, 0.0, 0.025, -hw, hw, 0.0095)
@@ -104,7 +80,7 @@ static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profi
 	while bx < hw - 0.1:
 		patch(k, "chrome", origin, yaw, profile, 0.25, 0.285, bx - 0.0175, bx + 0.0175, 0.0105)
 		bx += 0.61
-	for i in maxi(1, int(width * total / 48.0)): # bolted patches over soft spots
+	for i in maxi(1, int(width * total / 70.0)): # bolted patches over soft spots
 		var s := rng.randf_range(0.6, maxf(0.7, total - 1.4))
 		var lat := rng.randf_range(-hw + 0.2, hw - 1.2)
 		var w := rng.randf_range(0.55, 1.0)
@@ -112,26 +88,15 @@ static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profi
 		for c: Vector2 in [Vector2(0.04, 0.04), Vector2(0.04, w - 0.07), Vector2(0.53, 0.04), Vector2(0.53, w - 0.07), Vector2(0.28, 0.04), Vector2(0.28, w - 0.07)]:
 			patch(k, "wax", origin, yaw, profile, s + c.x, s + c.x + 0.03, lat + c.y, lat + c.y + 0.03, 0.011)
 	if k.surface_free("scuff"):
-		var x := -hw + rng.randf_range(0.0, 0.7)
-		while x < hw - 0.8:
-			var w := minf(rng.randf_range(1.3, 2.0), hw - x)
-			var from := rng.randf_range(0.0, 0.45) # another strip of the picture each time, half of them mirrored
-			var part := rng.randf_range(0.4, 0.55)
-			var strip := Rect2(from, 0, part, 1) if rng.randf() < 0.5 else Rect2(from + part, 0, -part, 1)
-			patch(k, "px:scuff", origin, yaw, profile, rng.randf_range(0.05, 0.5), minf(total * rng.randf_range(0.6, 0.97), rng.randf_range(3.2, 7.5)), x, x + w, 0.0125 + 0.0002 * fmod(absf(x) * 3.0, 5.0), rng.randf() < 0.25, strip)
-			x += w + rng.randf_range(0.2, 1.8)
-		x = -hw + rng.randf_range(0.3, 1.5)
+		var x := -hw + rng.randf_range(0.3, 1.5)
 		while x < hw - 1.0:
 			var w := minf(rng.randf_range(1.0, 2.4), hw - x)
 			patch(k, "px:stain", origin, yaw, profile, total * rng.randf_range(0.25, 0.5), total * rng.randf_range(0.86, 0.99), x, x + w, 0.014)
-			x += w + rng.randf_range(1.0, 3.2)
-	for i in int(width * 0.9):
+			x += w + rng.randf_range(2.0, 5.5)
+	for i in int(width * 0.4):
 		var s0 := rng.randf_range(0.5, maxf(0.6, total - 0.9))
 		var lat := rng.randf_range(-hw + 0.2, hw - 0.3)
 		patch(k, "wax", origin, yaw, profile, s0, s0 + rng.randf_range(0.25, 0.9), lat, lat + 0.022, 0.0155)
-		if i % 5 == 0:
-			var tones: Array = ["paint_white", "paint_blue", "paint_magenta", "paint_amber"]
-			patch(k, tones[rng.randi() % 4], origin, yaw, profile, s0, s0 + 0.09, -lat, -lat + 0.14, 0.016)
 
 
 ## Dress a flat wall. centre = middle of the wall face, n = outward normal. Keeps art clear of tag spots.

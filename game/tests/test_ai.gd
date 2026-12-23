@@ -115,6 +115,116 @@ func _run() -> void:
 	quit(1 if fails > 0 else 0)
 
 
+## What strikes has to touch what it strikes, in the frame that counts: his fist on them, their iron and fists on him.
+func _test_contact() -> void:
+	crowd.clear("")
+	_reset_player()
+	combat.police_enabled = false
+	var hero: Node3D = U.humanoid("hero")
+	player.add_child(hero)
+	await wait(0.2)
+	var recoil: GDScript = load("res://ai/recoil.gd")
+	var arm: Node = recoil.on(hero)
+	var gaps := {}
+	var fist := func(sk: Skeleton3D, side: String) -> Vector3:
+		var e: Vector3 = sk.global_transform * sk.get_bone_global_pose(sk.find_bone("forearm." + side)).origin
+		var h: Vector3 = sk.global_transform * sk.get_bone_global_pose(sk.find_bone("hand." + side)).origin
+		return h + (h - e).normalized() * 0.085
+	# drawn, after every layer
+	var drawn := {}
+	hero.skeleton.skeleton_updated.connect(func() -> void: drawn["fist"] = fist.call(hero.skeleton, "L"))
+	for how: String in ["light", "heavy", "air", "beside", "far"]:
+		_reset_player()
+		combat._swing_ms = -10000
+		combat._chain_n = 0
+		player.state = 1 if how == "air" else 0
+		if how == "air":
+			player.global_position.y = 0.6
+		var man: Node3D = crowd.spawn("thug", {"beside": Vector3(0.9, 0.05, -1.1), "far": Vector3(0.1, 0.05, -2.0)}.get(how, Vector3(0.1, 0.05, -1.5)), {"tag": "c", "hp": 500.0})
+		man.cool = 30.0
+		var side := man.vis.skeleton as Skeleton3D
+		recoil.on(man.vis)
+		side.skeleton_updated.connect(func() -> void: drawn["skin"] = man.mark(combat.hitting, U.skin(hero, "upper_arm.L", 0.0, 0.0, Vector3.ZERO))) # as drawn too: he has given way already
+		man.alert(false)
+		await wait(0.7)
+		U.place(man, {"beside": Vector3(0.9, 0.05, -1.1), "far": Vector3(0.1, 0.05, -2.0)}.get(how, Vector3(0.1, 0.05, -1.5)))
+		if how == "heavy":
+			combat._chain_n = 2
+			combat._swing_ms = U.now_ms()
+		var hp: float = man.hp
+		player.attacked.emit()
+		var t := 0.0
+		while man.hp == hp and t < 0.4:
+			await physics_frame
+			t += Engine.time_scale / Engine.physics_ticks_per_second
+		var give: float = recoil.on(man.vis).give()
+		var was := Engine.time_scale
+		Engine.time_scale = 0.04 # the world holds its breath (Juice, switched off here): this is what everybody sees
+		for i in 3:
+			await process_frame
+		var skin: Vector3 = drawn.skin
+		gaps[how] = snappedf((drawn.fist as Vector3).distance_to(skin), 0.001)
+		Engine.time_scale = was
+		check(man.hp < hp and give > 0.5, "%s: he gives in the tick it lands (%.2f)" % [how, give])
+		player.state = 0
+		crowd.clear("")
+		await wait(0.4)
+	print("      his fist off their skin, metres: %s" % gaps)
+	check(gaps.values().max() < 0.06, "his fist touches whoever he hits: %.1f cm off at worst" % (gaps.values().max() * 100.0))
+	# the other way round
+	var theirs := {}
+	for who: String in ["pipe", "bare"]:
+		for blow: String in {"pipe": ["bat_right", "bat_over", "bat_left", "bat_low"], "bare": ["jab", "cross", "hook", "uppercut"]}[who]:
+			_reset_player()
+			combat.set("_immune", 0.0)
+			combat.set("_was_down", false)
+			var man: Node3D = crowd.spawn("thug" if who == "pipe" else "enforcer", Vector3(0.2, 0.05, -1.5), {"tag": "c"})
+			man.cool = 30.0
+			man.gunner = false
+			await wait(0.1)
+			man.alert(false)
+			await wait(0.7)
+			U.place(man, Vector3(0.2, 0.05, -1.5))
+			man._start_combo()
+			man._swing_name = blow
+			man._lead = float(load("res://player/moves.gd").blow(blow).at) / 0.95
+			man.hits_left = 1
+			var hits: int = player.hits
+			var t := 0.0
+			while player.hits == hits and t < 1.2:
+				await physics_frame
+				player.velocity = Vector3.ZERO
+				t += Engine.time_scale / Engine.physics_ticks_per_second
+			await process_frame
+			await process_frame
+			theirs[blow] = snappedf(recoil.on(man.vis).gap, 0.001) if player.hits > hits else 9.0
+			crowd.clear("")
+			await wait(0.2)
+	print("      their iron and fists off his ribs, metres: %s" % theirs)
+	check(theirs.values().max() < 0.06, "and theirs him: %.1f cm off at worst" % (theirs.values().max() * 100.0))
+	# two hands on the pipe while he waits
+	var guard_: Node3D = crowd.spawn("thug", Vector3(0.5, 0.05, -4.0), {"tag": "c"})
+	guard_.cool = 30.0
+	guard_.alert(false)
+	var off := [0.0, 0]
+	var sk: Skeleton3D = guard_.vis.skeleton
+	sk.skeleton_updated.connect(func() -> void:
+		if guard_.mode == 2 and recoil.on(guard_.vis)._both_w >= 1.0:
+			var rod: Transform3D = guard_._weapon.global_transform
+			var way := -rod.basis.y.normalized()
+			var l: Vector3 = fist.call(sk, "L")
+			var r: Vector3 = fist.call(sk, "R")
+			if (l - r - way * (l - r).dot(way)).length() > 0.1 and off[1] % 10 == 0:
+				print("      dbg ", load("res://player/moves.gd").playing(guard_.vis), " act ", guard_.vis.current_action(), " bit ", guard_.bit, " lr ", l - r, " way ", way, " mine ", sk.global_basis.orthonormalized() * recoil.on(guard_.vis)._rod_way(sk.find_bone("hand.R")), " arm ", l.distance_to(sk.global_transform * sk.get_bone_global_pose(sk.find_bone("upper_arm.L")).origin))
+			off[0] = maxf(off[0], (l - r - way * (l - r).dot(way)).length())
+			off[1] += 1)
+	await wait(5.0)
+	check(off[1] > 30 and off[0] < 0.08, "both his hands stay on the pipe (%.1f cm off at worst, %d frames)" % [off[0] * 100.0, off[1]])
+	crowd.clear("")
+	hero.queue_free()
+	await wait(0.1)
+
+
 ## A crew that waits is a crew that does something, and the one whose turn it is cannot be mistaken.
 func _test_waiting() -> void:
 	crowd.clear("")
@@ -132,6 +242,8 @@ func _test_waiting() -> void:
 	var shown := 0.0
 	var unlit := 0
 	var dark := 0.0
+	var unsigned := 0
+	var floor_most := 0
 	var early := 9.0
 	var since := {}
 	while t < 14.0:
@@ -154,6 +266,9 @@ func _test_waiting() -> void:
 			elif since.has(m):
 				since.erase(m)
 			dark = maxf(dark, m._dim)
+			if m.winding() and m.mode != 6 and m._fade < 0.5:
+				unsigned += 0 if m._sign and m._sign.visible else 1
+		floor_most = maxi(floor_most, U.warnings())
 		for n in mini(busy, 6) + 1:
 			alive_t[n] += dt
 		shown += dt if turn else 0.0
@@ -162,6 +277,9 @@ func _test_waiting() -> void:
 	check(alive_t[4] / t < 0.25, "and hardly ever four (%.0f%%)" % (alive_t[4] / t * 100.0))
 	check(crowd.bits.size() >= 4, "those who wait feint, shove, throw and move about: %s" % crowd.bits)
 	check(unlit == 0, "whoever's turn it is wears the line (%d frames without)" % unlit)
+	check(alive_t[1] / t > 0.85, "hardly a moment without a threat (%.0f%%)" % (alive_t[1] / t * 100.0))
+	check(unsigned < 6, "and has the sign over his head (%d frames without)" % unsigned)
+	check(floor_most <= 2, "never more than two things painted on the floor (%d)" % floor_most)
 	check(dark > 0.9, "and the others stand a step darker")
 	crowd.clear("")
 	# the first fight: one at a time, and nobody plays about
@@ -1315,6 +1433,8 @@ func _test_weight() -> void:
 			mate.cool = 9.0
 			mates.append(mate)
 		await wait(0.3)
+		for i in 2: # they walk meanwhile: one beside him, one further off, when it lands
+			U.place(mates[i], [Vector3(1.6, 0.1, -3.4), Vector3(-2.2, 0.1, -4.6)][i])
 		man.rotation.y = PI
 		if weight == "heavy":
 			combat._chain_n = 2
@@ -1337,7 +1457,6 @@ func _test_weight() -> void:
 		await process_frame
 		await process_frame
 		check(arm._way.z > 0.7, "backwards: he was hit from the front %s" % arm._way)
-		mates.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_to(man.global_position) < b.global_position.distance_to(man.global_position))
 		check(mates[0]._wince_t > 0.0 and mates[1]._surge_t > 0.0, "the mate beside him starts back, the other steps in")
 		check(leans.max() > (12.0 if weight == "light" else 20.0), "and it is drawn: his trunk leans %.0f degrees within three frames" % leans.max())
 		crowd.clear("w")
@@ -1552,6 +1671,7 @@ func _test_readable() -> void:
 	check(standing == 6 and tank_.alive, "a flying body takes two men with it, not the whole crew (%d of 8 still up)" % standing)
 	check(shaken.size() >= 2, "and staggers the others it meets (%d)" % shaken.size())
 	crowd.clear("")
+	await _test_contact()
 	await _test_waiting()
 	await _test_downs()
 	# hammering the button lands blows as well

@@ -134,7 +134,7 @@ def places(glb, surface, size, keep=None, value=None):
 
 def body(maps):
     from hero_cloth import arm, folds, wear
-    from hero_skin import BODY, TONE, put, spread
+    from hero_skin import BODY, TONE, noise, put, spread
     size = 4096
     source = Image.open(Path(os.environ["RIG_SRC"]) / "hero_body_albedo.png").convert("RGB")
     normal, albedo, orm = load(maps[0], size), load(source, size), load(maps[2], size)
@@ -191,10 +191,15 @@ def body(maps):
     fade = part["cloth"] * np.clip(h / 0.0034, 0, 1) # washed cloth is paler where it rubs
     colour *= (1 + 0.28 * fade)[:, None]
     colour *= (1 - 0.85 * dark * flesh)[:, None] * (1 + np.stack([red * 0.05, -red * 0.06, -red * 0.07], 1) * flesh[:, None])
+    # the steel arm has been in fights: grease in the joints, dull patches, scratches along it
+    steel = np.clip(metal[rows, cols] * 1.4 - 0.2, 0, 1) * (at[:, 0] < -0.3)
+    grease = noise(at, 0.013, 160) * 0.6 + noise(at, 0.0045, 161) * 0.4 - 0.5
+    scratch = smoothstep(0.035, 0.0, np.abs(noise(at * np.array([1.0, 0.35, 1.0]), 0.0032, 162) - 0.5)) * smoothstep(0.45, 0.7, noise(at, 0.02, 163))
+    colour *= (1 - steel * np.clip(0.30 + 0.75 * grease - 0.25 * scratch, 0, 0.6))[:, None] * (1 + steel[:, None] * np.array((-0.05, -0.01, 0.04), np.float32))
     painted = albedo.copy()
     painted[rows, cols] = colour
     painted = spread(painted, on)
-    orm[rows, cols, 1] += worn_ * 0.13 + deep * 0.03 + dull * flesh * 0.12
+    orm[rows, cols, 1] += worn_ * 0.13 + deep * 0.03 + dull * flesh * 0.12 + steel * (0.10 + 0.45 * grease + 0.12 * scratch)
     write("body", normal, height, np.asarray(orm), 82)
     put(glb, BODY, painted * (1 - np.clip(skin, 0, 1)[..., None] * (1 - TONE ** (1 / 2.2))))
     glb.compact()
@@ -204,7 +209,7 @@ def body(maps):
 def hand():
     """His right hand: the skin of the forearm goes on, with shade between the fingers, red knuckles and tips, and lines in the palm."""
     from hero_cloth import HAND, arm
-    from hero_skin import noise, put, shade, spread
+    from hero_skin import cells as strewn, noise, put, shade, spread
     glb = Glb(OUT / "hero.glb" if len(sys.argv) > 2 else MODEL)
     names = [m["name"] for m in glb.doc["materials"]]
     surface = next(n for n, p in enumerate(glb.doc["meshes"][0]["primitives"]) if names[p["material"]] == "hero_hand_skin")
@@ -220,11 +225,31 @@ def hand():
     hollow = np.clip(1 - rays[:, 0], 0, 1) * down
     tips = smoothstep(0.13, 0.17, np.linalg.norm(p - np.array(HAND), axis=1))
     line = smoothstep(0.045, 0.0, np.abs(noise(p * np.array([1.0, 1.6, 1.0]), 0.013, 150) - 0.5)) * down
+    # skin over joints: fine folds across the fingers, a net of lines everywhere, pores between
+    way = np.array(HAND) - np.array((0.365, 1.204, 0.046))
+    way = way / np.linalg.norm(way)
+    reach = (p - np.array(HAND)) @ way
+    across = p - np.array(HAND) - reach[:, None] * way
+    fold = smoothstep(0.10, 0.0, np.abs(noise(across * 0.22 + reach[:, None] * way, 0.0036, 151) - 0.5)) * smoothstep(0.35, 0.65, noise(p, 0.012, 152)) * down
+    a, b = strewn(p, 0.0016, 153)
+    net = np.clip((b - a) * 2.2, 0, 1)
+    line = np.maximum(line, fold)
     picture = load(source["colour"], size)
-    c = picture[rows, cols] * (1 - 0.85 * dark * (1 - 0.35 * down) - 0.62 * hollow - 0.07 * line)[:, None]
+    c = picture[rows, cols] * (1 - 0.85 * dark * (1 - 0.35 * down) - 0.62 * hollow - 0.17 * line - 0.07 * (1 - net) * down)[:, None]
     warm = red * 0.05 + 0.05 * tips + 0.10 * hollow
     picture[rows, cols] = np.clip(c * np.stack([1 + warm, 1 - warm * 1.2, 1 - warm * 1.3], 1), 0, 1)
     put(glb, "hero_hand_colour", spread(picture, on))
+    texel = np.median(np.linalg.norm(np.diff(at, axis=0)[np.diff(cols) == 1], axis=1))
+    lift = np.zeros((size, size, 1), np.float32)
+    lift[rows, cols, 0] = (net * 0.00011 - line * 0.00030 + bumps * 0.8) * (0.3 + 0.7 * down) / texel
+    lift = spread(lift, on)[..., 0]
+    n = load(source["normal"], size) * 2 - 1
+    n[..., 0] -= (np.roll(lift, -1, 1) - np.roll(lift, 1, 1)) * 0.5
+    n[..., 1] += (np.roll(lift, -1, 0) - np.roll(lift, 1, 0)) * 0.5
+    put(glb, "hero_hand_normal", n / np.linalg.norm(n, axis=2, keepdims=True) * 0.5 + 0.5)
+    shine = load(source["orm"], size)
+    shine[rows, cols, 1] = np.clip(shine[rows, cols, 1] + 0.06 + dull * 0.12 + (1 - net) * 0.08 + line * 0.10, 0.3, 0.9)
+    put(glb, "hero_hand_orm", spread(shine, on))
     glb.compact()
     glb.save(OUT / "hero.glb" if len(sys.argv) > 2 else MODEL)
 

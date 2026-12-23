@@ -91,8 +91,8 @@ static func _containers(k: Kit) -> void:
 
 static func _halfpipe(k: Kit) -> void:
 	var c := Vector3(132, Y, 112)
+	k.decal("tag:tag_rival", c + Vector3(0, 0.012, 0), Vector3.UP, Vector3(1, 0, 0), 9.0, 3.9) # the first piece up is their own, whole
 	k.half_pipe(c, -PI / 2, 24.0, 3.8, 4.0, 8.0, 2.0, "ramp_ply", "neon_magenta")
-	k.decal("tag:tag_rival", c + Vector3(0, 0.012, 0), Vector3.UP, Vector3(1, 0, 0), 9.0, 3.9)
 	for s: float in [-1.0, 1.0]:
 		for z: float in [-11.0, 11.0]:
 			if s < 0.0 or z < 0.0: # the south-east corner is the take-off for the Hogback line
@@ -234,11 +234,11 @@ static func _scrap(k: Kit) -> void:
 	var rng := RandomNumberGenerator.new()
 	rng.seed = 77
 	for p: Vector3 in [Vector3(89.0, Y, 81.6), Vector3(99.0, Y, 81.8), Vector3(127.0, Y, 82.4), Vector3(157.4, Y, 97), Vector3(157.8, Y, 113.0), Vector3(74.4, Y, 128.4), Vector3(74.2, Y, 107), Vector3(100.6, Y, 137.8),
-			Vector3(127.6, Y, 138.8), Vector3(127.6, Y, 153.2), Vector3(157.6, Y, 143.0), Vector3(118.6, Y, 121.0)]:
+			Vector3(127.6, Y, 138.8), Vector3(127.6, Y, 153.2), Vector3(157.6, Y, 143.0)]:
 		var n := rng.randi_range(2, 5)
 		for i in n:
 			var c := p + Vector3(rng.randf_range(-0.05, 0.05), 0.13 + i * 0.25, rng.randf_range(-0.05, 0.05))
-			k.tube(Kit.arc_points(c, 0.27, 0.0, TAU, 14), 0.125, "wax", true, 7)
+			k.tube(Kit.arc_points(c, 0.27, 0.0, TAU, 14), 0.125, "rubber", true, 7)
 		k.solid_box_only(p + Vector3(0, n * 0.125, 0), Vector3(0.72, n * 0.25, 0.72))
 	for q: Array in [[Vector3(97.0, Y, 81.6), 0.3, 6], [Vector3(128.6, Y, 156.6), 0.1, 4], [Vector3(75.2, Y, 98.6), 1.4, 5], [Vector3(156.8, Y, 121.0), 0.2, 7], [Vector3(118.4, Y, 110.2), 0.0, 3]]:
 		var at: Vector3 = q[0]

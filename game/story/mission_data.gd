@@ -8,6 +8,7 @@ const MARKS: Dictionary = {
 	"yard": Vector3(100, 0.2, 100), "heights": Vector3(100, 0.2, -90), "boss_arena": Vector3(125, 6.0, -130),
 	"cut": Vector3(-125, -5, 0), "cut_north": Vector3(-125, -5, -150), "cut_south": Vector3(-125, -5, 150),
 	"neon_row": Vector3(0, 0.2, -100), "roof_west": Vector3(-28, 6, -115), "roof_east": Vector3(28, 6, -115),
+	"north_gate": Vector3(6, 0.2, -50), # the edge of the Plaza: two pink walls stand open across the road
 	"loop_a": Vector3(0, 7.5, -60), "loop_b": Vector3(60, 7.5, 0), "loop_c": Vector3(0, 7.5, 60), "loop_d": Vector3(-60, 7.5, 0),
 }
 
@@ -55,6 +56,15 @@ const HINTS: Dictionary = {
 	"survive": "Keep moving. They only knock you down when you are slow.",
 }
 
+## For somebody Voss has beaten twice in a row, by the part of the fight he is in.
+const VOSS_ADVICE: Dictionary = {
+	1: "Do not chase him, sugar. Go rail to rail, and get off the red lane the moment it lights.",
+	2: "Let him miss first. Stay moving, turn out of his charge, then hit him while he is open.",
+	3: "Keep your distance until he is spent. Red beam, jump. Gold beam, duck. Then Overclock.",
+}
+## What takes the edge off that fight, in this order.
+const VOSS_GEAR: Array[String] = ["armor", "blaster", "overclock"]
+
 ## Down The Cut along its pipes: ride the line and every gate is on a grind.
 static func _gates(spots: Array) -> PackedVector3Array:
 	var out := PackedVector3Array()
@@ -72,8 +82,8 @@ static func missions() -> Array[Dictionary]:
 			{"say": "m1_manual", "goals": [{"type": "manual", "seconds": 0.5, "text": "Manual to link: let go of [W], hold [Ctrl]  /  (RB)"}]},
 			{"say": "m1_bank", "goals": [{"type": "bank", "score": 2000, "rail": true, "text": "One combo: flip [J]/(X) onto the rail [L]/(Y), flip off, manual [Ctrl]/(RB)"}], "finale": "party"},
 		], "outro": ["m1_done"]},
-		{"id": "m2", "title": "Paint the Town", "blurb": "Cover four Razorback tags, then skate until the whole Plaza flips.", "reward": 1000, "combo": 6000, "mark": "hq", "stakes": "s_m2", "steps": [
-			{"say": "m2_intro", "goals": [{"type": "tag", "count": 4, "text": "Tag Razorback walls: hold [C] / (L3) as you roll past"}]},
+		{"id": "m2", "title": "Paint the Town", "blurb": "Cover four Razorback tags, then skate until the whole Plaza flips.", "reward": 1000, "combo": 6000, "mark": "north_gate", "stakes": "s_m2", "steps": [
+			{"say": "m2_intro", "aside": 0.22, "goals": [{"type": "tag", "count": 4, "walls": [11, 10, 8, 9], "text": "Tag Razorback walls: hold [C] / (L3) as you roll past"}]},
 			{"say": "m2_sign", "line_up": true, "finale": "walls", "goals": [{"type": "bank", "score": 2500, "rail": true, "text": "Sign it: one big combo turns the Plaza blue"}]},
 		], "outro": ["m2_outro"]},
 		{"id": "m3", "title": "Drainage", "blurb": "Outrun the flood down the courier route.", "reward": 1200, "fast": 30.0, "opening": true, "mark": "cut_south", "stakes": "s_m3", "steps": [

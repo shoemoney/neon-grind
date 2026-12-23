@@ -106,6 +106,26 @@ const VIEWS := {
 	"w_east2": [Vector3(66.5, 1.6, 34.0), Vector3(73.0, 1.9, 22.0), 80.0],
 	"w_strip": [Vector3(134.0, 2.6, -79.6), Vector3(150.0, 0.6, -75.0), 80.0],
 	"w_strip2": [Vector3(158.0, 3.2, -73.0), Vector3(120.0, 0.0, -76.0), 80.0],
+	"x_end": [Vector3(125.7, 3.0, 126.3), Vector3(121.0, 1.4, 122.2), 78.0],
+	"x_end2": [Vector3(121.9, 2.7, 122.4), Vector3(120.4, 1.6, 126.4), 78.0],
+	"x_half": [Vector3(130.2, 2.6, 124.4), Vector3(129.6, 1.7, 115.0), 78.0],
+	"x_half2": [Vector3(134.0, 2.4, 104.0), Vector3(137.0, 1.7, 112.0), 78.0],
+	"x_quarter": [Vector3(107.0, 2.2, -84.5), Vector3(90.0, 3.0, -83.0), 78.0],
+	"x_lens": [Vector3(125.6, 1.5, 116.5), Vector3(124.0, 1.8, 112.5), 78.0],
+	"x_sky_yard": [Vector3(132.0, 2.8, 121.0), Vector3(130.0, 12.0, 60.0), 78.0],
+	"x_sky_heights": [Vector3(110.0, 8.4, -118.0), Vector3(60.0, 14.0, -190.0), 78.0],
+	"x_sky_plaza": [Vector3(8.0, 2.6, 24.0), Vector3(0.0, 16.0, -80.0), 78.0],
+	"x_sky_south": [Vector3(0.0, 2.6, 30.0), Vector3(40.0, 20.0, 150.0), 78.0],
+	"x_tree": [Vector3(-6.0, 2.0, 27.5), Vector3(-10.5, 2.6, 22.5), 70.0],
+	"x_tree2": [Vector3(51.5, 2.0, 30.0), Vector3(56.0, 2.4, 24.0), 75.0],
+	"x_lotn": [Vector3(126.0, 2.4, 76.0), Vector3(146.0, 0.4, 81.0), 80.0],
+	"x_ne": [Vector3(22.0, 2.4, -12.0), Vector3(36.0, 0.3, -22.0), 80.0],
+	"x_nw": [Vector3(-22.5, 2.4, -22.5), Vector3(-40.0, 0.3, -18.5), 80.0],
+	"x_se": [Vector3(20.0, 2.4, 11.5), Vector3(36.0, 0.3, 15.5), 80.0],
+	"x_row41": [Vector3(-21.0, 2.2, -38.0), Vector3(-34.0, 0.6, -42.0), 80.0],
+	"x_yardfloor": [Vector3(114.0, 2.4, 95.0), Vector3(120.0, 0.0, 108.0), 80.0],
+	"x_back": [Vector3(89.5, 2.2, -92.0), Vector3(78.0, 0.4, -84.0), 80.0],
+	"x_fill": [Vector3(130.4, 1.7, 112.5), Vector3(124.4, 1.9, 111.5), 78.0], # the half-pipe wall and nothing else, for timing
 	"w_top": [Vector3(114.0, 62.0, -86.0), Vector3(114.0, 0.0, -86.5), 72.0],
 	"w_duel": [Vector3(98.0, 8.4, -127.5), Vector3(98.0, 6.2, -139.0), 78.0],
 	"aerial": [Vector3(150.0, 120.0, 175.0), Vector3(-10.0, 0.0, -20.0), 65.0],
@@ -123,7 +143,7 @@ func _play_census() -> void:
 		await process_frame
 	var main := current_scene
 	root.get_node("G").set("missions_done", {"m1": true})
-	main.call("_on_start", false)
+	await main.call("_on_start", false)
 	for i in 240:
 		await process_frame
 	var cam := Camera3D.new()

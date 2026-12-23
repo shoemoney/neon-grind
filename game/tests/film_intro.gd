@@ -2,8 +2,10 @@ extends SceneTree
 ## The opening cinematic, in the real game.
 ## Film:    SCRIPT=res://tests/film_intro.gd RES=1920x1080 CRF=17 tools/film.sh out.mp4 x 0
 ## Stills:  tools/shot.sh res://tests/film_intro.gd out/x.png STILLS=3,12.5,38   jumps to each time and saves out/i_012.50.png
-## Which:   CUT=skate, flare or story; without it the one the game plays.
+##          50:53@6 among them plays from 50 to 53 and saves six a second
+## Which:   CUT=skate, flare, director or story; without it the one the game plays.
 ## Options: SET=reduce_flash=true,... plays it with those settings.
+## Public:  NOCLIPS=1 plays it without the licensed skate clips, as the public build does.
 ## Logo:    LOGO=1 with either of the two: only the studio opening, intro/studio.tscn.
 ## Scout:   tools/shot.sh res://tests/film_intro.gd out/x.png CAMS="x,y,z,x,y,z,fov;..." [MOOD=skyline]   the city from anywhere: from, to, lens
 
@@ -33,6 +35,8 @@ func _run() -> void:
 		if not OS.has_environment("STILLS"):
 			quit()
 			return
+	if OS.get_environment("NOCLIPS") == "1":
+		(load("res://player/rider_visual.gd") as GDScript).set("skate_dir", "")
 	for pair in OS.get_environment("SET").split(",", false): # SET=reduce_flash=true,sub_size=2   somebody else's settings
 		root.get_node("G").get("settings")[pair.get_slice("=", 0)] = str_to_var(pair.get_slice("=", 1))
 	var intro: Node = (load(("res://intro/cut_%s.gd" % OS.get_environment("CUT")) if OS.has_environment("CUT") else "res://intro/intro.gd") as GDScript).new()
@@ -40,15 +44,27 @@ func _run() -> void:
 	intro.connect("finished", func() -> void: main.call("_to_title"))
 	if OS.has_environment("STILLS"):
 		intro.call("play")
+		var times: Array[Array] = [] # [second, whether to jump there]
 		for s in OS.get_environment("STILLS").split(","):
-			var at := s.to_float()
-			intro.call("seek", maxf(0.0, at - LEAD))
+			if not s.contains("@"):
+				times.append([s.to_float(), true])
+				continue
+			var n := 0 # 50:53@6 is a strip: six pictures a second, played through
+			while s.to_float() + n / s.get_slice("@", 1).to_float() <= s.get_slice(":", 1).to_float() + 0.001:
+				times.append([s.to_float() + n / s.get_slice("@", 1).to_float(), n == 0])
+				n += 1
+		for row in times:
+			var at: float = row[0]
+			if row[1]:
+				intro.call("seek", maxf(0.0, at - LEAD))
 			while is_instance_valid(intro) and float(intro.get("time")) < at:
 				await process_frame
 			await RenderingServer.frame_post_draw
 			var picture := root.get_texture().get_image()
 			picture.save_png("%s/i_%06.2f.png" % [out, at])
 			picture.save_png(OS.get_environment("SHOT"))
+		if "measured" in intro:
+			print("MEASURED ", JSON.stringify(intro.get("measured")))
 		quit()
 		return
 	if OS.has_environment("REAL"):

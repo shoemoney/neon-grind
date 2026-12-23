@@ -12,7 +12,7 @@ func _go() -> void:
 	G = root.get_node("G")
 	G.save_enabled = false
 	var dir := OS.get_environment("OUTDIR")
-	main.call("_on_start", true)
+	await main.call("_on_start", true)
 	await create_timer(1.5, true, false, true).timeout
 	var combat := get_first_node_in_group("combat")
 	combat.set_process(false)

@@ -1,5 +1,5 @@
 extends SceneTree
-## Nobody on the pavement walks through anybody: thirty walkers and the knots of people by the stalls, one minute,
+## Nobody on the pavement walks through anybody: twenty walkers and the knots of people by the stalls, one minute,
 ## the skater riding past them. godot --headless --fixed-fps 60 --path . --script res://tests/test_ai_peds.gd
 
 func _initialize() -> void:

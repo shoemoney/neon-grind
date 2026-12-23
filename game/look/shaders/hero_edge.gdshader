@@ -11,8 +11,8 @@ uniform vec3 fill_color : source_color = vec3(0.62, 0.72, 1.0);
 
 void fragment() {
 	vec3 n = normalize(NORMAL);
-	float edge = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.6);
+	float edge = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), mix(4.2, 6.5, clamp(around, 0.0, 1.0))); // round him it is a thin line: drawn as wide as the one-sided rim it turned him into a neon tube
 	float side = smoothstep(0.25, 0.95, n.x * 0.8 + n.y * 0.6);
 	float key = clamp(dot(n, normalize(vec3(-0.7, 0.55, 0.45))), 0.0, 1.0);
-	ALBEDO = (color * mix(side, 1.0, around * 0.7) + counter * smoothstep(0.5, 1.0, -n.x) * 0.12) * edge * strength + fill_color * fill * key;
+	ALBEDO = (color * mix(side, 1.0, around * 0.8) + counter * smoothstep(0.5, 1.0, -n.x) * 0.12) * edge * strength * mix(1.0, 0.8, clamp(around, 0.0, 1.0)) + fill_color * fill * key;
 }

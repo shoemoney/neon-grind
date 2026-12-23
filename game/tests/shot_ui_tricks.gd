@@ -13,7 +13,7 @@ func _go() -> void:
 		await process_frame
 	root.get_node("G").save_enabled = false
 	var menus: Node = current_scene.get("menus")
-	current_scene.call("_on_start", false)
+	await current_scene.call("_on_start", false)
 	await create_timer(1.0).timeout
 	menus.open_pause()
 	menus._push("howto")

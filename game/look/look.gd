@@ -15,26 +15,26 @@ const MOODS: Dictionary = {
 		"bloom_at": 1.3, "protect": 0.2, "key_yaw": -38.0, "exposure": 1.08, "ambient": 0.86, "amb_c": Color(0.4, 0.34, 0.46), "glow": 0.85, "saturation": 1.12, "contrast": 1.08,
 		"moon": Color(0.66, 0.66, 0.88), "moon_e": 0.6, "rim": Color(1.0, 0.36, 0.55), "rim_e": 0.45,
 		"zenith": Color(0.024, 0.02, 0.045), "horizon": Color(0.14, 0.085, 0.17), "glow_a": Color(0.75, 0.14, 0.45), "glow_b": Color(0.16, 0.36, 0.68),
-		"fog": Color(0.13, 0.11, 0.27), "fog_d": 0.0072, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
+		"fog": Color(0.13, 0.11, 0.27), "fog_d": 0.0072, "fog_near": 28.0, "fog_far": 210.0, "haze": 0.022, "haze_c": Color(0.66, 0.56, 0.74), "haze_e": Color(0.11, 0.05, 0.13),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.6},
 	"play": {
 		"bloom_at": 1.4, "protect": 0.4, "key_yaw": -38.0, "exposure": 1.3, "ambient": 0.72, "amb_c": Color(0.42, 0.42, 0.5), "glow": 0.5, "saturation": 1.12, "contrast": 1.08,
 		"moon": Color(0.74, 0.78, 0.94), "moon_e": 0.7, "rim": Color(1.0, 0.56, 0.36), "rim_e": 0.4,
 		"zenith": Color(0.026, 0.032, 0.06), "horizon": Color(0.13, 0.11, 0.18), "glow_a": Color(0.62, 0.2, 0.4), "glow_b": Color(0.18, 0.4, 0.62),
-		"fog": Color(0.085, 0.14, 0.27), "fog_d": 0.0058, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
+		"fog": Color(0.085, 0.14, 0.27), "fog_d": 0.0058, "fog_near": 28.0, "fog_far": 210.0, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.42},
 	"overclock": {}, # no weather of its own: it keeps the mood it started in (see _refresh)
 	"chase": {
 		"bloom_at": 1.4, "protect": 0.5, "key_yaw": -38.0, "exposure": 1.3, "ambient": 0.74, "amb_c": Color(0.43, 0.41, 0.48), "glow": 0.5, "saturation": 1.1, "contrast": 1.08,
 		"moon": Color(0.72, 0.74, 0.9), "moon_e": 0.65, "rim": Color(0.9, 0.3, 0.3), "rim_e": 0.3,
 		"zenith": Color(0.022, 0.024, 0.052), "horizon": Color(0.12, 0.08, 0.15), "glow_a": Color(0.7, 0.1, 0.14), "glow_b": Color(0.1, 0.2, 0.75),
-		"fog": Color(0.09, 0.11, 0.24), "fog_d": 0.0062, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
+		"fog": Color(0.09, 0.11, 0.24), "fog_d": 0.0062, "fog_near": 28.0, "fog_far": 210.0, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
 		"overclock": 0.0, "chase": 1.0, "vignette": 0.5},
 	"boss": {
-		"bloom_at": 1.8, "protect": 0.7, "key_yaw": -105.0, "exposure": 1.38, "ambient": 1.75, "amb_c": Color(0.47, 0.47, 0.49), "glow": 0.32, "saturation": 1.02, "contrast": 1.06,
-		"moon": Color(0.7, 0.8, 1.0), "moon_e": 0.95, "rim": Color(1.0, 0.76, 0.36), "rim_e": 0.55,
-		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.09, 0.04, 0.08), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.6, 0.38, 0.06),
-		"fog": Color(0.08, 0.08, 0.14), "fog_d": 0.0048, "haze": 0.009, "haze_c": Color(0.58, 0.57, 0.66), "haze_e": Color(0.012, 0.008, 0.012),
+		"bloom_at": 1.8, "protect": 0.7, "key_yaw": -105.0, "exposure": 1.38, "ambient": 1.75, "amb_c": Color(0.47, 0.47, 0.49), "glow": 0.28, "saturation": 1.02, "contrast": 1.06,
+		"moon": Color(0.7, 0.8, 1.0), "moon_e": 0.95, "rim": Color(0.6, 0.72, 1.0), "rim_e": 0.45,
+		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.09, 0.04, 0.08), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.16, 0.2, 0.34),
+		"fog": Color(0.02, 0.026, 0.055), "fog_d": 0.0078, "fog_near": 20.0, "fog_far": 72.0, "haze": 0.009, "haze_c": Color(0.58, 0.57, 0.66), "haze_e": Color(0.012, 0.008, 0.012),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.5},
 }
 
@@ -42,7 +42,7 @@ const MOODS: Dictionary = {
 const DISTRICT_GRADES: Dictionary = {
 	"Diamond Plaza": [Color(0.86, 1.02, 1.13), Color(1.1, 1.0, 0.88), Color(0.16, 0.58, 0.85)],
 	"Neon Row": [Color(1.07, 0.94, 1.06), Color(1.04, 0.99, 0.98), Color(0.9, 0.2, 0.62)],
-	"The Cut": [Color(0.94, 1.03, 1.01), Color(1.02, 1.02, 0.94), Color(0.08, 0.66, 0.4)],
+	"The Cut": [Color(0.93, 1.02, 1.05), Color(0.97, 1.01, 1.02), Color(0.08, 0.66, 0.4)],
 	"Razorback Yard": [Color(1.02, 0.99, 1.0), Color(1.06, 1.0, 0.92), Color(0.95, 0.42, 0.12)],
 	"Chrome Heights": [Color(0.9, 0.96, 1.12), Color(1.05, 1.03, 0.95), Color(0.6, 0.7, 0.95)],
 }
@@ -70,6 +70,7 @@ static var fight := 0.0 ## 0 skating, 1 enemies within reach: the rider's own ef
 const FIGHT_RANGE := 11.0
 var _fight_wait := 0.0
 var _fight_on := false
+var _hushed := 0.0 ## how far the colour of the place has stepped back for a fight
 static var _cutaway: Array[WeakRef] = [] ## materials that dissolve between the lens and the rider
 static var _cache: Dictionary = {}
 static var _textures: Dictionary = {}
@@ -563,14 +564,14 @@ func _build_environment() -> void:
 	e.glow_blend_mode = Environment.GLOW_BLEND_MODE_ADDITIVE
 	e.glow_hdr_threshold = 1.3
 	e.glow_hdr_scale = 1.2
-	e.glow_hdr_luminance_cap = 3.0 # however many layers stack up, one pixel feeds the bloom only this much
+	e.glow_hdr_luminance_cap = 2.2 # however many layers stack up, one pixel feeds the bloom only this much
 	e.glow_bloom = 0.01
 	e.set("glow_levels/1", 0.0)
 	e.set("glow_levels/2", 0.8)
-	e.set("glow_levels/3", 0.7)
-	e.set("glow_levels/4", 0.5)
-	e.set("glow_levels/5", 0.35)
-	e.set("glow_levels/6", 0.15)
+	e.set("glow_levels/3", 0.6)
+	e.set("glow_levels/4", 0.32)
+	e.set("glow_levels/5", 0.14)
+	e.set("glow_levels/6", 0.0)
 	e.ssr_fade_in = 0.18
 	e.ssr_fade_out = 2.5
 	e.ssr_depth_tolerance = 0.5 # fewer holes crawling across the big wet floors
@@ -648,17 +649,20 @@ func _apply() -> void:
 	var tint := lerpf(0.2, float(_air.tint), w)
 	e.tonemap_exposure = v.exposure
 	e.ambient_light_energy = float(v.ambient) * lerpf(1.0, _air.ambient, w) + _flash * 1.4
-	e.ambient_light_color = (v.amb_c as Color).lerp(_accent, tint)
+	var free := 1.0 - 0.75 * _hushed # in a fight orange and red belong to the warnings, not to the district
+	e.ambient_light_color = (v.amb_c as Color).lerp(_accent, tint * free)
 	e.glow_intensity = v.glow
 	e.glow_hdr_threshold = v.bloom_at
 	e.adjustment_saturation = float(v.saturation) * lerpf(1.0, _air.sat, w)
 	e.adjustment_contrast = float(v.contrast) * lerpf(1.0, _air.contrast, w)
 	e.fog_light_color = (v.fog as Color).lerp(_accent * 0.28, 0.55 * w).lerp(Color(0.55, 0.65, 1.0), minf(_flash, 1.0) * 0.5)
 	e.fog_density = clampf(float(v.fog_d) * 95.0 * lerpf(1.0, _air.fog, w), 0.0, 0.85) # depth fog: opacity at the far end
+	e.fog_depth_begin = v.fog_near
+	e.fog_depth_end = v.fog_far
 	moon.light_color = v.moon
 	moon.light_energy = float(v.moon_e) * lerpf(1.0, _air.moon, w) + _flash * 2.6
 	moon.rotation_degrees.y = v.key_yaw
-	rim.light_color = (v.rim as Color).lerp(_accent, 0.5 * w)
+	rim.light_color = (v.rim as Color).lerp(_accent, 0.5 * w).lerp(Color(0.62, 0.7, 0.9), 0.75 * _hushed)
 	rim.light_energy = v.rim_e
 	for k: String in ["zenith", "horizon", "glow_a", "glow_b"]:
 		var c: Color = v[k]
@@ -713,6 +717,10 @@ func _process(delta: float) -> void:
 			_bolt_t = -1.0
 			_flash = 0.0
 		_sky_mat.set_shader_parameter("flash", _flash)
+		dirty = true
+	if absf(fight - _hushed) > 0.04 or (fight != _hushed and (fight == 0.0 or fight == 1.0)):
+		_hushed = fight
+		floods.call("hush", _hushed)
 		dirty = true
 	if dirty:
 		_apply()

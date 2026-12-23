@@ -41,6 +41,10 @@ func _run() -> void:
 		await _fifth_line()
 		quit()
 		return
+	if OS.get_environment("SECS") == "7":
+		await _seventh_line()
+		quit()
+		return
 	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
 	_plan = [
 		[14.0, 0.22, {}],
@@ -272,6 +276,68 @@ func _fifth_line() -> void:
 				elif pos().z < 84.0:
 					v = {"grind": 1.0}
 				await step(v)
+	print("FILM done=%.2f" % (t - _from))
+
+
+## Knocked off a rail and off his wheels, a landing saved, the grinds side by side, a plain jump. SECS=7, SCENES as above.
+func _seventh_line() -> void:
+	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
+	_from = t
+	var all := OS.get_environment("SCENES") == "x"
+	var asked := OS.get_environment("SCENES").split(",")
+	if all or "hit" in asked:
+		for row: Array in [["hit on the rail", Vector3(2, 0, -1)], ["hit from ahead", Vector3(0.2, 0, 3)], ["hit from behind", Vector3(0.5, 0, -3)]]:
+			var rail: bool = row[0] == "hit on the rail"
+			put(Vector3(X, -4.9, 70.0 if rail else 14.0), Vector3.BACK)
+			s.set("velocity", Vector3(0, 0, 9.0))
+			await wait(0.2)
+			if rail:
+				await wait(0.3, {"ollie": 1.0})
+				var end := t + 2.0
+				while t < end and not (s.get("state") == GRIND and pos().z > 81.0):
+					await step({"grind": 1.0})
+			_mark(row[0])
+			s.set("_invuln", 0.0)
+			s.call("on_hit", 30.0, pos() + row[1])
+			await wait(2.2)
+	if all or "stumble" in asked:
+		put(Vector3(X, -4.9, 14.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 9.0))
+		await wait(0.2)
+		await wait(0.3, {"ollie": 1.0})
+		_mark("stumble")
+		var end := t + 1.2
+		while t < end and s.get("state") != GROUND:
+			await step({})
+		s.emit_signal("stumbled", "yaw")
+		await wait(1.2)
+	for row: Array in [["50-50", {}], ["nosegrind", {"fwd": 1.0}], ["5-0", {"back": 1.0}], ["smith", {"left": 1.0}], ["boardslide", {}]]:
+		if not all and not row[0] in asked and not "grinds" in asked:
+			continue
+		put(Vector3(X, -4.9, 70.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 8.0))
+		await wait(0.2)
+		_mark("grind " + row[0])
+		await wait(0.3, {"ollie": 1.0})
+		var end := t + 2.6
+		while t < end:
+			var v := {}
+			if s.get("state") == GRIND:
+				balance(v)
+			elif pos().z < 84.0:
+				s.set("_fwd_tap", 0.0)
+				v = {"grind": 1.0}.merged(row[1])
+				if row[0] == "boardslide" and float(s.get("reach_t")) == 0.0 and pos().z > 76.0:
+					var was: Vector3 = s.get("velocity")
+					s.set("velocity", Vector3(-7.0, was.y, 4.0)) # across the rail
+			await step(v)
+	if all or "jump" in asked:
+		put(Vector3(X, -4.9, 14.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 9.0))
+		await wait(0.2)
+		_mark("jump")
+		await wait(0.4, {"ollie": 1.0})
+		await wait(1.3)
 	print("FILM done=%.2f" % (t - _from))
 
 

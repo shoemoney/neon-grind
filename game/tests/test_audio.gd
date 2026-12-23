@@ -94,8 +94,18 @@ func _check_blows(sfx: Node, g: Node) -> void:
 	check(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Roll")) > world - 1.0, "the wheels are not back after the blow")
 	sfx.call("play_at", "board_clang", at, 0.0)
 	check(_newest(sfx, "board_clang") > steel, "a parry has no steel")
+	# the last blow is one sound: the punch under it steps back
+	await wait(0.6)
+	sfx.call("play_at", "punch_heavy", at)
+	var under: AudioStreamPlayer3D = null
+	for n: Node in sfx.get("_pool_3d"):
+		if str(n.get_meta(&"id", "")) == "punch_heavy" and (under == null or int(n.get_meta(&"serial")) > int(under.get_meta(&"serial"))):
+			under = n
+	var full := under.volume_db
+	sfx.call("play_at", "ko", at)
+	check(under.volume_db < full - 6.0, "the last blow is one more punch")
 	# eight blows, eight sounds
-	for id: String in ["punch_light", "punch_heavy", "punch_arm", "ko", "shield_clang", "board_wood", "armor_hit", "armor_guard", "force_hit", "coin_shot", "coin_hit"]:
+	for id: String in ["punch_light", "punch_heavy", "punch_arm", "ko", "shield_clang", "board_wood", "armor_hit", "armor_guard", "force_hit", "iron_body", "coin_shot", "coin_hit"]:
 		check(int(sfx.call("variant_count", id)) >= 9, "too few takes of %s for eight blows without a repeat" % id)
 		var last: Array[int] = []
 		for i in 40:
@@ -231,6 +241,30 @@ func _check_board(sfx: Node, g: Node) -> void:
 		sfx.call("set_loop", "grind", 0.9)
 		await wait(0.7)
 		check((_vol(sfx, "grind") > 0.2) == (kind == "rail") and (_vol(sfx, "grind_ledge") > 0.2) == (kind == "ledge") and (_vol(sfx, "grind_neon") > 0.2) == (kind == "neon"), "wrong scrape on a " + kind)
+	# A steel rail sings, on its own note whatever his speed, and spits when he leans; stone and the belly of the deck do neither.
+	board.rail = Rail.new(PackedVector3Array([Vector3.ZERO, Vector3.FORWARD * 9.0]), "ledge")
+	await wait(1.5)
+	check(_vol(sfx, "grind_ring") < 0.05, "a stone ledge rings like a rail")
+	board.rail = Rail.new(PackedVector3Array([Vector3.ZERO, Vector3.FORWARD * 9.0]), "rail")
+	board.balance = 0.0
+	await wait(1.0)
+	var rings: Dictionary = (sfx.get("_loops") as Dictionary)["grind_ring"]
+	var note := float(rings["target_pitch"])
+	check(_vol(sfx, "grind_ring") > 0.2, "a steel rail does not ring")
+	var sparks_were := _newest(sfx, "grind_spark")
+	board.balance = 0.9
+	board.speed = 4.0
+	await wait(1.5)
+	check(is_equal_approx(float(rings["target_pitch"]), note), "the rail changes its note with his speed")
+	check(_newest(sfx, "grind_spark") > sparks_were, "no sparks when he leans")
+	board.grind_kind = "boardslide"
+	await wait(1.5)
+	check(_vol(sfx, "grind_ring") < 0.05, "the deck rings like trucks")
+	board.grind_kind = "5050"
+	board.balance = 0.0
+	board.speed = 9.0
+	board.rail = Rail.new(PackedVector3Array([Vector3.ZERO, Vector3.FORWARD * 9.0]), "neon")
+	await wait(0.7)
 	# the grains: a stream of different pieces, brighter and louder under pressure
 	var grains: Array = sfx.get("_grains")
 	var laid := func() -> Array:
@@ -320,8 +354,8 @@ func _run() -> void:
 	var constants: Dictionary = (sfx.get_script() as Script).get_script_constant_map()
 	var one_shots: PackedStringArray = constants["ONE_SHOTS"]
 	var loops: PackedStringArray = constants["LOOPS"]
-	check(one_shots.size() == 104, "one-shot id count %d" % one_shots.size())
-	check(loops.size() == 24, "loop id count %d" % loops.size())
+	check(one_shots.size() == 106, "one-shot id count %d" % one_shots.size())
+	check(loops.size() == 26, "loop id count %d" % loops.size())
 	for id in one_shots + loops:
 		check(sfx.call("resolve", id) is AudioStreamWAV, "no stream for " + id)
 	check(int(sfx.call("variant_count", "ollie")) == 7, "ollie variants")
@@ -347,7 +381,7 @@ func _run() -> void:
 
 	# roll_asphalt is a request that lands on the surface loop, so it is checked apart.
 	loops.remove_at(loops.find("roll_asphalt"))
-	for id in ["roll_spin", "slide", "grind_ledge", "grind_neon", "grind_wood", "grind", "comms_bed", "roll_tile", "roll_concrete", "roll_wood", "roll_metal", "roll_wet"]:
+	for id in ["roll_spin", "slide", "grind_ledge", "grind_neon", "grind_wood", "grind_ring", "grind", "comms_bed", "rain_drops", "rain_metal", "roll_tile", "roll_concrete", "roll_wood", "roll_metal", "roll_wet"]:
 		loops.remove_at(loops.find(id))
 	for id in loops:
 		sfx.call("set_loop", id, 0.6, 1.2)
@@ -438,6 +472,55 @@ func _run() -> void:
 	sfx.call("set_intensity", 1.0)
 	await wait(0.5)
 	check(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Ambient")) < city_calm - 3.0, "the city does not make room for a fight")
+
+	# Rain: one request, three layers. The near one falls on steel where he stands on steel, and thins out at speed.
+	var walker := FakeSkater.new()
+	walker.stuck = true
+	root.add_child(walker)
+	var before_him: Variant = g.get("player")
+	g.set("player", walker)
+	sfx.call("set_loop", "rain", 0.32)
+	sfx.set("_surface_set", "set")
+	sfx.set("_surface", "asphalt")
+	walker.speed = 0.0
+	await wait(4.0)
+	var dry := Vector2(_vol(sfx, "rain_drops"), _vol(sfx, "rain_metal"))
+	sfx.set("_surface", "metal")
+	await wait(4.0)
+	var steel_ := Vector2(_vol(sfx, "rain_drops"), _vol(sfx, "rain_metal"))
+	check(dry.x > dry.y and steel_.y > steel_.x and dry.x > 0.1, "rain on a steel deck is rain on a street %s %s" % [dry, steel_])
+	walker.speed = 16.0
+	await wait(4.0)
+	check(_vol(sfx, "rain_metal") < steel_.y * 0.8 and _vol(sfx, "rain") > 0.25, "the near rain keeps up with him at full speed")
+	sfx.set("_surface_set", "auto")
+	sfx.set("_surface", "asphalt")
+	# No carrier without a voice: somebody stops her player, and the line is over.
+	g.set("state", "play")
+	sfx.set("_voice_left", 0.0)
+	sfx.get("_lines_waiting").clear()
+	await wait(0.5)
+	sfx.call("say", "boss_1", Vector3.INF, 2)
+	await wait(0.8)
+	check(_vol(sfx, "comms_bed") > 0.5, "Della has no radio")
+	(sfx.get("_voice") as AudioStreamPlayer).stop()
+	await wait(0.4)
+	check(_vol(sfx, "comms_bed") < 0.05 and float(sfx.get("_voice_left")) == 0.0, "the radio hisses on without her")
+	g.set("player", before_him)
+	walker.free()
+	await wait(1.0)
+
+	# The gang shouts from the street, well under the story: however near the man stands.
+	var street_mouth := sfx.get("_voice_3d") as AudioStreamPlayer3D
+	sfx.call("say", "bark_1", Vector3(1, 1, 0), 0)
+	var thug_db := Vector2(street_mouth.volume_db, street_mouth.max_db)
+	sfx.set("_shout_left", 0.0)
+	street_mouth.stop()
+	await wait(0.6)
+	sfx.call("say", "taunt_3", Vector3(1, 1, 0), 3)
+	check(street_mouth.stream != null and street_mouth.max_db > thug_db.y + 10.0 and street_mouth.volume_db > thug_db.x + 10.0, "a thug shouts as loud as the Baron %s" % thug_db)
+	sfx.set("_shout_left", 0.0)
+	street_mouth.stop()
+	await wait(1.0)
 
 	# Big air: the music falls away, and is whole again on landing.
 	sfx.call("set_intensity", 0.75)
