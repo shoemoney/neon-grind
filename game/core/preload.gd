@@ -3,6 +3,8 @@ extends RefCounted
 ## the city is being built. Whoever load()s one later gets it at once.
 
 const MODELS: PackedStringArray = ["hero", "boss", "drone", "enforcer", "thug", "brawler", "gunner", "brute", "rider", "ped", "ped2", "ped3", "ped4", "throne", "arena_props", "cars/car_cop", "cars/car_lux", "cars/drone"]
+const MANY := 20 ## helpers
+const Swatches := preload("res://core/swatches.gd")
 const SONGS: PackedStringArray = ["boss_bed", "boss_bass", "boss_drums", "chase_bed", "chase_bass", "chase_drums"]
 
 static var _work: Thread
@@ -42,6 +44,8 @@ static func _do_work() -> void:
 static func request() -> void:
 	if DisplayServer.get_name() == "headless": # its stand-in renderer is not safe to call from a thread
 		return
+	if not safe():
+		return
 	for name_ in MODELS:
 		_ask("res://assets/models/%s.glb" % name_)
 	for name_: String in Humanoid.STREET: # asking twice is harmless
@@ -49,6 +53,22 @@ static func request() -> void:
 	People.request() # the bought people, 8 MB each: read on the loader's threads
 	for name_ in SONGS:
 		_ask("res://assets/music/%s.ogg" % name_)
+
+
+## A model brings its materials. While their shaders are not built yet, the helper thread that reads it sleeps until other
+## helpers have built them. With 4 to 12 helpers, one for each thread of the processor, all of them slept at once and a first
+## launch hung for good (the engine's own fault, godotengine/godot issue 125817, seen in 4.7.2). Later launches find the
+## shaders on the disk; a changed quality can still ask for new ones, so few helpers never get models to read. Then the main
+## thread reads them when they are needed.
+static func safe() -> bool:
+	if OS.get_environment("NG_PRELOAD") == "1": # tests: the old way, to see it hang
+		return true
+	return helpers() >= MANY and not Swatches.first_launch()
+
+
+static func helpers() -> int:
+	var n := int(ProjectSettings.get_setting("threading/worker_pool/max_threads", -1))
+	return n if n > 0 else OS.get_processor_count()
 
 
 ## The same files as paths, for whoever wants them taken in one after the other.

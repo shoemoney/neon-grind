@@ -59,6 +59,9 @@ func _ready() -> void:
 	for d in DISTRICTS:
 		turf[d] = 0.0
 	load_game()
+	var dog := load("res://core/watchdog.gd") as GDScript
+	if dog.wanted(get_tree()):
+		add_child(dog.new())
 
 func set_state(s: String) -> void:
 	state = s
