@@ -45,6 +45,10 @@ func _run() -> void:
 		await _ninth_line()
 		quit()
 		return
+	if OS.get_environment("SECS") == "10":
+		await _tenth_line()
+		quit()
+		return
 	if OS.get_environment("SECS") == "7":
 		await _seventh_line()
 		quit()
@@ -340,6 +344,49 @@ func _ninth_line() -> void:
 		_mark("shove-it off the rail")
 		await wait(0.05, {"flip": 1.0, "back": 1.0})
 		await wait(1.2)
+	print("FILM done=%.2f" % (t - _from))
+
+
+## Struck by a car as ai/traffic.gd does it (thrown up and away, then the blow), and coming off a bank and a high ledge. SECS=10.
+func _tenth_line() -> void:
+	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
+	_from = t
+	var all := OS.get_environment("SCENES") == "x"
+	var asked := OS.get_environment("SCENES").split(",")
+	for row: Array in [["front", Vector3(0.35, 0, 2.2), Vector3(0, 0, -11.0)], ["side", Vector3(1.9, 0, -0.5), Vector3(-11.0, 0, 0)], ["behind", Vector3(-0.3, 0, -2.4), Vector3(0, 0, 13.0)]]:
+		if not (all or row[0] in asked):
+			continue
+		put(Vector3(60.0, 0.1, 46.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 9.0))
+		await wait(0.4)
+		_mark("a car from the " + String(row[0]) if row[0] != "behind" else "a car from behind")
+		await wait(0.12, {"ollie": 1.0})
+		await wait(0.2)
+		var from: Vector3 = row[1]
+		var goes: Vector3 = row[2]
+		s.call("launch", goes * 0.8 - from.normalized() * 4.0 + Vector3.UP * 6.0)
+		s.call("on_hit", 15.0, pos() + from)
+		await wait(2.2)
+	if all or "bank" in asked:
+		put(Vector3(60.0, 0.1, 46.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 8.0))
+		await wait(0.4)
+		_mark("thrown off a bank")
+		s.set("velocity", Vector3(0, 8.5, 8.0))
+		s.call("_start_air")
+		await wait(0.3)
+		s.call("force_bail", "yaw")
+		await wait(2.2)
+	if all or "ledge" in asked:
+		put(Vector3(60.0, 0.1, 46.0), Vector3.BACK)
+		await wait(0.3)
+		_mark("slowly off a high ledge")
+		s.global_position.y += 3.4
+		s.set("velocity", Vector3(0, 0, 2.5))
+		s.call("_start_air")
+		await wait(0.05)
+		s.call("force_bail", "balance")
+		await wait(2.2)
 	print("FILM done=%.2f" % (t - _from))
 
 

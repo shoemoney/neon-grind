@@ -65,9 +65,12 @@ def main():
     (OUT / "voice").mkdir(parents=True, exist_ok=True)
     lines = [l for c in script["chapters"] for l in c["lines"]]
     with cf.ThreadPoolExecutor(int(os.environ.get("WALK_JOBS", 4))) as pool:
-        wavs = dict(pool.map(lambda l: speak(l, script["voice"]), lines))
+        wavs = dict(pool.map(lambda l: speak(l, script["voice"]), [l for l in lines if l["text"]]))
     timing = {}
     for l in lines:
+        if not l["text"]:
+            timing[l["id"]] = {"said": 0.0, "lead": 0.0, "length": l["tail"], "shots": {l["shots"][0]: l["tail"]}}
+            continue
         said = length(wavs[l["id"]])
         inside = cuts(wavs[l["id"]], l["text"], said)
         whole = LEAD + said + TAIL + l.get("tail", 0.0)

@@ -525,7 +525,7 @@ func _face_goal(at: Vector3) -> void:
 	var ahead := targets()
 	if p == null or not p.has_method("teleport") or ahead.is_empty():
 		return
-	var facing := (ahead[0] - at) * Vector3(1, 0, 1)
+	var facing: Vector3 = _step.get("look", (ahead[0] - at) * Vector3(1, 0, 1))
 	if facing.length() < 1.0 or p.position.distance_to(at) > 1.0:
 		return
 	facing = facing.rotated(Vector3.UP, -float(_step.get("aside", 0.0))) # beside him, or his own back hides it
@@ -962,6 +962,8 @@ func _begin_step(i: int) -> void:
 		_step_origin = _prev_pos
 		if G.player and int(_pget(G.player, &"state", GROUND)) != GROUND:
 			_step_origin = _pget(G.player, &"_safe_pos", _prev_pos)
+		if _step.has("start"): # a retry begins there: on the tower's corner, straight on is over the side
+			_step_origin = mark(_step["start"])
 	var clock := time_left
 	time_left = _step.get("time", -1.0)
 	if _step.has("least"): # one clock over several steps: go on with what is left, or a fair minimum

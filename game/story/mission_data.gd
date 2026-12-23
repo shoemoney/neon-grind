@@ -123,7 +123,7 @@ static func missions() -> Array[Dictionary]:
 		], "outro": ["m11_outro"]},
 		{"id": "m12", "title": "The Long Way Down", "blurb": "Highest roof to The Cut in one unbroken combo.", "reward": 4500, "mark": "heights", "steps": [
 			{"goals": [{"type": "goto", "at": "mega_top", "radius": 6.0, "text": "Climb to the top of the Mega Ramp"}]},
-			{"say": "m12_intro", "goals": [{"type": "line", "pos": Vector3(92, 0.2, -66), "radius": 10.0, "text": "Drop in. Keep the combo alive to the street"}]},
+			{"say": "m12_intro", "start": "mega_top", "look": Vector3.LEFT, "goals": [{"type": "line", "pos": Vector3(92, 0.2, -66), "radius": 10.0, "text": "Drop in. Keep the combo alive to the street"}]},
 			{"goals": [{"type": "line", "pos": Vector3(20, 0.2, -60), "radius": 10.0, "text": "Manual west. Do not let it bank"}]},
 			{"say": "m12_mid", "goals": [{"type": "line", "pos": Vector3(-60, 0.2, -60), "radius": 10.0, "text": "Carry it across town"}]},
 			{"goals": [{"type": "line", "pos": Vector3(-117, -3.5, -33), "radius": 12.0, "combo_min": 5000, "text": "Into The Cut with 5,000 on the combo"}], "finale": "party"},

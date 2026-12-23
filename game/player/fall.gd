@@ -7,6 +7,7 @@ const LIMBS: Array = [[5, 6, 7], [11, 12, 13], [8, 9, 10], [14, 15, 16]] ## join
 const FLESH: PackedFloat32Array = [0.13, 0.12, 0.15, 0.1, 0.12, 0.08, 0.055, 0.05, 0.09, 0.075, 0.085, 0.08, 0.055, 0.05, 0.09, 0.075, 0.085] ## metres of him around each joint
 const TRUNK: PackedInt32Array = [0, 2, 4, 5, 11, 8, 14]
 const GRAVITY := 16.0
+const STRIDES := 1.5 ## steps he runs in the air at the most
 const TICK := 1.0 / 120.0
 
 ## Parent-relative like Poses.LIBRARY: (flex, yaw out, lift) degrees.
@@ -57,6 +58,14 @@ const POSES: Dictionary = {
 	"slide": {"spine": Vector3(10, 0, 5), "chest": Vector3(14, 0, 0), "neck": Vector3(10, 0, 0), "head": Vector3(26, 14, 0),
 		"upper_arm.L": Vector3(142, 0, 26), "forearm.L": Vector3(24, 0, 0), "upper_arm.R": Vector3(104, 0, 40), "forearm.R": Vector3(54, 0, 0),
 		"thigh.L": Vector3(-6, 0, 5), "shin.L": Vector3(-22, 0, 0), "thigh.R": Vector3(2, 0, 9), "shin.R": Vector3(-44, 0, 0)},
+	# thrown through the air by something heavier than he is: nothing on him is his own, one arm over his head, one behind, legs apart
+	"loose": {"spine": Vector3(-16, 0, 14), "chest": Vector3(-8, 12, 8), "neck": Vector3(-10, 0, 8), "head": Vector3(-12, 10, 10),
+		"upper_arm.L": Vector3(104, 0, 58), "forearm.L": Vector3(38, 0, 0), "upper_arm.R": Vector3(-26, 0, 66), "forearm.R": Vector3(46, 0, 0),
+		"thigh.L": Vector3(58, 0, 16), "shin.L": Vector3(-74, 0, 0), "thigh.R": Vector3(-10, 0, 20), "shin.R": Vector3(-38, 0, 0)},
+	# feet first along the road on one hip: that leg folded under, the other long, a hand dragging, chin on his chest
+	"skid": {"spine": Vector3(-10, 0, 10), "chest": Vector3(-6, 0, 6), "neck": Vector3(-14, 0, 0), "head": Vector3(-14, 0, 0),
+		"upper_arm.L": Vector3(38, 0, 70), "forearm.L": Vector3(44, 0, 0), "upper_arm.R": Vector3(-30, 0, 58), "forearm.R": Vector3(34, 0, 0),
+		"thigh.L": Vector3(34, 0, 10), "shin.L": Vector3(-24, 0, 0), "thigh.R": Vector3(62, 0, 14), "shin.R": Vector3(-98, 0, 0)},
 	# nothing under him: upright, feet under him and running, arms wide
 	"aloft": {"spine": Vector3(-14, 0, 0), "chest": Vector3(-6, 0, 0), "neck": Vector3(-4, 0, 0), "head": Vector3(-12, 0, 0),
 		"upper_arm.L": Vector3(34, 0, 100), "forearm.L": Vector3(24, 0, 0), "upper_arm.R": Vector3(-8, 0, 84), "forearm.R": Vector3(30, 0, 0),
@@ -103,6 +112,9 @@ const PLANS: Dictionary = {
 	# struck from behind: thrown on to his chest, arms and legs coming after him
 	"hurled": [[0.0, 0.0, 0.0, -6.0, 0.0, 0.0, "whip", 13.0, 9.0], [0.12, 0.13, 0.1, -36.0, 4.0, 0.0, "whip", 13.0, 17.0], [0.24, 0.17, 0.18, -70.0, 6.0, 0.0, "whip", 11.0, 20.0],
 		[0.36, 0.0, 0.24, -89.0, 6.0, 0.0, "slide", 11.0, 24.0], [0.54, 0.0, 0.2, -93.0, 10.0, 6.0, "slide", 11.0, 14.0], [0.76, 0.0, 0.1, -86.0, 14.0, 24.0, "spent", 7.0, 16.0], [1.0, 0.0, 0.0, -82.0, 22.0, 34.0, "spent", 9.0, 16.0]],
+	# thrown high and fast: heels over head with the blow, on to shoulder and hip, and feet first along the road until it lets go of him
+	"tossed": [[0.0, 0.0, 0.0, -34.0, 10.0, 0.0, "loose", 9.0, 26.0], [0.1, 0.0, 0.05, -98.0, 28.0, 14.0, "loose", 7.0, 26.0], [0.22, 0.0, 0.1, -170.0, 44.0, 34.0, "loose", 7.0, 26.0],
+		[0.36, 0.0, 0.16, -242.0, 42.0, 50.0, "skid", 8.0, 26.0], [0.56, 0.0, 0.16, -262.0, 50.0, 64.0, "skid", 7.0, 20.0], [0.8, 0.0, 0.08, -266.0, 72.0, 80.0, "skid", 8.0, 16.0], [1.0, 0.0, 0.0, -268.0, 84.0, 86.0, "skid", 9.0, 14.0]],
 	# too slow to be thrown: down over his hands, and the elbows give
 	"knees": [[0.0, 0.0, 0.0, -14.0, 0.0, 0.0, "reach", 14.0, 9.0], [0.24, 0.04, 0.1, -57.5, 6.0, 0.0, "reach", 17.0, 15.0], [0.4, 0.0, 0.16, -80.0, 8.0, 0.0, "prone", 7.0, 24.0],
 		[0.64, 0.0, 0.14, -86.0, 16.0, 4.0, "spent", 12.0, 16.0], [1.0, 0.0, 0.04, -72.0, 30.0, 36.0, "spent", 12.0, 15.0]],
@@ -142,7 +154,9 @@ var _spread := PackedFloat32Array([0.5, 0.5]) ## sine of how far each thigh may 
 var floors := PackedFloat32Array() ## height of the road under each joint, world; empty: the plane he stands on
 var posts: Array[Vector4] = [] ## thin things that stand near him and stop nobody: x, foot, z, radius
 var walls: Array[Vector4] = [] ## what one of his joints is in: normal (level) and how deep; found by whoever can cast
-var aloft := 0.0 ## 1 with nothing under him
+var aloft := 0.0 ## 1 while he runs on over nothing
+var runs := false ## he came off something high, slowly, and nobody hit him: the only one who has time to run. Set by whoever starts it
+var wait := 0.0 ## seconds until there is road under him again
 var _shove := Vector3.ZERO ## out of the way of all that
 var _veer := 0.0 ## radians the whole fall is turned along a wall
 var _passing: Dictionary = {} ## post -> the side he passes it on
@@ -178,6 +192,9 @@ func begin(man: Humanoid, how: String, on_side: float, yaw: float, standing: Pac
 	_propped = 0.0
 	_lift = 0.0
 	aloft = 0.0
+	runs = false
+	wait = 0.0
+	_flail = 0.0
 	posts = []
 	walls = []
 	_shove = Vector3.ZERO
@@ -225,23 +242,26 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 	var steady: float = row[8]
 	var want: Array[Quaternion] = row[6]
 	# the first tenth of a second is still the man who was riding
-	var gone := smoothstep(0.0, 0.14, _t)
+	var gone := smoothstep(0.0, 0.14 if kind != "tossed" else 0.09, _t)
 	for i in 17:
 		pose[i] = _from[i].slerp(want[i], gone)
-	aloft = lerpf(aloft, smoothstep(0.25, 0.7, high) * (1.0 - smoothstep(0.32, 0.42, down)) if up <= 0.0 else 0.0, 1.0 - exp(-11.0 * delta))
+	# off something high he runs on over nothing, a step and a half, and then he sees the road and reaches for it
+	var running := runs and up <= 0.0 and _flail < STRIDES * PI and wait > 0.3
+	aloft = lerpf(aloft, smoothstep(0.25, 0.7, high) if running else 0.0, 1.0 - exp(-11.0 * delta))
 	if aloft > 0.01:
+		_flail += delta * 12.0
 		var open: Array[Quaternion] = _poses["aloft"]
 		for i in 17:
 			pose[i] = pose[i].slerp(open[i], 0.85 * aloft)
-	if high > 0.2 and up <= 0.0:
-		# nothing under him: arms wind round, legs run on
-		_flail += delta * 15.0
 		for n in 2:
 			var way := 1.0 if n == 0 else -1.0
-			pose[5 + 6 * n] = Quaternion.from_euler(Vector3((0.9 + 0.5 * aloft) * sin(_flail) * way, 0, 0.5 * cos(_flail))) * pose[5 + 6 * n]
-			var stride := sin(_flail * 0.8 + 1.0) * way
-			pose[8 + 6 * n] = Quaternion(Vector3.RIGHT, 0.55 * stride) * pose[8 + 6 * n]
-			pose[9 + 6 * n] = Quaternion(Vector3.RIGHT, -0.3 * aloft * maxf(-stride, 0.0)) * pose[9 + 6 * n] # the shin follows the knee through
+			pose[5 + 6 * n] = Quaternion.from_euler(Vector3(1.4 * sin(_flail * 1.25) * way, 0, 0.5 * cos(_flail * 1.25)) * aloft) * pose[5 + 6 * n]
+			var stride := sin(_flail) * way * aloft
+			pose[8 + 6 * n] = Quaternion(Vector3.RIGHT, 0.75 * stride) * pose[8 + 6 * n]
+			pose[9 + 6 * n] = Quaternion(Vector3.RIGHT, -0.3 * maxf(-stride, 0.0)) * pose[9 + 6 * n] # the shin follows the knee through
+	elif high > 0.2 and up <= 0.0:
+		firm = lerpf(firm, minf(firm, 8.0), smoothstep(0.12, 0.3, wait)) # thrown: his limbs come after him, and find the road late
+		steady = maxf(steady, 28.0) if not runs else steady
 	# he folds as the ground stops him
 	var fold := hit * hit * (0.5 if kind == "dive" or kind == "hurled" else 0.75)
 	pose[1] = Quaternion(Vector3.RIGHT, -fold * 0.5) * pose[1]
@@ -476,6 +496,8 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 	for i: int in [9, 10, 15, 16]:
 		stood = maxf(stood, FLESH[i] - (turn * _model[i]).dot(normal) + (floors[i] - road.y if floors.size() == 17 and drop < 0.2 else 0.0))
 	var high := maxf(lie, lerpf(lie, stood, feet)) + air - 0.05 * hit
+	if up <= 0.0 and drop > 0.05: # in the air he turns about his middle, not about whatever is lowest
+		high = lerpf(high, maxf(high, 0.85), smoothstep(0.04, 0.34, wait))
 	var goal := road + ahead + _shove + normal * high
 	if up > 0.0:
 		goal = goal.lerp(stand.origin, smoothstep(0.55, 1.0, up))
@@ -523,7 +545,7 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 				# to where he is about to land, ahead of him, behind him or at his side, and flat on it before he is
 				var falling := turn * Vector3.UP
 				falling -= normal * falling.dot(normal)
-				var lower: bool = kind != "hip" and kind != "blown" or (int(chain[0]) == 11) == (side > 0.0)
+				var lower: bool = not kind in ["hip", "blown", "tossed"] or (int(chain[0]) == 11) == (side > 0.0)
 				var under := a + falling.limit_length(0.8) * 0.34
 				under -= normal * ((under - road).dot(normal) - FLESH[end])
 				var out := maxf(_brace * (1.0 if lower else 0.25), _propped) * smoothstep(0.05, 0.25, falling.length())
@@ -531,7 +553,7 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 				tone = lerpf(tone, maxf(tone, 44.0), out)
 			var lead := _hips_v + _turn_v.cross(to - at)
 			var u := tone if i == mid else tone * 0.85
-			var speed := _vel[i] - Vector3.UP * GRAVITY * h * clampf(1.4 - firm / 16.0, 0.0, 1.0)
+			var speed := _vel[i] - Vector3.UP * GRAVITY * h * clampf(1.4 - firm / 16.0, 0.0, 1.0) * float(drop < 0.3)
 			_vel[i] = (speed + (to - joints[i]) * (u * u * h) + lead * (2.0 * 0.6 * u * h)) / (1.0 + 2.0 * 0.6 * u * h + u * u * h * h)
 			joints[i] += _vel[i] * h
 		var bow := turn * (_model[mid] - (_model[chain[0]] + _model[end]) * 0.5)

@@ -58,6 +58,7 @@ func _run() -> void:
 	await held_into_balance()
 	await mouse_look()
 	await films()
+	await him_in_menus()
 	print("%d checks, %d failed" % [checks, fails])
 	print("ALL PASS" if fails == 0 else "FAILED")
 	quit(0 if fails == 0 else 1)
@@ -344,6 +345,62 @@ func clip_tricks() -> void:
 			await frames(2)
 
 
+## The pages of the title show him: his head and the logo on his chest are in the picture, and no row, plate or scrim is
+## on them. Where a page fills the screen he is out of it altogether. Every size of screen and of text.
+func him_in_menus() -> void:
+	var was := root.size
+	var view: Control = menus.get("view")
+	main.call("_to_title")
+	menus.call("show_title")
+	menus.call("_open", "title")
+	for text: int in [0, 2]:
+		menus.call("set_value", "text_size", text)
+		for res: Vector2i in [Vector2i(1280, 720), Vector2i(1920, 1080), Vector2i(2560, 1080), Vector2i(1920, 1200)]:
+			root.size = res
+			for page: String in ["title", "confirm_new", "confirm_quit", "setup", "settings", "binds", "howto"]:
+				if page != "title":
+					menus.call("_push", page)
+				for tab in (5 if page == "settings" else (2 if page == "howto" else 1)):
+					if page in ["settings", "howto"]:
+						menus.call("set_tab", tab)
+					await frames(70)
+					var tall := [""] # the choices whose plate is the highest as well
+					if page == "settings" and tab == 4:
+						tall = ["", "subtitle_size", "colour_cues"]
+					elif page == "settings" and tab == 3:
+						tall = ["", "pad_icons"]
+					for id: String in tall:
+						for i in (menus.get("items") as Array).size():
+							if menus.get("items")[i].id == id:
+								menus.set("sel", i)
+						await frames(3)
+						view.call("_draw_page")
+						var name := "%dx%d, text %d, %s %d %s" % [res.x, res.y, text, page, tab, id]
+						var cam: Camera3D = g.get("camera")
+						var feet: Vector3 = sk.global_position
+						var up := cam.unproject_position(feet + Vector3.UP * 1.72)
+						var low := cam.unproject_position(feet + Vector3.UP * 1.17)
+						var half := absf(cam.unproject_position(feet + Vector3.UP * 1.3 + cam.global_basis.x * 0.2).x - cam.unproject_position(feet + Vector3.UP * 1.3).x)
+						var him := Rect2(minf(up.x, low.x) - half - 40.0, up.y, half * 2.0 + absf(up.x - low.x) + 40.0, low.y - up.y)
+						var screen := Rect2(Vector2.ZERO, view.size)
+						if page == "howto" and not him.intersects(screen):
+							continue
+						check(screen.encloses(him), "%s: head and chest are in the picture %s" % [name, him])
+						var bad := ""
+						for r: Rect2 in (view.get("rects") as Array) + [view.get("side_plate")]:
+							if r.has_area() and r.intersects(him):
+								bad += "%s " % r
+						check(bad.is_empty(), "%s: something lies on him %s: %s" % [name, him, bad])
+						var shade: Vector4 = view.get("_shade")
+						check(shade.y * view.size.x <= him.position.x + 30.0, "%s: the shade ends before him: %.0f, he begins at %.0f" % [name, shade.y * view.size.x, him.position.x])
+						var plate: Rect2 = view.get("side_plate")
+						check(not plate.has_area() or screen.encloses(plate), "%s: the plate is whole %s" % [name, plate])
+				if page != "title":
+					menus.call("back")
+	menus.call("set_value", "text_size", 0)
+	root.size = was
+
+
 ## Both films from the title page: each starts, can be skipped, and the title is back.
 func films() -> void:
 	for row: Array in [["intro", "res://intro/intro.gd"], ["intro_long", "res://intro/cut_director.gd"]]:
@@ -366,7 +423,14 @@ func films() -> void:
 		check(film != null and menus.get("page") == "", "%s runs, with no menu over it" % row[0])
 		if film:
 			film.call("skip")
-		await frames(60)
+		var far := ""
+		for i in 60: # no picture of him from the place main sends the camera to first
+			await process_frame
+			var cam: Camera3D = g.get("camera")
+			var off := Vector2(cam.global_position.x - sk.global_position.x, cam.global_position.z - sk.global_position.z).length()
+			if menus.get("page") != "" and off > 2.4:
+				far += "%d: %.1f m, rig mode %s; " % [i, off, rig.get("mode")]
+		check(far.is_empty(), "%s: the title begins where the film ends: %s" % [row[0], far])
 		check(not menus.get("_intro_on") and str(menus.get("page")).begins_with("title"), "%s: skipped, the title is back (%s)" % [row[0], menus.get("page")])
 
 

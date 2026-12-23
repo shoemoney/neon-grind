@@ -73,6 +73,7 @@ var _flash_id := ""
 var _flash := 0.0
 var _deny := 0.0
 var _tab_rects: Array[Rect2] = []
+var side_plate := Rect2() ## where the plate that explains was last drawn
 var _tab_hl := Rect2() ## the white plate, gliding from tab to tab
 var _tab_page := "" ## the page it is on
 
@@ -279,7 +280,7 @@ func _ease(dt: float) -> void:
 	_blur_a = move_toward(_blur_a, 1.0 if open and not from_title and page != "photo" else 0.0, dt * 8.0)
 	var want := Vector4(0.3, 0.62, 0.92, 0.62) if from_title else Vector4(0.3, 0.62, 0.0, 0.0)
 	if from_title and page in ["settings", "howto", "binds", "setup"]:
-		want = Vector4(0.66, 0.88, 0.92, 0.86)
+		want = Vector4(page_end(page) / size.x, (page_end(page) + 170.0) / size.x, 0.92, 0.86) # behind the page, never over him
 	_pan = lerpf(_pan, 0.014 * menus.stack.size() * Kit.motion, 1.0 - exp(-15.0 * dt)) if open else 0.0
 	_shade = _shade.lerp(want, 1.0 - exp(-18.0 * dt))
 	var marked := page in ["title_press", "title"]
@@ -430,6 +431,24 @@ func _from_title() -> bool:
 	return not menus.stack.is_empty() and menus.stack[0].page in ["title_press", "title"]
 
 
+## Where the wide pages end on the right. Beyond it he stands, on the title.
+func page_end(page: String) -> float:
+	return {"setup": 1140.0, "settings": 1190.0, "binds": 1250.0, "howto": 160.0 + 2.0 * _howto_width() + 20.0}.get(page, 760.0)
+
+
+func _howto_width() -> float:
+	return minf(900.0, (size.x - 280.0) * 0.5)
+
+
+## The plate that explains: at the top beside the rows, but on the title at the foot, under his chest.
+func _side_plate(r: Rect2) -> Rect2:
+	if _from_title():
+		r.size.x = minf(r.size.x, 760.0)
+		r.position.y = size.y - 100.0 - r.size.y
+	side_plate = r
+	return r
+
+
 func _draw_backdrop() -> void:
 	var w := size.x
 	var h := size.y
@@ -453,6 +472,7 @@ func _draw_page() -> void:
 	rects.resize(menus.items.size())
 	_back_rect = Rect2()
 	_tab_rects.clear()
+	side_plate = Rect2()
 	if menus.page != "map":
 		_first = 0
 	if menus.page == "":
@@ -788,6 +808,8 @@ func _about(r: Rect2) -> void:
 	var it: Dictionary = menus.items[menus.sel]
 	var id: String = it.id
 	var a := _row_in(0)
+	if _from_title():
+		r.size.x = minf(r.size.x, 760.0)
 	var lines := Kit.wrap(str(menus.ABOUT.get(id, "")), r.size.x - 64.0, 26)
 	var hint: Variant = menus.suggested(id) if it.kind in ["slider", "toggle", "choice"] else null
 	var step := Kit.fs(26) * 1.35
@@ -799,6 +821,7 @@ func _about(r: Rect2) -> void:
 	elif id == "pad_icons":
 		sample = 90.0
 	r.size.y = 92.0 + lines.size() * step + (0.0 if hint == null else 76.0) + sample
+	r = _side_plate(r)
 	Kit.panel(_ui, r, Color(Kit.GLASS, Kit.GLASS.a * a), Color(Kit.BLUE, a))
 	var x := r.position.x + 32.0
 	var y := r.position.y + 52.0
@@ -904,12 +927,13 @@ func _page_binds() -> void:
 	_button(n - 1, Rect2(570, by, 200, 54), 26, false)
 	if menus.bind_note != "":
 		Kit.text(_ui, Vector2(810, by + 36), menus.bind_note, 24, Kit.WHITE, Kit.BODY)
-	var help := Rect2(1290, top - 24, size.x - 1290 - 120, 0)
+	var help := Rect2(1290, top - 24, minf(760.0, size.x - 1290 - 120), 0)
 	var said: PackedStringArray = []
 	for s: String in ["Pick a move and press the new key or button.", "If another move has it, the two trade places.", "Not sure? The default layout is recommended. RESET TO DEFAULT brings it back."]:
 		said.append_array(Kit.wrap(s, help.size.x - 64.0, 24))
 		said.append("")
 	help.size.y = 78.0 + (said.size() - 1) * Kit.fs(24) * 1.25
+	help = _side_plate(help)
 	Kit.panel(_ui, help)
 	Kit.text(_ui, help.position + Vector2(32, 46), "HOW IT WORKS", 24, Kit.BLUE, Kit.NUM)
 	for i in said.size():
@@ -940,7 +964,7 @@ func _page_howto() -> void:
 		["RIDING SWITCH, after a 180", [["flip", "Fakie Flip"], ["flip", "Fakie Tre Flip", "↑"], ["flip", "Halfcab Flip", "", "then turn; all the way round: Full Cab"]]]],
 	]
 	var gap := 40.0
-	var cw := minf(900.0, (size.x - 240.0 - gap) * 0.5)
+	var cw := _howto_width()
 	for c in 2:
 		var x := 120.0 + c * (cw + gap)
 		var y := 216.0

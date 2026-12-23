@@ -79,6 +79,7 @@ const VIEWS := 21
 const VIEWS_PER_FRAME := 3 ## the whole fan is looked at again every seven frames
 const VIEW_AHEAD := 0.55 ## seconds: a side has to be clear where he is going, not just where he is
 const NEAR_FACE := 4.0
+const WALL_TURN := 0.5 ## radians at most that the view turns away from a wall beside the lens
 const WALL_OFF := 3.35 ## metres the lens keeps off a wall he rides along
 const WALL_BACK := 4.1 ## and off one he goes straight up
 const WALL_TRAIL := 3.0
@@ -128,6 +129,7 @@ var _in_brawl := false
 var _stuck := 0.0
 var _fight_q := Quaternion() ## where the view of the fight really pointed last
 var _away := 0.0 ## radians the view of a fight is turned from a wall beside it
+var _bowed := 0.0 ## and tilted down from a low roof over the lens
 var _struck: Node3D ## the man he hit last
 var _struck_t := 0.0
 var _hp_was := {}
@@ -135,6 +137,7 @@ var _ring_most := RING_TURN
 var _sky := 0.88
 var _close := 0.0 ## share of the picture one face nearer than NEAR_FACE takes, and
 var _front := 0.0 ## share of the picture standing in front of him, as _wall_share saw it last
+var _wall_faces := Vector3.BACK ## and the way the biggest one faces
 var _dist := DIST
 var _vert_w := 0.0
 var _vert_normal := Vector3.BACK
@@ -611,6 +614,27 @@ func _bodies(eye: Vector3, chest: Vector3, by: Vector3, later: float) -> float:
 		if (rel - line * depth).length() < 0.6:
 			sum += 0.6
 	return sum
+
+
+## Radians to tilt the view down so that a roof just over the lens takes less than a third of the picture. Not so far that
+## his chest leaves the middle of it.
+func _under_roof(eye: Vector3, basis: Basis, to_him: Vector3) -> float:
+	var ahead := Vector3(-basis.z.x, 0.0, -basis.z.z).normalized()
+	var low := NEAR_FACE
+	var over := 0
+	for off: float in [0.0, 1.5, 3.0]:
+		_probe.from = eye + ahead * off
+		_probe.to = _probe.from + Vector3.UP * NEAR_FACE * 0.6
+		var hit := get_world_3d().direct_space_state.intersect_ray(_probe)
+		if not hit.is_empty() and (hit.normal as Vector3).y < -0.5:
+			over += 1
+			low = minf(low, hit.position.y - eye.y)
+	if over < 2:
+		return 0.0
+	var t := tan(deg_to_rad(camera.fov) * 0.5)
+	var pitch := asin(clampf(-basis.z.y, -1.0, 1.0))
+	var least := asin(clampf(to_him.y, -1.0, 1.0)) - atan(0.45 * t)
+	return maxf(0.0, pitch - maxf(asin(low / NEAR_FACE) - atan(0.35 * t), least))
 
 
 ## Is he on a wall, a transition or right beside the one he just popped off? Which way does it face?
@@ -1090,9 +1114,11 @@ func _chase(player: Node3D, dt: float) -> void:
 		_beside_goal = 0.0
 		var upright: bool = state != 4 and player.global_basis.y.y > 0.95 # (riding the wall itself has its own shot)
 		if not _ring_on and upright and _vert_w < 0.01 and _boss == null and get_world_3d() != null:
-			var wall := _wall_share(get_world_3d(), want_pos, Vector3(-basis.z.x, 0.0, -basis.z.z).normalized(), 0.0, NEAR_FACE)
-			_beside_goal = signf(wall.y) * 0.4 * smoothstep(0.2, 0.34, wall.x)
-	_beside = lerpf(_beside, 0.0 if brawl_view else _beside_goal, 1.0 - exp(-5.0 * dt))
+			var view := Vector3(-basis.z.x, 0.0, -basis.z.z).normalized()
+			var wall := _wall_share(get_world_3d(), want_pos, view, 0.0, NEAR_FACE)
+			# (to the side the wall faces: where most of it is in the picture changes at its end)
+			_beside_goal = signf(view.signed_angle_to(_wall_faces, Vector3.UP)) * WALL_TURN * smoothstep(0.2, 0.34, wall.x)
+	_beside = lerpf(_beside, 0.0 if brawl_view else _beside_goal, 1.0 - exp(-9.0 * dt))
 	if absf(_beside) > 0.005:
 		basis = Basis(Vector3.UP, _beside) * basis
 
@@ -1233,11 +1259,15 @@ func _chase(player: Node3D, dt: float) -> void:
 		var steep := asin(clampf(to_him.y, -1.0, 1.0)) + atan(0.15 * tan(deg_to_rad(camera.fov) * 0.5)) - asin(clampf(-basis.z.y, -1.0, 1.0))
 		if steep > 0.0:
 			basis *= Basis(Vector3.RIGHT, steep)
+		# Under a low roof half the picture is its underside: tilt down until he stands in the upper half instead.
+		_bowed = lerpf(_bowed, _under_roof(want_pos, basis, to_him), 1.0 - exp(-12.0 * dt))
+		basis *= Basis(Vector3.RIGHT, -_bowed)
 		# and past a wall that has come close, as in the chase: he stands off the middle, the wall is less of it
 		_beside_n = (_beside_n + 1) % 3
 		if _beside_n == 0:
-			var wall := _wall_share(get_world_3d(), want_pos, Vector3(-basis.z.x, 0.0, -basis.z.z).normalized(), 0.3, NEAR_FACE)
-			_beside_goal = signf(wall.y) * 0.4 * smoothstep(0.2, 0.34, wall.x)
+			var view := Vector3(-basis.z.x, 0.0, -basis.z.z).normalized()
+			var wall := _wall_share(get_world_3d(), want_pos, view, 0.3, NEAR_FACE * 1.5)
+			_beside_goal = signf(view.signed_angle_to(_wall_faces, Vector3.UP)) * WALL_TURN * smoothstep(0.2, 0.34, wall.x)
 			var man := _shown_foe()
 			if man != null and _beside_goal != 0.0: # but never so far that the man he fights goes out on the other side
 				var to_man := Vector3(man.global_position.x - want_pos.x, 0.0, man.global_position.z - want_pos.z)
@@ -1245,15 +1275,19 @@ func _chase(player: Node3D, dt: float) -> void:
 				var half := _half_view()
 				if absf(at_man) < half * 1.1:
 					_beside_goal = clampf(_beside_goal, minf(at_man - half, 0.0), maxf(at_man + half, 0.0))
-		_away = lerpf(_away, _beside_goal, 1.0 - exp(-5.0 * dt))
+		_away = lerpf(_away, _beside_goal, 1.0 - exp(-9.0 * dt))
 		basis = Basis(Vector3.UP, _away) * basis
 		# all that together no faster than the eye follows; only he himself may pull it faster
 		var turned := _fight_q.angle_to(basis.get_rotation_quaternion())
 		if _in_brawl and not cut and turned > 5.0 * dt:
 			basis = Basis(_fight_q.slerp(basis.get_rotation_quaternion(), 5.0 * dt / turned))
+		# (pulling him in from far off turns the view about a slanted axis: without this the horizon stood at 50 degrees)
+		for i in 2:
+			basis = _level(_keep_rider(want_pos, _level(basis), pos + Vector3.UP * 0.9, 0.62))
 		camera.fov = minf(camera.fov, _hero_fov(want_pos, basis, pos))
 	else:
 		_away = 0.0
+		_bowed = 0.0
 	if _moment <= 0.0:
 		# (also through the vert fade: a hard fall off a wall outruns the springs)
 		basis = _keep_rider(want_pos, basis, pos + Vector3.UP * 0.9, lerpf(0.62, 0.8, _vert_w))
@@ -1270,6 +1304,8 @@ func _chase(player: Node3D, dt: float) -> void:
 		if state != 2 and (_vert_w < 0.01 or state == 0): # (rolling out of the vert he is on his board again; on a rail the close shot has room for him)
 			basis = _keep_drawn(want_pos, basis, player, dt)
 
+	if brawl:
+		basis = _level(basis)
 	_in_brawl = brawl
 	_fight_q = basis.get_rotation_quaternion()
 	var bank: float = clampf(float(player.get("carve_g")) / 2.4, -1.0, 1.0) if "carve_g" in player and state == 0 else 0.0
@@ -1786,6 +1822,11 @@ func _face(eye: Vector3, pos: Vector3, ahead: Vector3, other: Node3D) -> Vector3
 	return facing
 
 
+## The same view with the horizon level.
+static func _level(basis: Basis) -> Basis:
+	return Basis.looking_at(-basis.z, Vector3.UP) if absf(basis.z.y) < 0.98 else basis
+
+
 ## Last word on every ground shot: if the rider would fall outside the frame, tilt just enough.
 func _keep_rider(eye: Vector3, basis: Basis, chest: Vector3, safe: float) -> Basis:
 	var to := (chest - eye).normalized()
@@ -1881,7 +1922,9 @@ func _fight_frame(pos: Vector3, vel: Vector3, basis: Basis, dt: float) -> Transf
 	var facing := Vector3(chest.x - eye.x, 0.0, chest.z - eye.z)
 	ahead = facing.normalized() if facing.length() > 0.3 else ahead
 	var lean := 0.0
-	if struck:
+	if struck and not _sees(get_world_3d(), eye, foe.global_position + Vector3.UP * 0.6) and not _sees(get_world_3d(), eye, foe.global_position + Vector3.UP * 1.4):
+		lean = 0.0 # he flew behind a wall: turning to him would only show the wall
+	elif struck:
 		lean = _lean_both(ahead, eye, foe.global_position, _next_foe.global_position if is_instance_valid(_next_foe) else foe.global_position, _half_view())
 	elif foe != null:
 		lean = _lean_to(ahead, eye, foe.global_position)
@@ -2076,7 +2119,7 @@ func _judge_side(i: int, pos: Vector3, vel: Vector3) -> float:
 			front = _front
 			close = _close
 			_ring_off[i] = off
-	return cost + 6.0 * maxf(0.0, wall.x - RING_WALL) + 5.0 * maxf(0.0, front - maxf(RING_FRONT, wall.x)) + 5.0 * maxf(0.0, close - 0.28)
+	return cost + 6.0 * maxf(0.0, wall.x - RING_WALL) + 10.0 * maxf(0.0, wall.x - 0.34) + 5.0 * maxf(0.0, front - maxf(RING_FRONT, wall.x)) + 5.0 * maxf(0.0, close - 0.28)
 
 
 ## The share of the picture the biggest steep face takes, and on which side of it that is (x, right is more than 0).
@@ -2104,6 +2147,7 @@ func _wall_share(world: World3D, eye: Vector3, view: Vector3, up: float, within:
 			faces[id] = (faces.get(id, Vector2.ZERO) as Vector2) + Vector2(1.0, x)
 			if (faces[id] as Vector2).x > most.x:
 				most = faces[id]
+				_wall_faces = Vector3(hit.normal.x, 0.0, hit.normal.z)
 	return most / 18.0
 
 

@@ -1,9 +1,12 @@
 {
  "title": "SHOEMONEY: NEON GRIND",
  "voice": "jeremy",
- "about": "facts are what a line takes for granted, as facts.py names them: `facts.py --script` lists every line to record again when the rules have moved. One line is one breath. A bar in the text cuts to the next shot. Spoken and shown text are the same: names are written the way they sound.",
+ "about": "facts are what a line takes for granted, as facts.py names them: `facts.py --script` lists every line to record again when the rules have moved. One line is one breath; a line without words only shows its picture, for as long as its tail. heard is what somebody in the game says after a line: it goes into the .srt, the game itself shows it on the picture. A bar in the text cuts to the next shot. Spoken and shown text are the same: names are written the way they sound.",
  "chapters": [
-  {"id": "open", "title": "", "name": "Hello", "music": ["intro", 27.4], "lines": [
+  {"id": "studio", "title": "", "name": "Hello", "music": [], "lines": [
+   {"id": "o0", "text": "", "shots": ["studio"], "tail": 5.2}
+  ]},
+  {"id": "open", "title": "", "name": "", "music": ["intro_flare", 17.8], "lines": [
    {"id": "o1", "text": "Dallas, twenty eighty-nine. | A man with a gold jaw owns every street.", "shots": ["i_city", "i_throne"]},
    {"id": "o2", "text": "I own a skateboard.", "shots": ["i_drop"], "tail": 0.5},
    {"id": "o3", "text": "I'm Jeremy Shoe Maker, | and this is Neon Grind.", "shots": ["i_pop", "i_grind"], "tail": 0.6},
@@ -62,8 +65,9 @@
    {"id": "v5", "text": "Beat him, and the lights change over all of Dallas.", "shots": ["ending"], "tail": 0.8}
   ]},
   {"id": "get", "title": "GET IT", "sub": "No installer. That was the easy part.", "music": ["menu", 0], "lines": [
-   {"id": "i1", "text": "It is on GitHub, for Windows, Mac and Linux. There is no installer. | On Windows, click More info, then Run anyway. | On a Mac, open it once, then allow it in Privacy and Security.", "shots": ["card_download", "card_windows", "card_mac"], "facts": {"platforms": ["Linux", "Windows", "macOS"]}},
-   {"id": "i2", "text": "Press New Game, and let Della insult you. It is how she says hello.", "shots": ["new_game"], "tail": 0.3}
+   {"id": "i1", "text": "It is on GitHub, for Windows, for Linux, and for Macs with Apple Silicon and macOS 14 or later.", "shots": ["card_download"], "facts": {"platforms": ["Linux", "Windows", "macOS"]}},
+   {"id": "i3", "text": "Unpack it, start it, done. If Windows gets nervous, click More info, then Run anyway. | On a Mac, open it once, then allow it in Privacy and Security.", "shots": ["card_windows", "card_mac"]},
+   {"id": "i2", "text": "The first start can take a minute. Only the first. Press New Game, | and Della says hello.", "shots": ["title", "new_game"], "tail": 4.8, "heard": "DELLA: Welcome home, sugar. Your legs still work, or should I call somebody?"}
   ]},
   {"id": "end", "title": "", "name": "Go skate", "music": ["skate", 96], "lines": [
    {"id": "e1", "text": "Go take the streets back. | I will be right behind you, picking up the coins.", "shots": ["last_ride", "endcard"], "tail": 1.4}

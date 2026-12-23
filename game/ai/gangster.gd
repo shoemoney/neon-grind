@@ -1377,7 +1377,7 @@ func _wall_splat() -> void:
 
 
 func _wall_slam(_force: float) -> void:
-	_mark_hit(1.0)
+	_mark_hit(0.35) # like any blow: at full strength he was a white dummy for an eighth of a second
 
 
 ## Beaten: stumble past, wide open.
@@ -1495,6 +1495,10 @@ func _reel(damage: float, impulse: Vector3) -> void:
 
 
 static var _ups := 0.0
+func _rising() -> float:
+	return knock.y if not alive else (_flung.y if _flung != Vector3.ZERO else velocity.y)
+
+
 var _flung := Vector3.ZERO ## the speed a blow has given him, still to come
 
 
@@ -1509,6 +1513,9 @@ func knock_down(push: Vector3) -> void:
 	knock = flat.limit_length(11.0)
 	_flung = Vector3(knock.x, 2.5, knock.z)
 	_start_fall(flat)
+	if not far:
+		var fist := get_tree().get_first_node_in_group("combat")
+		Fold.on(vis, self, flat, fist != null and fist.get("hitting") in ["jaw", "heavy"], 0.0)
 	var due: Variant = vis.get("_clip")
 	if due is Dictionary and (due as Dictionary).has("ground"):
 		vis.set("_rate", clampf((float(due.ground) - float(vis.get("_clip_t"))) / 0.42, 0.8, 3.0))

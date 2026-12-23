@@ -6,6 +6,7 @@ const U := preload("ai_util.gd")
 const Fx := preload("fx.gd")
 const Recoil := preload("recoil.gd")
 const Slump := preload("slump.gd")
+const Fold := preload("fold.gd")
 const GRAVITY := 22.0
 const LIE := 0.75 ## seconds a beaten man stays on the floor before he clears away
 const GONE := 0.45 ## and how long that takes
@@ -282,9 +283,38 @@ func die(impulse: Vector3, source: String) -> void:
 		vis.process_mode = Node.PROCESS_MODE_INHERIT
 		vis.visible = true
 		flinch(impulse, false)
+	if kind != "boss" and not far:
+		var fist := get_tree().get_first_node_in_group("combat")
+		var where: Variant = fist.get("hitting") if fist and _on_fist else ""
+		Fold.on(vis, self, Vector3(knock.x, 0, knock.z), where in ["jaw", "heavy"] and _blow != "folded", smoothstep(0.35, 0.5, radius))
 	_on_death(source)
 	if crowd:
 		crowd.call("notify_down", self, source)
+
+
+## Seconds until the floor stops him, and how high that floor is under him, for fold.gd. From far up (a ledge, a roof) he
+## falls loose at his own height first.
+func fall_left() -> float:
+	if _landed or alive and is_on_floor() and U.clock >= caught and velocity.y <= 0.0:
+		return 0.0
+	var drop := maxf(0.0, global_position.y - U.ground_y(self, global_position))
+	var v := _rising()
+	return maxf(_freeze, caught - U.clock if alive else 0.0) + maxf(0.0, (v + sqrt(maxf(0.0, v * v + 2.0 * GRAVITY * drop))) / GRAVITY)
+
+
+## Seconds of the captured fall still to play before it lies on the floor: felled where he stood he is down sooner than it.
+func fall_late() -> float:
+	var clip: Variant = vis.get("_clip")
+	return maxf(0.0, float((clip as Dictionary).ground) - float(vis.get("_clip_t"))) if clip is Dictionary and (clip as Dictionary).has("ground") else 0.0
+
+
+func _rising() -> float:
+	return knock.y
+
+
+func fall_floor() -> float:
+	var under := U.ground_y(self, global_position)
+	return maxf(under, global_position.y - 0.4)
 
 
 ## Four ways to go down, by what hit him: swept off his feet by a flying mate, folded over a coin, driven
@@ -420,6 +450,8 @@ func _fly(delta: float) -> void:
 					if not far:
 						U.burst(global_position, "bail_dust")
 	else:
+		if kind != "boss" and not far:
+			vis.set("_rate", maxf(4.0, fall_late() / 0.08) if fall_late() > 0.0 else 1.0)
 		knock = knock.move_toward(Vector3.ZERO, (18.0 if kind != "boss" else 22.0) * delta) # he slides on, and takes the feet from under whoever stands there
 		knock.y = 0.0
 		if crowd and Vector2(knock.x, knock.z).length() > 5.0:

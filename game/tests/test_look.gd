@@ -484,6 +484,7 @@ func _run() -> void:
 	_reflections()
 	_places(look_script, look)
 	await _weather(vfx, look)
+	_blows()
 	await _behaviours_live(vfx, look)
 	print("test_look: %d failure(s) in %d checks" % [_fails, _checks])
 	quit(1 if _fails > 0 else 0)
@@ -621,6 +622,14 @@ func _places(look_script: GDScript, look: Node3D) -> void:
 	floods.free()
 	var e: Environment = look.environment
 	_check(e.get("glow_levels/5") < 0.2 and e.get("glow_levels/6") == 0.0 and e.glow_hdr_luminance_cap < 2.5, "a halo round the letters, no veil over them")
+
+## Whoever is knocked into a wall flashes no longer than whoever is hit: 60 ms at the most.
+func _blows() -> void:
+	var man: Node = (load("res://ai/gangster.gd") as GDScript).new()
+	man._wall_slam(20.0)
+	var strong: float = man._hull_hit
+	_check(strong > 0.0 and strong / 8.0 <= 0.06, "a man thrown against a wall is no white dummy: %.0f ms" % (strong / 8.0 * 1000.0))
+	man.free()
 
 ## Rain is short, shorter still when time stands; smoke is dark, small and gone by the clock even when a blow slows the game.
 func _weather(vfx: GDScript, look: Node3D) -> void:

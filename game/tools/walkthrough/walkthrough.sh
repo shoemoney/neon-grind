@@ -58,7 +58,7 @@ film() {
   if [ -n "${SHOTS:-}" ] && [ $# -ne 1 ]; then
     list=(selected) # ONLY also includes shots outside the script.
   elif [ $# -eq 0 ]; then
-    list=("open,controls" combo city "fight,heat" jobs "secrets,get,end" voss)
+    list=("studio,open,controls" combo city "fight,heat" jobs "secrets,get,end" voss)
   fi
   export -f film_one
   export here LIMIT="${LIMIT:-900}" SHOTS="${SHOTS:-}" WALK_TRIES="${WALK_TRIES:-3}"

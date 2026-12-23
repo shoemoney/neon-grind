@@ -1410,48 +1410,81 @@ func _in_the_way() -> void:
 	rider.remove_meta("force")
 
 
-## Thrown off with a lot of air under him: he does not sit in it. Trunk up, legs under him, arms and legs going round until
-## the road is near, and then his hands go for it.
+## Thrown through the air: a car, or speed and a bank. He goes over with it. Nobody stands upright on nothing for more than a
+## fifth of a second after a blow, and nobody runs. Only who comes slowly off something high runs, a step and a half, and then
+## he reaches for the road.
 func _aloft() -> void:
-	for kind: String in ["roll", "dive", "hip", "seat", "blown", "hurled"]:
-		_fresh()
-		rider.set_meta("force", kind)
-		mock.state = 1
-		mock.position = Vector3(0, 3.6, 0)
-		mock.velocity = Vector3(0, 0, -6.0)
-		_steps(40)
-		mock.state = 6
-		var tipped := 0.0
-		var sat := 9.0
-		var hands := PackedFloat32Array([9.0, -9.0, 9.0, -9.0])
-		var feet := PackedFloat32Array([9.0, -9.0])
-		for i in 178:
-			mock.velocity.y -= 16.0 * DT
-			mock.position += mock.velocity * DT
-			if mock.position.y <= 0.0:
-				break
-			mock.bail_t = 1.5 - i * DT
-			rider.step(DT)
-			if i < 36 or mock.position.y < 0.75: # a third of a second to get out of whatever he was in
-				continue
-			var hips := _at("hips")
-			tipped = maxf(tipped, rad_to_deg((_at("chest") - hips).angle_to(Vector3.UP)))
-			sat = minf(sat, hips.y - minf(_at("foot.L").y, _at("foot.R").y))
-			for n in 2:
-				var off := rider._faller.turn.inverse() * (_at("hand.L" if n == 0 else "hand.R") - _at("chest"))
-				var swing := off.y - off.z
-				hands[n * 2] = minf(hands[n * 2], swing)
-				hands[n * 2 + 1] = maxf(hands[n * 2 + 1], swing)
-			var stride := (rider._faller.turn.inverse() * (_at("foot.L") - _at("foot.R"))).z
-			feet[0] = minf(feet[0], stride)
-			feet[1] = maxf(feet[1], stride)
-		var arms := minf(hands[1] - hands[0], hands[3] - hands[2])
-		print("  aloft: %s: trunk tips %.0f degrees, hips never less than %.2f m over the lower foot, each hand swings %.2f m, feet %.2f m" % [kind, tipped, sat, arms, feet[1] - feet[0]])
-		check(tipped < 50.0, "%s high up: his trunk tips %.0f degrees in the air" % [kind, tipped])
-		check(sat > 0.4, "%s high up: sits in the air, hips %.2f m over his feet" % [kind, sat])
-		check(arms > 0.25, "%s high up: an arm hangs still (%.2f m)" % [kind, arms])
-		check(feet[1] - feet[0] > 0.35, "%s high up: his legs hang still (%.2f m)" % [kind, feet[1] - feet[0]])
-	rider.remove_meta("force")
+	var cases := []
+	for row: Array in [["ahead", Vector3(1.5, 6, 12.8)], ["the side", Vector3(12.8, 6, -1.0)], ["behind", Vector3(-1.0, 6, -14.0)], ["the shoulder", Vector3(-7.0, 6, 7.0)]]: # as ai/traffic.gd throws him
+		for high: float in [0.05, 0.9]:
+			for switched: bool in [false, true]:
+				cases.append(["a car from %s, %.1f m up, switch %s" % [row[0], high, switched], "", "hit", high, row[1], switched])
+	for speed: float in [6.0, 9.0, 13.0]:
+		for high: float in [1.0, 2.0, 3.6]:
+			cases.append(["off a bank at %.0f m/s, %.1f m up" % [speed, high], "", "yaw", high, Vector3(0, 3.0, -speed), false])
+	for kind: String in ["roll", "dive", "hip", "seat", "blown", "hurled", "tossed"]:
+		cases.append(["%s from 3.6 m" % kind, kind, "yaw", 3.6, Vector3(0, 0, -6.0), false])
+	for case: Array in cases:
+		var air := _through_the_air(case)
+		print("  aloft: %s: a %s, upright for %.2f s, turns %.0f degrees, legs pass %d times, head at most %.2f m a picture" % [case[0], rider._fall, air.upright, air.turned, air.passes, air.jump])
+		check(air.upright <= 0.2, "%s: upright in the air for %.2f s" % [case[0], air.upright])
+		check(air.turned > (150.0 if case[1] == "" else 45.0), "%s: turns only %.0f degrees in the air" % [case[0], air.turned])
+		check(air.passes <= 1, "%s: his legs run in the air (%d times past each other)" % [case[0], air.passes])
+		check(air.jump < 0.5, "%s: his head jumps %.2f m between two pictures" % [case[0], air.jump])
+	for kind: String in ["", "knees", "dive", "roll"]:
+		for high: float in [2.4, 3.6]:
+			var air := _through_the_air(["", kind, "balance", high, Vector3(0, 0, -2.5), false])
+			print("  aloft: slowly off %.1f m: a %s, upright for %.2f s, feet swing %.2f m, legs pass %d times, hands %.2f m under his chest at the road" % [high, rider._fall, air.upright, air.feet[1] - air.feet[0], air.passes, air.reach])
+			check(air.feet[1] - air.feet[0] > 0.35, "slowly off %.1f m, %s: his legs hang still (%.2f m)" % [high, rider._fall, air.feet[1] - air.feet[0]])
+			check(air.passes <= 2, "slowly off %.1f m, %s: his legs pass each other %d times" % [high, rider._fall, air.passes])
+			check(air.reach > 0.1, "slowly off %.1f m, %s: does not reach for the road (%.2f m)" % [high, rider._fall, air.reach])
+	if rider.has_meta("force"):
+		rider.remove_meta("force")
+
+
+## One flight, [name, kind or "", why, height, velocity after the blow, switch], and what he looked like until the road.
+func _through_the_air(case: Array) -> Dictionary:
+	_fresh()
+	if rider.has_meta("force"):
+		rider.remove_meta("force")
+	if case[1] != "":
+		rider.set_meta("force", case[1])
+	mock.switch_stance = case[5]
+	mock.state = 1
+	mock.position = Vector3(0, case[3], 0)
+	mock.velocity = Vector3(0, 0, -9.0 if case[2] == "hit" else (case[4] as Vector3).z)
+	_steps(40)
+	mock.velocity = case[4]
+	mock.bail_reason = case[2]
+	mock.state = 6
+	var out := {"upright": 0.0, "turned": 0.0, "passes": 0, "jump": 0.0, "reach": -9.0, "feet": PackedFloat32Array([9.0, -9.0])}
+	var stood := 0.0
+	var ahead := 0
+	var was := (_at("chest") - _at("hips")).normalized()
+	var heads := PackedFloat32Array()
+	for i in 178:
+		mock.velocity.y -= 21.0 * DT
+		mock.position += mock.velocity * DT
+		if mock.position.y <= 0.0:
+			break
+		mock.bail_t = 1.5 - i * DT
+		rider.step(DT)
+		var trunk := (_at("chest") - _at("hips")).normalized()
+		out.turned += rad_to_deg(was.angle_to(trunk))
+		was = trunk
+		stood = stood + DT if trunk.angle_to(Vector3.UP) < deg_to_rad(40.0) else 0.0
+		out.upright = maxf(out.upright, stood)
+		var stride := (rider._faller.turn.inverse() * (_at("foot.L") - _at("foot.R"))).z
+		if i > 24:
+			out.feet = PackedFloat32Array([minf(out.feet[0], stride), maxf(out.feet[1], stride)])
+		if i > 12 and absf(stride) > 0.25 and int(signf(stride)) != ahead: # a quarter of a metre is a step, less is a leg that dangles
+			out.passes += int(ahead != 0)
+			ahead = int(signf(stride))
+		heads.append(_at("head").y - mock.position.y)
+		if heads.size() > 4:
+			out.jump = maxf(out.jump, absf(heads[-1] - heads[-5]))
+		out.reach = _at("chest").y - minf(_at("hand.L").y, _at("hand.R").y)
+	return out
 
 
 ## On a rail both shoes stand on the deck from the first picture to the last. Off it, while the board goes round flat under him

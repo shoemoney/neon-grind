@@ -52,6 +52,9 @@ func _run() -> void:
 		"strip":
 			await _strip(stub)
 			return
+		"falls":
+			await _falls(stub)
+			return
 		"peds":
 			await _peds(stub)
 			return
@@ -181,8 +184,83 @@ func _strip(stub: GDScript) -> void:
 	quit()
 
 
+## Struck and going down, thirty pictures a second: brawler, brute and board girl, by a light blow, a heavy one and the last
+## one. Nine sheets next to SHOT.
+func _falls(stub: GDScript) -> void:
+	root.get_node("Juice").process_mode = Node.PROCESS_MODE_ALWAYS
+	var player: Node3D = stub.StubPlayer.new()
+	root.add_child(player)
+	g.player = player
+	player.add_child(load("res://ai/ai_util.gd").humanoid("hero"))
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.auto_populate = false
+	root.add_child(crowd)
+	var combat: Node = load("res://ai/combat.gd").new()
+	root.add_child(combat)
+	combat.police_enabled = false
+	_lamp(Vector3(-4, 4, 2), Color("dfe8ff"), 2.0)
+	var U: GDScript = load("res://ai/ai_util.gd")
+	for who: String in ["", "brute", "rider"]:
+		for blow: String in ["light", "heavy", "ko"]:
+			if OS.has_environment("ONLY") and not (who + "_" + blow) in OS.get_environment("ONLY").split(","):
+				continue
+			seed(int(OS.get_environment("DICE")) if OS.has_environment("DICE") else 5)
+			g.hp = 100000.0
+			player.global_position = Vector3(0, 0, 4)
+			var man: Node3D = crowd.spawn("thug", Vector3(0.0, 0.05, -1.0), {"variant": who, "activity": "lean", "hp": 20.0 if blow == "ko" else 400.0, "tag": "s"})
+			man.gunner = false
+			man.cool = 30.0
+			man.alert(false)
+			await frames(40)
+			man.cool = 30.0
+			man.rotation.y = PI
+			if who == "brute":
+				man.open_t = 3.0 # past his shield
+			U.place(man, Vector3(0.0, 0.05, -1.0))
+			man.set_physics_process(false)
+			player.global_position = Vector3(0, 0, 1.2)
+			player.velocity = Vector3(0, 0, -8)
+			if OS.has_environment("BEHIND"): # struck in the back by somebody who stands: his legs just go
+				man.rotation.y = 0.0
+				man.hp = minf(man.hp, 20.0)
+				player.velocity = Vector3.ZERO
+			combat._finish_ms = 1 << 40
+			combat._chain_n = 2 if blow == "heavy" else 0
+			combat._swing_ms = U.now_ms() if blow == "heavy" else -10000
+			_view(Vector3(4.4, 1.1, -2.2), Vector3(0.0, 0.75, -2.6), 50.0)
+			await process_frame
+			man.set_physics_process(true)
+			if OS.has_environment("BEHIND"):
+				seed(int(OS.get_environment("DICE")) + man.get_index())
+				man._last_blow = "thrown"
+				man.take_hit(60.0, Vector3(0, 3, -10), "bash")
+			else:
+				player.attacked.emit()
+			var shots: Array[Image] = []
+			var t := 0.0
+			while shots.size() < 24 and is_instance_valid(man):
+				await process_frame
+				if not is_instance_valid(man):
+					break
+				t += root.get_process_delta_time()
+				player.global_position += player.velocity * root.get_process_delta_time()
+				player.velocity = player.velocity.limit_length(8.0)
+				if t >= shots.size() / 30.0 and man.hp < (20.0 if blow == "ko" else 400.0):
+					shots.append(root.get_texture().get_image())
+				elif shots.is_empty():
+					t = 0.0
+				var at: Vector3 = man.global_position if is_instance_valid(man) else Vector3.ZERO
+				if at != Vector3.ZERO and at.length() < 40.0:
+					_view(Vector3(at.x + 3.6, 1.0, at.z + 0.8), Vector3(at.x, 0.7, at.z), 48.0)
+			print("%s %s %s %s ends at %s mode %s" % [who, blow, man._blow if is_instance_valid(man) else "", man._fall if is_instance_valid(man) else "", man.global_position if is_instance_valid(man) else null, man.mode if is_instance_valid(man) else -1])
+			_sheet(shots, 6, OS.get_environment("SHOT").get_basename() + "_%s_%s.png" % [who if who != "" else "brawler", blow])
+			crowd.clear("")
+			await frames(10)
+	quit()
+
+
 ## All stills on one picture, a third of a second apart or less, read like a page.
-func _sheet(shots: Array[Image], across: int) -> void:
+func _sheet(shots: Array[Image], across: int, to := "") -> void:
 	var w := 640
 	var h := 360
 	var out := Image.create(w * across, h * ceili(float(shots.size()) / across), false, Image.FORMAT_RGB8)
@@ -190,7 +268,7 @@ func _sheet(shots: Array[Image], across: int) -> void:
 		shots[i].convert(Image.FORMAT_RGB8)
 		shots[i].resize(w, h, Image.INTERPOLATE_LANCZOS)
 		out.blit_rect(shots[i], Rect2i(0, 0, w, h), Vector2i(i % across * w, i / across * h))
-	out.save_png(OS.get_environment("SHOT"))
+	out.save_png(to if to != "" else OS.get_environment("SHOT"))
 
 
 ## The shield man: standing, walking, about to charge, open, from the front and from behind.

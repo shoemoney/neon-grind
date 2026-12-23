@@ -19,7 +19,9 @@ class StubPlayer extends Node3D:
 		input_on = b
 	var virtual_input: Dictionary = {}
 
-	func teleport(pos: Vector3, _facing: Vector3) -> void:
+	var faced := Vector3.ZERO
+	func teleport(pos: Vector3, facing: Vector3) -> void:
+		faced = facing
 		position = pos
 		state = 0
 		speed = 0.0
@@ -820,6 +822,13 @@ func _test_m12() -> void:
 	put(m.mark("mega_top"))
 	tick()
 	check(m.step_index == 1, "top of the ramp")
+	m.abort()
+	m.start("m12")
+	put(m.mark("mega_top") + Vector3(0, 0, 4.5)) # the corner of the tower counts as the top too
+	tick()
+	G.player_down.emit()
+	m.retry()
+	check(m.step_index == 1 and p.position.distance_to(m.mark("mega_top")) < 0.5 and p.faced.dot(Vector3.LEFT) > 0.99, "a retry stands him at the drop, facing down it")
 	var points: Array = []
 	for s: Dictionary in m._def["steps"].slice(1):
 		points.append(s["goals"][0]["pos"])

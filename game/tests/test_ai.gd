@@ -111,6 +111,7 @@ func _run() -> void:
 	await _test_settling()
 	await _test_pressure()
 	await _test_places()
+	await _test_falling()
 	await _test_no_orphans()
 
 	print("test_ai: %d checks, %d failed" % [checks, fails])
@@ -1943,6 +1944,80 @@ func _test_places() -> void:
 		player.state = 0
 		crowd.clear("")
 	_reset_player()
+
+
+## Nobody goes over like a plank or hangs level in the air: thirty pictures a second of everybody who is knocked off his feet.
+func _test_falling() -> void:
+	print("how they go down")
+	combat.police_enabled = false
+	var worst := {"straight": 180.0, "level": 0, "loose": 0, "first": 0}
+	var seen := 0
+	for who: String in ["", "brute", "rider"]:
+		for blow: Array in [["heavy", Vector3(0, 4, -13), 60.0, 500.0], ["ko", Vector3(0, 3, -10), 60.0, 20.0], ["fast ko", Vector3(5, 4, -16), 90.0, 20.0], ["coin", Vector3(0, 2, -9), 50.0, 20.0], ["above", Vector3(2, 1, -12), 60.0, 20.0], ["from behind", Vector3(0, 3, 10), 60.0, 20.0]]:
+			if who != "" and blow[0] == "heavy":
+				continue # nothing but the last blow takes a rider or a brute off his feet
+			crowd.clear("")
+			_reset_player(Vector3(0, 0, -30))
+			combat.set("_finish_ms", 1 << 40)
+			var man: Node3D = crowd.spawn("thug", Vector3(0, 0.05, -34), {"variant": who, "tag": "f", "hp": blow[3]})
+			man.gunner = false
+			man.alert(false)
+			await wait(0.4)
+			man.cool = 30.0
+			man.rotation.y = PI
+			if who == "brute": # his shield is not what is tried here
+				man.open_t = 1.0
+			combat.set("strike", "heavy" if blow[0] == "heavy" else "light")
+			combat.set("hitting", "jaw" if seen % 2 == 0 else "light")
+			var sk: Skeleton3D = man.vis.skeleton
+			var now := {}
+			sk.skeleton_updated.connect(func() -> void:
+				for bone: String in ["hips", "chest", "head", "thigh.L", "thigh.R", "shin.L", "shin.R", "foot.L", "foot.R", "hand.L", "hand.R"]:
+					now[bone] = sk.global_transform * sk.get_bone_global_pose(sk.find_bone(bone)).origin)
+			man.take_hit(blow[2], blow[1], "coin" if blow[0] == "coin" else "bash")
+			var t := 0.0
+			var next := 0.0
+			var level := 0
+			var level_most := 0
+			var loose := 0 # neither foot nor seat on the ground
+			var loose_most := 0
+			var straight := 180.0
+			var sat := false
+			var first := true
+			while t < 0.75 and is_instance_valid(man):
+				await process_frame
+				t += Engine.time_scale / Engine.physics_ticks_per_second
+				if t < next or now.is_empty() or not is_instance_valid(man):
+					continue
+				next += 1.0 / 30.0
+				var ground: float = U.ground_y(man, man.global_position)
+				var trunk: Vector3 = now.chest - now.hips
+				if not man._landed and (not man.alive or not man.is_on_floor()) and t > 0.05: # off his feet
+					for side: String in [".L", ".R"]:
+						var thigh: Vector3 = now["shin" + side] - now["thigh" + side]
+						var shin: Vector3 = now["foot" + side] - now["shin" + side]
+						straight = minf(straight, rad_to_deg((-trunk).angle_to(thigh) + thigh.angle_to(shin)))
+				var tipped := absf(rad_to_deg(asin(clampf(trunk.normalized().y, -1.0, 1.0)))) < 25.0
+				level = level + 1 if tipped and now.hips.y - ground > 0.3 else 0
+				level_most = maxi(level_most, level)
+				loose = loose + 1 if minf(now["foot.L"].y, now["foot.R"].y) - ground > 0.24 and now.hips.y - ground > 0.3 else 0
+				loose_most = maxi(loose_most, loose)
+				if not sat and minf(now.hips.y, now.chest.y) - ground < 0.26:
+					sat = true
+					first = now.hips.y < now.chest.y
+			seen += 1
+			if straight < 25.0 or level_most > 3 or loose_most > 3 or not first:
+				print("      %s %s: straightest %.0f degrees, level %d pictures, no foot down %d, hips first %s (%s)" % [who if who != "" else "brawler", blow[0], straight, level_most, loose_most, first, man._fall if is_instance_valid(man) else ""])
+			worst.straight = minf(worst.straight, straight)
+			worst.level = maxi(worst.level, level_most)
+			worst.loose = maxi(worst.loose, loose_most)
+			worst.first += 0 if first else 1
+	crowd.clear("")
+	_reset_player()
+	check(worst.straight >= 25.0 and worst.straight < 180.0, "in the air nobody is straighter than 25 degrees over hips and knees (%.0f at the least)" % worst.straight)
+	check(worst.level <= 3, "nobody hangs level in the air for more than three pictures (%d)" % worst.level)
+	check(worst.loose <= 3, "one foot stays down until he sits (%d pictures without at most)" % worst.loose)
+	check(worst.first == 0, "and the hips meet the ground before the shoulders (%d of %d did not)" % [worst.first, seen])
 
 
 ## Nodes that belong to nobody outlive the renderer and crash the game as it quits. Last test: it frees the crowd.

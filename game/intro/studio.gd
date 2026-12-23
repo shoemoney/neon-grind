@@ -25,6 +25,7 @@ const NAME: PackedStringArray = ["ShoeMoney ", "BIG AI", " Productions"] ## exac
 const STILL_FOR := 0.05 ## seconds they stand a hand apart before they touch
 const STEEL := 1.1 ## metres the frame is thick; the logo is 9.6 wide
 const RIM := 0.085 ## how wide the white line round the S is
+const UNSEEN := 2 ## pictures of its own it must have drawn before anybody sees one
 const FIELD: Array[Vector2] = [Vector2(196, 428), Vector2(321, 268), Vector2(895, 332), Vector2(940, 430), Vector2(622, 826)]
 
 var alone := true
@@ -33,6 +34,8 @@ var still := false ## reduced motion
 var t := 0.0
 var playing := false
 var _view := SubViewport.new()
+var _picture := TextureRect.new()
+var _since := 0 ## how many pictures the engine had drawn when we came up
 var _cam := Camera3D.new()
 var _steel := Node3D.new()
 var _letter := Node3D.new()
@@ -68,28 +71,37 @@ func _ready() -> void:
 	_noise.frequency = 0.4
 	_view.own_world_3d = true
 	_view.msaa_3d = Viewport.MSAA_4X
-	_view.render_target_update_mode = SubViewport.UPDATE_WHEN_VISIBLE
 	add_child(_view)
 	var black := ColorRect.new()
 	black.color = Color.BLACK
 	black.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	black.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(black)
-	var picture := TextureRect.new()
-	picture.texture = _view.get_texture()
-	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
-	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
-	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	add_child(picture)
+	_picture.texture = _view.get_texture()
+	_picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	_picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	_picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(_picture)
 	_build()
+	_cover()
+	visibility_changed.connect(_cover)
 	pose(0.0)
 	if alone and (get_tree().current_scene == self or get_parent() == get_tree().root):
 		play()
 
 
+## The first picture of a view is whatever lay in the card's memory before it. So we come up black, the view draws
+## although nobody sees it, and pose() takes the black away.
+func _cover() -> void:
+	_picture.visible = false
+	_since = Engine.get_frames_drawn()
+	_view.render_target_update_mode = SubViewport.UPDATE_ALWAYS if is_visible_in_tree() else SubViewport.UPDATE_DISABLED
+
+
 func play() -> void:
 	t = 0.0
 	playing = true
+	_cover()
 	if ResourceLoader.exists(SOUND):
 		_sound = AudioStreamPlayer.new()
 		_sound.stream = load(SOUND)
@@ -108,7 +120,7 @@ func _process(delta: float) -> void:
 		if _sound:
 			_sound.stop()
 		_view.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		get_child(2).visible = false
+		_picture.visible = false
 		finished.emit()
 
 
@@ -406,6 +418,7 @@ func _shower(amount: int, life: float, box: Vector3, way: Vector3, spread: float
 ## The picture at `at` seconds.
 func pose(at: float) -> void:
 	t = at
+	_picture.visible = is_visible_in_tree() and Engine.get_frames_drawn() - _since >= UNSEEN
 	_view.size = Vector2i(maxi(2, int(size.x)), maxi(2, int(size.y)))
 	var b := at / BEAT
 	var since := at - LOCK * BEAT

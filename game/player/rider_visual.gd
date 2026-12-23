@@ -243,6 +243,7 @@ var _fall_long := 0.0 ## seconds this bail lasts in all
 var _fall_down := 0.0 ## 0..1 through going down, then
 var _fall_high := 0.0 ## metres of air under the skater
 var _fall_up := 0.0 ## 0..1 through getting up
+var _fall_air := 0.0 ## seconds he has been in the air in this fall
 var _stood := PackedVector3Array() ## every joint in the world as last shown, and how fast it moves
 var _moves := PackedVector3Array()
 var _board_spin := Vector3.ZERO
@@ -1950,6 +1951,9 @@ func _pick_fall(velocity: Vector3) -> String:
 	var speed := speed_of(velocity)
 	var ahead := -global_basis.z
 	var blow := _blow_way(velocity)
+	var thrown := _air_left(velocity.y, _height()) > 0.42 and Vector2(velocity.x, velocity.z).length() > 4.5
+	if thrown and blow != Vector3.ZERO: # a car: up off the road and over
+		return "tossed"
 	if blow != Vector3.ZERO: # away from the man who hit him, on his back or on his chest
 		var nose := hero.global_transform.basis * (hero._delta[0] * hero._canon[0].inverse() * Vector3.FORWARD)
 		return "hurled" if Vector2(nose.x, nose.z).normalized().dot(Vector2(blow.x, blow.z)) > 0.25 else "blown"
@@ -1957,6 +1961,8 @@ func _pick_fall(velocity: Vector3) -> String:
 	var likely := []
 	if along < -1.0 or reason == "wall" and speed < 3.4:
 		likely = ["seat"] # moving the way his back is, whatever sent him
+	elif thrown:
+		likely = ["tossed"]
 	elif speed < 3.4:
 		likely = ["seat"] if reason == "manual" and _manual_dir > 0.0 else ["knees"]
 	elif reason == "manual" and _manual_dir > 0.0:
@@ -1993,6 +1999,7 @@ func _begin_fall(velocity: Vector3) -> void:
 	_faller.brief = _fall_long < 1.4
 	_fall_down = 0.0
 	_fall_up = 0.0
+	_fall_air = 0.0
 	var way := velocity
 	way.y = 0.0
 	var ahead := -global_basis.z
@@ -2017,11 +2024,17 @@ func _begin_fall(velocity: Vector3) -> void:
 		_fall_side = -1.0 if wrapf(atan2(-nose.x, -nose.z) - atan2(-way.x, -way.z), -PI, PI) > 0.0 else 1.0
 	_faller.begin(hero, _fall, _fall_side, atan2(-way.x, -way.z), _stood, _moves, frame.basis.get_rotation_quaternion() * hips, wearing, skater.global_position, velocity)
 	_faller.posts = _posts_ahead(velocity)
+	var drop := _height() + maxf(velocity.y, 0.0) * maxf(velocity.y, 0.0) / (2.0 * FALLS)
+	_faller.runs = drop > 1.5 and Vector2(velocity.x, velocity.z).length() < 4.5 and not _str("bail_reason") in ["hit", "slammed", "car", "sweeper"]
 	# the board does what threw him: shot from under him, stopped dead, or kicked aside
 	var out := global_basis.x * _fall_side
 	_board_loose = board.global_transform
-	_board_away = -way.normalized() if _fall == "blown" or _fall == "hurled" else Vector3.ZERO
+	_board_away = -way.normalized() if _fall == "blown" or _fall == "hurled" else way.normalized().cross(Vector3.UP) * _fall_side if _fall == "tossed" else Vector3.ZERO
 	match _fall:
+		"tossed": # out to the side, end over end: neither with him nor back into the lens
+			var flat := way.normalized()
+			_board_vel = Vector3(velocity.x, 0.0, velocity.z) * 0.6 - flat * 1.6 + flat.cross(Vector3.UP) * _rng.randf_range(3.4, 4.4) * _fall_side + Vector3.UP * 2.8
+			_board_spin = flat.cross(Vector3.UP) * _rng.randf_range(8.0, 11.0) + Vector3.UP * _rng.randf_range(3.0, 6.0) * _fall_side
 		"blown", "hurled": # left behind with the man who hit him, on edge and spinning
 			var flat := way.normalized()
 			_board_vel = velocity * 0.35 - flat * 4.2 + flat.cross(Vector3.UP) * _rng.randf_range(1.8, 2.6) * _fall_side + Vector3.UP * 2.8
@@ -2038,6 +2051,13 @@ func _begin_fall(velocity: Vector3) -> void:
 		_:
 			_board_vel = velocity * 0.4 + out * _rng.randf_range(2.0, 2.8) + Vector3.UP * 2.4
 			_board_spin = global_basis * Vector3(-_rng.randf_range(7.0, 11.0), _rng.randf_range(-4.0, 4.0), _rng.randf_range(-6.0, 6.0))
+
+
+const FALLS := 21.0 ## Skater.GRAVITY_FALL
+
+## Seconds until the road stops him, falling as Skater does.
+static func _air_left(rising: float, high: float) -> float:
+	return (rising + sqrt(maxf(rising * rising + 2.0 * FALLS * high, 0.0))) / FALLS if high > 0.05 else 0.0
 
 
 ## Metres of air under the skater.
@@ -2166,25 +2186,28 @@ func _update_bail(state: int, velocity: Vector3, delta: float) -> void:
 	_bail = 1.0 # the fall begins from where every joint is: nothing to blend
 	var left := _num("bail_t", 0.0)
 	# down fast, then the slide or the roll for as long as there is, a breath on the ground, and up
-	var getting := clampf(_fall_long * 0.4, 0.34, 0.6)
-	var falling := maxf(_fall_long - getting, 0.05)
+	var flown := maxf(_fall_air - 0.3, 0.0) # what the air took is gone from the slide and from getting up, half and half
+	var getting := clampf((_fall_long - flown) * 0.4, 0.34, 0.6)
+	var falling := maxf(_fall_long - flown - getting, 0.05)
 	var rests := falling - (0.0 if falling < 0.55 and _fall != "roll" else falling * (0.22 if _fall == "hip" and _fall_long > 1.4 or _fall == "seat" and _fall_long > 1.4 else 0.4 if _fall == "seat" else 0.36 if _fall == "dive" or _fall == "hurled" or _fall == "blown" else 0.18 if _fall == "roll" and _fall_long > 1.0 else 0.0 if _fall == "roll" else 0.3)) # going over takes the time a slide leaves
 	var lands := minf(0.3 if _fall_long > 1.4 else 0.22, falling * Fall.IMPACT) # the way down is nine pictures long, or it is not seen
-	var gone := _fall_long - left
+	var gone := _fall_long - flown - left
 	var down := Fall.IMPACT * gone / lands if gone < lands else lerpf(Fall.IMPACT, 1.0, (gone - lands) / maxf(rests - lands, 0.05))
 	_fall_high = _height()
-	if _fall_high > 0.2:
-		down = minf(down, lerpf(0.31, 0.12, _faller.aloft)) # in the air he keeps his feet under him, and he only hits when there is something to hit
+	_faller.wait = _air_left(velocity.y, _fall_high)
+	if _fall_high > 0.2 and _fall_up <= 0.0:
+		_fall_air += delta
+		# he only hits when there is something to hit; until then he turns, as fast as gets him round by then
+		if _fall_down >= Fall.IMPACT:
+			down = _fall_down
+		elif _fall == "tossed":
+			down = 0.345 * _fall_air / (_fall_air + _faller.wait)
+		else:
+			down = minf(down * 2.0, 0.12 if _faller.aloft > 0.4 else lerpf(0.34, 0.24, smoothstep(0.1, 0.5, _faller.wait)))
 	# a tapped button cuts it short, a long drop uses it up: then he hurries, he does not skip
-	_fall_down = move_toward(_fall_down, clampf(down, 0.0, 1.0), delta * (4.0 if _fall_down >= Fall.IMPACT else 2.0)) # never on the ground from one picture to the next
+	_fall_down = move_toward(_fall_down, clampf(down, 0.0, 1.0), delta * (4.0 if _fall_down >= Fall.IMPACT or _faller.wait > 0.2 else 2.0)) # never on the ground from one picture to the next
 	if left < getting and _fall_down > 0.8:
 		_fall_up = move_toward(_fall_up, clampf(1.0 - left / getting, 0.0, 1.0), delta * 5.0)
-	if _fall_up > 0.0:
-		# he drags it back under his feet as he stands up, over its edge and on to its wheels
-		var home := smoothstep(0.1, 0.95, _fall_up)
-		_board_fly = (_stance.global_transform.affine_inverse() * _board_loose).orthonormalized().interpolate_with(Transform3D.IDENTITY, home)
-		_board_fly.origin.y += 0.16 * sin(home * PI)
-		return
 	# the board is loose in the world, not tied to him: it flies, bounces and rolls on
 	_board_vel.y -= 14.0 * delta
 	_board_loose.origin += _board_vel * delta
@@ -2208,6 +2231,11 @@ func _update_bail(state: int, velocity: Vector3, delta: float) -> void:
 	elif _board_spin.length_squared() > 0.01:
 		_board_loose.basis = (Basis(_board_spin.normalized(), _board_spin.length() * delta) * _board_loose.basis).orthonormalized()
 	_board_fly = (_stance.global_transform.affine_inverse() * _board_loose).orthonormalized()
+	if _fall_up > 0.0:
+		# he drags it back under his feet as he stands up, over its edge and on to its wheels
+		var home := smoothstep(0.1, 0.95, _fall_up)
+		_board_fly = _board_fly.interpolate_with(Transform3D.IDENTITY, home)
+		_board_fly.origin.y += 0.16 * sin(home * PI)
 
 
 static func _side_of(limb: int) -> String:

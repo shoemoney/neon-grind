@@ -18,22 +18,25 @@ const ARENA := Vector3(98, 6.1, -140)
 ##  anchor an event the shot is built around    lead  how far into the shot it falls, 0..1
 ##  story  the missions run (markers, jobs, secrets); everywhere else they are switched off
 ##  view   camera angles, [[name, when, delay]]: see _views(). Without it the game's own camera films
-##  intro  [shot, seconds into it] of the opening cinematic                 cash  money he has    till  rent waiting
+##  intro  [shot, seconds into it, cut] of the opening film (cut: director, story; without it the one the game plays)
+##  studio seconds into the company's own opening                           cash  money he has    till  rent waiting
 ##  roll   speed he comes in with      bare   no HUD                               fall  a bail belongs in it
 const SHOTS := {
-	"i_city": {"mark": "spawn", "intro": ["city", 1.6]},
-	"i_throne": {"mark": "spawn", "intro": ["throne", 1.2]},
-	"i_drop": {"mark": "spawn", "intro": ["drop", 0.0]},
-	"i_pop": {"mark": "spawn", "intro": ["pop", 0.1]},
-	"i_grind": {"mark": "spawn", "intro": ["grind", 0.1]},
+	"studio": {"mark": "spawn", "studio": 1.7},
+	"i_city": {"mark": "spawn", "bare": true, "do": "_do_fly", "fly": [Vector3(-34, 30, 78), Vector3(-22, 27, 60), Vector3(30, 12, -60), Vector3(52, 18, -84)]},
+	"i_throne": {"mark": "spawn", "intro": ["throne", 2.6]},
+	"i_drop": {"mark": "spawn", "intro": ["fall", 0.0]},
+	"i_pop": {"mark": "spawn", "intro": ["sky", 0.35]},
+	"i_grind": {"mark": "spawn", "intro": ["horns", 0.0]},
 	"h_skate": {"mark": "mega_top", "face": Vector3(-1, 0, 0), "drop_in": true, "goals": ["heights", "loop_b"], "anchor": "ollie", "lead": 0.25, "bare": true, "view": [["side"]]},
-	"h_fight": {"mark": "yard", "face": Vector3(0, 0, 1), "crew": 6, "near": 14.0, "anchor": "ko", "lead": 0.45, "limit": 12.0, "bare": true, "view": [["fight"]]},
-	"h_run": {"mark": "hq", "at": Vector3(0, 0.2, 86), "face": Vector3(0, 0, -1), "heat": 5.0, "foes": [["enforcer", "", -7.0], ["enforcer", "shield", -9.0], ["drone", "", -9.0], ["drone", "heavy", -13.0]], "ride": "_ride_dash", "run": 1.0, "fall": true, "bare": true, "view": [["front"]]},
-	"h_paint": {"story": true, "mark": "neon_row", "ride": "_ride_tag", "tag": "Neon Row", "own": 0.93, "anchor": "toast:Neon Row is yours", "lead": 0.35, "limit": 14.0, "bare": true, "view": [["front"]]},
+	"h_fight": {"mark": "yard", "face": Vector3(0, 0, 1), "crew": 6, "near": 14.0, "anchor": "ko", "lead": 0.45, "limit": 12.0, "bare": true, "view": [[""]]},
+	"h_run": {"mark": "hq", "at": Vector3(70, 0.2, 60), "face": Vector3(-1, 0, 0), "roll": 6.0, "heat": 5.0, "foes": [["enforcer", "", -4.0], ["enforcer", "shield", -5.5], ["drone", "", -5.0], ["drone", "heavy", -10.0]], "ride": "_ride_dash", "run": 0.7, "fall": true, "bare": true, "view": [["front"]]},
+	"h_run_b": {"mark": "hq", "at": Vector3(0, 0.2, 98), "face": Vector3(0, 0, -1), "heat": 5.0, "foes": [["enforcer", "", -4.0], ["enforcer", "shield", -5.5], ["drone", "", -9.0], ["drone", "heavy", -13.0]], "ride": "_ride_dash", "run": 0.9, "fall": true, "bare": true, "view": [["front"]]},
+	"h_paint": {"story": true, "mark": "neon_row", "ride": "_ride_tag", "tag": "Neon Row", "own": 0.93, "anchor": "toast:Neon Row is yours", "lead": 0.45, "limit": 14.0, "bare": true, "view": [["", 0.0], ["quarter", "toast:Neon Row is yours", -0.4]]},
 	"steer": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(98, 6.1, -127), "face": Vector3(0, 0, -1), "ride": "_ride_weave", "run": 0.8, "keys": ["move", "look"], "view": [["front"], ["", 1.5]]},
 	"ollie": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(110, 6.1, -132), "face": Vector3(-1, 0, -0.4), "ride": "_ride_ollies", "run": 0.9, "keys": ["ollie"], "view": [["", 0.0], ["side", "ollie", -0.4]]},
 	"flip": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(86, 6.1, -146), "face": Vector3(1, 0, 0.5), "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.5, "keys": ["flip"], "view": [["side"]]},
-	"grab": {"roll": 6.0, "mark": "plaza", "at": Vector3(0, 0.2, -9), "face": Vector3(0, 0, -1), "ride": "_ride_grab", "anchor": "grab", "lead": 0.3, "keys": ["grab"], "view": [["low"]]},
+	"grab": {"mark": "mega_top", "face": Vector3(-1, 0, 0), "drop_in": true, "goals": ["heights", "loop_b"], "anchor": "grab", "lead": 0.12, "keys": ["grab"], "view": [["front"]]},
 	"grind": {"roll": 9.0, "mark": "plaza", "at": Vector3(-7, 0.2, 19), "ride": "_ride_crown", "anchor": "state:2", "lead": 0.3, "keys": ["grind"], "view": [["front"]]},
 	"manual": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(110, 6.1, -146), "face": Vector3(-1, 0, 0.4), "ride": "_ride_manual", "anchor": "state:3", "lead": 0.15, "keys": ["manual"], "view": [["low"], ["side", "state:3", 1.6]]},
 	"rebind": {"story": true, "mark": "spawn", "do": "_do_rebind", "run": 0.0, "ride": "_still", "keys": ["pause", "nav", "tabs", "accept"]},
@@ -54,7 +57,7 @@ const SHOTS := {
 	"hog": {"mark": "yard", "bare": true, "do": "_do_fly", "fly": [Vector3(131.0, 2.4, 127.4), Vector3(138.6, 2.0, 125.4), Vector3(144.4, 3.4, 129.5), Vector3(144.4, 3.9, 129.5)]},
 	"yard": {"mark": "yard", "at": Vector3(82, 0.2, 100), "face": Vector3(1, 0, 0), "goals": ["yard"], "run": 0.8, "view": [["low"]]},
 	"loop": {"mark": "loop_b", "kicker": true, "ride": "_ride_loop", "anchor": "state:2", "lead": 0.12, "keys": ["grind", "steer"], "view": [["", 0.0], ["high", "state:2", 1.4], ["front", "state:2", 3.0]]},
-	"i_gang": {"mark": "spawn", "intro": ["gang", 0.4]},
+	"i_gang": {"mark": "spawn", "intro": ["crew", 0.2]},
 	"bash": {"mark": "yard", "face": Vector3(0, 0, 1), "crew": 6, "near": 14.0, "anchor": "ko", "lead": 0.4, "keys": ["attack"], "limit": 12.0, "view": [["", 0.0], ["fight", "ko", -0.9], ["", "ko", 1.6]]},
 	"parry": {"mark": "boss_arena", "at": Vector3(98, 6.1, -131), "ride": "_ride_parry", "foes": [["thug", "", -6.0, 11.0]], "anchor": "trick:Parry", "lead": 0.72, "keys": ["attack"], "limit": 14.0, "view": [["fight"]]},
 	"dodge": {"mark": "boss_arena", "at": Vector3(98, 6.1, -131), "ride": "_ride_dodge", "foes": [["thug", "brute", 7.5]], "anchor": "trick:Matador", "lead": 0.7, "keys": ["ollie"], "limit": 16.0, "view": [["", 0.0], ["fight", "ollie", -0.3]]},
@@ -64,15 +67,15 @@ const SHOTS := {
 	"heat1": {"mark": "spawn", "roll": 6.0, "heat": 1.0, "foes": [["enforcer", "", 12.0], ["enforcer", "", 14.0]], "ride": "_ride_round", "run": 0.4, "fall": true, "view": [["quarter"]]},
 	"heat5": {"mark": "hq", "at": Vector3(-40, 0.2, 50.5), "face": Vector3(1, 0, 0), "heat": 5.0, "foes": [["enforcer", "shield", 14.0], ["enforcer", "shield", 17.0], ["drone", "", 20.0], ["drone", "heavy", 24.0]], "ride": "_ride_round", "run": 1.2, "fall": true, "view": [["", 0.0], ["high", 1.7]]},
 	"hotmoney": {"roll": 9.0, "mark": "spawn", "heat": 3.0, "ride": "_ride_crown_home", "at": Vector3(-7, 0.2, 19), "anchor": "toast:Hot money", "lead": 0.5, "limit": 16.0, "fall": true, "view": [["front"], ["", "toast:Hot money", 0.2]]},
-	"dash": {"mark": "hq", "at": Vector3(0, 0.2, 86), "face": Vector3(0, 0, -1), "heat": 4.0, "foes": [["enforcer", "", -8.0], ["enforcer", "shield", -10.0], ["drone", "", -9.0], ["drone", "heavy", -14.0]], "ride": "_ride_dash", "run": 0.8, "keys": ["boost"], "fall": true, "view": [["front"], ["", 1.5], ["side", 3.2]]},
+	"dash": {"mark": "hq", "at": Vector3(100, 0.2, 60), "face": Vector3(-1, 0, 0), "roll": 6.0, "heat": 4.0, "foes": [["enforcer", "", -4.0], ["enforcer", "shield", -5.5], ["drone", "", -5.0], ["drone", "heavy", -10.0]], "ride": "_ride_dash", "run": 0.8, "keys": ["boost"], "view": [["front"], ["", 1.5], ["side", 3.2]]},
 	"getaway": {"mark": "cut", "at": Vector3(-125, -4.9, 40), "ride": "_ride_drain", "heat": 1.0, "pot": 640, "anchor": "toast:Clean getaway", "lead": 0.72, "limit": 26.0, "view": [["side"], ["", 2.6], ["front", 4.8]]},
 	"map": {"story": true, "before": "m3", "mark": "hq", "do": "_do_map", "ride": "_still", "run": 0.0, "keys": ["map", "nav"]},
 	"flood": {"story": true, "mark": "cut_south", "face": Vector3(0, 0, -1), "mission": "m3", "ride": "_ride_flood", "run": 3.0, "view": [["", 0.0], ["front", 1.8]]},
-	"phone": {"story": true, "mark": "hq", "ride": "_ride_phone", "phone": 0, "anchor": "mission:job", "lead": 0.6, "keys": ["interact"], "limit": 14.0, "view": [["", 0.0], ["side", "mission:job", -0.7]]},
+	"phone": {"story": true, "mark": "hq", "ride": "_ride_phone", "phone": 0, "anchor": "mission:job", "lead": 0.6, "keys": ["interact"], "limit": 14.0, "view": [["quarter"], ["", "mission:job", 0.1]]},
 	"streak": {"story": true, "roll": 7.0, "mark": "plaza", "at": Vector3(0, 0.2, -9), "face": Vector3(0, 0, -1), "goals": ["plaza"], "run": 0.6, "do": "_do_streak", "view": [["quarter"], ["", 2.0]]},
-	"paint": {"story": true, "mark": "neon_row", "ride": "_ride_tag", "tag": "Neon Row", "own": 0.93, "anchor": "toast:Neon Row is yours", "lead": 0.5, "keys": ["interact"], "limit": 14.0, "view": [["", 0.0], ["quarter", "toast:Neon Row is yours", -0.6]]},
-	"rent": {"story": true, "mark": "hq", "at": Vector3(5.2, 0.2, 121), "face": Vector3(0, 0, 1), "roll": 5.0, "till": 1000, "ride": "_ride_rent", "anchor": "toast:Rent collected", "lead": 0.6, "limit": 10.0, "view": [["heap"]]},
-	"raid": {"story": true, "mark": "neon_row", "at": Vector3(0, 0.2, -92), "face": Vector3(0, 0, 1), "raid": "Neon Row", "ride": "_ride_raid", "do": "_do_raid", "anchor": "ko", "lead": 0.5, "limit": 20.0, "keys": ["attack"], "view": [["", 0.0], ["fight", "ko", 0.0], ["", "ko", 2.2]]},
+	"paint": {"story": true, "mark": "neon_row", "ride": "_ride_tag", "tag": "Neon Row", "own": 0.93, "anchor": "toast:Neon Row is yours", "lead": 0.35, "keys": ["interact"], "limit": 14.0, "view": [["", 0.0], ["quarter", "toast:Neon Row is yours", -0.6]]},
+	"rent": {"story": true, "mark": "hq", "at": Vector3(5.2, 0.2, 121), "face": Vector3(0, 0, 1), "roll": 5.0, "till": 1000, "ride": "_ride_rent", "anchor": "toast:Rent collected", "lead": 0.6, "limit": 10.0, "view": [["", 0.0], ["quarter", "toast:Rent collected", -1.2]]},
+	"raid": {"story": true, "mark": "neon_row", "at": Vector3(0, 0.2, -92), "face": Vector3(0, 0, 1), "raid": "Neon Row", "do": "_do_raid", "anchor": "ko", "lead": 0.5, "limit": 20.0, "keys": ["attack"], "view": [["", 0.0], ["fight", "ko", 0.0], ["", "ko", 2.2]]},
 	"shop": {"story": true, "mark": "shop", "do": "_do_shop", "ride": "_still", "run": 0.0, "new_shop": true, "keys": ["nav", "accept"]},
 	"style": {"story": true, "mark": "shop", "do": "_do_style", "ride": "_still", "run": 0.0, "cash": 64000, "keys": ["tabs", "accept"]},
 	"gold": {"story": true, "roll": 5.5, "mark": "boss_arena", "at": Vector3(110, 6.1, -136), "face": Vector3(-1, 0, -0.1), "wear": "gold", "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.4, "view": [["under"]]},
@@ -83,13 +86,13 @@ const SHOTS := {
 	"voss": {"mark": "boss_arena", "boss": true, "bare": true, "do": "_do_voss", "ride": "_still", "run": 1.4, "fall": true},
 	"coupling": {"mark": "boss_arena", "boss": true, "anchor": "toast:COUPLING CUT", "lead": 0.6, "keys": ["grind"], "limit": 24.0, "view": [["", 0.0]]},
 	"throne": {"mark": "boss_arena", "boss": true, "open": true, "anchor": "toast:THRONE DOWN", "lead": 0.55, "keys": ["ollie", "attack"], "limit": 40.0},
-	"duel": {"mark": "boss_arena", "boss": true, "phase": 2, "run": 4.0, "keys": ["ollie", "attack"], "fall": true, "view": [["", 0.0], ["fight", 2.2], ["", 4.6]]},
-	"overclock": {"mark": "boss_arena", "boss": true, "phase": 3, "ride": "_ride_clock", "anchor": "overclock", "lead": 0.2, "keys": ["overclock", "attack"], "limit": 40.0, "view": [["", 0.0], ["fight", "overclock", 0.15], ["", "overclock", 2.0], ["fight", "overclock", 4.6]]},
+	"duel": {"mark": "boss_arena", "boss": true, "phase": 2, "run": 4.0, "keys": ["ollie", "attack"], "fall": true},
+	"overclock": {"mark": "boss_arena", "boss": true, "phase": 3, "ride": "_ride_clock", "anchor": "overclock", "lead": 0.2, "keys": ["overclock", "attack"], "limit": 40.0, "view": [["", 0.0], ["fight", "overclock", 0.15], ["", "overclock", 2.0]]},
 	"ending": {"story": true, "mark": "boss_arena", "do": "_do_ending", "ride": "_still", "run": 0.7, "bare": true},
 	"card_download": {"at": Vector3(-1.5, 0.2, -150), "face": Vector3(0, 0, 1), "mark": "neon_row", "card": "download", "bare": true, "roll": 6.0, "ride": "_ride_push", "run": 0.3, "view": [["front"]]},
 	"card_windows": {"mark": "spawn", "card": "windows", "bare": true, "roll": 6.0, "ride": "_ride_push", "run": 0.3, "view": [["front"]]},
 	"card_mac": {"mark": "hq", "at": Vector3(0, 0.2, 86), "face": Vector3(0, 0, -1), "card": "mac", "bare": true, "roll": 6.0, "ride": "_ride_push", "run": 0.3, "view": [["front"]]},
-	"new_game": {"mark": "spawn", "ride": "_ride_first", "keys": ["move"], "fresh": true, "said": true, "story": true, "mission": "m1", "anchor": "says:DELLA", "lead": 0.12, "view": [["quarter"], ["", 1.4]]},
+	"new_game": {"mark": "spawn", "do": "_do_hello", "ride": "_ride_first", "keys": ["move"], "fresh": true, "voices": true, "story": true, "anchor": "says:DELLA", "lead": 0.27, "view": [["quarter"], ["", 1.4]]},
 	"last_ride": {"mark": "loop_b", "kicker": true, "ride": "_ride_loop", "run": 4.5, "bare": true, "view": [["front"]]},
 	"endcard": {"mark": "spawn", "card": "end", "bare": true, "do": "_do_fly", "fly": [Vector3(0, 7, 30), Vector3(0, 9, 36), Vector3(0, 5.5, 0), Vector3(0, 6, 0)]},
 	# not in the film any more, but the docs use pictures of them (tools/walkthrough/pictures.json)
@@ -127,6 +130,7 @@ var _camera_job := 0
 var _open_at := 0.0 ## film time from which the views count
 var _view_now := ""
 var _intro: Node
+var _studio: CanvasLayer
 var _takes := 0
 var _looked := Vector3.ZERO
 var _heard_last: Dictionary = {} ## shot and event -> seconds after its start, so the next try can cut just before
@@ -306,12 +310,16 @@ func _set_up(c: Dictionary) -> void:
 	_takes += 1
 	_camera_job += 1
 	_cam.current = false
+	main.get("look").call("cine_end")
 	_view_now = ""
 	_over.card = {"kind": c.card} if c.has("card") else {}
 	if is_instance_valid(_intro):
 		_intro.call("skip")
 		_intro.queue_free()
 		_intro = null
+	if is_instance_valid(_studio):
+		_studio.queue_free()
+		_studio = null
 	_over.keys = c.get("keys", []) if OS.get_environment("KEYS") != "0" else []
 	tapped.clear()
 	var missions: Node = main.get("missions")
@@ -341,6 +349,9 @@ func _set_up(c: Dictionary) -> void:
 	g.get("settings")["voice"] = 1.0 if c.get("voices", false) else 0.0 # one voice at a time
 	g.get("settings")["subtitles"] = c.get("voices", false) or c.get("said", false)
 	g.get("settings")["music"] = 0.0 # the cut lays one track under all of it
+	AudioServer.set_bus_mute(maxi(0, AudioServer.get_bus_index("Music")), AudioServer.get_bus_index("Music") > 0)
+	if c.get("do", "") == "_do_rebind": # its first page shows these
+		g.get("settings").merge({"music": 0.7, "voice": 1.0}, true)
 	if c.has("cash"):
 		g.set("money", int(c.cash))
 	var held: Dictionary = g.get("collectibles")
@@ -455,7 +466,10 @@ func _set_up(c: Dictionary) -> void:
 	((root.get_node("Sfx") as Node).get("_voice") as AudioStreamPlayer).stop()
 	(main.get("rig") as Node).call("follow")
 	if c.has("intro"):
-		await _play_intro(c.intro[0], c.intro[1])
+		await _play_intro(c.intro[0], c.intro[1], c.intro[2] if c.intro.size() > 2 else "")
+		return
+	if c.has("studio"):
+		_play_studio(maxf(0.0, float(c.studio) - PRE))
 		return
 	if not _views(c).is_empty():
 		_view_now = _views(c)[0][0]
@@ -582,20 +596,6 @@ func _ride_tre(t_: float) -> Dictionary:
 	return _pop_flip(t_, "fwd")
 
 
-## Into the bowl and out over the far lip with the board in hand.
-func _ride_grab(_t: float) -> Dictionary:
-	var v := {"fwd": 1.0}
-	var up: Vector3 = s.get("up_normal")
-	if st() == GROUND and up.y < 0.95:
-		v["ollie"] = 1.0 if vel().y < 0.5 or pos().y < -0.5 else 0.0
-		v["fwd"] = 1.0 if vel().y <= 0.0 else 0.0
-	elif st() == AIR:
-		v["fwd"] = 0.0
-		if vel().y > -2.5:
-			v["grab"] = 1.0
-	return v
-
-
 ## Up the kicker onto The Loop, and round it.
 func _ride_loop(_t: float) -> Dictionary:
 	var v := {"fwd": 1.0}
@@ -664,7 +664,9 @@ func _ride_manual(t_: float) -> Dictionary:
 
 ## Down the street with everything they have behind him.
 func _ride_dash(t_: float) -> Dictionary:
-	var v := _go(Vector3(1.6 * sin(t_ * 1.7), 0, pos().z - 14.0))
+	var face: Vector3 = shot.face
+	var from: Vector3 = shot.at
+	var v := _go(from + face * ((pos() - from).dot(face) + 14.0) + face.cross(Vector3.UP) * 1.6 * sin(t_ * 1.7))
 	v["boost"] = 1.0
 	return v
 
@@ -839,7 +841,8 @@ func _ride_clock(t_: float) -> Dictionary:
 		return think()
 	# until then he keeps his distance, so that nothing throws him just before
 	var v := _circle(boss, 10.0)
-	if t_ > 3.5 and _heard("bail", _film_time() - 3.0) < 0.0 and st() == GROUND:
+	# and he waits until nothing is on its way to him
+	if t_ > 3.5 and _heard("bail", _film_time() - 3.0) < 0.0 and st() == GROUND and int(boss.get("mode")) in [M_IDLE, M_STUNNED] and float(boss.get("limo_p")) < 0.0:
 		v["overclock"] = 1.0 if fmod(t_, 0.2) < 0.1 else 0.0
 	return v
 
@@ -872,6 +875,12 @@ func _do_title() -> void:
 	driving = false
 	s.set("virtual_input", {})
 	main.call("_to_title")
+
+
+## The first words of the game, once the narrator is out of the way.
+func _do_hello() -> void:
+	await _pause_for(2.4)
+	main.get("missions").call("start", "m1")
 
 
 ## He listens to her first, then pushes off.
@@ -929,9 +938,12 @@ func _do_shop() -> void:
 	main.get("menus").call("open_shop")
 	await _pause_for(0.35)
 	await _walk_to("buy:balance", 0.3, KEY_D)
-	await _pause_for(1.0)
+	await _pause_for(maxf(0.3, shot_secs * 0.3))
 	await _tap_key(KEY_ENTER)
-	await _pause_for(1.2)
+	await _pause_for(shot_secs * 0.25)
+	for k: Key in [KEY_S, KEY_A, KEY_A]: # what the money of the longer grinds is for
+		await _tap_key(k)
+		await _pause_for(0.35)
 
 
 ## The second page of the shop: the most expensive board there is.
@@ -950,6 +962,14 @@ func _do_style() -> void:
 func _do_raid() -> void:
 	await _pause_for(0.2)
 	((main.get("missions") as Node).get("turf") as Node).call("start_raid", shot.raid, "crew")
+	await _pause_for(0.3) # they come one a frame; those on foot wait for him down the street
+	var ahead := flat(s.get("heading")).normalized()
+	var k := 0
+	for a: Node3D in crowd.get("actors"):
+		if is_instance_valid(a) and a.get("tag") == "raid" and not a.get("mounted"):
+			a.global_position = pos() + ahead * (12.0 + 3.0 * k) + ahead.cross(Vector3.UP) * (1.4 if k % 2 else -1.4) + Vector3.UP * 0.1
+			a.reset_physics_interpolation()
+			k += 1
 
 
 ## Four jobs in a row behind him, and the fifth just done.
@@ -1040,6 +1060,7 @@ func _do_star() -> void:
 
 func _do_voss() -> void:
 	bossing = false
+	main.get("look").call("cine", "villain", 0.0, {"subject": boss.get("body"), "side": 1.0, "blur": 0.0}) # the light of his own film
 	_camera_job += 1
 	var job := _camera_job
 	_cam.fov = 48.0
@@ -1053,16 +1074,29 @@ func _do_voss() -> void:
 		await process_frame
 
 
-## A moment of the opening cinematic, without its voices.
-func _play_intro(name_: String, into: float) -> void:
-	_intro = (load("res://intro/intro.gd") as GDScript).new()
+## A moment of an opening film, without its voices and its score: the cut lays its own under it.
+func _play_intro(name_: String, into: float, cut: String) -> void:
+	_intro = (load("res://intro/intro.gd" if cut == "" else "res://intro/cut_%s.gd" % cut) as GDScript).new()
 	main.add_child(_intro)
 	_intro.call("play")
-	for row: Array in _intro.get_script().get_script_constant_map().SHOTS:
+	for row: Array in _intro.get("SHOTS"):
 		if row[1] == name_: # its own first half second is part of the shot, so the run-up comes out of the one before
 			_intro.call("seek", maxf(0.0, float(row[0]) + into - PRE))
 	_intro.set("_line", 99)
+	(_intro.get("_score") as AudioStreamPlayer).stop()
 	(_intro.get("titles") as Node).call("clear")
+
+
+## The company's logo, with its own sound.
+func _play_studio(from: float) -> void:
+	_studio = CanvasLayer.new()
+	_studio.layer = 50
+	root.add_child(_studio)
+	var logo: Control = (load("res://intro/studio.tscn") as PackedScene).instantiate()
+	_studio.add_child(logo)
+	logo.call("play")
+	logo.set("t", from)
+	(logo.get("_sound") as AudioStreamPlayer).seek(from)
 
 
 ## VIEWS=0 films everything with the game's camera: the pictures in the docs show what a player sees.
@@ -1161,19 +1195,16 @@ func _follow() -> void:
 					tripod = at + flat(vel()) * 0.9 + right * 2.8 + Vector3.UP * 0.75
 				eye = tripod
 				fov = 52.0
-			"heap": # the rent, and he rides up to it
-				eye = Vector3(8.6, 1.15, 134.9)
-				look = at.lerp(Vector3(5.6, 0.0, 138.7), 0.65) + Vector3.UP * 0.6
 		var chest := at + Vector3.UP * 1.0
 		var ray := (eye - chest).normalized()
 		var hit := cast(chest + ray * 0.7, eye + ray * 0.3) # what touches him does not count
-		if first and not hit.is_empty() and name_ not in ["tripod", "heap"] and (hit.position as Vector3).distance_to(chest) < 2.4:
+		if first and not hit.is_empty() and name_ != "tripod" and (hit.position as Vector3).distance_to(chest) < 2.4:
 			hand = -hand # a wall on this side: from the other one
 			first = false
 			continue
-		if not hit.is_empty() and name_ != "heap":
+		if not hit.is_empty():
 			eye = chest.lerp(hit.position, 0.88)
-			if eye.distance_to(chest) < 2.2 and name_ not in ["tripod", "heap"]:
+			if eye.distance_to(chest) < 2.2 and name_ != "tripod":
 				# no room here. From the other side, or, when that is no better, over his shoulder; cut, do not glide through him
 				if _film_time() - turned > 1.2:
 					turned = _film_time()
@@ -1293,18 +1324,18 @@ class Overlay extends Control:
 		draw_rect(Rect2(Vector2.ZERO, size), Color(0.004, 0.01, 0.028, 0.45))
 		match card.kind:
 			"download": _download(a, slide)
-			"windows": _steps(a, slide, "WINDOWS", "Windows protected your PC", ["Click More info", "Click Run anyway"], "NeonGrind.exe")
-			"mac": _steps(a, slide, "MAC", "Apple could not verify the app", ["Open it once and close the warning", "System Settings, Privacy & Security", "Click Open Anyway"], "NeonGrind.zip")
+			"windows": _steps(a, slide, "WINDOWS", "Windows protected your PC", ["Click More info", "Click Run anyway"], "NeonGrind-windows.zip")
+			"mac": _steps(a, slide, "MAC", "Apple could not verify the app", ["Open it once and close the warning", "System Settings, Privacy & Security", "Click Open Anyway"], "NeonGrind-macos.zip")
 			"end": _end(a)
 
 	func _download(a: float, slide: float) -> void:
 		var x := 330.0 - slide
-		Kit.text(self, Vector2(x, 370), "github.com/shoemoney/neon-grind/releases", 44, Color(Kit.SKY, a), Kit.BOLD)
-		var rows := [["WINDOWS", "NeonGrind.exe"], ["MAC", "NeonGrind.zip"], ["LINUX", "NeonGrind.x86_64"]]
+		Kit.text(self, Vector2(x, 480), "github.com/shoemoney/neon-grind/releases", 44, Color(Kit.SKY, a), Kit.BOLD)
+		var rows := [["WINDOWS", "NeonGrind-windows.zip"], ["LINUX", "NeonGrind-linux.tar.xz"], ["MAC", "macOS 14 or later, Apple Silicon"]]
 		for i in 3:
 			var k := Kit.ease_out((_age - 0.25 - i * 0.12) / 0.25)
-			var hot := int(_age * 1.1) % 4 == i + 1
-			var r := Rect2(x + (1.0 - k) * 120.0, 420 + i * 132, 1260, 112)
+			var hot := int(_age * 0.8) % 4 == i + 1
+			var r := Rect2(x + (1.0 - k) * 120.0, 520 + i * 128, 1260, 108)
 			Kit.panel(self, r, Color(Kit.BLUE_DEEP if hot else Kit.GLASS, 0.92 * k), Color(Kit.BLUE, k), 20)
 			Kit.text(self, Vector2(r.position.x + 44, r.get_center().y + 20), rows[i][0], 56, Color(Kit.WHITE, k), Kit.NUM)
 			Kit.text(self, Vector2(r.end.x - 48, r.get_center().y + 14), rows[i][1], 40, Color(Kit.WHITE if hot else Kit.SKY, k), Kit.BOLD, 2)

@@ -541,6 +541,26 @@ func _staging_director() -> void:
 		intro.call("seek", _start("bead_") + 0.1)
 		await process_frame
 		ok("and then the city is there" + how, not logo.visible and not view.disable_3d)
+		# the first picture of its own world is whatever the card's memory held: nobody may see it, the first time or any other
+		var glass := logo.find_children("*", "TextureRect", false, false)[0] as TextureRect
+		var own_view := logo.find_children("*", "SubViewport", false, false)[0] as SubViewport
+		ok("while nobody sees the logo, nobody draws it" + how, own_view.render_target_update_mode == SubViewport.UPDATE_DISABLED)
+		for time_: String in ["first", "second"]:
+			intro.call("seek", 0.0)
+			var came := Engine.get_frames_drawn()
+			var early := false
+			var draws := true
+			for i in 10: # without a screen the engine draws nothing, so it has to stay black for as long as we look
+				early = early or (glass.is_visible_in_tree() and Engine.get_frames_drawn() - came < 2)
+				draws = draws and logo.is_visible_in_tree() and own_view.render_target_update_mode == SubViewport.UPDATE_ALWAYS
+				await process_frame
+			ok("black until the logo's own world has been drawn, %s time%s" % [time_, how], draws and not early)
+			if DisplayServer.get_name() == "headless":
+				logo.set("_since", Engine.get_frames_drawn() - 2)
+				await process_frame
+			ok("and after two pictures of its own it is seen, %s time%s" % [time_, how], glass.is_visible_in_tree())
+			intro.call("seek", _start("bead_") + 0.1)
+			await process_frame
 		# a drop into his open hand, then his eyes
 		intro.call("seek", _start("palm") + 0.5 * beat - 0.03)
 		await process_frame

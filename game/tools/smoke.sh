@@ -35,7 +35,8 @@ fi
 cache=""; trap 'rm -rf "$t"; case "$cache" in */com.shoemoney.neongrind.smoke*) rm -rf "$cache"* ;; esac' EXIT; mkdir -p "$t/app" "$t/logs"
 case "$pkg" in
   *.tar.xz) tar -C "$t/app" -xf "$pkg" ;;
-  *.zip) unzip -q "$pkg" -d "$t/app" ;;
+  *.zip) if command -v unzip > /dev/null; then unzip -q "$pkg" -d "$t/app"
+    else "$SYSTEMROOT/System32/tar.exe" -xf "$(cygpath -w "$pkg")" -C "$(cygpath -w "$t/app")"; fi ;; # Git for Windows has no unzip, Windows' own tar reads zip files
   *) cp "$pkg" "$t/app/" ;;
 esac || { echo "BAD: the package does not unpack"; exit 1; }
 sys=linux; exe="$(find "$t/app" -name '*.x86_64' | head -1)"
@@ -94,6 +95,21 @@ echo "$(basename "$pkg") on $(hostname | cut -d. -f1), $([ "$HEADLESS" = 1 ] && 
 now() { perl -MTime::HiRes=time -e 'printf "%.1f", time' 2>/dev/null || date +%s; }
 json() { if perl -MJSON::PP -e 1 2>/dev/null; then perl -MJSON::PP -0777 -ne 'decode_json($_)' "$1" 2>/dev/null; else head -c 1 "$1" | grep -q '{' && tail -c 3 "$1" | grep -q '}'; fi; } # the Perl of Git for Windows is a small one
 minus() { awk "BEGIN {printf \"%.1f\", $1 - $2}"; }
+# What a clean exit code hides. One start in twenty once drew sky, rain and nothing else: a surface without its uniform set stops everything
+# after it in the same pass from being drawn. So a single such message is bad, any other error is when it comes more than 20 times, and so is
+# a world of less than a third of the light an ordinary night in Dallas has (0.16 to 0.30 in play, 0.015 and 0.026 in that start).
+faults() { # <log>
+  tr -d '\r' < "$1" | awk '
+    /uniform_set" is null|Uniforms were never supplied for set/ { sets++ }
+    /Pages in use exist at exit in PagedAllocator.*VersatileResource/ { pages = 1 } # the same damage, seen at the end: also when that surface was never drawn
+    /^(ERROR|USER ERROR|SCRIPT ERROR)/ { if (++n[$0] == 21) many = $0 }
+    /^SMOKE picture [234]_/ { name = $3; sub(/:$/, "", name); if ($NF + 0 < 0.05) dark = dark (dark ? ", " : "") name " " $NF }
+    END { out = ""
+      if (dark) out = "nearly black: " dark
+      if (sets) out = out (out ? "; " : "") "a surface without its uniform set, " sets " times"
+      if (pages) out = out (out ? "; " : "") "a shader was made twice (PagedAllocator at exit)"
+      if (many && many !~ /uniform_set" is null|Uniforms were never supplied/) out = out (out ? "; " : "") n[many] " times " substr(many, 1, 110)
+      print out }'; }
 one() { # <lane> <run>
   local from up="" bye="" pid save
   local home="$t/home$1"; [ "$COLD" = 0 ] || home="$t/cold$2"
@@ -138,6 +154,7 @@ one() { # <lane> <run>
   { [ $rc -eq 142 ] || [ $rc -eq 124 ]; } && why="still running after $LIMIT s; $why"
   local hit; hit="$(grep -m1 -E 'SCRIPT ERROR|Parse Error|handle_crash|Program crashed|corrupted|double free|Failed loading [^c]|Unable to load shader library|Condition .*ERR_FILE' "$log")"
   [ -z "$hit" ] || why="${why:+$why; }$hit"
+  hit="$(faults "$log")"; [ -z "$hit" ] || why="${why:+$why; }$hit"
   if [ -n "$why" ]; then echo "run $2 BAD (exit $rc): $why"; touch "$t/logs/run$2.bad"; else echo "run $2 ok   $(tr -d '\r' < "$log" | grep -oE 'skated .* fps' | head -1), start to playable ${up:-?} s, quit to end ${bye:-?} s"; fi
   [ "$COLD" = 0 ] || tr -d '\r' < "$log" | grep '^LOAD' | sed 's/^LOAD/     /' | cut -c1-150
 }

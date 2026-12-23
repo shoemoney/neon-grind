@@ -4,7 +4,7 @@
 Reads OUTDIR/timing.json, OUTDIR/voice/*.wav (narrate.py) and OUTDIR/shots/*.mp4 (film.sh). Writes the film,
 FILM.srt, FILM.chapters.txt (times for a video page) and FILM.report.json. A shot that is missing or too short
 is held on its last frame and named in the report, so a rough cut always comes out.
-Env: FONTS = folder with the game's fonts (default assets/fonts), CRF (default 18), PRESET (default medium).
+Env: FONTS = folder with the game's fonts (default assets/fonts), MBIT = megabits a second of picture (default 11), PRESET (default medium).
 """
 import json, os, re, subprocess, sys
 from pathlib import Path
@@ -19,6 +19,9 @@ TRACKS = HERE.parents[1] / "assets/music"
 FPS = 60
 GAME_UNDER, GAME_ALONE = -13.0, -3.0   # dB of the game under the voice, and without it
 WIDE = 46                              # letters to a caption row
+MENUS = {"rebind", "map", "shop", "style"}  # their page title stands top left: captions go beside it, in short rows
+WIDE_MENU = 40                         # and only one, or they lie on the tabs
+MBIT = 11.0                            # of picture: about 400 MB for five minutes
 KEYS = r"\b(W, A, S, D|Space|Control|Shift|J|K|L|E|F|Q|Tab|Enter|B|A(?=\.))\b"
 
 
@@ -39,29 +42,29 @@ def stamp(t, comma=","):
     return f"{ms // 3600000:02}:{ms // 60000 % 60:02}:{ms // 1000 % 60:02}{comma}{ms % 1000:03}"
 
 
-def rows(text):
+def rows(text, wide=WIDE):
     """At most two rows, broken as evenly as the words allow."""
-    if len(text) <= WIDE:
+    if len(text) <= wide:
         return [text]
-    words = text.split()
+    words = re.findall(r"W, A, S, D,?|\S+", text) # keys that belong together stay in one row
     best = min(range(1, len(words)), key=lambda i: max(len(" ".join(words[:i])), len(" ".join(words[i:]))))
     return [" ".join(words[:best]), " ".join(words[best:])]
 
 
-def pages(text, start, said):
-    """Caption pages of a line: whole phrases, two rows each, timed by their share of the letters."""
-    parts = [p.strip() for p in re.split(r"(?<=[.?!,:])\s+|\s*\|\s*", text) if p.strip()]
+def pages(text, start, said, wide=WIDE, high=2):
+    """Caption pages of what is said over one shot: whole phrases, at most `high` rows each, timed by their share of the letters."""
+    parts = [p.strip() for p in re.split(r"(?<=[.?!,:])\s+", text) if p.strip()]
     out = []
     for p in parts:
         joined = f"{out[-1]} {p}" if out else p
-        if out and len(joined) <= WIDE * 1.75 and not (out[-1][-1] in ".?!" and len(out[-1]) > WIDE * 0.8):
+        if out and len(joined) <= wide * (1.75 if high > 1 else 1.0) and not (out[-1][-1] in ".?!" and len(out[-1]) > wide * 0.8):
             out[-1] = joined
         else:
             out.append(p)
     flat = []
     for p in out:
-        while len(p) > WIDE * 2:
-            cut = p.rfind(" ", 0, WIDE * 2)
+        while len(p) > wide * high:
+            cut = p.rfind(" ", 0, wide * high)
             flat.append(p[:cut]); p = p[cut + 1:]
         flat.append(p)
     weight = [len(re.sub(r"\W", "", p)) + 3 for p in flat]
@@ -92,6 +95,7 @@ ScaledBorderAndShadow: yes
 [V4+ Styles]
 Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
 Style: Say,Chakra Petch,60,&H00FFF9F4,&H00FFF9F4,&H1E0E0805,&H1E0E0805,-1,0,0,0,100,100,0,0,3,12,0,8,60,60,30,1
+Style: Menu,Chakra Petch,46,&H00FFF9F4,&H00FFF9F4,&H1E0E0805,&H1E0E0805,-1,0,0,0,100,100,0,0,3,10,0,8,640,300,22,1
 Style: Plate,Chakra Petch,20,&H30140A06,&H00FFFFFF,&H00FFB519,&H00000000,0,0,0,0,100,100,0,0,1,3,0,7,0,0,0,1
 Style: Gem,Chakra Petch,20,&H00FFB519,&H00FFFFFF,&H00FFF9F4,&H00000000,0,0,0,0,100,100,0,0,1,3,0,7,0,0,0,1
 Style: Number,Chakra Petch,54,&H00FFF9F4,&H00FFFFFF,&H00000000,&H00000000,-1,0,0,0,100,100,0,0,1,0,0,8,0,0,0,1
@@ -103,10 +107,10 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
 """
     f = lambda t: stamp(t, ".")[1:-1]
     body = "".join(title(*x) for x in titles)
-    for a, b, text in caps:
+    for a, b, text, menu in caps:
         low = any(x <= a < y for x, y in boss)
-        text = r"\N".join(re.sub(KEYS, r"{\\c&HFFB519&}\1{\\c&HFFF9F4&}", r) for r in rows(text))
-        body += f"Dialogue: 0,{f(a)},{f(b)},Say,,0,0,{116 if low else 0},,{{\\fad(70,50)}}{text}\n"
+        text = r"\N".join(re.sub(KEYS, r"{\\c&HFFB519&}\1{\\c&HFFF9F4&}", r) for r in rows(text, WIDE_MENU if menu else WIDE))
+        body += f"Dialogue: 0,{f(a)},{f(b)},{'Menu' if menu else 'Say'},,0,0,{116 if low else 0},,{{\\fad(70,50)}}{text}\n"
     return head + body
 
 
@@ -131,24 +135,36 @@ def main():
     script = json.loads((HERE / "script.json").read_text())
     timing = json.loads((OUT / "timing.json").read_text())
     parts = OUT / "parts"; parts.mkdir(exist_ok=True)
-    order, voice, caps, marks, boss, titles, beds, trouble = [], [], [], [], [], [], [], []
+    order, voice, caps, heard, marks, boss, titles, beds, trouble = [], [], [], [], [], [], [], [], []
     t = 0.0
     for c in script["chapters"]:
-        marks.append((t, c.get("name") or c["title"].capitalize().replace("voss", "Voss")))
+        name = c.get("name", c["title"].capitalize().replace("voss", "Voss"))
+        if name:
+            marks.append((t, name))
         begin = t
         if c["title"]:
             titles.append((t + 0.1, len(titles) + 1, c["title"], c["sub"]))
         for l in c["lines"]:
             m = timing[l["id"]]
-            voice.append((t + m["lead"], OUT / "voice" / f"{l['id']}.wav"))
-            caps += pages(l["text"], t + m["lead"], m["said"])
+            if l["text"]:
+                voice.append((t + m["lead"], OUT / "voice" / f"{l['id']}.wav"))
+            at, spoken = t, (t + m["lead"], t + m["lead"] + m["said"])
+            for words, (s, d) in zip(l["text"].split("|") if l["text"] else [], m["shots"].items()):
+                a, b = max(at, spoken[0]), min(at + d, spoken[1])
+                menu = s in MENUS
+                caps += [(*p, menu) for p in pages(words.strip(), a, b - a, *((WIDE_MENU, 1) if menu else (WIDE, 2)))]
+                at += d
+            if l.get("heard"):
+                heard.append((spoken[1] + 0.2, t + m["length"] - 0.05, l["heard"], False))
             for s, d in m["shots"].items():
                 order.append((s, d))
             t += m["length"]
         if c["id"] == "voss":
             boss.append((begin, t))
-        track, start = c["music"]
-        if start is None: # the track of the chapter before runs on
+        track, start = c["music"] or (None, 0)
+        if not track:
+            pass # the shot brings its own
+        elif start is None: # the track of the chapter before runs on
             beds[-1][3] = t
         else:
             beds.append([track, start, begin, t])
@@ -188,7 +204,7 @@ def main():
     run("ffmpeg", "-y", "-loglevel", "error", *inputs, "-filter_complex", graph, "-map", "[v]", "-ar", 48000, OUT / "voice.wav")
     music(beds, total)
     cap = OUT / "captions.ass"; cap.write_text(ass(caps, boss, titles))
-    FILM.with_suffix(".srt").write_text("".join(f"{i}\n{stamp(a)} --> {stamp(b)}\n" + "\n".join(rows(x)) + "\n\n" for i, (a, b, x) in enumerate(caps, 1)))
+    FILM.with_suffix(".srt").write_text("".join(f"{i}\n{stamp(a)} --> {stamp(b)}\n" + "\n".join(rows(x)) + "\n\n" for i, (a, b, x, _) in enumerate(sorted(caps + heard), 1)))
     FILM.with_suffix(".chapters.txt").write_text("".join(f"{int(a) // 60}:{int(a) % 60:02} {n}\n" for a, n in marks))
     esc = lambda p: str(p).replace("\\", "/").replace(":", r"\:").replace("'", r"\'")
     drop = GAME_ALONE - GAME_UNDER
@@ -200,9 +216,15 @@ def main():
            f"[bed][key]sidechaincompress=threshold=0.02:ratio=3:attack=15:release=350[g];"
            f"[g][say]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a];"
            f"[0:v]subtitles='{esc(cap)}':fontsdir='{esc(FONTS)}'[v]")
+    rate = float(os.environ.get("MBIT", MBIT))
+    # in two passes: the menus need next to nothing, the rain and the sparks get what is left
+    video = ["-c:v", "libx264", "-preset", os.environ.get("PRESET", "medium"), "-b:v", f"{rate}M", "-maxrate", f"{rate * 3}M", "-bufsize", f"{rate * 4}M", "-g", 2 * FPS, "-pix_fmt", "yuv420p", "-passlogfile", OUT / "pass"]
+    burn = mix[mix.index("[0:v]"):]
+    run("ffmpeg", "-y", "-loglevel", "error", "-i", OUT / "picture.mov", "-filter_complex", burn, "-map", "[v]", *video, "-pass", 1, "-t", f"{total:.3f}", "-f", "null", "-")
     run("ffmpeg", "-y", "-loglevel", "error", "-i", OUT / "picture.mov", "-i", OUT / "voice.wav", "-i", OUT / "music.wav", "-filter_complex", mix, "-map", "[v]", "-map", "[a]",
-        "-c:v", "libx264", "-crf", os.environ.get("CRF", 18), "-preset", os.environ.get("PRESET", "medium"), "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "192k",
-        "-movflags", "+faststart", "-t", f"{total:.3f}", FILM)
+        *video, "-pass", 2, "-c:a", "aac", "-b:a", "192k", "-movflags", "+faststart", "-t", f"{total:.3f}", FILM)
+    for left in OUT.glob("pass-0.log*"):
+        left.unlink()
     (OUT / "picture.mov").unlink() # several GB, and quick to make again
     length = seconds(FILM)
     report = {"film": FILM.name, "seconds": round(length, 2), "planned": round(total, 2), "shots": len(order), "captions": len(caps), "trouble": trouble}

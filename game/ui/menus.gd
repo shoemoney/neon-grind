@@ -182,6 +182,7 @@ func is_open() -> bool:
 
 func show_title() -> void:
 	if page in ["title_press", "title"]:
+		stage.start() # the page came up with the state; since then main has sent the camera elsewhere
 		return
 	stack.clear()
 	_queued_results = {}

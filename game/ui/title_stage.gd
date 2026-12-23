@@ -12,7 +12,9 @@ const RIM := 1.2 ## a blue line down one side; twice that drew a hard white bar 
 const KEY := 0.9
 const HIS := 0.4 ## how much of the lamps he carries in play stays: from this near they burn his forehead out
 const LENS := -0.66 ## the lens is shifted so he stands right of the wordmark
-const LENS_ASIDE := -0.98 ## further out while a page of settings covers the middle
+## Beside a page of settings he stands further off and higher up: head and chest are free above the plate that explains.
+const ASIDE_DIST := 2.2
+const ASIDE_PX := 634.0 ## to the right of the middle, between the rows and the edge
 
 const GAME_FOV := 62.0
 
@@ -21,7 +23,7 @@ var _key := OmniLight3D.new()
 var _rim := OmniLight3D.new()
 var _active := false
 var _far := 0.0 ## the camera arrives from a little further back
-var _aside := 0.0
+var _spot := Vector4(LENS, DIST, 1.09, 1.24) ## where the lens is: aside, distance, its height and the height it looks at
 
 
 func _ready() -> void:
@@ -48,12 +50,15 @@ func _rig() -> Node:
 ## Places the hero and takes the camera. Does nothing without a hero and a camera rig.
 func start() -> void:
 	var rig := _rig()
-	if _active or rig == null or not rig.has_method("cinematic") or not is_instance_valid(G.player) or not G.player.has_method("teleport"):
+	if _active: # a film ends on this very stage and main has just sent the rig elsewhere: take it back in the same frame
+		_process(0.0)
+		return
+	if rig == null or not rig.has_method("cinematic") or not is_instance_valid(G.player) or not G.player.has_method("teleport"):
 		return
 	_active = true
 	_t = 0.0
 	_far = 0.55 * Kit.motion
-	_aside = 0.0
+	_spot = _spot_for("title")
 	G.player.call("teleport", _level_spot(), Vector3.BACK)
 	_key.visible = true
 	_rim.visible = true
@@ -119,6 +124,19 @@ func stop() -> void:
 		G.camera.fov = GAME_FOV
 
 
+## No page may lie over his face or the logo on his chest. How to play fills the screen: he stands beside it where the
+## screen is wide enough, else out of the picture.
+func _spot_for(page: String) -> Vector4:
+	if not page in ["settings", "setup", "binds", "howto"]:
+		return Vector4(LENS, DIST, 1.09, 1.24)
+	var view: Control = get_parent().get("view")
+	var px := ASIDE_PX
+	if page == "howto":
+		var free := Vector2(view.page_end("howto"), view.size.x)
+		px = (free.x + free.y) * 0.5 - view.size.x * 0.5 + 50.0 if free.y - free.x > 480.0 else view.size.x * 0.5 + 560.0
+	return Vector4(-px / maxf(1.0, view.size.y) * 2.0 * tan(deg_to_rad(FOV * 0.5)) * ASIDE_DIST, ASIDE_DIST, 1.0, 0.9)
+
+
 func _process(delta: float) -> void:
 	if not _active or not is_instance_valid(G.player):
 		return
@@ -130,14 +148,16 @@ func _process(delta: float) -> void:
 	# A hand on the camera: a slow walk round him, a breath up and down, and a step in when the page opens.
 	_far *= exp(-1.6 * delta)
 	var page := str(get_parent().get("page"))
-	_aside = lerpf(_aside, 0.0 if page in ["title", "title_press", ""] else 1.0, 1.0 - exp(-13.0 * delta)) if Kit.motion > 0.0 else 0.0
+	_spot = _spot.lerp(_spot_for(page), 1.0 - exp(-13.0 * delta) if Kit.motion > 0.0 else 1.0)
 	var yaw := TURN + sin(_t * 0.2) * SWAY
-	var dist := DIST + _far + 0.04 * sin(_t * 0.31) + 0.25 * _aside
-	var at := hero + Vector3(sin(yaw) * dist, 1.09 + 0.02 * sin(_t * 0.73), cos(yaw) * dist)
-	rig.call("cinematic", at, hero + Vector3(0, 1.24, 0), 1.0)
+	var dist := _spot.y + _far + 0.04 * sin(_t * 0.31)
+	var at := hero + Vector3(sin(yaw) * dist, _spot.z + 0.02 * sin(_t * 0.73), cos(yaw) * dist)
+	rig.call("cinematic", at, hero + Vector3(0, _spot.w, 0), 1.0)
 	if is_instance_valid(G.camera):
+		if delta == 0.0: # the rig follows a frame later: until then there would be one picture of him far away
+			G.camera.look_at_from_position(at, hero + Vector3(0, _spot.w, 0))
 		G.camera.fov = FOV
-		G.camera.h_offset = lerpf(LENS, LENS_ASIDE, _aside)
+		G.camera.h_offset = _spot.x
 		var visual := get_parent().get_parent().get_node_or_null("RiderVisual")
 		if visual and "lens" in visual:
 			# h_offset really moves the lens, and global_position does not show it
