@@ -24,7 +24,7 @@ Everything else, checksums and older versions included, is on the [Releases page
 
 Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 or any other M, you are fine.
 
-> 🧪 **Not tested yet:** a Windows PC with a real graphics card, graphics cards by AMD and Intel, Macs with an Intel chip, and PCs with few processor threads. We tested on Linux with NVIDIA cards and on Apple Silicon Macs. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card. If yours is on that list, please [tell us](https://github.com/shoemoney/neon-grind/issues) how it goes.
+> 🧪 **Not tested yet:** a Windows PC with a real graphics card, graphics cards by AMD and Intel, Macs with an Intel chip, and PCs with few processor threads. We tested on Linux with NVIDIA cards, on Apple Silicon Macs, and the Windows version on Linux with Wine. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card. If yours is on that list, please [tell us](https://github.com/shoemoney/neon-grind/issues) how it goes.
 
 ## 🪟 Windows
 
@@ -39,9 +39,9 @@ Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 
 
 1. Open your **Downloads** folder and double-click `NeonGrind-macos.zip`. An app called **ShoeMoney- Neon Grind** appears.
 2. Drag the app into **Applications**.
-3. Double-click it there. macOS refuses, because the app is not notarized by Apple. Click **Done**, not the bin.
+3. Double-click it there. macOS refuses, because the app is not notarized by Apple. Click **Done**, not **Move to Trash**.
 4. Let it through, one of two ways:
-   - **With the mouse (recommended):** open **System Settings > Privacy & Security**, scroll down to the message about the game and click **Open Anyway**. Confirm, and it starts. The button is only there for about an hour after step 3. If it is gone, repeat step 3.
+   - **With the mouse (recommended):** open **System Settings > Privacy & Security**, scroll down to the message about the game and click **Open Anyway**. Confirm with your login password, and it starts. The button is only there for about an hour after step 3. If it is gone, repeat step 3.
    - **With the Terminal:** paste this, press Enter, then open the app again.
 
      ```bash

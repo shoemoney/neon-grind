@@ -1140,7 +1140,25 @@ func is_muffled() -> bool:
 func _now_ms() -> int:
 	return int(_clock * 1000.0)
 
+## Godot 4.7.2 frees a player's old volume one to two frames after it was changed, even while the mixer's thread still reads it. A thread
+## that is pushed off its processor for that long wakes up to freed memory and the game dies: seen where frames take a millisecond or two.
+## Lock and unlock lets the mix at hand finish first. It can cost a frame a few ms, so frames too long for that hiccup go without.
+const QUICK_FRAME_USEC := 8000
+var mixer_waits := 0
+
+func _let_mixer_finish(frame_usec: int) -> void:
+	if frame_usec < QUICK_FRAME_USEC:
+		AudioServer.lock()
+		AudioServer.unlock() # at once: a Mac plays silence while this is held
+		mixer_waits += 1
+
+## Every volume given to a playing player is such a change, the same volume too. Under a tenth of a dB nobody hears it.
+func _set_level(p: AudioStreamPlayer, db: float) -> void:
+	if absf(p.volume_db - db) >= 0.1:
+		p.volume_db = db
+
 func _process(_delta: float) -> void:
+	_let_mixer_finish(Time.get_ticks_usec() - _last_usec)
 	if not _voices_asked.is_empty():
 		_take_voices()
 	# Real time, so hit-stop and slow motion do not stall fades.
@@ -1185,7 +1203,7 @@ func _process(_delta: float) -> void:
 			if p.playing:
 				p.stop()
 			continue
-		p.volume_db = linear_to_db(maxf(vol, SILENCE)) + float(LOOP_TRIM_DB.get(id, 0.0)) + (AIR_WIND_DB * _air + 0.8 * _film_db if id == "wind" else 0.0) + (_rain_db if id.begins_with("rain") else 0.0)
+		_set_level(p, linear_to_db(maxf(vol, SILENCE)) + float(LOOP_TRIM_DB.get(id, 0.0)) + (AIR_WIND_DB * _air + 0.8 * _film_db if id == "wind" else 0.0) + (_rain_db if id.begins_with("rain") else 0.0))
 		p.pitch_scale = pitch * (_doppler if id == "engine" else 1.0)
 		if not p.playing and target > 0.0:
 			p.play(_dice.randf() * p.stream.get_length())
@@ -1217,7 +1235,7 @@ func _process(_delta: float) -> void:
 			m.stop()
 		else:
 			# Equal-power curve keeps the crossfade from dipping.
-			m.volume_db = linear_to_db(maxf(sin(_music_gain[i] * PI * 0.5), SILENCE))
+			_set_level(m, linear_to_db(maxf(sin(_music_gain[i] * PI * 0.5), SILENCE)))
 	_apply_volumes()
 
 func _apply_volumes() -> void:

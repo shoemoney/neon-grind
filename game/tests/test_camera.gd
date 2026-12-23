@@ -56,6 +56,8 @@ func _run() -> void:
 	hero = load("res://player/rider_visual.gd").new()
 	root.add_child(hero)
 	hero.call("setup", s)
+	seed(2089)
+	(hero.get("_rng") as RandomNumberGenerator).seed = 2089
 	hero.set_process(false)
 	for k in KINDS:
 		sizes[k] = []
@@ -382,17 +384,19 @@ func r_alley_roof() -> void:
 
 ## Round the statue on the long rail, then the wall side of the terrace.
 func r_plaza() -> void:
-	begin(mark("spawn"), Vector3.FORWARD, 3.0)
-	await film(8.0, func() -> Dictionary:
-		var v := {"fwd": 1.0}
-		if st() == GRIND:
-			return balance(v)
-		if pos().z > 29.0:
-			steer(v, Vector3(0, 0, 26))
-		ollie(v, st() == GROUND and pos().z < 33.0 and pos().z > 30.2)
-		if st() == AIR and pos().z > 0.0:
-			v["grind"] = 1.0
-		return v)
+	for ride in 5: # how he holds his arms is drawn at the take-off: always the same five
+		(hero.get("_rng") as RandomNumberGenerator).seed = ride + 1
+		begin(mark("spawn"), Vector3.FORWARD, 3.0)
+		await film(8.0, func() -> Dictionary:
+			var v := {"fwd": 1.0}
+			if st() == GRIND:
+				return balance(v)
+			if pos().z > 29.0:
+				steer(v, Vector3(0, 0, 26))
+			ollie(v, st() == GROUND and pos().z < 33.0 and pos().z > 30.2)
+			if st() == AIR and pos().z > 0.0:
+				v["grind"] = 1.0
+			return v)
 
 
 ## Every grab over the halfpipe, each held from the lip to the way down.

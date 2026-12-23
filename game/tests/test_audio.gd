@@ -399,6 +399,29 @@ func _run() -> void:
 	for id in loops:
 		check(not (entries[id]["player"] as AudioStreamPlayer).playing, id + " still playing at 0")
 
+	# The engine frees a changed volume one frame later, the mixer's thread ready or not: quick frames wait for it, long ones need not.
+	var quick := int((sfx.get_script() as GDScript).get_script_constant_map()["QUICK_FRAME_USEC"])
+	var waits := int(sfx.get("mixer_waits"))
+	sfx.call("_let_mixer_finish", quick - 1)
+	check(int(sfx.get("mixer_waits")) == waits + 1, "a quick frame does not wait for the mixer")
+	sfx.call("_let_mixer_finish", quick)
+	check(int(sfx.get("mixer_waits")) == waits + 1, "a long frame waits for the mixer")
+	for i in 5:
+		sfx.set("_last_usec", Time.get_ticks_usec())
+		sfx.call("_process", STEP)
+	check(int(sfx.get("mixer_waits")) == waits + 6, "Sfx does not wait for the mixer in a row of quick frames")
+	# Every volume given to a player is such a change: a steady loop gives none.
+	var steady := (entries["rain"] as Dictionary)["player"] as AudioStreamPlayer
+	var level := steady.volume_db
+	sfx.call("_set_level", steady, level + 0.05)
+	check(steady.volume_db == level, "a volume is set again for a change nobody hears")
+	sfx.call("_set_level", steady, level + 0.2)
+	check(is_equal_approx(steady.volume_db, level + 0.2), "a change of 0.2 dB gets lost")
+	for i in 40: # a slow fade must not stall below the step
+		sfx.call("_set_level", steady, level - 0.05 * i)
+	check(absf(steady.volume_db - (level - 1.95)) < 0.1, "a slow fade gets stuck")
+	steady.volume_db = level
+
 	for kind: String in ["asphalt", "tile", "concrete", "wood", "metal"]:
 		sfx.call("set_surface", kind)
 		sfx.call("set_loop", "roll_asphalt", 0.8, 1.0)
