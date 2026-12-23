@@ -2102,7 +2102,7 @@ func _spring(p: Node3D, pos: Vector3, speed: float) -> bool:
 		return false
 	ahead = ahead.normalized()
 	var spots: Array[Vector3] = []
-	for yaw: float in [0.0, 0.2, -0.2, 0.45, -0.45, 0.8, -0.8]:
+	for yaw: float in [0.0, 0.2, -0.2, 0.45, -0.45, 0.8, -0.8, 1.2, -1.2, 1.5, -1.5]: # with his nose to a wall: beside him
 		var lane := _lane(pos, ahead.rotated(Vector3.UP, yaw), maxf(9.0, speed * 1.2) if speed > 4.0 else 5.0)
 		if lane.size() > spots.size():
 			spots = lane

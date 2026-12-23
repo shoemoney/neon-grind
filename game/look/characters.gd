@@ -23,7 +23,8 @@ const ROLE_RIM: Dictionary = {
 }
 const GLOW_CAP := 0.85 ## luminance an unshaded actor material may reach before it burns out to white
 const LAMP_CAP := 1.3
-const PERSON_SHADERS: PackedStringArray = ["res://player/character.gdshader", "res://player/people.gdshader"] ## everybody but the hero wears it
+const PERSON_SHADERS: PackedStringArray = ["res://player/character.gdshader", "res://player/people.gdshader", GEAR] ## everybody but the hero wears it
+const GEAR := "res://player/gear.gdshader"
 const NEAR_FADE := 0.86 ## how far things between the lens and the rider melt away
 
 var _people: Array[Node3D] = []
@@ -196,6 +197,8 @@ func _shade(near: Array[Node3D]) -> void:
 		_feet[i * 2 + 1].visible = there
 		if not there:
 			continue
+		var gone: Variant = person.get_parent().get("_fade")
+		var left: float = 1.0 - (gone if gone is float else 0.0) # his dark on the ground goes with him
 		var on := _under(person, now)
 		var ahead := (-person.global_basis.z).slide(on.normal).normalized()
 		if ahead.length() < 0.5:
@@ -207,14 +210,14 @@ func _shade(near: Array[Node3D]) -> void:
 			var at := _drop(on, foot)
 			var lift := foot.y - at.y - sole
 			_feet[i * 2 + k].global_transform = Transform3D(lay, at + ahead * 0.06)
-			_feet[i * 2 + k].modulate.a = 1.0 - smoothstep(0.03, 0.22, lift)
+			_feet[i * 2 + k].modulate.a = left * (1.0 - smoothstep(0.03, 0.22, lift))
 		var hips: Vector3 = person.global_transform * (person.call("bone_position", "hips") as Vector3)
 		var under := _drop(on, hips)
 		var high := hips.y - under.y
 		var lying := 1.0 - smoothstep(0.35, 0.65, high)
 		body.global_transform = Transform3D(lay, under)
 		body.size = Vector3(lerpf(0.95, 1.15, lying), 0.5, lerpf(0.95, 1.9, lying))
-		body.modulate.a = lerpf(0.8, 0.92, lying) * (1.0 - smoothstep(1.1, 2.4, high))
+		body.modulate.a = left * lerpf(0.8, 0.92, lying) * (1.0 - smoothstep(1.1, 2.4, high))
 
 ## Where people stand on screen, nearest first: [middle x, y, half width, half height] in screen shares.
 static func boxes(cam: Camera3D, list: Array, size: Vector2) -> PackedVector4Array:
@@ -307,6 +310,9 @@ func _clear_view(cam: Camera3D, delta: float) -> void:
 		var now := move_toward(float(row[2]), want, delta * 6.0)
 		if not is_equal_approx(now, float(row[2])):
 			row[2] = now
+			if "_fade" in node: # a person: _melt() has the last word on all of him, or two hands pull at his gear
+				node.set_meta("look_near", now)
+				continue
 			for m: Variant in row[1]:
 				if not is_instance_valid(m):
 					continue
@@ -338,6 +344,72 @@ func _outline(body: MeshInstance3D, on: bool) -> void:
 		body.material_overlay = body.get_meta("look_outline")
 		body.remove_meta("look_outline")
 
+## Everything on somebody whose body goes dot by dot goes the same way: hats, bags, weapons, what hangs beside him on his actor
+## (a shield, a hover-board). Plain materials are swapped here for player/gear.gdshader with the same numbers, so new gear needs
+## no word about it. Left alone: things that blend (flames, the flare on a shield) and the sign over his head.
+## Returns all that belongs to him.
+func _fit(person: Node3D, parts: Array) -> Array:
+	var owner_: Node = person.get_parent()
+	var kit: Array = parts
+	if owner_ and "_fade" in owner_:
+		kit = owner_.find_children("*", "MeshInstance3D", true, false)
+	person.set_meta("dotted", _dotted(parts))
+	if not person.get_meta("dotted"):
+		return parts
+	for part: Variant in kit:
+		var mi := part as MeshInstance3D
+		if mi.mesh == null or mi.has_meta("fitted") or mi.get_parent() == owner_:
+			continue
+		mi.set_meta("fitted", true)
+		if mi.material_override:
+			_tame(mi)
+			var whole := gear(mi.material_override)
+			if whole:
+				mi.material_override = whole
+		else:
+			for i in mi.mesh.get_surface_count():
+				var own := gear(mi.get_active_material(i))
+				if own:
+					mi.set_surface_override_material(i, own)
+		_open_sight(mi)
+	return kit
+
+## Whether the body itself is one that melts. Voss is not: he and all on him go by transparency, together.
+static func _dotted(parts: Array) -> bool:
+	for part: Variant in parts:
+		var mi := part as MeshInstance3D
+		if mi.mesh and mi.mesh.get_surface_count() > 0 and _melts(mi.get_active_material(0)) and (mi.get_active_material(0) as ShaderMaterial).shader.resource_path != GEAR:
+			return true
+	return false
+
+## The same material as one that can melt, or null when it is not a plain solid one.
+static func gear(from: Material) -> ShaderMaterial:
+	var m := from as StandardMaterial3D
+	if m == null or m.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or m.blend_mode != BaseMaterial3D.BLEND_MODE_MIX:
+		return null
+	if m.has_meta("gear"):
+		return m.get_meta("gear")
+	var out := ShaderMaterial.new()
+	out.resource_name = m.resource_name
+	out.shader = load(GEAR)
+	out.set_shader_parameter("colour", m.albedo_color)
+	if m.albedo_texture:
+		out.set_shader_parameter("colour_tex", m.albedo_texture)
+	out.set_shader_parameter("painted", 1.0 if m.vertex_color_use_as_albedo else 0.0)
+	out.set_shader_parameter("metal", m.metallic)
+	out.set_shader_parameter("rough", m.roughness)
+	out.set_shader_parameter("shine", m.metallic_specular)
+	if m.rim_enabled:
+		out.set_shader_parameter("rim", m.rim)
+		out.set_shader_parameter("rim_tint", m.rim_tint)
+	if m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+		out.set_shader_parameter("lamp", 1.0)
+	elif m.emission_enabled:
+		out.set_shader_parameter("glow", m.emission)
+		out.set_shader_parameter("glow_energy", m.emission_energy_multiplier)
+	m.set_meta("gear", out)
+	return out
+
 ## A body that has to go goes dot by dot, as a solid figure. The transparency its owner gave it would show a
 ## heap of its inner surfaces instead.
 func _melt(person: Node3D, bodies: Array) -> void:
@@ -345,17 +417,34 @@ func _melt(person: Node3D, bodies: Array) -> void:
 	var gone: Variant = owner_.get("_fade") if owner_ else null
 	if not gone is float:
 		return
+	if not person.get_meta("dotted", true):
+		var most := maxf(gone, float(owner_.get_meta("look_near", 0.0)))
+		if most > 0.0 or person.has_meta("melting"):
+			for m: Variant in bodies:
+				if is_instance_valid(m):
+					(m as MeshInstance3D).transparency = most
+			if most > 0.0:
+				person.set_meta("melting", true)
+			else:
+				person.remove_meta("melting")
+		return
 	for m: Variant in bodies:
 		if not is_instance_valid(m) or (m as MeshInstance3D).mesh == null:
 			continue
 		var mi := m as MeshInstance3D
-		if mi.transparency == 0.0 and gone == 0.0 and not mi.has_meta("melting"):
+		var gone_now: float = gone
+		if not owner_.is_ancestor_of(mi): # knocked out of his hand: from now on a thing of its own
+			gone_now = 0.0
+		if mi.transparency == 0.0 and gone_now == 0.0 and not mi.has_meta("melting"):
 			continue
 		if not _melts(mi.get_active_material(0)):
+			# a flame or a flare has no dots: light added to the picture has to thin out faster to be gone when he is
+			if mi.get_parent() != owner_: # the sign over his head is not his
+				mi.transparency = 1.0 - pow(1.0 - gone_now, 3.0)
 			continue
 		mi.transparency = 0.0
-		mi.set_instance_shader_parameter("melt", gone)
-		if gone > 0.0:
+		mi.set_instance_shader_parameter("melt", gone_now)
+		if gone_now > 0.0:
 			mi.set_meta("melting", true)
 		else:
 			mi.remove_meta("melting")
@@ -446,6 +535,8 @@ func _dress(found: Variant) -> void:
 		return
 	var person := found as Node
 	var kind := str(person.get("kind"))
+	if kind != "hero":
+		_fit(person as Node3D, person.find_children("*", "MeshInstance3D", true, false))
 	for part: Node in person.find_children("*", "MeshInstance3D", true, false):
 		var mi := part as MeshInstance3D
 		mi.gi_mode = GeometryInstance3D.GI_MODE_DYNAMIC
@@ -545,7 +636,7 @@ func _process(delta: float) -> void:
 		if refresh and not is_hero:
 			var bits := PEOPLE | NPC_LAYER if d < (BOSS_RANGE if _is_boss(person) else FILL_RANGE) else PEOPLE
 			var parts := person.find_children("*", "MeshInstance3D", true, false)
-			_bodies[person.get_instance_id()] = parts
+			_bodies[person.get_instance_id()] = _fit(person, parts)
 			for m: Node in parts:
 				Look.set_layers(m as MeshInstance3D, bits | ((m as MeshInstance3D).layers & Cinema.LAYER))
 		if not is_hero and d < 14.0 and _bodies.has(person.get_instance_id()):

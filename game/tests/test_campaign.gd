@@ -835,7 +835,7 @@ func c_leaks() -> void:
 	g.call("damage_player", 50.0, pos() + Vector3.RIGHT)
 	for i in 600:
 		await physics_frame
-	check(g.get("money") == 1000 and g.get("state") == "play" and main.get("menus").get("page") != "down", "0 HP in the tutorial: up again, no bill, no page")
+	check(g.get("money") >= 1000 and g.get("state") == "play" and main.get("menus").get("page") != "down", "0 HP in the tutorial: up again, no bill, no page: $%d of 1000" % g.get("money")) # a coin he rolls over is no bill
 	m.call("abort")
 	g.set("missions_done", {"m1": true, "m2": true})
 	# slammed during a raid

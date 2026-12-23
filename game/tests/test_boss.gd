@@ -41,6 +41,7 @@ func _run() -> void:
 	await _duel_tools()
 	await _idle_loses()
 	await _bot_wins()
+	await _last_stand()
 	print("test_boss: %d failure(s), %.0f s wall" % [fails, Time.get_ticks_msec() / 1000.0])
 	main.queue_free()
 	await process_frame
@@ -580,3 +581,70 @@ func _bot_wins() -> void:
 	check(seen.has("3:8") and limo, "phase 3: lasers and the limo ran")
 	check(won[0] and took < 240.0, "the bot beats Voss in %.0f simulated s" % took)
 	await wait(2.0)
+
+
+## Fired at without a pause from the start of the last phase, wherever the skater is and whatever happens to him: the
+## beams and the limo come all the same, both soon, and then he can be beaten.
+func _last_stand() -> void:
+	print("the last phase cannot be held off")
+	var shakes := [0]
+	var hear := func(what: String, _k: String) -> void:
+		if what == "HE SHAKES IT OFF":
+			shakes[0] += 1
+	g.connect("toast", hear)
+	for where: String in ["middle", "edge", "falling", "rail", "stunned", "back"]:
+		await _clear()
+		g.set("hp", g.get("max_hp"))
+		s.set("state", GROUND)
+		var at := center + Vector3(0, 0.2, 14.0 if where == "edge" else 6.0)
+		put(at)
+		_checkpoint(3)
+		spawn_boss()
+		shakes[0] = 0
+		if where == "back": # beaten in the middle of it, and from the checkpoint once more
+			await wait(1.2)
+			g.set("hp", 0.0)
+			g.emit_signal("player_down")
+			await create_timer(1.5, true, false, true).timeout
+			main.call("_respawn")
+			await wait(0.3)
+			await _clear()
+			put(at)
+			g.set("hp", g.get("max_hp"))
+			spawn_boss()
+			shakes[0] = 0
+		check(boss.get("phase") == 3, "%s: the last phase" % where)
+		var began := t
+		var beams := -1.0
+		var limo := -1.0
+		var shot := 0.0
+		while t - began < 20.0 and is_instance_valid(boss) and boss.get("alive"):
+			g.set("hp", g.get("max_hp"))
+			match where:
+				"falling":
+					if s.get("state") != 6:
+						s.call("force_bail", "test")
+				"rail":
+					s.set("state", GRIND) # for as long as he looks: right beside him
+					boss.call("_foot_phase", 0.0001, boss.global_position + Vector3(2.5, 0.0, 0.0))
+					s.set("state", GROUND)
+				"stunned":
+					boss.call("_mast_down", boss.global_position - Vector3(2, 0, 0), boss.global_position + Vector3(2, 0, 0))
+			if t >= shot:
+				shot = t + 0.15
+				boss.call("take_hit", 60.0, Vector3(2, 2, 2), "coin")
+			await step()
+			if not is_instance_valid(boss) or not boss.get("alive"):
+				break
+			if beams < 0.0 and boss.get("mode") == M_LASER and float(boss.get("mode_t")) >= 1.5:
+				beams = t - began
+			if limo < 0.0 and float(boss.get("limo_p")) > 1.8:
+				limo = t - began
+		var took := t - began
+		check(beams > 0.0 and limo > 0.0 and maxf(beams, limo) < 8.0, "%s: his beams (%.1f s) and the limo (%.1f s) come through" % [where, beams, limo])
+		check(took < 15.0, "%s: and then he goes down (%.1f s)" % [where, took])
+		check(shakes[0] <= 1, "%s: he says once that he shakes it off (%d)" % [where, shakes[0]])
+	s.set("state", GROUND)
+	g.disconnect("toast", hear)
+	await _clear()
+	(load(Boss) as GDScript).call("reset_checkpoint")

@@ -297,14 +297,12 @@ func _tint(c: Color) -> void:
 ## A see-through body cannot hide the back of its own outline: drop the line while he fades.
 func _set_fade(t: float) -> void:
 	super(t)
-	if _shield: # a black door at the lens hides more than the man behind it
-		_shield.visible = t < 0.5
 	_hulls_off = t >= 0.02
 	if t > 0.5:
 		_marker.visible = false
-	for part: Node3D in [_board, _weapon]:
+	for part: Node3D in [_board, _shield]: # they hang on us and not on him; dot by dot with him until then (look/characters.gd)
 		if part and is_instance_valid(part):
-			part.visible = t < 0.6 # a pipe and a board without their man look worse than nothing
+			part.visible = t < UNSEEN
 
 
 func _mark_hit(t: float) -> void:

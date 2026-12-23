@@ -108,8 +108,10 @@ var _rocked := false ## the throne has taken its first ramp strike
 var _dash_hit := false
 var _slam_hit := false
 var _limo_hit := false
-var _limo_seen := false ## it has driven through the arena in this last phase
+var _show_on := false ## the last phase opens with his beams and the limo, and nothing the skater does holds that up
+var _limo_seen := false ## it has driven through the arena
 var _laser_seen := false ## and his beams have swept it
+var _shaken := false ## he has said that he shakes it off
 var _high_next := false
 var _beam_cool := 0.0
 var _warned_finish := false
@@ -575,9 +577,12 @@ func _resume(to: int) -> void:
 		_enter_phase3()
 
 
-## The beams and the limo, once each.
-func _shown_all() -> bool:
-	return _laser_seen and _limo_seen
+## While he opens the last phase no blow, rail, mast or fall of the skater stops him: the beams and the limo come
+## through within four seconds, once each. Whatever would have staggered him he shakes off.
+func _shrug() -> void:
+	if not _shaken:
+		_shaken = true
+		G.toast.emit("HE SHAKES IT OFF", "bad")
 
 
 func _bound(p: int) -> float:
@@ -600,6 +605,9 @@ func _enter_phase3() -> void:
 	attack_i = -1
 	_set_mode(IDLE)
 	limo_t = 2.0
+	_show_on = true
+	_limo_seen = false
+	_laser_seen = false
 	_burn()
 	_make_ghosts()
 	G.add_special(1.0)
@@ -717,7 +725,9 @@ func step(delta: float) -> void:
 		face(dash_dir if mode == DASH or mode == DASH_WARN else p - global_position, delta, 7.0)
 		_foot_phase(delta, p)
 		if phase == 3:
-			if U.player_down_now():
+			if _show_on and _laser_seen and _limo_seen:
+				_show_on = false
+			if U.player_down_now() and limo_p < 1.1 and not _show_on: # one that is on its way drives on
 				_end_limo()
 			else:
 				_limo_step(delta, p)
@@ -1261,9 +1271,9 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 		_lob_cd = 5.5
 		mode_t = minf(mode_t, 0.15) # the throw itself, then straight on
 		_lob(p)
-	if down and mode != IDLE and mode != FALL:
+	if down and mode != IDLE and mode != FALL and not _show_on:
 		_set_mode(IDLE)
-	if U.player_state() == 2 and d < 4.6 and _clock > _rail_ready and not mode in [FALL, STUNNED] and Vector2(p.x - center.x, p.z - center.z).length() < ArenaT.LEASH:
+	if U.player_state() == 2 and d < 4.6 and _clock > _rail_ready and not _show_on and not mode in [FALL, STUNNED] and Vector2(p.x - center.x, p.z - center.z).length() < ArenaT.LEASH:
 		_rail_ready = _clock + RAIL_REST
 		Fx.impact(focus_point(), -dir, U.BLUE, 1.2)
 		U.sfx_at("couple_short", global_position, 2.0)
@@ -1296,7 +1306,9 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 				v = Vector3(-dir.z, 0, dir.x) * 1.8
 			_walk(v, delta)
 			pose_move(v.length(), delta)
-			if down:
+			if _show_on and not _laser_seen:
+				_next_attack(p)
+			elif down:
 				mode_t = 0.0
 			elif _still_t > 2.4 and _grab_cd <= 0.0:
 				_grab_cd = 9.0
@@ -1388,7 +1400,7 @@ func _next_attack(p: Vector3) -> void:
 	var order: Array[int] = [DASH_WARN, SWIPE, SLAM_WARN, DASH_WARN, SWIPE, SLAM_WARN, SWIPE]
 	if phase == 3:
 		order = [LASER, SLAM_WARN, DASH_WARN, SWIPE, LASER, DASH_WARN]
-		if not _laser_seen: # knocked out of it, by the rail or a mast: then it is still to come
+		if _show_on and not _laser_seen:
 			attack_i = 0
 	var m: int = order[attack_i % order.size()]
 	# from far off he does not stand there and pound the floor every time: every other time he comes instead
@@ -1479,6 +1491,9 @@ func _mast_down(from: Vector3, to: Vector3) -> void:
 		return
 	var at := Geometry3D.get_closest_point_to_segment(global_position, from, to)
 	if Vector2(at.x - global_position.x, at.z - global_position.z).length() < 1.7:
+		if _show_on:
+			_shrug()
+			return
 		Fx.impact(focus_point(), Vector3.DOWN, U.GOLD, 1.3)
 		U.strike("Lights Down", 400)
 		Juice.hitstop(0.08)
@@ -1831,10 +1846,10 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		if boosted:
 			G.toast.emit("RAMP STRIKE", "good")
 			U.strike("Ramp Strike", 400, "air")
-	var open := mode == STUNNED or boosted and _clock >= _ramp_ready
+	var open := not _show_on and (mode == STUNNED or boosted and _clock >= _ramp_ready)
 	if open and mode != STUNNED:
 		_ramp_ready = _clock + RAMP_REST
-	if phase == 3 and source == "bash" and over and open and hp <= max_hp / 6.0 and _shown_all():
+	if phase == 3 and source == "bash" and over and open and hp <= max_hp / 6.0:
 		damage = hp
 		_finish = true
 	elif not open:
@@ -1856,20 +1871,17 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		if r:
 			r.call("strike", impulse, 0.8 if source == "bash" else 0.45, source == "bash" and damage >= 30.0)
 		Juice.hitstop(0.08 if source == "bash" else 0.04)
-	if phase == 3 and source == "bash" and not _finish and damage >= hp and _shown_all() and not over and not _warned_finish and is_instance_valid(G.player) and "overclock" in G.player:
+	if phase == 3 and source == "bash" and not _finish and damage >= hp and not _show_on and not over and not _warned_finish and is_instance_valid(G.player) and "overclock" in G.player:
 		# the first would-be killing blow asks for the finisher; the next one kills regardless
 		_warned_finish = true
 		damage = hp - 1.0
 		G.add_special(1.0)
 		G.toast.emit("FINISH HIM: OVERCLOCK [Q] + BASH", "good")
-	if phase == 3 and not _shown_all() and damage > hp - LAST_STAND:
-		# nobody beats him before he has shown what the last phase is about: he throws it off and strikes back
+	if _show_on and damage > hp - LAST_STAND: # nobody beats him before he has shown what the last phase is about
 		damage = maxf(0.0, hp - LAST_STAND)
-		if mode == STUNNED:
-			_set_mode(IDLE)
-			G.toast.emit("HE SHAKES IT OFF", "bad")
+		_shrug()
 	_apply(damage)
-	if alive:
+	if alive and not _show_on:
 		knock = impulse * 0.05
 
 

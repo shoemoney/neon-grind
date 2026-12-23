@@ -957,6 +957,78 @@ func _wave5(vfx: GDScript, look: Node3D) -> void:
 	people._melt(person, bodies)
 	_check(bodies.all(func(m: MeshInstance3D) -> bool: return m.get_instance_shader_parameter("melt") == 0.0), "and he comes back whole")
 	man.queue_free()
+	await _gear_melts(people)
+
+## Nothing anybody wears or carries stays in the air when he goes: every role in every look, with all there is to hold.
+func _gear_melts(people: Node) -> void:
+	var Human: GDScript = load("res://player/humanoid.gd")
+	var Gear: GDScript = load("res://ai/gear.gd")
+	var Held_: GDScript = load("res://player/held.gd")
+	var Phone_: GDScript = load("res://player/phone.gd")
+	var seen := 0
+	var worn := {}
+	for kind: String in ["brawler", "thug", "gunner", "rider", "brute", "enforcer", "boss"] + Array(Human.get("STREET")):
+		for n in (1 if kind == "boss" else 12):
+			var man := Fading.new()
+			var person: Node3D = Human.create(kind, n)
+			man.add_child(person)
+			root.add_child(man)
+			var stays := MeshInstance3D.new() # the sign over his head is not part of him
+			stays.mesh = BoxMesh.new()
+			man.add_child(stays)
+			if kind != "boss":
+				Gear.pistol(man, person, Color.RED)
+				Gear.pipe(man, person, Color.RED)
+				Gear.can(man, person)
+				Gear.helmet(man, person, Color.RED)
+				Gear.hoverboard(man, Color.RED)
+				Gear.brute(man, Color.RED)
+				for thing: String in Held_.get("KINDS"):
+					Held_.give(person, thing)
+				Phone_.give(person)
+			await process_frame
+			await process_frame
+			var bodies: Array = people._fit(person, person.find_children("*", "MeshInstance3D", true, false))
+			for gone: float in [0.6, 0.0]:
+				man._fade = gone
+				people._melt(person, bodies)
+				for mi: MeshInstance3D in (person if kind == "boss" else man).find_children("*", "MeshInstance3D", true, false):
+					if mi.mesh == null or mi == stays:
+						continue
+					var by_dots: Variant = mi.get_instance_shader_parameter("melt")
+					for i in mi.mesh.get_surface_count():
+						var m := mi.get_active_material(i)
+						var flat := m as StandardMaterial3D
+						if kind != "boss" and (flat and flat.transparency != BaseMaterial3D.TRANSPARENCY_DISABLED or mi.name == "Guard"):
+							# flames and flares have no dots: they thin out, and never later than he does
+							_check(mi.transparency >= gone - 0.001 and (gone > 0.0 or mi.transparency == 0.0), "%s %d: the glow of %s lingers" % [kind, n, mi.name])
+							continue
+						var right: bool = is_equal_approx(mi.transparency, gone) if kind == "boss" else people._melts(m) and by_dots is float and is_equal_approx(by_dots, gone) and mi.transparency == 0.0
+						seen += 1
+						if not right:
+							_check(false, "%s %d at %.1f: %s surface %d stays behind (%s, melt %s, transparency %.2f)" % [kind, n, gone, mi.get_path().get_concatenated_names().get_file(), i, m, by_dots, mi.transparency])
+					worn[String(mi.name)] = true
+				_check(stays.material_override == null and stays.transparency == 0.0, "the sign is left alone")
+			man.free()
+	_check(seen > 2000 and worn.has("Worn_stacks") and worn.has("Worn_hood") and worn.has("Worn_scarf") and worn.has("Worn_batons"), "all their gear was there (%d surfaces)" % seen)
+	# two hands never pull at him: what stands between lens and rider is told to him, not done to his gear
+	var pair := Fading.new()
+	var other: Node3D = Human.create("brute", 6)
+	pair.add_child(other)
+	root.add_child(pair)
+	await process_frame
+	await process_frame
+	pair._fade = 0.8
+	pair.set_meta("look_near", 0.0)
+	people._melt(other, people._fit(other, other.find_children("*", "MeshInstance3D", true, false)))
+	var gun := other.find_child("Worn_stacks", true, false) as MeshInstance3D
+	_check(gun != null and is_equal_approx(gun.get_instance_shader_parameter("melt"), 0.8), "his box goes as far as he does")
+	gun.reparent(root) # knocked off
+	people._melt(other, [gun])
+	_check(gun.get_instance_shader_parameter("melt") == 0.0, "and is whole again once it has come off him")
+	gun.free()
+	pair.free()
+
 
 class Fading extends Node3D:
 	var _fade := 0.0
