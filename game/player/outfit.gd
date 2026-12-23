@@ -978,7 +978,7 @@ static func _mantle(m: Maker, f: Dictionary) -> void:
 			var p: Vector3 = skin.call(lerpf(0.44, TAU - 0.44, c / 48.0), minf(r / 7.0, 1.0) * 0.86)
 			row.append(p if r < 8 else p + Vector3.DOWN * 0.03)
 		pelt.append(row)
-	m.loft(CLOTH, Color("4a4450"), pelt)
+	m.loft(CLOTH, Color("2a2530"), pelt)
 	for c in [4, 14, 24, 34, 44]:
 		m.meet(pelt[6][c])
 	# tufts in overlapping coats, combed outward and down, dark at the skin and pale at the edge
@@ -998,7 +998,7 @@ static func _mantle(m: Maker, f: Dictionary) -> void:
 			var dir := (comb + up * lerpf(0.62, 0.34, out) * rng.randf_range(0.6, 1.3) + beside * rng.randf_range(-stray, stray)).normalized()
 			var size := rng.randf_range(0.044, 0.07) * lerpf(0.8, 1.15, out)
 			var fall := Vector3.DOWN * size
-			var grey := Color("443e4b").lerp(Color("d2cad6"), clampf(out * 0.6 + rng.randf_range(-0.06, 0.2), 0.0, 1.0))
+			var grey := Color("241f29").lerp(Color("948b99"), clampf(out * 0.6 + rng.randf_range(-0.06, 0.2), 0.0, 1.0))
 			var across := (beside + up * rng.randf_range(-0.5, 0.5)).normalized() * size * rng.randf_range(0.2, 0.3)
 			m.stiff = PackedFloat32Array()
 			m.stiff = m.grip(root)

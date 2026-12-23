@@ -30,6 +30,7 @@ const DECK := 1.6 ## throne deck above the floor
 const LIGHT_COIN := 30.0 ## blaster coins below this only scratch the shield
 const STUN_CAP := 40.0 ## most one blow takes while he is open
 const OPENINGS := 3.0 ## openings a phase of the duel is worth: one good read never ends a phase
+const LAST_STAND := 50.0 ## what he keeps in the last phase until his beams and the limo have been through the arena
 const BREATHER := 10.0 ## health back for each phase won
 const BITE := 0.98 ## all his damage at once
 const RAMP_REST := 12.0 ## seconds before another ramp strike hurts him outside an opening
@@ -107,6 +108,8 @@ var _rocked := false ## the throne has taken its first ramp strike
 var _dash_hit := false
 var _slam_hit := false
 var _limo_hit := false
+var _limo_seen := false ## it has driven through the arena in this last phase
+var _laser_seen := false ## and his beams have swept it
 var _high_next := false
 var _beam_cool := 0.0
 var _warned_finish := false
@@ -247,13 +250,14 @@ void fragment() {
 """
 		var mat := ShaderMaterial.new()
 		mat.shader = sheen
-		mat.set_shader_parameter("tint", Color(0.78, 0.9, 1.0)) # pale and thin: gold round him made him one more part of the gold behind
+		mat.set_shader_parameter("tint", Color(0.42, 0.5, 0.58)) # cold and thin: gold round him made him one more part of the gold behind
 		_sheen = mat
 	for m: Node in vis.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).material_overlay = _sheen
-	# cool and from the front: warm light on a gold throne made it one more gold tower of the skyline behind it
-	_key = _lamp(self, Color(0.82, 0.92, 1.0), 3.2, 9.5, Vector3(1.4, 4.4, -3.4))
-	_rim = _lamp(self, Color(0.8, 0.9, 1.0), 1.0, 5.5, Vector3(-1.0, 4.2, 1.4))
+	# the lamps are dimmed by their colour, _process sets their energy; the one cold edge comes from look/characters.gd
+	# neutral and from the front: warm light on a gold throne made it one more gold tower of the skyline behind it
+	_key = _lamp(self, Color(0.64, 0.61, 0.6), 3.2, 9.5, Vector3(1.4, 4.4, -3.4))
+	_rim = _lamp(self, Color(0.2, 0.23, 0.26), 1.0, 5.5, Vector3(-1.0, 4.2, 1.4))
 
 
 func _lamp(parent: Node, color: Color, energy: float, reach: float, at: Vector3) -> OmniLight3D:
@@ -569,6 +573,11 @@ func _resume(to: int) -> void:
 	if to >= 3:
 		hp = max_hp / 3.0
 		_enter_phase3()
+
+
+## The beams and the limo, once each.
+func _shown_all() -> bool:
+	return _laser_seen and _limo_seen
 
 
 func _bound(p: int) -> float:
@@ -1379,6 +1388,8 @@ func _next_attack(p: Vector3) -> void:
 	var order: Array[int] = [DASH_WARN, SWIPE, SLAM_WARN, DASH_WARN, SWIPE, SLAM_WARN, SWIPE]
 	if phase == 3:
 		order = [LASER, SLAM_WARN, DASH_WARN, SWIPE, LASER, DASH_WARN]
+		if not _laser_seen: # knocked out of it, by the rail or a mast: then it is still to come
+			attack_i = 0
 	var m: int = order[attack_i % order.size()]
 	# from far off he does not stand there and pound the floor every time: every other time he comes instead
 	if m == SLAM_WARN and Vector2(p.x - global_position.x, p.z - global_position.z).length() > 7.5:
@@ -1621,6 +1632,7 @@ func _beam_sound(on: bool) -> void:
 ## Two blades turning about him. Low ones are jumped, high ones ducked.
 func _laser_sweep(delta: float, p: Vector3) -> void:
 	_beam_cool -= delta
+	_laser_seen = _laser_seen or mode_t > 1.5
 	var warm := 0.9
 	var on := mode_t > warm
 	_beam_sound(on)
@@ -1656,6 +1668,7 @@ func _ducking() -> bool:
 # --- the limo ----------------------------------------------------------------
 
 func _limo_step(delta: float, p: Vector3) -> void:
+	_limo_seen = _limo_seen or limo_p > 1.8
 	if limo_p < 0.0:
 		limo_t -= delta
 		if limo_t > 0.0:
@@ -1821,7 +1834,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	var open := mode == STUNNED or boosted and _clock >= _ramp_ready
 	if open and mode != STUNNED:
 		_ramp_ready = _clock + RAMP_REST
-	if phase == 3 and source == "bash" and over and open and hp <= max_hp / 6.0:
+	if phase == 3 and source == "bash" and over and open and hp <= max_hp / 6.0 and _shown_all():
 		damage = hp
 		_finish = true
 	elif not open:
@@ -1843,12 +1856,18 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		if r:
 			r.call("strike", impulse, 0.8 if source == "bash" else 0.45, source == "bash" and damage >= 30.0)
 		Juice.hitstop(0.08 if source == "bash" else 0.04)
-	if phase == 3 and source == "bash" and not _finish and damage >= hp and not over and not _warned_finish and is_instance_valid(G.player) and "overclock" in G.player:
+	if phase == 3 and source == "bash" and not _finish and damage >= hp and _shown_all() and not over and not _warned_finish and is_instance_valid(G.player) and "overclock" in G.player:
 		# the first would-be killing blow asks for the finisher; the next one kills regardless
 		_warned_finish = true
 		damage = hp - 1.0
 		G.add_special(1.0)
 		G.toast.emit("FINISH HIM: OVERCLOCK [Q] + BASH", "good")
+	if phase == 3 and not _shown_all() and damage > hp - LAST_STAND:
+		# nobody beats him before he has shown what the last phase is about: he throws it off and strikes back
+		damage = maxf(0.0, hp - LAST_STAND)
+		if mode == STUNNED:
+			_set_mode(IDLE)
+			G.toast.emit("HE SHAKES IT OFF", "bad")
 	_apply(damage)
 	if alive:
 		knock = impulse * 0.05

@@ -33,7 +33,7 @@ func _run() -> void:
 	if captured:
 		print("captured clips:")
 		_all()
-		if not OS.has_environment("ONLY") or OS.get_environment("ONLY").contains("clips"):
+		if OS.get_environment("ONLY") == "" or OS.get_environment("ONLY").contains("clips"):
 			_clips()
 	else:
 		print("no captured clips here")

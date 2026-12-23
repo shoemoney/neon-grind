@@ -18,6 +18,7 @@ from hero_hands import Glb
 from hero_skin import cells, hairs, noise, put, shade, spread
 
 W, H = 2048, 3072
+VELVET, SKIN = np.array([0.65, 0.40, 0.40]), np.array([0.90, 0.765, 0.68])  # of the sculpt's own colours: under the arena's lamps they burnt to pink and white
 MODEL = ROOT / "assets/models/boss.glb"
 
 
@@ -56,6 +57,8 @@ def main(out):
     skin = np.maximum(skin, smoothstep(0.0, 0.3, blur(field(rows, cols, skin), 20)[rows, cols]) * head * (1 - np.clip(metal * 2, 0, 1)) * smoothstep(0.45, 0.6, luma) * smoothstep(0.12, 0.08, side))
     skin = np.clip(skin - silver, 0, 1)
     gold = np.clip(metal * 2, 0, 1)
+    # chips above his brow that the mask had missed: they get the plain colour of the skin round them, below
+    chips = np.clip(smoothstep(-0.07, -0.10, z) * smoothstep(1.822, 1.828, y) * smoothstep(1.858, 1.85, y) * smoothstep(0.075, 0.06, side) * (1 - gold) * (1 - silver) - skin, 0, 1)
     red = smoothstep(0.12, 0.25, col[:, 0] - col[:, 1]) * smoothstep(0.42, 0.34, col[:, 1] + 0.3 * col[:, 2]) * (1 - gold) * (1 - head) * (1 - skin)
     black = smoothstep(0.24, 0.17, luma) * smoothstep(0.10, 0.05, sat) * (1 - gold) * (1 - skin) * (1 - silver)
     cloth = np.clip(red + black, 0, 1)
@@ -67,8 +70,8 @@ def main(out):
     n1, n2 = noise(p, 0.09, 201) - 0.5, noise(p, 0.03, 202) - 0.5
     round_ = np.arctan2(x, -z) * 0.22
     skirt = red * smoothstep(1.12, 0.98, y)
-    tube = ridge(round_ / 0.085 + n1 * 0.9 + (y - 0.8) * 0.25 * np.sign(x), 1.2)
-    long_ = 0.0100 * tube * (0.45 + 0.55 * smoothstep(1.05, 0.6, y))
+    tube = ridge(round_ / 0.135 + n1 * 1.7 + (y - 0.8) * 0.25 * np.sign(x), 1.2)
+    long_ = 0.0046 * tube * smoothstep(0.36, 0.62, noise(p * np.array([1.0, 0.55, 1.0]), 0.15, 230)) *  (0.45 + 0.55 * smoothstep(1.05, 0.6, y))
     waist = red * np.exp(-((y - 1.10) / 0.055) ** 2) * (side < 0.27)
     cinch = 0.0045 * ridge((y + 0.10 * side) / 0.040 + n1 * 1.4 + n2 * 0.4)
     chest = red * smoothstep(1.12, 1.2, y) * (side < 0.30)
@@ -112,15 +115,24 @@ def main(out):
     under = np.stack([blur(field(rows, cols, col[:, c]) * flesh, 34) / np.maximum(blur(flesh, 34), 0.05) for c in range(3)], 2)[rows, cols]
     glare = np.clip(luma / np.maximum(under @ np.array([0.3, 0.59, 0.11]), 0.05) - 1.02, 0, 1)[:, None] * free[:, None]
     col += (under * 1.02 - col) * np.clip(glare * 7, 0, 0.92)
-    gain = 1.0 + red * (0.34 * proud - 0.46 * deep + 0.30 * nap) + black * (0.40 * proud - 0.32 * deep + 0.18 * nap)
+    gain = 1.0 + red * (0.10 * proud - 0.22 * deep + 0.22 * nap) + black * (0.40 * proud - 0.32 * deep + 0.18 * nap)
     gain -= free * (pit * 0.12 + crease * 0.24 + age * 0.13 * (0.4 + brow) - patch * 0.10 + 0.50 * hollow)
     gain += silver * (comb * 5.0 + (strand - 0.5) * 0.75 - 0.10 - 0.18 * beard - 0.55 * hollow)
     col *= np.clip(gain, 0.2, 1.7)[:, None]
-    col *= (1 - 0.17 * skin)[:, None]  # under the lamps of his arena pale skin ran into white and lost its modelling
+    # painted light and dark, or thirty metres away face, hair and fur are one pale patch
+    def spot(sx, sy, wx, wy):
+        return np.exp(-((side - sx) / wx) ** 2 - ((y - sy) / wy) ** 2) * front
+    dark = 0.50 * spot(0.033, 1.810, 0.021, 0.011) + 0.45 * spot(0.034, 1.827, 0.024, 0.0045) + 0.30 * spot(0.060, 1.757, 0.016, 0.022)
+    dark += 0.22 * spot(0.021, 1.775, 0.006, 0.016) + 0.35 * spot(0.0, 1.7385, 0.026, 0.0035) + 0.25 * spot(0.0, 1.722, 0.022, 0.006) + 0.28 * smoothstep(0.055, 0.080, side) * head
+    col *= 1 + (SKIN - 1) * skin[:, None]
+    col *= (1 - np.clip(dark, 0, 0.7) * skin)[:, None]
+    col += (under * 0.80 * SKIN * (1 - np.clip(dark, 0, 0.7))[:, None] - col) * chips[:, None]
+    col *= 1 + (VELVET - 1) * red[:, None]
+    col *= (1 - silver * (0.36 + 0.18 * beard + 0.14 * smoothstep(0.05, 0.085, side)))[:, None]
     warm = free * (0.045 * nose + 0.06 * cheek + 0.12 * ears + 0.05 * hands + (noise(p, 0.012, 217) - 0.5) * 0.06 + 0.16 * hollow)
     col *= np.stack([1 + warm * 0.5, 1 - warm, 1 - warm * 0.9], 1)
     rub = np.clip(noise(p, 0.010, 218) * 1.6 - 0.75, 0, 1) * proud * red
-    col += (np.array([0.62, 0.20, 0.20]) - col) * (0.22 * rub)[:, None]
+    col += (np.array([0.40, 0.09, 0.10]) - col) * (0.22 * rub)[:, None]
     shadow = cloth * np.clip(1 - sky - 0.15, 0, 1) * 0.55
     col *= (1 - shadow)[:, None]
 
@@ -145,6 +157,9 @@ def main(out):
     glb_orm, picture = src["orm"].copy(), src["albedo"].copy()
     glb_orm[rows, cols] = orm
     picture[rows, cols] = np.clip(col, 0, 1)
+    lids = Image.open(Path(os.environ["RIG_SRC"]) / "boss_eyes.png")
+    a = np.asarray(lids.convert("RGB"), np.float32) / 255.0 * (SKIN * 0.72)  # the skin his lids are made of, as dark as the sockets
+    Image.fromarray((a * 255).round().astype(np.uint8)).convert(lids.mode).save(ROOT / "assets/models/chars/boss_eyes.png")
     put(glb, "boss_albedo", spread(picture, on))
     put(glb, "boss_normal", n * 0.5 + 0.5)
     put(glb, "boss_orm", spread(glb_orm, on))

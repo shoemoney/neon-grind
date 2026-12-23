@@ -3262,7 +3262,7 @@ func _work_flip(w: float, s: float, front_left: bool) -> void:
 	if _flip_plant:
 		w *= 0.2 # a hand or a foot is still busy with the ground
 	var way := -signf(_flip_axis.z + _flip_axis.y * 0.5 + 0.01) # the axis is already mirrored in switch
-	var wound := _window(p, 0.0, 0.1, 0.11, 0.3)
+	var wound := _window(p, 0.0, 0.1, 0.11, 0.4) # let go any faster it takes the hands along with a jerk
 	var turned := (smoothstep(0.1, 0.54, p) * (1.0 - smoothstep(0.54, 0.98, p)) * 1.25 - wound) * way * w * lerpf(1.42, 1.0, _sk_w) # the hand-made stance turns him some of the way back
 	var over := _window(p, 0.1, 0.42, 0.46, 0.84) * w
 	var caught := _window(p, 0.7, 0.86, 0.9, 1.0) * w

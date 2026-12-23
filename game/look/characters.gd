@@ -19,7 +19,7 @@ const BOSS_RANGE := 45.0 ## he is the one to be seen from across the arena
 ## the neutral key on the other side leaves the face its own colour.
 const ROLE_RIM: Dictionary = {
 	"razorback": [Color(0.94, 0.46, 0.95), 1.9], "nova": [Color(1.0, 0.74, 0.36), 1.9],
-	"boss": [Color(0.72, 0.84, 1.0), 7.0], "civil": [Color(0.6, 0.78, 1.0), 1.5],
+	"boss": [Color(0.72, 0.84, 1.0), 4.5], "civil": [Color(0.6, 0.78, 1.0), 1.5],
 }
 const GLOW_CAP := 0.85 ## luminance an unshaded actor material may reach before it burns out to white
 const LAMP_CAP := 1.3
@@ -162,7 +162,7 @@ func _back_light(near: Array[Node3D], cam: Camera3D, refresh: bool, real: float)
 			_rims[i].omni_range = 5.0 if big else 1.9
 			if big: # over his shoulder: head and coat get a cold edge against all the gold
 				var chest: Vector3 = (who as Node3D).global_transform * ((who as Node3D).call("bone_position", "chest") as Vector3)
-				_rims[i].global_position = chest + away * 1.5 + away.cross(Vector3.UP) * 0.9 + Vector3(0.0, 1.3, 0.0)
+				_rims[i].global_position = chest + away * 2.2 + away.cross(Vector3.UP) * 1.0 + Vector3(0.0, 1.5, 0.0) # well behind him: an edge, not a wash
 			else:
 				_rims[i].global_position = at + away * 0.85 + away.cross(Vector3.UP) * 0.55 + Vector3(0.0, 1.35, 0.0)
 
