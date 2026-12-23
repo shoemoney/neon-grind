@@ -4,7 +4,7 @@ extends Node3D
 ## rails and ledges nearby. freeze() holds it for Overclock.
 
 # radius, drops, width, length, alpha, fall speed, wind share
-const LAYERS: Array = [[4.5, 110, 0.018, 0.15, 0.85, 11.0, 1.6], [13.0, 1300, 0.01, 0.34, 0.65, 18.0, 1.0]]
+const LAYERS: Array = [[5.0, 136, 0.018, 0.15, 0.85, 11.0, 1.6], [13.0, 1300, 0.01, 0.34, 0.65, 18.0, 1.0]]
 const WIND := Vector3(0.22, 0.0, 0.1)
 const DRIP_POINTS := 96
 const HITS := 256 ## places near the camera where drops are bursting, on whatever is really there: floor, bank, car, ledge

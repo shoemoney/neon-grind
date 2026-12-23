@@ -2079,7 +2079,8 @@ func _tick_quiet(p: Node3D, pos: Vector3, state: int, speed: float, delta: float
 				G.add_money(CoinTrail.GROUP_CASH)
 				trick("Coin Line", CoinTrail.GROUP_POINTS)
 		var past := (c.position - pos).dot(_pget(p, &"heading", Vector3.FORWARD)) < -3.0
-		if had or past or c.position.distance_to(pos) > 45.0 or _clock > float(c.get_meta("until")):
+		# 2.5 s and he has none of them: something turned him away, and new ones come up where he is going now
+		if had or past or _quiet > QUIET + 0.5 or c.position.distance_to(pos) > 45.0 or _clock > float(c.get_meta("until")):
 			_loose.erase(c)
 			c.queue_free()
 	if G.missions_done.has(_defs[2]["id"]) or _def.has("job") and active != "" or score_district != "" or legends.active >= 0 or _intro_left > 0.0 or pieces.filming():
