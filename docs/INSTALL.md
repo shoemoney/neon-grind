@@ -32,6 +32,7 @@ Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 
 2. Right-click `NeonGrind-windows.zip`, click **Extract All**, then **Extract** (recommended: leave the folder as it is).
 3. In the folder that opens, double-click `NeonGrind.exe`.
 4. If a blue "Windows protected your PC" box appears, click **More info**, then **Run anyway**. It appears because the game is not code-signed.
+   - **No "Run anyway", and the message names Smart App Control?** Some Windows 11 PCs have this extra guard, and it cannot let a single app through. Leave it on and skip the game (recommended if you are unsure), or turn it off under **Windows Security > App & browser control > Smart App Control settings**.
 5. Now go to [The first start](#-the-first-start).
 
 ## 🍎 Mac
@@ -40,7 +41,7 @@ Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 
 2. Drag the app into **Applications**.
 3. Double-click it there. macOS refuses, because the app is not notarized by Apple. Click **Done**, not the bin.
 4. Let it through, one of two ways:
-   - **With the mouse (recommended):** open **System Settings > Privacy & Security**, scroll down to the message about the game and click **Open Anyway**. Confirm, and it starts.
+   - **With the mouse (recommended):** open **System Settings > Privacy & Security**, scroll down to the message about the game and click **Open Anyway**. Confirm, and it starts. The button is only there for about an hour after step 3. If it is gone, repeat step 3.
    - **With the Terminal:** paste this, press Enter, then open the app again.
 
      ```bash
