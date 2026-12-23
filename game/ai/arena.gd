@@ -242,16 +242,32 @@ func call_ramps(on: bool) -> void:
 		d.set_instance_shader_parameter("live", 1.0 if on else 0.0)
 
 
+static var _steel_mat: StandardMaterial3D
+
+
+static func _steel() -> StandardMaterial3D:
+	if _steel_mat == null:
+		_steel_mat = StandardMaterial3D.new()
+		_steel_mat.albedo_color = Color(0.36, 0.42, 0.5)
+		_steel_mat.metallic = 0.7
+		_steel_mat.roughness = 0.35
+	return _steel_mat
+
+
 func _rail(a: float) -> void:
 	var pts := PackedVector3Array()
 	for i in 9:
 		var t := a + deg_to_rad(-30.0 + i * 7.5)
 		pts.append(center + Vector3(cos(t), 0, sin(t)) * 11.5 + Vector3.UP * 0.65)
 	for i in pts.size() - 1:
-		var line := U.beam(self, U.BLUE, 0.08, 1.3)
-		U.aim_beam(line, pts[i], pts[i + 1])
+		# a steel tube with the live line under it: all of it glowing, it was a flat white ribbon in the picture
+		var tube := U.mesh_node(U.box(Vector3(0.09, 0.07, 1.02)), _steel(), self)
+		tube.top_level = true
+		U.aim_beam(tube, pts[i], pts[i + 1])
+		var line := U.beam(self, U.BLUE, 0.035, 1.2)
+		U.aim_beam(line, pts[i] + Vector3.DOWN * 0.06, pts[i + 1] + Vector3.DOWN * 0.06)
 		if i % 2 == 0:
-			U.mesh_node(U.box(Vector3(0.08, 0.65, 0.08)), U.glow(U.BLUE, 0.8), self, pts[i] - Vector3.UP * 0.33)
+			U.mesh_node(U.box(Vector3(0.08, 0.65, 0.08)), _steel(), self, pts[i] - Vector3.UP * 0.33)
 	var rail := Rail.new(pts, "neon")
 	rails.append(rail)
 	if G.city and G.city.has_method("add_rail"):

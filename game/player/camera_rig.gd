@@ -99,6 +99,9 @@ const RING_FRONT := 0.2 ## and all that stands between the lens and him together
 const STRUCK := 0.5 ## seconds after a blow the picture belongs to him and the man he hit,
 const STRUCK_TURN := 1.1 ## and the lens hardly swings: rad/s,
 const STRUCK_SPIN := 2.2 ## nor turns
+const LENS_IN := 9.0 ## m/s at most that the lens comes in on him while somebody fights him,
+const LENS_NEAR := 2.8 ## and it never comes nearer: beside a wall it slides along, or rises
+const POST_TIME := 0.08 ## seconds a post may stand in front of him before the lens steps aside
 const FIGHT_HERO := 0.215 ## he never stands smaller than this share of the picture's height in a fight
 const SWOOP := 24.0 ## m/s at most that the lens moves round him
 const SPIN := 6.5 ## and rad/s that it turns
@@ -218,8 +221,19 @@ var _look_q := Quaternion.IDENTITY
 var _swoop_from_here := true
 var _chin := 0.0
 var _crown := Vector3.UP ## the way his head points, as drawn
+var _aside := 0.0 ## metres to the right the lens has stepped because of a post
+var _aside_goal := 0.0
+var _aside_free := 0.0
+var _post_t := 0.0
+var _aside_wait := 0.0
+var _post_look := 0.0
+var _posts: Array[PackedVector3Array] = [] ## the thin and tall things near him
+var _loose := {} ## and those only a ray has found: collider -> [post, time left]
+var post_cover := false ## a post stands in front of him in this very picture
 var _props: Array[AABB] = [] ## visual bounds of big set pieces whose colliders are smaller or absent
 var _props_city: Node
+var _kits_city: Node
+var _kits_found: Array = []
 var _grind_t := 9.0
 var _moment := 0.0 ## real seconds left of the hero moment
 var _moment_sign := 1.0
@@ -826,6 +840,10 @@ func _chase(player: Node3D, dt: float) -> void:
 		_surge = 0.0
 		_last_spd = flat.length()
 		_text_tilt = 0.0
+		_aside = 0.0
+		_aside_goal = 0.0
+		_post_look = 0.0
+		_loose.clear()
 		_action_t = 0.0
 		_wide = 0.0
 		_fight = 0.0
@@ -1101,6 +1119,15 @@ func _chase(player: Node3D, dt: float) -> void:
 	if _lost(want_pos, pos):
 		want_pos = _reachable(open, want_pos)
 
+	# In a fight the spot itself is chosen clear of the walls he is riding up to, so there is nothing to come in from.
+	var brawl := _hostile_near and _boss == null and not vert and _wall_w < 0.3
+	var hub := pos + Vector3.UP * over
+	if brawl:
+		var ahead := Vector3(vel.x, 0.0, vel.z) * 0.25
+		ahead *= _clearance(hub, ahead)
+		want_pos = hub + _clear_way(hub + ahead, want_pos - hub, maxf(LENS_NEAR, (want_pos - hub).length()), false, _further(hub, vel))
+	want_pos = _step_aside(want_pos, pos, right, player, vert, dt)
+
 	# Vert air: hang out over the pipe, face the deck and the skyline behind it, and hold rider and lip
 	# in one picture. Never steeper than VERT_PITCH: straight down there is no horizon to land by.
 	if vert:
@@ -1137,23 +1164,41 @@ func _chase(player: Node3D, dt: float) -> void:
 	# Whatever chose this spot, the lens travels there: round him, quickly, but never as a cut.
 	_ring_ease = move_toward(_ring_ease, 0.0, dt * 1.4) if not _ring_tight else 0.0
 	var bound := want_pos
+	var cut := _swoop_from_here
 	if _swoop_from_here:
 		_swoop_from_here = false
 	else:
-		var hub := pos + Vector3.UP * over
 		var here := want_pos - hub
 		var far := here.distance_to(_arm)
 		var step := (4.0 + 12.0 * far) * dt
 		if far > step and far > 0.02:
-			var k2 := minf(step, lerpf(SWOOP, 6.0, _ring_ease) * dt) / far
+			var k2 := minf(step, minf(lerpf(SWOOP, 6.0, _ring_ease), 14.0 if brawl else SWOOP) * dt) / far
 			var dir := _arm.normalized().slerp(here.normalized(), k2) if _arm.normalized().dot(here.normalized()) > -0.99 else here.normalized()
 			var on_way := hub + dir * lerpf(_arm.length(), here.length(), k2)
 			# in the open and seeing him, it may take its time; otherwise straight in front of what is there
-			want_pos = on_way if _stands(on_way, hub) else _reachable(open, on_way)
+			want_pos = on_way if brawl or _stands(on_way, hub) else _reachable(open, on_way)
 		var off := _look_q.angle_to(basis.get_rotation_quaternion())
 		var spin := minf((1.0 + 10.0 * off) * dt, ((STRUCK_SPIN if _struck_t > 0.0 else RING_SPIN) if _ring_on and not _ring_tight else lerpf(SPIN, RING_SPIN, _ring_ease)) * dt)
 		if off > spin:
 			basis = Basis(_look_q.slerp(basis.get_rotation_quaternion(), spin / off))
+	if brawl:
+		var long := maxf(LENS_NEAR, clampf((want_pos - hub).length(), _arm.length() - LENS_IN * dt, _arm.length() + 2.0 * LENS_IN * dt))
+		var clear := hub + _clear_way(hub, want_pos - hub, long, true)
+		want_pos = clear
+		# not in one hop, as long as he can be seen from the spots in between
+		if not cut:
+			var stood := hub + _arm
+			var smooth := false
+			for most: float in [15.0, 23.0, 32.0]:
+				var next := stood.move_toward(clear, most * dt)
+				if _stands(next, hub) or _has_room(next) and not _lost(next, pos):
+					want_pos = next
+					smooth = true
+					break
+			if not smooth: # a corner came in between: then to the nearest spot that sees him, not to the best one
+				var near := hub + _clear_way(hub, _arm, maxf(LENS_NEAR, _arm.length() - LENS_IN * dt), true)
+				if near.distance_to(stood) < clear.distance_to(stood):
+					want_pos = near
 	# and whatever moved it, it ends up in the open: a lens raised over a ledge could stand in the beam above it
 	if not _has_room(want_pos):
 		want_pos = _reachable(open, want_pos)
@@ -1164,7 +1209,7 @@ func _chase(player: Node3D, dt: float) -> void:
 					break
 	# His own shoulders brush through a beam or a sign: nothing can be swept from there, so it holds the spot it had.
 	var stay := pos + Vector3.UP * over + _arm
-	if want_pos.distance_to(open) < 0.5 and _arm.length() > 1.0 and _has_room(stay):
+	if want_pos.distance_to(open) < 0.5 and _arm.length() > 1.0 and _has_room(stay) and (not brawl or not _lost(stay, pos)):
 		want_pos = stay
 	elif not vert and _vert_w < 0.01 and want_pos.distance_to(open) < 1.0:
 		want_pos = _past_the_post(pos + Vector3.UP * over, open, bound, want_pos)
@@ -1196,6 +1241,7 @@ func _chase(player: Node3D, dt: float) -> void:
 		_noise.get_noise_2d(t, 17.0) * shake * 0.09,
 		_roll + _noise.get_noise_2d(t, 41.0) * shake * 0.12))
 	camera.global_transform = Transform3D(basis, want_pos)
+	post_cover = not _posts.is_empty() and _covers(want_pos, _body_points(player)) > 0
 
 	_cut_cool = maxf(0.0, _cut_cool - dt)
 	if _cut_t > 0.0:
@@ -1215,6 +1261,186 @@ func _past_the_post(hub: Vector3, open: Vector3, bound: Vector3, jammed: Vector3
 				return at
 	var ahead := Vector3(-here.x, 0.0, -here.z)
 	return _make_room(open, jammed, ahead.normalized() if ahead.length() > 0.1 else Vector3.FORWARD)
+
+
+## From him to a spot as far off as `long`, in the direction of `arm` or as little beside or above it as it takes for
+## nothing to be in between, and if it can be found nothing from `later` on his way either. Only where there is no such way does it come nearer.
+func _clear_way(hub: Vector3, arm: Vector3, long: float, must: bool, later := Vector3.INF) -> Vector3:
+	var dir := arm.normalized() if arm.length() > 0.05 else Vector3.BACK
+	var yaw := atan2(dir.x, dir.z)
+	var up := asin(clampf(dir.y, -1.0, 1.0))
+	var side := signf(angle_difference(yaw, atan2(_arm.x, _arm.z))) if Vector2(_arm.x, _arm.z).length() > 0.1 else 1.0
+	side = 1.0 if side == 0.0 else side
+	var from := hub
+	hub = _off_the_wall(hub)
+	for part: float in ([1.0, 0.8, 0.6] if later == Vector3.INF else [1.01, 1.0, 0.8, 0.6]): # (1.01: seen from both)
+		for off: float in [0.0, 0.1, 0.2, 0.32, 0.46, 0.62, 0.8, 1.0, 1.25, 1.5, 1.8]:
+			for way: Vector2 in ([Vector2.ZERO] if off == 0.0 else [Vector2(side, 0.0), Vector2(side * 0.8, 0.5), Vector2(-side, 0.0), Vector2(-side * 0.8, 0.5), Vector2(0.0, 1.0)]):
+				# (never from overhead: a rider seen from above is a dot)
+				var high := minf(up + way.y * off, maxf(minf(up, 0.95), 0.75))
+				var around := yaw + way.x * off
+				var try := Vector3(sin(around) * cos(high), sin(high), cos(around) * cos(high)) * long * part
+				if _clearance(hub, try) >= 0.999 and (part <= 1.0 or _clearance(later, try) >= 0.999):
+					return try + hub - from
+	return arm.normalized() * long * _clearance(hub, arm.normalized() * long) if must else arm
+
+
+## Where he will be in half a second, or in front of the wall that is in between.
+func _further(hub: Vector3, vel: Vector3) -> Vector3:
+	var way := Vector3(vel.x, 0.0, vel.z) * 0.5
+	return hub + way * _clearance(hub, way)
+
+
+## Riding with a shoulder on a wall nothing can be swept from his neck: start a hand's width off it.
+func _off_the_wall(at: Vector3) -> Vector3:
+	if _has_room(at):
+		return at
+	for off: float in [0.2, 0.4]:
+		for i in 8:
+			var beside := at + Vector3(sin(TAU * i / 8.0), 0.0, cos(TAU * i / 8.0)) * off
+			if _has_room(beside) and _sees(get_world_3d(), at, beside):
+				return beside
+	return at
+
+
+## A post, a sign or a mast in front of him for more than a moment: half a metre or so to the side, as you would lean
+## to look past it, and back when he is clear of it.
+func _step_aside(eye: Vector3, pos: Vector3, right: Vector3, player: Node3D, vert: bool, dt: float) -> Vector3:
+	var body := _body_points(player)
+	if body.is_empty():
+		for h: float in [0.2, 0.9, 1.5]:
+			body.append(pos + Vector3.UP * h)
+	_post_look -= dt
+	if _post_look <= 0.0:
+		_post_look = 0.2
+		_find_posts(pos)
+	_feel_posts(eye, body[1], dt)
+	var side := (body[1] - eye).cross(Vector3.UP).normalized()
+	if side.dot(right) < 0.0:
+		side = -side
+	var going: Vector3 = player.get("velocity") if "velocity" in player else Vector3.ZERO
+	var down: bool = player.get("state") == 6
+	# where he will be before the lens has moved; in a fall, where he will come to lie
+	var on := going * (clampf(going.length() / 12.0, 0.1, 0.35) if down else 0.2)
+	var soon: Array[Vector3] = []
+	for p in body:
+		soon.append(p + on)
+	_aside_free = _aside_free + dt if _covers(eye, body) + _covers(eye + on, soon) == 0 else 0.0
+	_aside_wait -= dt
+	var bad := _covers(eye + side * _aside_goal, body)
+	if down:
+		bad = maxi(bad, _covers(eye + on + side * _aside_goal, soon))
+	_post_t = _post_t + dt if bad > 0 else 0.0
+	if vert or _aside_free > 0.35:
+		_aside_goal = 0.0
+	elif _aside_wait <= 0.0 and bad > 0 and (_post_t > POST_TIME or down or going.length() < 3.0):
+		# as far as it takes and no further; to change sides it has to be worth it
+		var least := _covers(eye + side * _aside_goal, body, 0.25) + _covers(eye + on + side * _aside_goal, soon, 0.25) + 0.3 * absf(_aside_goal) - 0.5
+		for shift: float in [0.45, 0.8, 1.2]:
+			for way: float in [1.0, -1.0]:
+				var by := side * shift * way
+				var n := _covers(eye + by, body, 0.25) + _covers(eye + on + by, soon, 0.25) + 0.3 * shift + (2.5 if signf(_aside) != way and absf(_aside) > 0.3 else 0.0)
+				if n < least and _stands(eye + by, body[1]):
+					least = n
+					_aside_goal = shift * way
+					_aside_wait = 0.3
+	_aside = lerpf(_aside, _aside_goal, 1.0 - exp(-(12.0 if _aside_goal != 0.0 else 3.0) * dt))
+	if absf(_aside) < 0.01:
+		return eye
+	var step := side * _aside
+	return eye + step * _clearance(eye, step)
+
+
+## His head, his middle and his shoes, as drawn.
+func _body_points(player: Node3D) -> Array[Vector3]:
+	var out: Array[Vector3] = []
+	var body: Node3D = _drawn.get("hero") if is_instance_valid(_drawn) else null
+	if is_instance_valid(body) and body.is_inside_tree():
+		for bone: String in ["head", "spine", "foot.L", "foot.R"]:
+			out.append(body.global_transform * (body.call("bone_position", bone) as Vector3))
+		if out[1].distance_to(player.global_position + Vector3.UP * 0.6) > 1.6:
+			out.clear()
+	return out
+
+
+## How many of these points a post covers, seen from there.
+func _covers(eye: Vector3, body: Array[Vector3], room: float = 0.08) -> int:
+	var n := 0
+	for p in body:
+		for post in _posts:
+			if _crosses(eye, p, post, room):
+				n += 1
+				break
+	return n
+
+
+static func _crosses(eye: Vector3, to: Vector3, post: PackedVector3Array, room: float) -> bool:
+	var line := Vector2(to.x - eye.x, to.z - eye.z)
+	var far := line.length()
+	if far < 0.5:
+		return false
+	line /= far
+	var mid := post[0].lerp(post[1], 0.3)
+	var rel := Vector2(mid.x - eye.x, mid.z - eye.z)
+	var along := rel.dot(line)
+	if along < 0.1 or along > far - 0.25 or absf(rel.cross(line)) > post[2].x + room:
+		return false
+	var y := lerpf(eye.y, to.y, along / far)
+	return y > post[0].y - 0.1 and y < post[1].y + 0.1
+
+
+func _find_posts(pos: Vector3) -> void:
+	_posts.clear()
+	for kit: Variant in _kits():
+		for post: PackedVector3Array in kit.get("uprights"):
+			if Vector2(post[0].x - pos.x, post[0].z - pos.z).length_squared() < 64.0 and post[1].y > pos.y and post[0].y < pos.y + 4.0:
+				_posts.append(post)
+	for id: int in _loose:
+		_posts.append(_loose[id][0])
+
+
+func _kits() -> Array:
+	if G.city == null:
+		return []
+	if _kits_city != G.city:
+		_kits_city = G.city
+		_kits_found.clear()
+		for n: Node in G.city.get_children():
+			var kit: Variant = n.get("kit")
+			if kit is Object and "uprights" in kit:
+				_kits_found.append(kit)
+	return _kits_found
+
+
+## Street lamps and signs are not in that list, but they are solid: something in the way with nothing beside it is a post.
+func _feel_posts(eye: Vector3, middle: Vector3, dt: float) -> void:
+	for id: int in _loose.keys():
+		_loose[id][1] -= dt
+		if _loose[id][1] <= 0.0:
+			_loose.erase(id)
+			_post_look = 0.0
+	var world := get_world_3d()
+	if world == null:
+		return
+	_probe.from = eye
+	_probe.to = middle
+	var hit := world.direct_space_state.intersect_ray(_probe)
+	if hit.is_empty() or (hit.position as Vector3).distance_to(middle) < 0.4:
+		return
+	var at: Vector3 = hit.position
+	var side := (middle - eye).cross(Vector3.UP).normalized() * 0.4
+	for way: float in [1.0, -1.0]:
+		_probe.from = eye
+		_probe.to = eye + (at + side * way - eye) * 1.2
+		var beside := world.direct_space_state.intersect_ray(_probe)
+		if not beside.is_empty() and eye.distance_to(beside.position) < eye.distance_to(at) + 0.5:
+			return
+	var id := hash([hit.collider_id, hit.shape, at.snappedf(0.5)])
+	if not _loose.has(id):
+		var post := PackedVector3Array([at + Vector3.DOWN * 2.0, at + Vector3.UP * 4.0, Vector3(0.1, 0.0, 0.0)])
+		_loose[id] = [post, 0.8]
+		_posts.append(post)
+	_loose[id][1] = 0.8
 
 
 ## Head and shoes where they are really drawn: laid over on a bank his head is lower than his feet, in a stride one
@@ -1596,7 +1822,10 @@ func _fight_frame(pos: Vector3, vel: Vector3, basis: Basis, dt: float) -> Transf
 		var over := out + Vector3.UP * COVER_UP * 1.6 * _cover
 		if _clearance(chest, over) * over.length() > _clearance(chest, out) * out.length() - 0.05:
 			out = over
-	var eye := _over_floor(_reachable(chest, chest + out))
+	# clear of the walls he is riding up to, so that what follows aims from where the lens will really be
+	var ride := Vector3(vel.x, 0.0, vel.z) * 0.25
+	var eye := _over_floor(chest + _clear_way(chest + ride * _clearance(chest, ride), out, maxf(LENS_NEAR, out.length()), true, _further(chest, vel)))
+	eye = _reachable(chest, eye)
 	_ring_tight = eye.distance_to(chest) < 2.0
 	if eye.distance_to(chest) < HERO_MIN - 0.2: # a wall behind: climb around him until there is room
 		eye = _make_room(chest, eye, ahead)

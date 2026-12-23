@@ -46,6 +46,7 @@ var rail_count := 0
 var light_count := 0
 var joins: Array[Dictionary] = [] ## {foot, dir} where a ramp meets its floor
 var transitions: Array[Dictionary] = [] ## {foot, dir, run} curved quarters, for tests
+var uprights: Array[PackedVector3Array] = [] ## [foot, top, (radius, 0, 0)] of all that is thin and tall, solid or not: the lens steps aside for it
 var ghost := false ## build collision, rails and joins but draw nothing: a bought prop stands there
 var props: Resource ## geometry of the bought props by name, or null
 
@@ -1196,6 +1197,10 @@ func plate(mat: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vecto
 
 func tube(pts: PackedVector3Array, radius: float, mat: String, closed: bool = false, sides: int = 8) -> void:
 	var n := pts.size()
+	for i in n - 1:
+		_upright(pts[i], pts[i + 1], radius)
+	if n == 2 and radius < 0.25 and absf(pts[1].y - pts[0].y) > 0.7 and Vector2(pts[1].x - pts[0].x, pts[1].z - pts[0].z).length() < 0.1 and city != null and city.get("posts") is Array:
+		(city.get("posts") as Array).append(Vector4(pts[0].x, minf(pts[0].y, pts[1].y), pts[0].z, radius))
 	var rings: Array = []
 	for i in n:
 		var a := pts[(i - 1 + n) % n] if (closed or i > 0) else pts[i]
@@ -1222,6 +1227,12 @@ func tube(pts: PackedVector3Array, radius: float, mat: String, closed: bool = fa
 			tri(mat, a, c, d, r0[k], r1[l], r0[l], false)
 
 
+func _upright(a: Vector3, b: Vector3, r: float) -> void:
+	var tall := absf(b.y - a.y)
+	if r <= 0.25 and tall > 1.2 and Vector2(b.x - a.x, b.z - a.z).length() < 0.35 * tall and not ghost:
+		uprights.append(PackedVector3Array([a if a.y < b.y else b, b if a.y < b.y else a, Vector3(r, 0.0, 0.0)]))
+
+
 ## A round-topped post you can natas spin on: a 5 cm "post" rail at the top centre.
 func post(top: Vector3) -> void:
 	register(PackedVector3Array([top + Vector3(0, 0, -0.025), top + Vector3(0, 0, 0.025)]), "post")
@@ -1242,6 +1253,7 @@ func ribbon(pts: PackedVector3Array, width: float, mat: String, closed: bool = f
 func box(center: Vector3, size: Vector3, yaw: float, mat: String, collide: bool = true) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	var h := size * 0.5
+	_upright(center - Vector3.UP * h.y, center + Vector3.UP * h.y, maxf(h.x, h.z))
 	for axis in 3:
 		for sgn: float in [-1.0, 1.0]:
 			var n := Vector3.ZERO
@@ -1463,6 +1475,7 @@ func barrel(at: Vector3, mat: String = "container_rust", band: String = "hazard"
 
 
 func cylinder(base: Vector3, radius: float, height: float, mat: String, collide: bool = true, segs: int = 24) -> void:
+	_upright(base, base + Vector3.UP * height, radius)
 	var path: PackedVector3Array = []
 	var outs: PackedVector3Array = []
 	for i in segs:

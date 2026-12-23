@@ -43,8 +43,12 @@ const PARRY_REACH := 3.6
 const CONTACT := 0.115 ## the arm needs this long from the button to the blow (rider_visual.gd): nobody is hit before it is there
 const SWING_TIME := 0.3 ## how long a bash stays live after the button
 const LUNGE := 5.5 ## a swing steers onto somebody this far ahead
+const CARVE := 4.5 ## radians a second the board comes round to him: a turn he rides, never a slide across
+const PULL := 1.5 ## metres a man is drawn to the fist at most; the rest of the way has to be ridden
+const ARM := 0.92 ## between their chests when the fist lands: a straight arm
 var _swing_left := 0.0
 var _nearer := Vector3.ZERO ## how much closer than an arm's length the man has to stand for this blow
+var _pull := 0.0 ## what is left of PULL for this blow
 var _swing_speed := 0.0
 var strike := "light" ## light | heavy | air: what the live swing is, for the rider's pose
 var _chain_n := 0 ## swings in a row; every third is heavy
@@ -229,6 +233,7 @@ func _reach_for(men: Array[Actor]) -> void:
 			best = a
 	_goal = best
 	_nearer = Vector3.ZERO
+	_pull = PULL
 	if arm == null or best == null:
 		return
 	var how := strike
@@ -295,13 +300,13 @@ func _pick_strike() -> String:
 	return "light"
 
 
-## The board pulls toward whoever he is swinging at, so a bash at speed connects.
+## Whoever he is swinging at: the board carves toward him while the arm is on its way, so a bash at speed connects.
 func _lunge() -> void:
+	_carve_to = null
 	if U.player_state() != 0 or not "velocity" in _player:
 		return
 	var p := U.player_pos()
 	var fwd := _heading()
-	var best: Actor = null
 	var bd := LUNGE
 	for a: Actor in _actors():
 		if not a.alive or not a.hostile or a is DroneT or a.kind == "boss":
@@ -313,17 +318,40 @@ func _lunge() -> void:
 		var d := to.length()
 		if d > 0.6 and d < bd and fwd.angle_to(to) < deg_to_rad(42.0):
 			bd = d
-			best = a
-	if best == null:
+			_carve_to = a
+	_carve_t = SWING_TIME
+	_carve_left = 0.6
+
+
+var _carve_to: Actor
+var _carve_t := 0.0
+var _carve_left := 0.0 ## radians the swing may still turn him
+
+
+## One tick of it. The turn goes through the skater's own carve: the board first, his line after it, and he leans into it.
+func _carve(delta: float) -> void:
+	_carve_t -= delta
+	if _carve_t <= 0.0 or not is_instance_valid(_carve_to) or not _carve_to.alive or U.player_state() != 0:
+		_carve_to = null
 		return
-	var way := best.global_position + best.velocity * 0.12 - p
+	var way := _carve_to.global_position + _carve_to.velocity * 0.12 - U.player_pos()
 	way.y = 0.0
-	var turn := clampf(fwd.signed_angle_to(way, Vector3.UP), -0.6, 0.6)
-	var v := U.player_vel()
-	var speed := maxf(Vector2(v.x, v.z).length(), 7.0)
-	var dir := fwd.rotated(Vector3.UP, turn)
-	_player.set("velocity", Vector3(dir.x * speed, v.y, dir.z * speed))
-	_player.set("heading", dir)
+	if way.length() < 0.5 or _swing_hit.has(_carve_to.get_instance_id()):
+		_carve_to = null
+		return
+	var fwd := _heading()
+	var turn := clampf(fwd.signed_angle_to(way, Vector3.UP), -minf(CARVE * delta, _carve_left), minf(CARVE * delta, _carve_left))
+	_carve_left -= absf(turn)
+	_player.set("heading", fwd.rotated(Vector3.UP, turn))
+	var v: Vector3 = _player.get("velocity")
+	if "_carve_pending" in _player:
+		_player.set("_carve_pending", float(_player.get("_carve_pending")) + turn)
+	else:
+		v = v.rotated(Vector3.UP, turn)
+	# hardly rolling: one push of the foot
+	if Vector2(v.x, v.z).length() < 6.0 and way.length() > ARM + 0.4:
+		v += fwd * 45.0 * delta
+	_player.set("velocity", v)
 
 
 ## "A gold ring means swing now": a swing while a man's blow is on its way turns that blow aside, from any side
@@ -354,19 +382,21 @@ func _wind(delta: float) -> void:
 			continue
 		var rel := man.global_position - p
 		rel.y = 0.0
-		var side := signf(rel.dot(fwd.cross(Vector3.UP)))
-		var spot := p + fwd * (0.62 + (man.radius - 0.35) * 1.6) + fwd.cross(Vector3.UP) * side * minf(0.25, absf(rel.dot(fwd.cross(Vector3.UP)))) # an arm's length
+		# an arm's length off, on the side he is on already
+		var off := clampf(fwd.signed_angle_to(rel, Vector3.UP), -0.5, 0.5) if rel.length() > 0.05 else 0.0
+		var spot := p + fwd.rotated(Vector3.UP, off) * room_for(man)
 		if man == _goal and _hero_arm():
 			var miss: Vector3 = _hero_arm().get("miss")
 			miss.y = 0.0
 			var to_go := Vector2(spot.x - _nearer.x - man.global_position.x, spot.z - _nearer.z - man.global_position.z).length()
-			_nearer = (_nearer + miss.limit_length(maxf(0.0, miss.length() - to_go)) * 0.7).limit_length(0.22) # kept, or he would step back as soon as it fits
+			_nearer = (_nearer + miss.limit_length(maxf(0.0, miss.length() - to_go)) * 0.95).limit_length(0.25) # kept, or he would step back as soon as it fits
 			spot -= _nearer
 		man.caught = U.clock + 0.2
 		# he is there when the fist is, however fast the two of them pass each other
-		var way := spot + U.player_vel() * Vector3(1, 0, 1) * delta - man.global_position
+		var way := spot + (U.player_vel() * Vector3(1, 0, 1) * delta if _player.is_greater_than(self) else Vector3.ZERO) - man.global_position # has he moved in this tick already?
 		way.y = 0.0
-		var step_ := (way * delta / left).limit_length(26.0 * delta)
+		var step_ := (way * delta / left).limit_length(minf(26.0 * delta, _pull))
+		_pull -= step_.length()
 		if way.length() > 0.04:
 			if man.test_move(man.global_transform.translated(Vector3.UP * 0.4), step_):
 				man.move_and_collide(step_) # as far as the wall lets him
@@ -377,6 +407,25 @@ func _wind(delta: float) -> void:
 		if over > 0.0 and _goal.kind != "boss" and not _goal is DroneT:
 			var v: Vector3 = _player.get("velocity")
 			_player.set("velocity", Vector3(v.x, minf(v.y, -minf(over / left, 11.0)), v.z))
+
+
+## How far apart the two have to stand for a straight arm between their chests: one crouches over his board, the other leans.
+func room_for(man: Actor) -> float:
+	var way := man.global_position - U.player_pos()
+	way.y = 0.0
+	way = way.normalized()
+	var mine := _lean_of(U.hero_body(), way)
+	return maxf(0.78, ARM + mine + _lean_of(man.vis, -way)) + (man.radius - 0.35) * 1.2
+
+
+func _lean_of(body: Node3D, way: Vector3) -> float:
+	var sk: Variant = body.get("skeleton") if body else null
+	if not sk is Skeleton3D:
+		return 0.0
+	var chest := (sk as Skeleton3D).find_bone("chest")
+	if chest < 0:
+		return 0.0
+	return clampf(((sk as Skeleton3D).global_basis * (sk as Skeleton3D).get_bone_global_pose(chest).origin).dot(way), -0.4, 0.45)
 
 
 ## Could the board reach him from here?
@@ -433,7 +482,7 @@ func _swing() -> void:
 		var lean := dir.dot(right)
 		if absf(lean) < 0.15:
 			lean = 1.0 if _chain_n % 2 == 0 else -1.0
-		var out := (fwd + right * signf(lean) * 0.6).normalized() if speed > 5.0 else (dir + fwd).normalized()
+		var out := (fwd + right * signf(lean) * 0.72).normalized() if speed > 5.0 else (dir + fwd).normalized()
 		# a mate standing further on is what he is thrown at
 		var mate := _pin_for(a, fwd)
 		if mate != Vector3.ZERO:
@@ -607,6 +656,8 @@ func _physics_process(delta: float) -> void:
 	_swing_left -= delta
 	if _swing_left > 0.0 and _player and not is_down():
 		_parries()
+		if _carve_to:
+			_carve(delta)
 		if _wait > 0.0:
 			_wind(delta)
 		else:
@@ -867,7 +918,7 @@ func slowmo(scale: float, seconds: float) -> void:
 	Juice.set_slow(1.0 if _slows.is_empty() else float(_slows.values().min()), "combat")
 
 
-## Last of a crew: he goes up and away in slow motion, seen from the side, at most every 8 s.
+## Last of a crew: he goes far and low, in slow motion, seen from the side, at most every 8 s.
 func finisher(victim: Node3D) -> void:
 	var now := U.now_ms()
 	if now - _finish_ms < 8000 or _player == null or _streak < 2:
@@ -886,12 +937,13 @@ func finisher(victim: Node3D) -> void:
 	var open := false
 	for deg: float in [0.0, 35.0, -35.0, 70.0, -70.0]:
 		var way := blow.rotated(Vector3.UP, deg_to_rad(deg))
-		if _wall(chest, chest + way * 5.0).is_empty():
+		if _wall(chest, chest + way * 5.0).is_empty() and _wall(chest + Vector3.DOWN * 0.9, chest + Vector3.DOWN * 0.9 + way * 5.0).is_empty(): # nor up a ramp
 			blow = way
 			open = true
 			break
 	# faster than the skater, and off at once: the two must separate while the camera is on them
-	victim.set("knock", blow * maxf(17.0, U.player_vel().length() + 9.0) + Vector3.UP * 7.5)
+	var heavy: bool = (victim as Actor).radius >= 0.5
+	victim.set("knock", blow * maxf(17.0, U.player_vel().length() + 9.0) * (0.8 if heavy else 1.0) + Vector3.UP * (2.4 if heavy else 4.0))
 	victim.set("_freeze", 0.025)
 	victim.set("lie", 1.6) # the picture is of him
 	Fx.impact(victim.global_position + Vector3.UP * 1.2, blow, U.GOLD, 1.5)

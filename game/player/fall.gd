@@ -31,7 +31,7 @@ const POSES: Dictionary = {
 		"upper_arm.L": Vector3(38, 0, 104), "forearm.L": Vector3(30, 0, 0), "upper_arm.R": Vector3(26, 0, 66), "forearm.R": Vector3(56, 0, 0),
 		"thigh.L": Vector3(38, 0, 20), "shin.L": Vector3(-30, 0, 0), "thigh.R": Vector3(66, 0, 4), "shin.R": Vector3(-84, 0, 0)},
 	# over sideways: the lower arm out for the road, the other thrown up, legs trailing apart
-	"side": {"spine": Vector3(-10, 0, 28), "chest": Vector3(-6, 8, 20), "neck": Vector3(0, 0, 12), "head": Vector3(6, 0, 14),
+	"side": {"spine": Vector3(-10, 0, 28), "chest": Vector3(-6, 8, 20), "neck": Vector3(0, 0, 18), "head": Vector3(6, 0, 24),
 		"upper_arm.L": Vector3(24, 0, 118), "forearm.L": Vector3(26, 0, 0), "upper_arm.R": Vector3(38, 0, 122), "forearm.R": Vector3(24, 0, 0),
 		"thigh.L": Vector3(34, 0, 26), "shin.L": Vector3(-60, 0, 0), "thigh.R": Vector3(-8, 0, 8), "shin.R": Vector3(-56, 0, 0)},
 	"flung": {"spine": Vector3(-12, 0, 0), "chest": Vector3(-6, 0, 0), "neck": Vector3(-8, 0, 0), "head": Vector3(-6, 0, 0),
@@ -57,6 +57,10 @@ const POSES: Dictionary = {
 	"slide": {"spine": Vector3(10, 0, 5), "chest": Vector3(14, 0, 0), "neck": Vector3(10, 0, 0), "head": Vector3(26, 14, 0),
 		"upper_arm.L": Vector3(142, 0, 26), "forearm.L": Vector3(24, 0, 0), "upper_arm.R": Vector3(104, 0, 40), "forearm.R": Vector3(54, 0, 0),
 		"thigh.L": Vector3(-6, 0, 5), "shin.L": Vector3(-22, 0, 0), "thigh.R": Vector3(2, 0, 9), "shin.R": Vector3(-44, 0, 0)},
+	# nothing under him: upright, feet under him and running, arms wide
+	"aloft": {"spine": Vector3(-14, 0, 0), "chest": Vector3(-6, 0, 0), "neck": Vector3(-4, 0, 0), "head": Vector3(-12, 0, 0),
+		"upper_arm.L": Vector3(34, 0, 100), "forearm.L": Vector3(24, 0, 0), "upper_arm.R": Vector3(-8, 0, 84), "forearm.R": Vector3(30, 0, 0),
+		"thigh.L": Vector3(24, 0, 8), "shin.L": Vector3(-24, 0, 0), "thigh.R": Vector3(-2, 0, 12), "shin.R": Vector3(-30, 0, 0)},
 	"windmill": {"spine": Vector3(-26, 0, 0), "chest": Vector3(-10, 0, 0), "head": Vector3(-14, 0, 0),
 		"upper_arm.L": Vector3(20, 0, 104), "forearm.L": Vector3(20, 0, 0), "upper_arm.R": Vector3(-34, 0, 82), "forearm.R": Vector3(24, 0, 0),
 		"thigh.L": Vector3(74, 0, 10), "shin.L": Vector3(-22, 0, 0), "thigh.R": Vector3(48, 0, 14), "shin.R": Vector3(-46, 0, 0)},
@@ -85,22 +89,22 @@ const PLANS: Dictionary = {
 	"roll": [[0.0, 0.0, 0.0, -14.0, 0.0, 0.0, "reach", 14.0, 9.0], [0.2, 0.14, 0.14, -82.0, 14.0, 0.0, "reach", 20.0, 15.0], [0.36, 0.0, 0.2, -138.0, 34.0, 0.0, "tuck", 9.0, 20.0],
 		[0.52, 0.0, 0.24, -226.0, 28.0, 0.0, "tuck", 8.0, 22.0], [0.66, 0.0, 0.2, -318.0, 14.0, 0.0, "tuck", 9.0, 24.0], [0.8, 0.0, 0.14, -434.0, 24.0, 4.0, "spent", 13.0, 22.0], [1.0, 0.0, 0.0, -444.0, 28.0, 30.0, "spent", 12.0, 18.0]],
 	# flat on his chest, legs coming over behind and slapping down
-	"dive": [[0.0, 0.0, 0.0, -14.0, 0.0, 0.0, "reach", 14.0, 9.0], [0.22, 0.14, 0.18, -70.0, 4.0, 0.0, "reach", 20.0, 15.0], [0.36, 0.0, 0.24, -94.0, 6.0, 0.0, "prone", 6.0, 24.0],
+	"dive": [[0.0, 0.0, 0.0, -14.0, 0.0, 0.0, "reach", 14.0, 9.0], [0.22, 0.09, 0.18, -70.0, 4.0, 0.0, "reach", 20.0, 15.0], [0.36, 0.0, 0.24, -94.0, 6.0, 0.0, "prone", 6.0, 24.0],
 		[0.54, 0.0, 0.2, -108.0, 10.0, 6.0, "scorpion", 9.0, 14.0], [0.76, 0.0, 0.1, -86.0, 14.0, 24.0, "spent", 7.0, 16.0], [1.0, 0.0, 0.0, -82.0, 22.0, 34.0, "spent", 9.0, 16.0]],
 	# thrown sideways: hand, shoulder and hip, and then over and over like a log, limbs flying, until he lies on his front
-	"hip": [[0.0, 0.0, 0.0, -10.0, 8.0, 0.0, "reach", 13.0, 9.0], [0.2, 0.12, 0.1, -24.0, 50.0, 16.0, "side", 18.0, 15.0], [0.36, 0.04, 0.16, -8.0, 74.0, 56.0, "side", 9.0, 24.0],
-		[0.48, 0.08, 0.2, 0.0, 84.0, 170.0, "flung", 9.0, 22.0], [0.62, 0.05, 0.16, 0.0, 84.0, 306.0, "flung", 9.0, 26.0], [0.76, 0.02, 0.05, -6.0, 82.0, 436.0, "scorpion", 16.0, 28.0], [1.0, 0.0, 0.0, -10.0, 82.0, 450.0, "prone", 16.0, 20.0]],
+	"hip": [[0.0, 0.0, 0.0, -10.0, 8.0, 0.0, "reach", 13.0, 9.0], [0.2, 0.1, 0.1, -24.0, 53.0, 16.0, "side", 18.0, 15.0], [0.36, 0.03, 0.16, -8.0, 76.0, 56.0, "side", 9.0, 24.0],
+		[0.48, 0.1, 0.2, 0.0, 84.0, 170.0, "flung", 9.0, 22.0], [0.62, 0.09, 0.16, 0.0, 84.0, 306.0, "flung", 9.0, 26.0], [0.76, 0.04, 0.05, -6.0, 80.0, 436.0, "scorpion", 16.0, 28.0], [1.0, 0.0, 0.0, -10.0, 82.0, 450.0, "prone", 16.0, 20.0]],
 	# knocked over backwards: arms back for the road, shoulders down, legs over his head and on to his front
 	"seat": [[0.0, 0.0, 0.0, 12.0, 0.0, 0.0, "thrown", 13.0, 9.0], [0.2, 0.14, -0.1, 58.0, 8.0, 0.0, "thrown", 18.0, 16.0], [0.36, 0.0, -0.16, 96.0, 14.0, 0.0, "back", 7.0, 24.0],
 		[0.54, 0.0, -0.22, 158.0, 26.0, 0.0, "tuck", 8.0, 20.0], [0.7, 0.0, -0.12, 236.0, 18.0, 0.0, "tuck", 8.0, 20.0], [0.8, 0.0, 0.0, 294.0, 5.0, 0.0, "fours", 16.0, 24.0], [1.0, 0.0, 0.0, 298.0, 4.0, 0.0, "fours", 17.0, 24.0]],
 	# struck from the front: off his feet and on to his back, head away from the blow, a slide, and round on to his front
-	"blown": [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "struck", 13.0, 9.0], [0.12, 0.16, 0.1, -30.0, 4.0, 110.0, "struck", 13.0, 17.0], [0.25, 0.26, 0.18, -66.0, 8.0, 180.0, "struck", 11.0, 20.0],
+	"blown": [[0.0, 0.0, 0.0, 0.0, 0.0, 0.0, "struck", 13.0, 9.0], [0.12, 0.14, 0.1, -34.0, 4.0, 110.0, "struck", 13.0, 17.0], [0.24, 0.17, 0.18, -68.0, 8.0, 180.0, "struck", 11.0, 20.0],
 		[0.36, 0.0, 0.24, -92.0, 6.0, 180.0, "sprawl", 6.0, 24.0], [0.54, 0.0, 0.2, -84.0, 16.0, 192.0, "sprawl", 6.0, 16.0], [0.76, 0.02, 0.1, -86.0, 18.0, 356.0, "spent", 12.0, 21.0], [1.0, 0.0, 0.0, -82.0, 22.0, 384.0, "spent", 10.0, 17.0]],
 	# struck from behind: thrown on to his chest, arms and legs coming after him
-	"hurled": [[0.0, 0.0, 0.0, -6.0, 0.0, 0.0, "whip", 13.0, 9.0], [0.12, 0.14, 0.1, -34.0, 4.0, 0.0, "whip", 13.0, 17.0], [0.24, 0.26, 0.18, -70.0, 6.0, 0.0, "whip", 11.0, 20.0],
+	"hurled": [[0.0, 0.0, 0.0, -6.0, 0.0, 0.0, "whip", 13.0, 9.0], [0.12, 0.13, 0.1, -36.0, 4.0, 0.0, "whip", 13.0, 17.0], [0.24, 0.17, 0.18, -70.0, 6.0, 0.0, "whip", 11.0, 20.0],
 		[0.36, 0.0, 0.24, -89.0, 6.0, 0.0, "slide", 11.0, 24.0], [0.54, 0.0, 0.2, -93.0, 10.0, 6.0, "slide", 11.0, 14.0], [0.76, 0.0, 0.1, -86.0, 14.0, 24.0, "spent", 7.0, 16.0], [1.0, 0.0, 0.0, -82.0, 22.0, 34.0, "spent", 9.0, 16.0]],
 	# too slow to be thrown: down over his hands, and the elbows give
-	"knees": [[0.0, 0.0, 0.0, -14.0, 0.0, 0.0, "reach", 14.0, 9.0], [0.24, 0.05, 0.1, -58.0, 6.0, 0.0, "reach", 17.0, 15.0], [0.4, 0.0, 0.16, -80.0, 8.0, 0.0, "prone", 7.0, 24.0],
+	"knees": [[0.0, 0.0, 0.0, -14.0, 0.0, 0.0, "reach", 14.0, 9.0], [0.24, 0.04, 0.1, -57.5, 6.0, 0.0, "reach", 17.0, 15.0], [0.4, 0.0, 0.16, -80.0, 8.0, 0.0, "prone", 7.0, 24.0],
 		[0.64, 0.0, 0.14, -86.0, 16.0, 4.0, "spent", 12.0, 16.0], [1.0, 0.0, 0.04, -72.0, 30.0, 36.0, "spent", 12.0, 15.0]],
 }
 const IMPACT := 0.36 ## share of the way down at which he hits, in every plan
@@ -136,6 +140,13 @@ var _flail := 0.0
 var _lying := 0.0
 var _spread := PackedFloat32Array([0.5, 0.5]) ## sine of how far each thigh may go out to its side, left and right
 var floors := PackedFloat32Array() ## height of the road under each joint, world; empty: the plane he stands on
+var posts: Array[Vector4] = [] ## thin things that stand near him and stop nobody: x, foot, z, radius
+var walls: Array[Vector4] = [] ## what one of his joints is in: normal (level) and how deep; found by whoever can cast
+var aloft := 0.0 ## 1 with nothing under him
+var _shove := Vector3.ZERO ## out of the way of all that
+var _veer := 0.0 ## radians the whole fall is turned along a wall
+var _passing: Dictionary = {} ## post -> the side he passes it on
+var _passed_on: Dictionary = {} ## post -> away from it
 var brief := false ## a short fall: set by whoever starts it
 var _propped := 0.0
 var _lift := 0.0 ## radians his neck and back bend to keep his head off the road
@@ -166,6 +177,13 @@ func begin(man: Humanoid, how: String, on_side: float, yaw: float, standing: Pac
 	_brace = 0.0
 	_propped = 0.0
 	_lift = 0.0
+	aloft = 0.0
+	posts = []
+	walls = []
+	_shove = Vector3.ZERO
+	_veer = 0.0
+	_passing.clear()
+	_passed_on.clear()
 	_carried = lerpf(0.8, 1.25, clampf(Vector2(drift.x, drift.z).length() / 10.0, 0.0, 1.0))
 	_bump = clampf(drift.length() / 9.0 + maxf(-drift.y, 0.0) / 8.0, 0.35, 1.0)
 	hit = 0.0
@@ -210,21 +228,33 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 	var gone := smoothstep(0.0, 0.14, _t)
 	for i in 17:
 		pose[i] = _from[i].slerp(want[i], gone)
+	aloft = lerpf(aloft, smoothstep(0.25, 0.7, high) * (1.0 - smoothstep(0.32, 0.42, down)) if up <= 0.0 else 0.0, 1.0 - exp(-11.0 * delta))
+	if aloft > 0.01:
+		var open: Array[Quaternion] = _poses["aloft"]
+		for i in 17:
+			pose[i] = pose[i].slerp(open[i], 0.85 * aloft)
 	if high > 0.2 and up <= 0.0:
 		# nothing under him: arms wind round, legs run on
 		_flail += delta * 15.0
 		for n in 2:
 			var way := 1.0 if n == 0 else -1.0
-			pose[5 + 6 * n] = Quaternion.from_euler(Vector3(0.9 * sin(_flail) * way, 0, 0.5 * cos(_flail))) * pose[5 + 6 * n]
-			pose[8 + 6 * n] = Quaternion(Vector3.RIGHT, 0.55 * sin(_flail * 0.8 + 1.0) * way) * pose[8 + 6 * n]
+			pose[5 + 6 * n] = Quaternion.from_euler(Vector3((0.9 + 0.5 * aloft) * sin(_flail) * way, 0, 0.5 * cos(_flail))) * pose[5 + 6 * n]
+			var stride := sin(_flail * 0.8 + 1.0) * way
+			pose[8 + 6 * n] = Quaternion(Vector3.RIGHT, 0.55 * stride) * pose[8 + 6 * n]
+			pose[9 + 6 * n] = Quaternion(Vector3.RIGHT, -0.3 * aloft * maxf(-stride, 0.0)) * pose[9 + 6 * n] # the shin follows the knee through
 	# he folds as the ground stops him
 	var fold := hit * hit * (0.5 if kind == "dive" or kind == "hurled" else 0.75)
 	pose[1] = Quaternion(Vector3.RIGHT, -fold * 0.5) * pose[1]
 	pose[2] = Quaternion(Vector3.RIGHT, -fold * 0.35) * pose[2]
 	pose[4] = Quaternion(Vector3.RIGHT, -fold * 0.4) * pose[4]
-	var spin := Quaternion(Vector3.UP, _yaw) * Quaternion(Vector3.RIGHT, deg_to_rad(row[3])) * Quaternion(Vector3.BACK, deg_to_rad(-float(row[4]) * side)) \
+	_make_way(delta, drift)
+	firm = lerpf(firm, 24.0, aloft)
+	var spin := Quaternion(Vector3.UP, _yaw + _veer) * Quaternion(Vector3.RIGHT, deg_to_rad(row[3])) * Quaternion(Vector3.BACK, deg_to_rad(-float(row[4]) * side)) \
 			* Quaternion(Vector3.UP, _face * (1.0 - smoothstep(0.0, 0.3, down)) + deg_to_rad(float(row[5]) * -side))
-	var ahead := Quaternion(Vector3.UP, _yaw) * Vector3(0, 0, -float(row[2]) * _carried)
+	if aloft > 0.01: # he keeps his feet under him for as long as there is air under them
+		var upright := Quaternion(Vector3.UP, _yaw + _veer) * Quaternion(Vector3.RIGHT, -0.24) * Quaternion(Vector3.UP, _face * (1.0 - smoothstep(0.0, 0.3, down)))
+		spin = spin.slerp(upright, 0.85 * aloft)
+	var ahead := Quaternion(Vector3.UP, _yaw + _veer) * Vector3(0, 0, -float(row[2]) * _carried)
 	_brace = smoothstep(0.0, 0.1, down) * (1.0 - smoothstep(IMPACT, IMPACT + 0.2, down)) * float(high < 0.5) if up <= 0.0 else 0.0
 	if kind == "blown" or kind == "hurled":
 		_brace *= smoothstep(0.05, 0.2, down) # first he is hit, then he thinks of his hands
@@ -252,6 +282,7 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 		firm = 24.0
 		feet = smoothstep(0.0, 0.3, up)
 		ahead *= 1.0 - get
+		_shove *= 1.0 - get
 	if turn.dot(spin) < 0.0:
 		spin = -spin
 	# nobody lets his head hit the road if his neck can help it; rolling over it, it is tucked in
@@ -273,8 +304,72 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 	for n in ticks:
 		var k := float(n + 1) / ticks
 		_tick(h, start.lerp(ground, k), normal, drift, spin, ahead, high, float(row[1]), firm, steady, feet, up, stand)
+	_round_posts()
 	base = ground
 	_drift = drift
+
+
+## The body is past it or beside it; a shin or a hand that swings into it bends round.
+func _round_posts() -> void:
+	for post in posts:
+		if not _passing.has(post) or not _passed_on.has(post):
+			continue
+		var out: Vector3 = _passed_on[post]
+		for chain: Array in LIMBS:
+			for n: int in [1, 2]:
+				var a: int = chain[n - 1]
+				var b: int = chain[n]
+				var foot := Vector2(post.x, post.z)
+				var near := Geometry2D.get_closest_point_to_segment(foot, Vector2(joints[a].x, joints[a].z), Vector2(joints[b].x, joints[b].z))
+				var room := post.w + FLESH[b] + 0.03
+				var side_of := (near - foot).dot(Vector2(out.x, out.z))
+				if near.distance_to(foot) < room or side_of < 0.0 and near.distance_to(foot) < 0.25:
+					joints[b] += out * minf(room - side_of, 0.35)
+
+
+## Past a post on one side of it, along a wall and not into it. A post has nothing to bump into, so he is moved over in time.
+func _make_way(delta: float, drift: Vector3) -> void:
+	var want := Vector3.ZERO
+	var go := Vector3(drift.x, 0.0, drift.z)
+	go = go.normalized() if go.length() > 0.3 else Quaternion(Vector3.UP, _yaw + _veer) * Vector3.FORWARD
+	var across := go.cross(Vector3.UP)
+	var early := 0.5 + 0.13 * Vector2(drift.x, drift.z).length() # metres before it he begins to move over
+	for post in posts:
+		var foot := Vector3(post.x, 0.0, post.z)
+		var to := foot - at + _shove
+		if not _passing.has(post):
+			if Vector2(to.x, to.z).length() > 1.4 + early:
+				continue
+			_passing[post] = -signf(to.dot(across) + 0.001 * side)
+		var out: Vector3 = across * float(_passing[post])
+		_passed_on[post] = out
+		var need := 0.0
+		for i in 17:
+			for half in 2: # the joint, and half way to the one before it
+				var p := joints[i] if half == 0 or i == 0 else (joints[i] + joints[Humanoid.PARENTS[i]]) * 0.5
+				if p.y > post.y + 6.0:
+					continue
+				var off := p - _shove - foot
+				off.y = 0.0
+				var near := 1.0 - smoothstep(0.16, early, absf(off.dot(go)))
+				need = maxf(need, near * minf(post.w + FLESH[i] + 0.06 - off.dot(out), 0.8))
+		want += out * need
+	var turned := 0.0
+	for wall in walls:
+		var out := Vector3(wall.x, wall.y, wall.z)
+		want += out * maxf(wall.w + 0.16 + _shove.dot(out) - want.dot(out), 0.0)
+		var lies := Quaternion(Vector3.UP, _yaw + _veer) * Vector3.FORWARD
+		if wall.w + _shove.dot(out) > -0.1 and lies.dot(out) < -0.1:
+			var along := (lies - out * lies.dot(out)).normalized()
+			if along.length() < 0.5:
+				along = out.cross(Vector3.UP) * side
+			turned = lies.signed_angle_to(along, Vector3.UP)
+	_veer += clampf(turned, -6.0 * delta, 6.0 * delta)
+	var before := _shove
+	_shove = _shove.lerp(want.limit_length(0.9), 1.0 - exp(-(26.0 if want.length() > _shove.length() else 3.0) * delta))
+	at += _shove - before
+	for i in 17:
+		joints[i] += _shove - before
 
 
 ## The pose's own turn of a bone, model axes, before the joints were pushed about.
@@ -381,7 +476,7 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 	for i: int in [9, 10, 15, 16]:
 		stood = maxf(stood, FLESH[i] - (turn * _model[i]).dot(normal) + (floors[i] - road.y if floors.size() == 17 and drop < 0.2 else 0.0))
 	var high := maxf(lie, lerpf(lie, stood, feet)) + air - 0.05 * hit
-	var goal := road + ahead + normal * high
+	var goal := road + ahead + _shove + normal * high
 	if up > 0.0:
 		goal = goal.lerp(stand.origin, smoothstep(0.55, 1.0, up))
 	w = lerpf(steady, 26.0, smoothstep(0.0, 0.25, _t)) if up <= 0.0 else steady
@@ -394,7 +489,7 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 		deep = maxf(deep, (_under(i, part, road) - part).dot(normal) + FLESH[i])
 	deep -= 0.05 * hit
 	if up <= 0.0 and drop < 0.05 and feet <= 0.0 and deep < -air - 0.01:
-		at -= normal * minf(-deep - air, 3.2 * h) # weight: he is on the road for all of the roll, not over it
+		at -= normal * minf(-deep - air, 4.0 * h) # weight: he is on the road for all of the roll, not over it
 	if deep > 0.0:
 		at += normal * deep
 		_hips_v -= normal * minf(_hips_v.dot(normal), 0.0)

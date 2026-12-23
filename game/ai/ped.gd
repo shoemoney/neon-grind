@@ -48,6 +48,9 @@ var _aside := 0.0 ## how far right of the line he walks just now
 var _want := 0.0 ## where on the pavement there is room for him
 var _near: Array[Node3D] = [] ## whoever is close enough to matter, looked up five times a second
 var _off := Vector3.ZERO ## pushed off his line by a shoulder, and on his way back to it
+var _was_mode := WALK
+var _veer := 0.0 ## round something on the way back to his post
+var _blocked := false ## he has to step aside before he can go on
 var _haste := 1.0 ## overtaking is done briskly or not at all: nobody walks at a stranger's shoulder
 var _floor := 0.0 ## height of the ground above the line, eased
 var _rise := 0.0
@@ -339,6 +342,8 @@ func step(delta: float) -> void:
 		dist += pace * walk_dir * delta
 		return
 	mode_t += delta
+	var came := _was_mode
+	_was_mode = mode
 	if _news != "":
 		_news_t -= delta
 		if _news_t <= 0.0:
@@ -377,11 +382,13 @@ func step(delta: float) -> void:
 			_hold_phone(false)
 			anim("")
 	elif mode == WALK:
+		if came != WALK and not loiter:
+			_rejoin()
 		if loiter:
 			var back := post - global_position
 			if back.length() > 0.4:
-				global_position = global_position.move_toward(post, pace * delta)
-				face(back, delta)
+				global_position = _round_things(post, pace * delta) if not far else global_position.move_toward(post, pace * delta)
+				face(back.rotated(Vector3.UP, _veer), delta)
 				if not far:
 					pose_move(pace, delta)
 			elif not _keep_company(delta):
@@ -398,13 +405,14 @@ func step(delta: float) -> void:
 					if next == "" and _solid(post + _shift):
 						_shuffle = 0.5
 		elif walk:
-			dist = walk.wrap_dist(dist + pace * _haste * walk_dir * delta)
+			var going := 0.0 if _blocked and not far else pace * _haste
+			dist = walk.wrap_dist(dist + going * walk_dir * delta)
 			var target := _path(delta)
 			var d := target - global_position
 			global_position = global_position.move_toward(target, (pace + 2.0) * delta)
 			face(d if d.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
 			if not far:
-				pose_move(pace * _haste, delta)
+				pose_move(maxf(going, 0.7 if absf(_want - _aside) > 0.05 else 0.0), delta)
 				if _phone_walker and vis.has_method("current_action") and vis.call("current_action") == "":
 					_hold_phone(true)
 					(vis as Humanoid).shows = true # "idle_phone" is for those who stand: walking ends it
@@ -414,7 +422,9 @@ func step(delta: float) -> void:
 		if _probe <= 0.0: # he does not jump off the edge of anything, nor through a wall
 			_probe = 0.08
 			_rise = U.ground_y(self, global_position + dive_vel * 0.12)
-			if not _solid(global_position + dive_vel * 0.12 + dive_vel.limit_length(0.3)): # his feet reach further than his middle
+			var fore := global_position + dive_vel * 0.12 + dive_vel.limit_length(0.3) # his feet reach further than his middle
+			var wide := dive_vel.normalized().cross(Vector3.UP) * 0.26
+			if not _solid(fore) or not _solid(fore + wide) or not _solid(fore - wide):
 				dive_vel = Vector3.ZERO
 			if absf(_rise - global_position.y) > STEP:
 				dive_vel = Vector3.ZERO
@@ -475,15 +485,103 @@ func _path(delta: float) -> Vector3:
 		var there := _height(next + right * _want, next.y)
 		if absf(there - up) > 0.07: # a step: he feels for it with every foot
 			_feel = 0.05
-		if absf(there) > 0.22 or not _clear(next, right, _want): # a rail can be so thin that it fits between his shoulders
-			for side: float in [_home(), 0.0, -_home(), _home() + PASS, -_home() - PASS, KERB, -KERB]:
-				if _clear(next, right, side) and absf(_height(next + right * side, next.y)) <= 0.22:
-					_want = side
-					break
-	_aside = move_toward(_aside, _want, 1.5 * delta)
+		_blocked = false
+		var speed := 5.4 if mode == FLEE else pace * _haste
+		if not _free(at + _off, ahead, right, _want, speed):
+			_feel = minf(_feel, 0.1)
+			var sides: Array[float] = [_aside, _home(), 0.0, -_home(), _home() + PASS, -_home() - PASS, KERB, -KERB]
+			var found := false
+			for still: bool in [false, true]: # on the move if he can, else he stops and steps sideways first
+				for side in sides:
+					if not found and _free(at + _off, ahead, right, side, 0.0 if still else speed):
+						_want = side
+						_blocked = still
+						found = true
+			if not found and _slope(at + right * _aside + _off, ahead): # the foot of a ramp across the whole pavement: over it
+				_want = _aside
+			elif not found: # no way past at all: back where he came from
+				turn_round()
+				_blocked = true
+				_feel = 0.5
+				right = -right
+	_aside = move_toward(_aside, _want, (3.0 if mode == FLEE else 1.5) * delta)
 	_floor = move_toward(_floor, _rise, (1.5 if absf(_floor - _rise) < 0.15 else 4.0) * delta)
 	_off = _off.move_toward(Vector3.ZERO, 0.5 * delta)
 	return at + right * _aside + Vector3.UP * _floor + _off
+
+
+## The other way along the line, from where he is: his right is on the other side now.
+func turn_round() -> void:
+	walk_dir = -walk_dir
+	_aside = -_aside
+	_want = _aside
+	_feel = 0.0
+
+
+## Back on his way from wherever a dodge, a step back or a push has left him: he goes on from there and feels his way to the line,
+## instead of making for his old place straight through what stands between.
+func _rejoin() -> void:
+	if walk == null or far:
+		return
+	var right := (walk.tangent(dist) * walk_dir).cross(Vector3.UP).normalized()
+	var gone := global_position - walk.sample(dist) - right * _aside - _off
+	if Vector2(gone.x, gone.z).length() < 0.15:
+		return
+	dist = walk.closest(global_position).dist
+	right = (walk.tangent(dist) * walk_dir).cross(Vector3.UP).normalized()
+	_aside = clampf((global_position - walk.sample(dist)).dot(right), -4.0, 4.0)
+	_want = _aside
+	_off = Vector3.ZERO
+	_feel = 0.0
+
+
+## Straight to that place, and round whatever stands on the way.
+func _round_things(to: Vector3, stride: float) -> Vector3:
+	var way := to - global_position
+	way.y = 0.0
+	_feel -= get_physics_process_delta_time()
+	if _feel <= 0.0:
+		_feel = 0.12
+		_veer = 0.0
+		var ahead := way.limit_length(0.7)
+		for turn: float in [0.0, 0.6, -0.6, 1.2, -1.2, 1.8, -1.8]:
+			if _solid(global_position + ahead.rotated(Vector3.UP, turn)) and _solid(global_position + ahead.rotated(Vector3.UP, turn + 0.35)) and _solid(global_position + ahead.rotated(Vector3.UP, turn - 0.35)):
+				_veer = turn
+				break
+	if _veer == 0.0:
+		return global_position.move_toward(to, stride)
+	return global_position + way.normalized().rotated(Vector3.UP, _veer) * stride
+
+
+## Nothing stands in his way when he changes to that side of the line while he walks on: not ahead, and not beside him either, or he
+## would turn into the very thing he has just gone round.
+func _free(at: Vector3, ahead: Vector3, right: Vector3, side: float, speed: float) -> bool:
+	var reach := maxf(0.9, speed * 0.4)
+	var end := at + ahead * reach
+	if not _clear(end, right, side) or absf(_height(end + right * side, end.y)) > 0.22: # a rail can be so thin that it fits between his shoulders
+		return false
+	var across := absf(side - _aside)
+	if across < 0.05 and reach < 1.0:
+		return true
+	var rate := 3.0 if mode == FLEE else 1.5
+	var steps := ceili(maxf(across, reach) / 0.3)
+	for i in steps:
+		var lat := across * (i + 1) / steps
+		var on := at + ahead * minf(reach, speed * lat / rate if across >= 0.05 else reach * (i + 1) / steps)
+		if not _clear(on, right, move_toward(_aside, side, lat)):
+			return false
+	return true
+
+
+## The ground ahead rises or falls, but nowhere in a step he could not take.
+func _slope(from: Vector3, ahead: Vector3) -> bool:
+	var last := _height(from, 0.0)
+	for i in 3:
+		var h := _height(from + ahead * 0.3 * (i + 1), 0.0)
+		if absf(h - last) > 0.25:
+			return false
+		last = h
+	return true
 
 
 ## Room for both his shoulders, that far to the side of the line.
@@ -651,6 +749,7 @@ func flee(from: Vector3) -> void:
 	if walk:
 		var away := global_position - from
 		walk_dir = 1.0 if walk.tangent(dist).dot(away) >= 0.0 else -1.0
+		_rejoin()
 	anim("startle_hop")
 
 
@@ -664,13 +763,15 @@ func _run(delta: float) -> void:
 	var speed := 5.4 * clampf((mode_t + 1.2) * 2.0, 0.0, 1.0)
 	if speed > 2.0 and vis.get("_action") == "startle_hop": # now his legs run
 		anim("")
+	if _blocked and not far:
+		speed = 0.0
 	dist = walk.wrap_dist(dist + speed * walk_dir * delta)
 	var target := _path(delta)
 	var way := target - global_position
-	global_position = global_position.move_toward(target, (speed + 1.0) * delta)
+	global_position = global_position.move_toward(target, (speed + 3.0) * delta)
 	face(way if way.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
 	if not far:
-		pose_move(speed, delta)
+		pose_move(maxf(speed, 1.5), delta)
 
 
 ## Actually hit: goes over, rolls and gets back up.

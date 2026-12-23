@@ -368,8 +368,8 @@ func _count_strike(source: String) -> void:
 	if source != "bash" and source != "pin":
 		return
 	var now := U.now_ms()
-	# a fresh swing starts over, but one swing that catches two bodies counts both
-	if now - _strike_t > (2000 if source == "pin" else 120):
+	# a fresh swing starts over, but one swing that catches two bodies on its way round counts both
+	if now - _strike_t > (2000 if source == "pin" else 220):
 		_strike = 0
 	_strike_t = now
 	_strike += 1
@@ -528,7 +528,7 @@ func _direct() -> void:
 			next.bit = ""
 	if U.clock < _bit_at or not is_instance_valid(G.player) or U.player_down_now():
 		return
-	_bit_at = U.clock + randf_range(0.5, 0.85)
+	_bit_at = U.clock + randf_range(0.32, 0.6)
 	var p := U.player_pos()
 	var best: GangsterT = null
 	for a: Actor in actors:
@@ -988,7 +988,7 @@ func _tidy_street(walks: Array) -> void:
 			for b in peds:
 				if b != a and a.global_position.distance_to(b.global_position) * People.likeness(a.look, b.look) < TWINS \
 						and (b.global_position - a.global_position).dot(a.walk.tangent(a.dist) * a.walk_dir) > 0.0:
-					a.walk_dir = -a.walk_dir
+					a.turn_round()
 					return
 
 

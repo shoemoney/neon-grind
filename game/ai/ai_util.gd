@@ -161,6 +161,30 @@ static func beam(parent: Node, color: Color, width: float, energy: float = 1.0) 
 	return mi
 
 
+const BLADE := preload("shaders/blade.gdshader")
+static var _blade_mat: ShaderMaterial
+
+
+## A cutting blade of energy (aim it like a beam): see blade.gdshader. `heat` 0 is the thread that announces it.
+static func blade(parent: Node) -> MeshInstance3D:
+	if _blade_mat == null:
+		_blade_mat = ShaderMaterial.new()
+		_blade_mat.shader = BLADE
+	var quad := QuadMesh.new()
+	quad.custom_aabb = AABB(Vector3(-0.5, -0.5, -0.5), Vector3.ONE)
+	var mi := mesh_node(quad, _blade_mat, parent)
+	mi.top_level = true
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.visible = false
+	return mi
+
+
+static func burn(mi: MeshInstance3D, color: Color, heat: float, reach: float) -> void:
+	mi.set_instance_shader_parameter("tint", color)
+	mi.set_instance_shader_parameter("heat", heat)
+	mi.set_instance_shader_parameter("reach", reach)
+
+
 static func aim_beam(mi: MeshInstance3D, a: Vector3, b: Vector3) -> void:
 	var d := b - a
 	var len_ := d.length()

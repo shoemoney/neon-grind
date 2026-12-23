@@ -51,9 +51,16 @@ class MockSkater extends Node3D:
 	var grind_dir := 1.0
 
 	## The road under him lies at 0, as Skater._cast would find it.
-	func _cast(from: Vector3, _to: Vector3) -> Dictionary:
+	func _cast(from: Vector3, to: Vector3) -> Dictionary:
+		if from.z > wall_z and to.z < wall_z:
+			var p := from.lerp(to, (from.z - wall_z) / (from.z - to.z))
+			return {"position": p, "normal": Vector3.BACK}
+		if absf(from.y - to.y) < 2.0:
+			return {}
 		return {"position": Vector3(from.x, step_high if from.z > step_z else 0.0, from.z)}
 
+	var wall_z := -INF ## a wall across his way
+	var posts: Array = [] ## as the city keeps them: x, foot, z, radius
 	var step_high := 0.0 ## a ledge under him as far as step_z
 	var step_z := 0.0
 
@@ -80,6 +87,8 @@ class MockSkater extends Node3D:
 		reach_t = 0.0
 		reach_kind = ""
 		step_high = 0.0
+		wall_z = -INF
+		posts = []
 		_rail_offset = Vector3.ZERO
 		_rail_blend = 0.0
 		body_varial_t = 0.0

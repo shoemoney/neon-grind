@@ -797,7 +797,7 @@ func greet() -> void:
 
 ## Has he nothing better to do? Only then Crowd may give him something.
 func spare() -> bool:
-	return alive and mode == CHASE and engage_t < 0.0 and bit == "" and not rookie and not mounted and variant != "brute" and _wince_t <= 0.0 and not _tokened()
+	return alive and mode == CHASE and engage_t < 0.0 and bit == "" and not rookie and not mounted and variant != "brute" and _wince_t <= -1.0 and not _tokened()
 
 
 func _tokened() -> bool:
@@ -1085,24 +1085,26 @@ func step(delta: float) -> void:
 	velocity.x = move_toward(velocity.x, want.x + knock.x, grip * delta)
 	velocity.z = move_toward(velocity.z, want.z + knock.z, grip * delta)
 	if _flung != Vector3.ZERO: # off at full speed when the fist lets go, or the skater rolls through him before he has moved
-		velocity = _flung if U.clock >= caught else Vector3.ZERO
+		velocity = _flung if U.clock >= caught else U.player_vel() * Vector3(1, 0, 1) # he hangs on the fist as long as that travels
 		if U.clock >= caught:
 			_flung = Vector3.ZERO
 	velocity.y = -1.0 if is_on_floor() and velocity.y <= 0.0 else velocity.y - GRAVITY * delta
 	knock = knock.move_toward(Vector3.ZERO, 25.0 * delta)
 	# bodies do not share space with his
-	var off := -to
-	off.y = 0.0
-	var near := off.length()
-	var room := maxf(CLEAR + 0.06, radius + 0.8)
-	if U.clock < caught or mode == WINDUP and _weapon == null:
-		room = 0.4 if U.clock < caught else 0.8
-	if near < room and near > 0.01 and absf(to.y) < 1.4 and mode != CHARGE:
-		var out := off / near
-		global_position += out * minf(room - near, (5.0 + Vector2(U.player_vel().x, U.player_vel().z).length()) * delta) # a step, never a jump
-		velocity -= out * minf(0.0, velocity.dot(out))
+	var room := maxf(CLEAR + 0.06, radius + 0.8) + (0.3 if mounted else 0.0) + (0.3 if U.player_state() == 6 else 0.0) # lying he is longer
+	if U.clock < caught:
+		room = 0.4
+		var fist := get_tree().get_first_node_in_group("combat")
+		if fist:
+			room = maxf(room, float(fist.call("room_for", self)) - 0.25)
+	elif mode == WINDUP and _weapon == null:
+		room = 0.9
+	if mode != CHARGE:
+		_keep_off(room, delta)
 	if velocity.x * velocity.x + velocity.z * velocity.z > 0.01 or not is_on_floor():
 		move_and_slide()
+	if (mode == STAGGER or mode == DOWN) and knock.length_squared() > 4.0 and _no_ramp():
+		velocity = Vector3(knock.x, minf(velocity.y, 2.5), knock.z)
 	# stagger: the body leans away from the blow and eases back
 	var k := 1.0 - exp(-10.0 * delta)
 	if mode != IDLE and not mounted:
@@ -1511,7 +1513,7 @@ func knock_down(push: Vector3) -> void:
 	_rise = (_last_rise + randi_range(1, 2)) % 3
 	_last_rise = _rise
 	_ups = fmod(_ups + 0.47, 0.76) # men felled together never get up together
-	_up_at = 0.75 + _ups + (0.3 if _rise == 1 else 0.0)
+	_up_at = 0.7 + _ups * 1.3 + (0.3 if _rise == 1 else 0.0)
 
 
 func _get_up(delta: float) -> void:

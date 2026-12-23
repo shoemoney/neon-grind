@@ -163,6 +163,11 @@ var _key: OmniLight3D
 var _rim: OmniLight3D
 var _posts: Array[MeshInstance3D] = []
 var _lasers: Array[MeshInstance3D] = []
+var _chips: Array[GPUParticles3D] = [] ## sparks where the blades end
+var _speed := Vector3.ZERO ## on foot: what he weighs, he has to get moving and to stop
+var _told := false ## Della's word on the ring and the charge: it comes with the first ring, and the charge right after it
+var _told_at := -100.0
+var _steps := 0.0
 var _bombs: Array[Dictionary] = []
 var _ghosts: Array[Node3D] = []
 var _trail: Array[Transform3D] = []
@@ -451,7 +456,11 @@ func _build_furniture() -> void:
 	_orb.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_orb.visible = false
 	for i in 2:
-		_lasers.append(U.beam(self, U.HOSTILE, 0.11, 1.4))
+		_lasers.append(U.blade(self))
+		var chips := _fire(self, Vector3.ZERO, 44, 0.1, 8.0, 0.4)
+		chips.top_level = true
+		chips.emitting = false
+		_chips.append(chips)
 	_stun_star = U.ring(self, U.GOLD, 0.55, 0.12)
 	_stun_star.top_level = false
 	_stun_star.position.y = 1.95 * SIZE + 0.4
@@ -635,6 +644,9 @@ func _set_mode(m: int) -> void:
 			arena.sink_pillar(0.3)
 	mode = m
 	mode_t = 0.0
+	if m != IDLE:
+		_speed = Vector3.ZERO
+		_lean_in(0.0)
 	if _arms and phase > 1 and _arms.get("kind") != "":
 		_arms.call("drop")
 	_beam_sound(false)
@@ -647,6 +659,8 @@ func _set_mode(m: int) -> void:
 	_ring2.visible = false
 	for post in _posts:
 		post.visible = false
+	for c in _chips:
+		c.emitting = false
 	for l in _lasers:
 		l.visible = false
 	_sight.visible = false
@@ -732,7 +746,8 @@ func step(delta: float) -> void:
 	if phase == 1:
 		_throne_phase(delta, p)
 	else:
-		face(dash_dir if mode == DASH or mode == DASH_WARN else p - global_position, delta, 7.0)
+		if mode != LASER:
+			face(dash_dir if mode == DASH or mode == DASH_WARN else p - global_position, delta, 7.0)
 		_foot_phase(delta, p)
 		if phase == 3:
 			if _show_on and _laser_seen and _limo_seen:
@@ -1205,7 +1220,7 @@ func _knock_down() -> void:
 	_do("fall_back", "stagger")
 	G.toast.emit("THRONE DOWN", "good")
 	_threaten("taunt_3", true)
-	_advise(WARNINGS[2], 4.5)
+	_told = false # she speaks when the ring she speaks of is on its way
 
 
 ## The chariot stays where it fell, tipped over: it burns in the last phase.
@@ -1313,8 +1328,10 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 				v = cut.normalized() * (clampf(d * 1.5, 6.0, 12.0) if phase == 2 else clampf(d * 1.6, 7.0, 13.0)) * pace()
 			else:
 				v = Vector3(-dir.z, 0, dir.x) * 1.8
-			_walk(v, delta)
-			pose_move(v.length(), delta)
+			_speed = _speed.move_toward(v, 60.0 * delta)
+			_walk(_speed, delta)
+			_tread(delta)
+			pose_move(_speed.length(), delta)
 			if _show_on and not _laser_seen:
 				_next_attack(p)
 			elif down:
@@ -1334,9 +1351,16 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 			_ring.visible = true
 			U.place(_ring, Vector3(global_position.x, center.y + 0.1, global_position.z))
 			_ring.scale = Vector3(lerpf(3.8, 1.1, k), 0.3, lerpf(3.8, 1.1, k))
-			vis.position.y = sin(k * PI) * 1.7
-			if d > 4.0: # the leap carries him closer
-				_walk(dir * 6.5, delta)
+			# a third of it he spends going down into his knees, then all that weight goes up
+			var up := clampf((k - 0.34) / 0.66, 0.0, 1.0)
+			vis.position.y = sin(up * PI) * 1.7
+			if up > 0.0 and _arms and _arms.get("kind") == "slam":
+				_arms.call("show_", "slam_up")
+				U.sfx_at("land_hard", global_position, -4.0, 0.7)
+				U.burst(global_position, "bail_dust")
+			if up > 0.0 and d > 4.0: # the leap carries him closer
+				_walk(dir * 6.5 / 0.66, delta)
+			pose_move(0.0, delta)
 			if k >= 1.0:
 				_set_mode(SLAM)
 				_slams += 1
@@ -1347,13 +1371,20 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 				U.sfx_at("gauntlet_slam", global_position, 3.0)
 				U.sfx_at("explosion", global_position, -4.0)
 				U.burst(global_position, "land")
+				if _arms:
+					_arms.call("show_", "slam_down")
 		SLAM:
+			pose_move(0.0, delta)
+			if mode_t > 0.6 and _arms and _arms.get("kind") == "slam_down":
+				_arms.call("drop")
 			_shockwave(delta, p, to)
 		DASH_WARN:
 			if _strip:
 				_paint(_strip, global_position, dash_dir, dash_len, 2.2, mode_t / _wind(0.95))
 			if mode_t > _wind(0.95):
 				_set_mode_keep_lane(DASH)
+				if _arms:
+					_arms.call("show_", "charge")
 				_dash_hit = false
 				U.sfx_at("boost", global_position, 2.0, 0.7)
 		DASH:
@@ -1402,6 +1433,13 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 			_laser_sweep(delta, p)
 
 
+## Into his knees with the gauntlet over his shoulder; a man who throws up both arms and hangs there weighs nothing.
+func _wind_slam() -> void:
+	_do("box_idle", "voss_idle")
+	if _arms:
+		_arms.call("show_", "slam")
+
+
 func _next_attack(p: Vector3) -> void:
 	attack_i += 1
 	# only the charge leaves him open. Off his throne he charges at once: whoever broke it gets his chance now.
@@ -1419,6 +1457,12 @@ func _next_attack(p: Vector3) -> void:
 			m = SWIPE
 	elif m == SLAM_WARN:
 		_came = false
+	if m == SLAM_WARN and phase == 2 and not _told and order[(attack_i + 1) % order.size()] == DASH_WARN and U.clock > _threat_end - 0.8: # once he has finished talking himself
+		# "Leave the circle. Jump the shockwave. Turn out of the charge, then hit him.": he does the three in that order
+		_told = true
+		_told_at = U.clock
+		_advise(WARNINGS[2], 4.5)
+		_advice_t = 0.8 # later it would be about something else
 	_set_mode(m)
 	match m:
 		SWIPE:
@@ -1428,7 +1472,7 @@ func _next_attack(p: Vector3) -> void:
 			_do("block_a", "block")
 			U.sfx_at("pickup", global_position, 0.0, 0.5)
 		SLAM_WARN:
-			_do("taunt_b", "taunt")
+			_wind_slam()
 			U.sfx_at("heat_up", global_position)
 		DASH_WARN:
 			# at where he will be, not where he is: the answer is to turn
@@ -1457,7 +1501,7 @@ func _next_attack(p: Vector3) -> void:
 			sweep_high = _high_next
 			_high_next = not _high_next
 			G.toast.emit("DUCK: HOLD OLLIE OR MANUAL" if sweep_high else "JUMP THE BEAM", "bad")
-			_do("combo_a", "taunt")
+			_do("box_idle", "voss_idle")
 			if _arms:
 				_arms.call("show_", "beam")
 			U.sfx_at("heat_up", global_position, 0.0, 1.4)
@@ -1602,6 +1646,7 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 		# then he surges into each follow-up
 		v = dir * (13.0 if PUNCH_AT[_punch] - mode_t < 0.24 else 4.0)
 	_walk(v, delta)
+	_lean_in(v.length() if _punch == 0 and not vis.position.y > 0.05 else 0.0)
 	pose_move(v.length(), delta)
 	if _punch < 3 and _swung < _punch and PUNCH_AT[_punch] - mode_t < 0.3:
 		# the arm sets off with the glint, and is there when the blow is
@@ -1665,13 +1710,36 @@ func _shockwave(delta: float, p: Vector3, to: Vector3) -> void:
 			G.toast.emit("MATADOR", "good")
 	if ring_r > ARENA + 2.0:
 		# hurt, he slams twice: the second is on the same beat as the first
-		if _slams % 2 == 1 and hp < max_hp * 0.5:
+		if _slams % 2 == 1 and hp < max_hp * 0.5 and U.clock - _told_at > 5.0:
 			_set_mode(SLAM_WARN)
-			_do("taunt_b", "taunt")
+			_wind_slam()
 			U.sfx_at("heat_up", global_position, 0.0, 1.2)
 		else:
 			_slams = 0
 			_set_mode(IDLE)
+
+
+func _lean_in(fast: float) -> void:
+	if _arms:
+		_arms.set("bow", 30.0 * smoothstep(1.5, 7.0, fast))
+		_arms.active = _arms.active or fast > 1.5
+
+
+## He weighs what two men weigh: every step he runs lands in the floor.
+func _tread(delta: float) -> void:
+	var fast := _speed.length()
+	_lean_in(fast)
+	if fast < 2.5:
+		_steps = 0.0
+		return
+	_steps += fast * delta
+	if _steps > 2.6:
+		_steps = 0.0
+		var near := clampf(1.0 - global_position.distance_to(U.player_pos()) / 14.0, 0.0, 1.0)
+		U.sfx_at("land_hard", global_position, -9.0 + 5.0 * near, 0.55)
+		Juice.shake(0.1 * near)
+		if near > 0.2:
+			U.burst(global_position, "bail_dust")
 
 
 func _walk(v: Vector3, delta: float) -> void:
@@ -1713,16 +1781,21 @@ func _laser_sweep(delta: float, p: Vector3) -> void:
 	_beam_sound(on)
 	if on:
 		sweep += delta * 1.5
+		if _arms and _arms.get("kind") == "beam":
+			_arms.call("show_", "beam_high" if sweep_high else "beam_low")
+	rotation.y = lerp_angle(rotation.y, -sweep, 1.0 - exp(-16.0 * delta)) # his right fist holds the one, his left the other
 	pose_move(0.0, delta)
 	var y := center.y + (1.4 if sweep_high else 0.35)
 	var origin := Vector3(global_position.x, y, global_position.z)
 	for i in _lasers.size():
 		var ang := sweep + i * PI
 		var dir := Vector3(cos(ang), 0, sin(ang))
-		_lasers[i].material_override = U.glow(Color(U.GOLD if sweep_high else U.HOSTILE, 0.8), 1.3, true)
-		U.aim_beam(_lasers[i], origin + dir * 0.9, origin + dir * ARENA * 1.6)
-		# blinking while warming up
-		_lasers[i].transparency = 0.0 if on else (0.5 if fmod(mode_t, 0.16) < 0.08 else 0.92)
+		var tip := origin + dir * ARENA * 1.6
+		U.burn(_lasers[i], U.GOLD if sweep_high else U.HOSTILE, minf(1.0, (mode_t - warm) / 0.12) if on else 0.35 * float(fmod(mode_t, 0.16) < 0.08), # a thread that flickers, then it burns
+			 ARENA * 1.6 - 1.25)
+		U.aim_beam(_lasers[i], origin + dir * 1.25, tip)
+		_chips[i].global_position = tip - dir * 0.8
+		_chips[i].emitting = on
 		if not on or _beam_cool > 0.0 or p.y - center.y > (1.8 if sweep_high else 0.4):
 			continue
 		var rel := Vector2(p.x - origin.x, p.z - origin.z)

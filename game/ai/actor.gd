@@ -5,6 +5,7 @@ extends CharacterBody3D
 const U := preload("ai_util.gd")
 const Fx := preload("fx.gd")
 const Recoil := preload("recoil.gd")
+const Slump := preload("slump.gd")
 const GRAVITY := 22.0
 const LIE := 0.75 ## seconds a beaten man stays on the floor before he clears away
 const GONE := 0.45 ## and how long that takes
@@ -267,6 +268,7 @@ func die(impulse: Vector3, source: String) -> void:
 	if G.player is PhysicsBody3D: # but not the man who threw him, rolling on behind
 		add_collision_exception_with(G.player)
 	dead_t = 0.0
+	_on_fist = source == "bash" and not beside
 	knock = _launch_for(impulse, source)
 	if kind == "boss":
 		lie = 2.0
@@ -322,6 +324,8 @@ func _launch_for(impulse: Vector3, source: String) -> Vector3:
 			_:
 				_whirl = randf_range(-0.9, 0.9)
 				fling.y = 3.2 if kind != "boss" else maxf(fling.y, 4.0 + fling.length() * 0.14) # low and far: high up he would hang there on his back
+	if radius >= 0.5 and kind != "boss": # that much man is not thrown, he is felled
+		fling = Vector3(fling.x * 0.9, minf(fling.y, 2.0), fling.z * 0.9)
 	_fold *= randf_range(0.85, 1.2) # nobody goes down in step with the next man
 	return fling
 
@@ -343,6 +347,10 @@ func _physics_process(delta: float) -> void:
 func _fly(delta: float) -> void:
 	if _freeze > 0.0:
 		_freeze -= delta
+		if _on_fist and U.player_state() in [0, 3]: # he hangs on it as long as it travels: standing still he would be ridden through
+			velocity = U.player_vel() * Vector3(1, 0, 1)
+			move_and_collide(velocity * delta)
+			_keep_off(0.75 + radius - 0.35, delta)
 		if _fallen.size() > 16 or not _fallen.has(self):
 			_fallen = _fallen.filter(func(a: Variant) -> bool: return is_instance_valid(a) and not (a as Actor).alive)
 			_fallen.append(self)
@@ -357,10 +365,13 @@ func _fly(delta: float) -> void:
 		_lain += delta
 	if _lain < 0.3:
 		_make_room(delta)
+		if kind != "boss":
+			_keep_off(0.9 + radius - 0.35, delta)
 	if not _landed:
 		knock.y -= GRAVITY * delta
 		velocity = knock
 		move_and_slide()
+		_no_ramp()
 		_pace_fall()
 		var met := get_last_slide_collision()
 		# somebody on his feet is no wall: bowl() deals with him
@@ -401,6 +412,8 @@ func _fly(delta: float) -> void:
 					add_collision_exception_with(under.get_collider())
 				else:
 					_landed = true
+					if kind != "boss" and not far:
+						Slump.on(vis)
 					vis.set("_rate", 1.0)
 					# the floor gets its dust when he meets it, not when he leaves it
 					U.sfx_at("land_hard", global_position, -5.0, 0.75)
@@ -414,6 +427,7 @@ func _fly(delta: float) -> void:
 		# slid over an edge: he falls like anything else
 		velocity = knock + Vector3.UP * (-1.0 if is_on_floor() else velocity.y - GRAVITY * delta)
 		move_and_slide()
+		_no_ramp()
 	# pitch gently with the flight, about the hips, and lie flat once down
 	var want := 0.0 if _landed else clampf(knock.y * 0.03, -0.3, 0.3)
 	_pitch = lerpf(_pitch, want, 1.0 - exp(-9.0 * delta))
@@ -448,6 +462,50 @@ func _make_room(delta: float) -> void:
 			var step_ := way * minf((ELBOW - gap) * 9.0, 5.0) * delta
 			if not test_move(global_transform, step_):
 				global_position += step_
+
+
+## Two bodies never share a place: whoever is nearer to the skater than `room` is moved out at the speed they close at,
+## and from the front of a rolling board to the side of it, not along before it.
+func _keep_off(room: float, delta: float) -> void:
+	var off := global_position - U.player_pos()
+	if absf(off.y) > 1.4:
+		return
+	off.y = 0.0
+	var near := off.length()
+	if near >= room or near < 0.01:
+		return
+	var out := off / near
+	var pv := U.player_vel() * Vector3(1, 0, 1)
+	var speed := pv.length()
+	var closing := maxf(0.0, (pv - velocity * Vector3(1, 0, 1)).dot(out))
+	if speed > 3.0 and U.clock >= caught:
+		var ahead := out.dot(pv / speed)
+		if ahead > 0.0:
+			var right := (pv / speed).cross(Vector3.UP)
+			out = (out + right * (1.0 if out.dot(right) >= 0.0 else -1.0) * ahead).normalized()
+	var step_ := out * minf(room - near + closing * delta, (5.0 + speed + closing) * delta) # a step, never a jump
+	if test_move(global_transform.translated(Vector3.UP * 0.3), step_):
+		step_ = (step_ - step_.project(off / near)) * -1.0 # a wall on that side: past him on the other
+		if test_move(global_transform.translated(Vector3.UP * 0.3), step_):
+			return
+	global_position += step_
+	velocity -= out * minf(0.0, velocity.dot(out))
+
+
+## The board's ramps are not for bodies: thrown at one he folds against the foot of it instead of sailing off its lip onto a roof.
+func _no_ramp() -> bool:
+	if kind == "boss" or not (is_on_floor() or is_on_wall()):
+		return false
+	var n := get_floor_normal() if is_on_floor() else get_wall_normal()
+	var out := Vector3(n.x, 0, n.z)
+	if n.y > 0.97 or n.y < 0.2 or knock.dot(out) >= 0.0:
+		return false
+	out = out.normalized()
+	knock = (knock - out * knock.dot(out)) * 0.7 + out * 0.8
+	return true
+
+
+var _on_fist := false
 
 
 func slot_seed() -> float:

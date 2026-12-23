@@ -41,6 +41,10 @@ func _run() -> void:
 		await _fifth_line()
 		quit()
 		return
+	if OS.get_environment("SECS") == "9":
+		await _ninth_line()
+		quit()
+		return
 	if OS.get_environment("SECS") == "7":
 		await _seventh_line()
 		quit()
@@ -276,6 +280,66 @@ func _fifth_line() -> void:
 				elif pos().z < 84.0:
 					v = {"grind": 1.0}
 				await step(v)
+	print("FILM done=%.2f" % (t - _from))
+
+
+## Changes of state and things in the way: swing after swing on the brakes, a fall past a rail's post, off a bank in the air,
+## a boardslide and a shove-it off its end. SECS=9, SCENES as above.
+func _ninth_line() -> void:
+	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
+	_from = t
+	var all := OS.get_environment("SCENES") == "x"
+	var asked := OS.get_environment("SCENES").split(",")
+	if all or "swings" in asked:
+		put(Vector3(X, -4.9, 14.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 11.0))
+		await wait(0.4)
+		_mark("swing after swing on the brakes")
+		await wait(0.2, {"back": 1.0})
+		for n in 4:
+			await wait(0.05, {"back": 1.0, "attack": 1.0})
+			await wait(0.31, {"back": 1.0})
+		await wait(0.4)
+	if all or "post" in asked:
+		for aside: float in [0.0, 0.2]:
+			put(Vector3(-5.2, 0.15, 1.7 + aside), Vector3.LEFT) # the post of the high rail stands at (-9.3, 1.7)
+			s.set("velocity", Vector3(-7.0, 0, 0.0))
+			await wait(0.3)
+			_mark("fall past a post, %.1f m aside" % aside)
+			s.call("force_bail", "yaw")
+			await wait(1.9)
+	if all or "bank" in asked:
+		put(Vector3(X, -4.9, 20.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 8.0))
+		await wait(0.4)
+		_mark("thrown off, high up")
+		s.set("velocity", Vector3(0, 8.5, 8.0))
+		s.call("_start_air")
+		await wait(0.3)
+		s.call("force_bail", "yaw")
+		await wait(2.2)
+	if all or "slide" in asked:
+		put(Vector3(X, -4.9, 70.0), Vector3.BACK)
+		s.set("velocity", Vector3(0, 0, 9.0))
+		await wait(0.2)
+		_mark("boardslide")
+		await wait(0.3, {"ollie": 1.0})
+		var end := t + 1.5
+		while t < end:
+			var v := {}
+			if s.get("state") == GRIND:
+				balance(v)
+			elif pos().z < 84.0:
+				v = {"grind": 1.0}
+				if float(s.get("reach_t")) == 0.0 and pos().z > 76.0:
+					v["right"] = 1.0
+			await step(v)
+		print("  was a ", s.get("grind_kind"))
+		await wait(0.1, {"ollie": 1.0})
+		await wait(0.05)
+		_mark("shove-it off the rail")
+		await wait(0.05, {"flip": 1.0, "back": 1.0})
+		await wait(1.2)
 	print("FILM done=%.2f" % (t - _from))
 
 

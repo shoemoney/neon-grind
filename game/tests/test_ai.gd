@@ -110,6 +110,7 @@ func _run() -> void:
 	await _test_readable()
 	await _test_settling()
 	await _test_pressure()
+	await _test_places()
 	await _test_no_orphans()
 
 	print("test_ai: %d checks, %d failed" % [checks, fails])
@@ -133,6 +134,8 @@ func _test_contact() -> void:
 		return h + (h - e).normalized() * 0.085
 	# drawn, after every layer
 	var drawn := {}
+	var chests := {}
+	var chest := func(sk: Skeleton3D) -> Vector3: return (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("chest"))).origin * Vector3(1, 0, 1)
 	hero.skeleton.skeleton_updated.connect(func() -> void: drawn["fist"] = fist.call(hero.skeleton, "L"))
 	for how: String in ["light", "heavy", "air", "beside", "far"]:
 		_reset_player()
@@ -145,6 +148,11 @@ func _test_contact() -> void:
 		man.cool = 30.0
 		var side := man.vis.skeleton as Skeleton3D
 		recoil.on(man.vis)
+		chests[how] = 9.0
+		var pressed := [false]
+		side.skeleton_updated.connect(func() -> void:
+			if pressed[0]:
+				chests[how] = minf(chests[how], (chest.call(side) as Vector3).distance_to(chest.call(hero.skeleton))))
 		side.skeleton_updated.connect(func() -> void: drawn["skin"] = man.mark(combat.hitting, U.skin(hero, "upper_arm.L", 0.0, 0.0, Vector3.ZERO))) # as drawn too: he has given way already
 		man.alert(false)
 		await wait(0.7)
@@ -153,10 +161,12 @@ func _test_contact() -> void:
 			combat._chain_n = 2
 			combat._swing_ms = U.now_ms()
 		var hp: float = man.hp
+		pressed[0] = true
 		player.attacked.emit()
 		var t := 0.0
 		while man.hp == hp and t < 0.4:
 			await physics_frame
+			player.global_position += player.velocity * Engine.time_scale / Engine.physics_ticks_per_second # he rolls as fast as he says
 			t += Engine.time_scale / Engine.physics_ticks_per_second
 		var give: float = recoil.on(man.vis).give()
 		var was := Engine.time_scale
@@ -168,8 +178,11 @@ func _test_contact() -> void:
 		Engine.time_scale = was
 		check(man.hp < hp and give > 0.5, "%s: he gives in the tick it lands (%.2f)" % [how, give])
 		player.state = 0
+		await wait(0.35)
 		crowd.clear("")
-		await wait(0.4)
+		await wait(0.05)
+	print("      chest to chest from the wind-up to the end of the reaction, metres: %s" % chests)
+	check(chests.values().min() > 0.7, "and never stands in him: %.2f m between their chests at least" % chests.values().min())
 	print("      his fist off their skin, metres: %s" % gaps)
 	check(gaps.values().max() < 0.06, "his fist touches whoever he hits: %.1f cm off at worst" % (gaps.values().max() * 100.0))
 	# the other way round
@@ -1851,6 +1864,87 @@ func _test_settling() -> void:
 	wall.free()
 
 
+## Ramps throw nobody onto a roof, men felled alike do not lie alike, and nobody runs or rides through the skater.
+func _test_places() -> void:
+	print("everybody has his place")
+	crowd.clear("")
+	_reset_player(Vector3(0, 0, 80))
+	var ramp := StaticBody3D.new()
+	var c := CollisionShape3D.new()
+	var x := BoxShape3D.new()
+	x.size = Vector3(30, 0.2, 6)
+	c.shape = x
+	ramp.add_child(c)
+	root.add_child(ramp)
+	ramp.global_position = Vector3(0, 1.1, -50)
+	ramp.rotation.x = deg_to_rad(24.0)
+	await wait(0.1)
+	var tops := {}
+	for who: String in ["thug", "brute", "thug hurt"]:
+		var man: Node3D = crowd.spawn(who.get_slice(" ", 0), Vector3(0, 0.1, -46), {"tag": "r", "hp": 500.0})
+		man.cool = 60.0
+		await physics_frame
+		man.take_hit(50.0 if who == "thug hurt" else 900.0, Vector3(0, 4, -17), "bash")
+		var t := 0.0
+		tops[who] = 0.0
+		while t < 1.2 and is_instance_valid(man):
+			await physics_frame
+			t += Engine.time_scale / Engine.physics_ticks_per_second
+			if is_instance_valid(man):
+				tops[who] = maxf(tops[who], man.global_position.y)
+		crowd.clear("")
+	check(tops.values().max() < 1.0, "a ramp does not send them flying: %s m up" % tops)
+	ramp.free()
+	_reset_player(Vector3(6, 0, -34))
+	var lies: Array = []
+	for i in 4:
+		seed(i * 31 + 5)
+		var man: Node3D = crowd.spawn("thug", Vector3(i * 4.0, 0.1, -46), {"tag": "r"})
+		await physics_frame
+		man.take_hit(900.0, Vector3(0, 4, -8), "bash")
+		var sk: Skeleton3D = man.vis.skeleton
+		var limbs := {}
+		sk.skeleton_updated.connect(func() -> void:
+			if man._lain > 0.4:
+				var at := func(b: String) -> Vector3: return sk.global_basis * sk.get_bone_global_pose(sk.find_bone(b)).origin
+				for part: Array in [["upper_arm.L", "forearm.L"], ["upper_arm.R", "forearm.R"], ["forearm.L", "hand.L"], ["forearm.R", "hand.R"], ["thigh.L", "shin.L"], ["thigh.R", "shin.R"]]:
+					limbs[part[0]] = rad_to_deg((at.call("chest") - at.call("hips")).angle_to(at.call(part[1]) - at.call(part[0]))))
+		await wait(1.5)
+		lies.append(limbs)
+		crowd.clear("")
+	var alike := INF
+	for i in 4:
+		for j in i:
+			var most := 0.0
+			for part: String in lies[i]:
+				most = maxf(most, absf(lies[i][part] - lies[j].get(part, 0.0)))
+			alike = minf(alike, most)
+	check(alike > 25.0 and alike < INF, "the fallen lie in different poses (some limb is %.0f degrees off in any two of them)" % alike)
+	# he stands there, he rolls, he lies on the ground: nobody comes nearer than his own width
+	for what: String in ["standing", "rolling", "lying"]:
+		_reset_player(Vector3(0, 0, 0))
+		var near := INF
+		for i in 3:
+			var man: Node3D = crowd.spawn(["thug", "rider", "brute"][i], Vector3(i * 5.0 - 5.0, 0.1, -9), {"tag": "r", "hp": 900.0})
+			man.cool = 30.0
+			man.alert(false)
+		var t := 0.0
+		while t < 4.0:
+			await physics_frame
+			player.state = 6 if what == "lying" else 0
+			player.velocity = Vector3(0, 0, -9) if what == "rolling" else Vector3.ZERO
+			var dt := Engine.time_scale / Engine.physics_ticks_per_second
+			player.global_position += player.velocity * dt
+			t += dt
+			for a: Node3D in crowd.actors:
+				if a.tag == "r" and a.mode != 9:
+					near = minf(near, Vector2(a.global_position.x - player.global_position.x, a.global_position.z - player.global_position.z).length())
+		check(near > 0.75, "%s: nobody comes nearer than %.2f m" % [what, near])
+		player.state = 0
+		crowd.clear("")
+	_reset_player()
+
+
 ## Nodes that belong to nobody outlive the renderer and crash the game as it quits. Last test: it frees the crowd.
 func _test_no_orphans() -> void:
 	print("nothing is left behind")
@@ -1914,12 +2008,15 @@ func _test_pressure() -> void:
 	U.place(man, Vector3(0, 0.05, -1.5))
 	U.place(by[0], Vector3(1.2, 0.05, -1.7))
 	U.place(by[1], Vector3(-1.2, 0.05, -1.8))
+	for m: Node3D in by:
+		m.cool = 30.0 # neither has a turn of his own just now (being alerted wiped the first one)
 	await bash()
 	check(not man.alive, "the man he meant is down")
 	var top := 0.0
 	var t := 0.0
 	while t < 0.6 and is_instance_valid(man):
 		await physics_frame
+		player.velocity = Vector3.ZERO # he stands there
 		t += Engine.time_scale / Engine.physics_ticks_per_second
 		top = maxf(top, man.global_position.y)
 	var clear_ := INF

@@ -873,8 +873,12 @@ func _cut_away(cam: Camera3D, g: Node) -> void:
 	if player is Node3D and is_instance_valid(player) and (player as Node3D).is_inside_tree() and g.get("state") == "play" and _cine.is_empty():
 		var at := (player as Node3D).get_global_transform_interpolated().origin
 		var p := cam.global_transform.affine_inverse() * (at + Vector3(0.0, 0.95, 0.0))
-		_hidden_for = _hidden_for + real if hides(cam.global_position, at) else 0.0
-		_hidden = move_toward(_hidden, 1.0 if _hidden_for > 0.12 else 0.0, real * 5.0)
+		# the camera knows the thin things no collider stands for (struts, posts) and has already stepped aside for them
+		var scene := get_tree().current_scene
+		var rig: Variant = scene.get("rig") if scene else null
+		var post: bool = rig is Node and is_instance_valid(rig) and rig.get("post_cover") == true
+		_hidden_for = _hidden_for + real if post or hides(cam.global_position, at) else 0.0
+		_hidden = move_toward(_hidden, 1.0 if _hidden_for > (0.05 if post else 0.12) else 0.0, real * (8.0 if post else 5.0))
 		a = Vector4(p.x, p.y, p.z, HOLE * _hidden)
 	else:
 		_hidden = 0.0

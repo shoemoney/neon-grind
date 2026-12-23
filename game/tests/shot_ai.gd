@@ -47,7 +47,7 @@ func _run() -> void:
 			await _fight(stub)
 		"boss":
 			await _boss(stub)
-			if OS.get_environment("PHASE") in ["tell", "fists", "open"]:
+			if OS.get_environment("PHASE") in ["tell", "fists", "open", "slam", "sweep", "high", "walk", "charge"]:
 				return
 		"strip":
 			await _strip(stub)
@@ -379,6 +379,34 @@ func _boss(stub: GDScript) -> void:
 			await process_frame
 			t += root.get_process_delta_time()
 			if t >= page.size() * 0.13:
+				page.append(root.get_texture().get_image())
+		_sheet(page, 4)
+		quit()
+		return
+	var look := OS.get_environment("PHASE")
+	if look in ["slam", "sweep", "high", "walk", "charge"]: # on foot: the leap with the ring, the two blades, his run
+		boss.checkpoint = 2
+		boss._resume(2)
+		await frames(20)
+		var far_ := look == "walk" or look == "charge"
+		boss.global_position = Vector3(-1, 0, -9.5 if far_ else -5.5)
+		if look == "walk":
+			boss._set_mode(2) # IDLE: he comes for the skater
+			boss.mode_t = -9.0
+		else:
+			boss._told = true
+			boss.phase = 3 if look in ["sweep", "high"] else 2
+			boss._high_next = look == "high"
+			boss.attack_i = {"slam": 1, "sweep": -1, "high": -1, "charge": 2}[look]
+			boss._next_attack(player.global_position)
+		var page: Array[Image] = []
+		var t := 0.0
+		var step_: float = {"slam": 0.12, "walk": 0.07, "charge": 0.11, "sweep": 0.13}.get(look, 0.16)
+		_view(Vector3(7.5, 2.8, 6.5) if not far_ else Vector3(9.5, 2.4, -4.0), Vector3(0.0, 1.8, -2.5) if not far_ else Vector3(0.0, 1.6, -5.0), 62.0)
+		while page.size() < 16:
+			await process_frame
+			t += root.get_process_delta_time()
+			if t >= page.size() * step_:
 				page.append(root.get_texture().get_image())
 		_sheet(page, 4)
 		quit()

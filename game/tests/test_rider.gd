@@ -49,7 +49,7 @@ func _run() -> void:
 func _all() -> void:
 	var only := OS.get_environment("ONLY").split(",", false) ## a few of them while working: ONLY=grabs,wall
 	for part: Callable in [_push, _flips, _strobe, _heelside, _manual, _stumbles, _skitch, _skid, _slow, _title, _limbs, _grabs,
-			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _flip_work, _half_turns, _long, _tap, _bails, _blows, _drop, _off_a_ledge, _plain_air, _stays_up, _weight, _onto_rail, _rail_first, _rail_work, _rail_rock, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _low_arms, _silhouettes, _hem]:
+			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _flip_work, _half_turns, _long, _tap, _bails, _blows, _head_pops, _in_the_way, _aloft, _shoes, _drop, _off_a_ledge, _plain_air, _stays_up, _weight, _onto_rail, _rail_first, _rail_work, _rail_rock, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _low_arms, _silhouettes, _hem]:
 		if only.is_empty() or String(part.get_method()).trim_prefix("_") in only:
 			part.call()
 
@@ -1223,6 +1223,289 @@ func _blows() -> void:
 				check(lean > 0.45, "%s: his head is only %.2f m further from the blow than his feet" % [tag, lean])
 				check(small > 0.95, "%s: rolls up to %.2f m" % [tag, small])
 				check(board < -0.5, "%s: the board goes with him (%.2f m)" % [tag, board])
+
+
+## No change of state puts him somewhere else from one picture to the next: at 30 pictures a second his head goes up or down
+## by a third of a metre at the most, over the skater's own spot. Left out on purpose: being put down elsewhere (a respawn, a
+## teleport), and what the skater himself does (a drop, a kicker), which is subtracted. Allowed half a metre: the fall that goes
+## head over heels and the one that rolls like a log, once he is over. There his head goes round with him, it is not a jump.
+func _head_pops() -> void:
+	var worst := {}
+	for switched: bool in [false, true]:
+		var each := {
+			"blow after blow in a slide": func(i: int) -> void:
+				mock.slide_angle = 1.2
+				mock.attacking_t = fmod(i * DT, 0.31) / 0.3 if i > 40 and fmod(i * DT, 0.31) < 0.3 else 0.0,
+			"slide thrown round": func(i: int) -> void:
+				mock.slide_angle = 1.2 if i < 200 else 0.0
+				if i in [90, 150]:
+					mock.rotation.y += PI
+				if i == 170:
+					mock.velocity = mock.velocity.rotated(Vector3.UP, 2.4),
+			"turned round by his own blow in a slide": func(i: int) -> void:
+				mock.slide_angle = -1.1 if i < 90 else 1.0
+				mock.lean = 0.55
+				mock.velocity = Vector3(0, 0, -8).rotated(Vector3.UP, 1.0 if i < 90 else 0.0)
+				if i == 90:
+					mock.rotation.y += 2.4
+				mock.attacking_t = clampf((i - 90) * DT / 0.35, 0.001, 0.99) if i >= 90 and i < 130 else 0.0,
+			"slide let go for a jump": func(i: int) -> void:
+				mock.slide_angle = 1.2 if i < 80 else 0.0
+				mock.crouch = clampf((i - 80) / 20.0, 0.0, 1.0)
+				if i == 130:
+					mock.crouch = 0.0
+					_hop(6.5),
+			"hard landing with a blow and the brakes": func(i: int) -> void:
+				if i == 10:
+					mock.position.y = 5.0
+					mock.state = 1
+					mock.velocity.y = 0.0
+				mock.slide_angle = 0.8 if mock.state == 0 and i > 60 else 0.0
+				mock.attacking_t = clampf((i - 60) * DT / 0.3, 0.0, 0.99) if i > 60 and i < 96 else 0.0,
+			"crouch and pop": func(i: int) -> void:
+				mock.crouch = clampf(i / 20.0, 0.0, 1.0) if i < 60 else 0.0
+				if i == 60:
+					_hop(7.0),
+			"quick pop with a blow": func(i: int) -> void:
+				mock.attacking_t = clampf((i - 20) * DT / 0.3, 0.0, 0.99) if i > 20 and i < 56 else 0.0
+				if i == 32:
+					_hop(5.0),
+			"on to a rail and off": func(i: int) -> void:
+				if i == 10:
+					_hop(5.0)
+				if i == 60:
+					mock.state = 2
+					mock.grind_kind = "50-50"
+					mock.velocity.y = 0.0
+				if i == 200:
+					mock.grind_kind = ""
+					_hop(4.0),
+			"manual": func(i: int) -> void:
+				mock.manual_kind = "manual"
+				mock.state = 3 if i > 30 and i < 150 else 0,
+			"grab": func(i: int) -> void:
+				if i == 10:
+					_hop(8.0)
+				mock.grab_kind = "melon" if i > 24 and i < 80 else "",
+			"stumble": func(i: int) -> void:
+				if i in [20, 150]:
+					rider._on_stumbled("yaw" if i == 20 else "flip"),
+			"off the board and on": func(i: int) -> void:
+				mock.speed = 1.4 if i < 330 else 0.0
+				mock.velocity = Vector3(0, 0, -mock.speed)
+				if i == 20:
+					rider._on_mission_finished("m", "", true, 1)
+				if i > 380:
+					mock.push_phase = fmod((i - 380) / 66.0, 1.0),
+		}
+		for kind: String in ["roll", "dive", "hip", "seat", "knees", "blown", "hurled"]:
+			for long: float in [1.5]: # Skater.BAIL_TIME; a tapped button only shortens the end of it
+				each["%s, %.2f s, up and on" % [kind, long]] = func(i: int) -> void:
+					if i == 20:
+						rider.set_meta("force", kind)
+						mock.state = 6
+						mock.bail_reason = "yaw"
+					mock.bail_t = maxf(long - (i - 20) * DT, 0.0)
+					if i > 20:
+						mock.velocity = mock.velocity.move_toward(Vector3.ZERO if mock.state == 6 else Vector3(0, 0, -4), 7.0 * DT)
+					if i > 20 and mock.bail_t <= 0.0:
+						mock.state = 0
+		for how: String in each:
+			_fresh()
+			mock.switch_stance = switched
+			mock.speed = 8.0
+			mock.velocity = Vector3(0, 0, -8)
+			_steps(40)
+			var was := PackedFloat32Array()
+			var most := 0.0
+			var when := 0.0
+			for i in 440 if how == "off the board and on" else 330:
+				(each[how] as Callable).call(i)
+				if mock.state == 1:
+					mock.velocity.y -= 20.0 * DT
+					if mock.position.y + mock.velocity.y * DT < 0.0:
+						mock.state = 0
+						mock.landed.emit(-mock.velocity.y)
+						mock.velocity.y = 0.0
+						mock.position.y = 0.0
+				mock.position += mock.velocity * DT
+				rider.step(DT)
+				was.append(_at("head").y - mock.position.y)
+				var tumbles: bool = rider._fall in ["roll", "hip"] and mock.state == 6 and rider._fall_down > 0.2
+				if was.size() > 4 and absf(was[-1] - was[-5]) * (0.35 / 0.5 if tumbles else 1.0) > most:
+					most = absf(was[-1] - was[-5]) * (0.35 / 0.5 if tumbles else 1.0)
+					when = i * DT
+			if rider.has_meta("force"):
+				rider.remove_meta("force")
+			if OS.get_environment("HEADS") != "" and how.begins_with(OS.get_environment("HEADS")):
+				print("  heads ", Array(was).slice(20, 200).map(func(h: float) -> String: return "%.2f" % h))
+			print("  head: %s, switch %s: %.2f m between two pictures at the most (%.2f s)" % [how, switched, most, when])
+			check(most < 0.35, "%s, switch %s: his head jumps %.2f m between two pictures (%.2f s)" % [how, switched, most, when])
+
+
+func _hop(up: float) -> void:
+	mock.state = 1
+	mock.velocity.y = up
+	mock.ollied.emit(1.0)
+
+
+## A post on his way down is passed on one side of it, a wall is fallen along, and the board is never in his legs.
+func _in_the_way() -> void:
+	for kind: String in ["dive", "roll", "hip", "blown", "hurled", "seat"]:
+		for aside: float in [-0.12, 0.0, 0.15]:
+			for what: String in ["post", "wall"]:
+				if what == "wall" and aside != 0.0:
+					continue
+				_fresh()
+				rider.set_meta("force", kind)
+				mock.speed = 6.0
+				mock.velocity = Vector3(0, 0, -6)
+				_steps(40)
+				if what == "post":
+					mock.posts = [Vector4(aside, 0.0, -1.3, 0.05)]
+				else:
+					mock.wall_z = -1.5
+				mock.state = 6
+				mock.bail_t = 1.5
+				var through := 9.0
+				var who := ""
+				var into := 0.0
+				var cut := 9.0
+				var last := Vector3.INF
+				var jump := 0.0
+				for i in 180:
+					mock.velocity = mock.velocity.move_toward(Vector3.ZERO, 7.0 * DT)
+					if mock.position.z + mock.velocity.z * DT < mock.wall_z + 0.35:
+						mock.velocity.z = 0.0
+					mock.position += mock.velocity * DT
+					mock.bail_t = 1.5 - i * DT
+					rider.step(DT)
+					var hips := _at("hips") - mock.position
+					if last.is_finite():
+						jump = maxf(jump, hips.distance_to(last))
+					last = hips
+					if rider._fall_up > 0.0:
+						break
+					for n in range(1, 17):
+						var a := rider._faller.joints[n]
+						var b := rider._faller.joints[Humanoid.PARENTS[n]]
+						if what == "post" and i > 6:
+							var near := Geometry2D.get_closest_point_to_segment(Vector2(aside, -1.3), Vector2(a.x, a.z), Vector2(b.x, b.z))
+							if near.distance_to(Vector2(aside, -1.3)) < through:
+								through = near.distance_to(Vector2(aside, -1.3))
+								who = "%s at %.2f s" % [Humanoid.BONES[n], i * DT]
+						into = maxf(into, mock.wall_z - a.z)
+					if i > 24:
+						for bone: Array in [[8, 9], [9, 10], [14, 15], [15, 16]]:
+							var z := rider.board.global_basis.z.normalized() * 0.34
+							var o := rider.board.global_position
+							var two := Geometry3D.get_closest_points_between_segments(o - z, o + z, rider._faller.joints[bone[0]], rider._faller.joints[bone[1]])
+							cut = minf(cut, two[0].distance_to(two[1]))
+				var tag := "%s at a %s %.2f m aside" % [kind, what, aside]
+				print("  in the way: %s: post %.2f m from his bones, %.2f m into the wall, board %.2f m from his legs, hips move %.2f m a tick" % [tag, through, into, cut, jump])
+				check(through > 0.09, "%s: goes through it (%.2f m, %s)" % [tag, through, who])
+				check(into < 0.1, "%s: %.2f m of him in it" % [tag, into])
+				check(cut > 0.1, "%s: the board is in his legs (%.2f m)" % [tag, cut])
+				check(jump < 0.1, "%s: his hips jump %.2f m in a tick" % [tag, jump])
+	rider.remove_meta("force")
+
+
+## Thrown off with a lot of air under him: he does not sit in it. Trunk up, legs under him, arms and legs going round until
+## the road is near, and then his hands go for it.
+func _aloft() -> void:
+	for kind: String in ["roll", "dive", "hip", "seat", "blown", "hurled"]:
+		_fresh()
+		rider.set_meta("force", kind)
+		mock.state = 1
+		mock.position = Vector3(0, 3.6, 0)
+		mock.velocity = Vector3(0, 0, -6.0)
+		_steps(40)
+		mock.state = 6
+		var tipped := 0.0
+		var sat := 9.0
+		var hands := PackedFloat32Array([9.0, -9.0, 9.0, -9.0])
+		var feet := PackedFloat32Array([9.0, -9.0])
+		for i in 178:
+			mock.velocity.y -= 16.0 * DT
+			mock.position += mock.velocity * DT
+			if mock.position.y <= 0.0:
+				break
+			mock.bail_t = 1.5 - i * DT
+			rider.step(DT)
+			if i < 36 or mock.position.y < 0.75: # a third of a second to get out of whatever he was in
+				continue
+			var hips := _at("hips")
+			tipped = maxf(tipped, rad_to_deg((_at("chest") - hips).angle_to(Vector3.UP)))
+			sat = minf(sat, hips.y - minf(_at("foot.L").y, _at("foot.R").y))
+			for n in 2:
+				var off := rider._faller.turn.inverse() * (_at("hand.L" if n == 0 else "hand.R") - _at("chest"))
+				var swing := off.y - off.z
+				hands[n * 2] = minf(hands[n * 2], swing)
+				hands[n * 2 + 1] = maxf(hands[n * 2 + 1], swing)
+			var stride := (rider._faller.turn.inverse() * (_at("foot.L") - _at("foot.R"))).z
+			feet[0] = minf(feet[0], stride)
+			feet[1] = maxf(feet[1], stride)
+		var arms := minf(hands[1] - hands[0], hands[3] - hands[2])
+		print("  aloft: %s: trunk tips %.0f degrees, hips never less than %.2f m over the lower foot, each hand swings %.2f m, feet %.2f m" % [kind, tipped, sat, arms, feet[1] - feet[0]])
+		check(tipped < 50.0, "%s high up: his trunk tips %.0f degrees in the air" % [kind, tipped])
+		check(sat > 0.4, "%s high up: sits in the air, hips %.2f m over his feet" % [kind, sat])
+		check(arms > 0.25, "%s high up: an arm hangs still (%.2f m)" % [kind, arms])
+		check(feet[1] - feet[0] > 0.35, "%s high up: his legs hang still (%.2f m)" % [kind, feet[1] - feet[0]])
+	rider.remove_meta("force")
+
+
+## On a rail both shoes stand on the deck from the first picture to the last. Off it, while the board goes round flat under him
+## in a shove-it, they wait over it and close, not out to the side.
+func _shoes() -> void:
+	for kind: String in ["50-50", "boardslide", "nosegrind", "5-0", "smith", "feeble"]:
+		for switched: bool in [false, true]:
+			for tipped: float in [0.0, 0.9, -0.9]:
+				_fresh()
+				mock.switch_stance = switched
+				mock.speed = 8.0
+				mock.velocity = Vector3(0, 0, -8)
+				_steps(30)
+				_hop(5.0)
+				_steps(40)
+				mock.state = 2
+				mock.grind_kind = kind
+				mock.velocity.y = 0.0
+				if kind == "boardslide":
+					mock.rotation.y = PI * 0.5
+				mock.set("balance", tipped)
+				var off := 0.0
+				for i in 260:
+					rider.step(DT)
+					if i > 12:
+						off = maxf(off, maxf(rider.foot_error("L"), rider.foot_error("R")))
+				check(off < 0.07, "%s, switch %s, balance %.1f: a shoe is %.2f m off its place on the deck" % [kind, switched, tipped, off])
+	for kind: String in ["shove", "fs_shove", "bigspin"]:
+		for from_rail: bool in [false, true]:
+			_fresh()
+			mock.speed = 7.0
+			mock.velocity = Vector3(0, 0, -7)
+			if from_rail:
+				mock.state = 2
+				mock.grind_kind = "boardslide"
+			_steps(90)
+			mock.grind_kind = ""
+			_hop(6.4)
+			var row: Array = TRICKS[kind]
+			var wide := 0.0
+			for i in 66:
+				var p := clampf((i * DT - 0.05) / float(row[0]), 0.0, 1.0)
+				mock.flip_axis = row[1]
+				mock.flip_board = row[2]
+				mock.flip_kind = kind if p > 0.0 and p < 1.0 else ""
+				mock.flip_t = p
+				mock.velocity.y -= 17.0 * DT
+				mock.position += mock.velocity * DT
+				rider.step(DT)
+				for side: String in (["L", "R"] if p > 0.15 else []): # coming off a boardslide the board is still across at first
+					var to := rider.to_local(_at("foot." + side)) - rider.board.position
+					wide = maxf(wide, absf(to.x))
+			print("  shoes: %s, off a rail %s: %.2f m beside the middle of the board at the most" % [kind, from_rail, wide])
+			check(wide < 0.3, "%s, off a rail %s: a shoe is %.2f m beside the board" % [kind, from_rail, wide])
 
 
 ## Knocked off high up: he winds his arms on the way down and hits the road, not the air at the height of his board.

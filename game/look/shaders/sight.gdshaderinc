@@ -8,7 +8,7 @@ float in_hole(vec3 p, vec4 target) {
 		return 0.0;
 	}
 	vec2 off = p.xy * (target.z / p.z) - target.xy;
-	float behind = smoothstep(target.z + 0.5, target.z + 1.1, p.z);
+	float behind = smoothstep(target.z + 0.35, target.z + 0.75, p.z);
 	return (1.0 - smoothstep(0.35, 1.0, length(off * vec2(1.0, 0.66)) / target.w)) * behind;
 }
 float screen_door(vec2 frag) {

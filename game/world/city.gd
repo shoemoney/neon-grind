@@ -18,6 +18,7 @@ const AREAS: Array = [
 ]
 
 var rails: Array[Rail] = []
+var posts: Array[Vector4] = [] ## what stands thin and upright and stops nobody: x, foot, z, radius. A falling man goes round it
 var lanes: Array[Rail] = []
 var walks: Array[Rail] = []
 var marks: Dictionary[String, Vector3] = {}
@@ -64,6 +65,7 @@ func build() -> void:
 			beside.wait_to_finish()
 		for rail in lent.rails:
 			add_rail(rail)
+		posts.append_array(lent.posts)
 		marks.merge(lent.marks, true)
 		tag_spots.append_array(lent.tag_spots.slice(tag_spots.size()))
 		add_child(parks)
