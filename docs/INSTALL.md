@@ -4,29 +4,28 @@
 
 # 📦 Install
 
-Four steps, whatever you have: download, unpack, start, wait half a minute. There is no installer. The game only creates [a folder for your save](#-your-save-and-photos).
+Four steps, whatever you have: download, unpack, start, wait a minute. There is no installer. The game only creates [a folder for your save](#-your-save-and-photos).
 
 🪟 [Windows](#-windows) · 🍎 [Mac](#-mac) · 🐧 [Linux](#-linux) · 🚀 [The first start](#-the-first-start) · 🩹 [If something is off](#-if-something-is-off) · 💾 [Your save](#-your-save-and-photos)
 
-<!-- SLOT 1.1 downloads: when v1.1.0 is published, point the buttons and the file names below straight at its files, fill in the real
-     sizes here and in docs/images/dl-*.svg, and do the same in README.md. Until then they open the Releases page. -->
 <p align="center">
-  <a href="https://github.com/shoemoney/neon-grind/releases/latest"><img src="images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/latest"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 700 MB"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/latest"><img src="images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip"><img src="images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 700 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz"><img src="images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
-The buttons open the newest release. Scroll down to **Assets** and click the file for your computer:
-
-| You have | Take this file | You need |
+| You have | Click this file | You need |
 |---|---|---|
-| 🪟 Windows, 64‑bit | `NeonGrind-windows.zip` | A graphics card with Vulkan |
-| 🍎 Mac | `NeonGrind-macos.zip`, about 700 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
-| 🐧 Linux, 64‑bit | `NeonGrind-linux.tar.xz` | A graphics card with Vulkan |
+| 🪟 Windows, 64‑bit | [`NeonGrind-windows.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip) | A graphics card with Vulkan |
+| 🍎 Mac | [`NeonGrind-macos.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip), about 700 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
+| 🐧 Linux, 64‑bit | [`NeonGrind-linux.tar.xz`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz) | A graphics card with Vulkan |
 
-Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 or any other M, you are fine. The file also has an Intel version inside, but nobody has tried it yet.
+Everything else, checksums and older versions included, is on the [Releases page](https://github.com/shoemoney/neon-grind/releases).
 
-<!-- SLOT 1.1 tested: one line saying which of the steps below were repeated with the published 1.1 files, on what, and when. -->
+Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 or any other M, you are fine.
+
+> 🧪 **Not tested yet:** a Windows PC with a real graphics card, graphics cards by AMD and Intel, Macs with an Intel chip, and PCs with few processor threads. We tested on Linux with NVIDIA cards and on Apple Silicon Macs. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card. If yours is on that list, please [tell us](https://github.com/shoemoney/neon-grind/issues) how it goes.
+
 ## 🪟 Windows
 
 1. Open your **Downloads** folder.
@@ -34,8 +33,6 @@ Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 
 3. In the folder that opens, double-click `NeonGrind.exe`.
 4. If a blue "Windows protected your PC" box appears, click **More info**, then **Run anyway**. It appears because the game is not code-signed.
 5. Now go to [The first start](#-the-first-start).
-
-Nobody has done these steps on a real Windows PC yet. If one of them is wrong, [tell us](https://github.com/shoemoney/neon-grind/issues).
 
 ## 🍎 Mac
 
@@ -66,8 +63,8 @@ Nobody has done these steps on a real Windows PC yet. If one of them is wrong, [
 
 ## 🚀 The first start
 
-1. **Wait about half a minute.** The very first launch prepares the graphics, once, behind the loading screen. A slower computer takes longer. It has not crashed. Later starts skip this.
-2. **The opening film plays.** Watch it (recommended, it is short), or press Space, Enter or Esc to skip. On a gamepad, press A or Start. You can watch it later from the title page, under **Watch Intro**.
+1. **Wait 40 to 60 seconds.** The first start builds the shaders, the small programs that draw the light and the rain. This happens once. The loading bar can stand still for a while. It has not crashed. Later starts are much quicker.
+2. **The opening film plays.** Watch it (recommended, it is short), or press Space, Enter or Esc to skip. On a gamepad, press A or Start. You can watch it later from the title page, under **Watch Intro**. The long version is there too: **Watch the Director's Cut**.
 3. **Press any key** on the title page.
 4. Click **New Game** (already selected). If you have a save, **Continue** is selected instead.
 5. The game asks four small things: text size, subtitles, colours and hints. Click **Start Skating** (recommended). You can change all of it later.
@@ -82,7 +79,7 @@ Hands on the board: **W** pushes, **Space** jumps, the **mouse** looks around. T
 
 | Problem | Do this |
 |---|---|
-| The first start takes ages | Leave it for a few minutes. It happens once |
+| The first start takes ages | 40 to 60 seconds is normal, once. On a slow computer give it a few minutes |
 | It runs slowly | Pause > Settings > Display > Quality. High is the start setting. Try Medium first (recommended), then Low |
 | The mouse turns the camera too fast | Pause > Settings > Camera > Camera Sensitivity |
 | The camera shakes too much | Pause > Settings > Camera > Camera Shake |

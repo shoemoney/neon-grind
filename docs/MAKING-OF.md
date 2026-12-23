@@ -14,13 +14,13 @@ One prompt asked for skateboarding, gangsters and cyberpunk in one game, with Sh
 | What | In 1.0 | In 1.1 |
 |---|---|---|
 | Engine | Godot 4.7.2 | Godot 4.7.2 |
-| Code | 100 GDScript files, 32,700 lines | 254 files, more than 95,000 lines |
+| Code | 100 GDScript files, 32,700 lines | 274 files, more than 107,000 lines |
 | Models | 16 | 32 |
 | Captured moves | 0 | 85 free clips in this repo. In the downloads also 26 bought skate tricks and 45 moves for sitting, strolling and talking |
-| Test suites | 12 | 30 |
-| Voiced lines | 80 | 110, with Jeremy's cloned voice as the hero |
-| Music | 6 tracks | The same 6, cut into 18 layers that follow the action, plus a score for the opening film |
-| Sound files | 88 | 492, cut from 178 real recordings and some synthesis |
+| Test suites | 12 | 32 |
+| Voiced lines | 80 | 117. The hero is Jeremy himself on 18 of them, and his cloned voice on the rest |
+| Music | 6 tracks | The same 6, cut into 18 layers that follow the action, plus scores for the films |
+| Sound files | 88 | 509, cut from 202 real recordings and some synthesis |
 
 ## 🧩 How the work was split
 
@@ -63,7 +63,25 @@ flowchart LR
 
 After each round a bot plays the same scenes. AI models from several companies get the pictures and the film. They are not told who made it, what changed or what anyone said before. The pictures come from fixed moments, so nobody can pick the flattering ones.
 
-What helps is not whether they like it. What helps is the list of complaints. Some favourites from the way to 1.1:
+### The scores
+
+For 1.1 there were eight rounds, judged by nine AI models from outside, who saw only film and pictures. The goal was written down first: **10 out of 10**. We did not get there.
+
+| Round | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 |
+|---|---|---|---|---|---|---|---|---|
+| Overall, out of 10 | 6.9 | 6.9 | 6.8 | 7.1 | 7.1 | 7.0 | 7.2 | 7.1 |
+
+That is a 7. It moved a little, then it stood still. Version 1.0 ended at 6.5 with an earlier panel. In the last round the game's own style and the depth of play came out best, at 8.0. The character models came out worst at 6.0, then animation at 6.2. Nobody called it a game of the year. The ten stays the goal for a later version.
+
+The small print:
+
+- Each round score is the middle one of the nine. In round 1 only seven could be reached.
+- A second panel saw the film of round 1 too. It was harsher and gave it 6.5.
+- One of the nine comes from the same model family as the builders. Leave it out and round 8 is 7.05.
+
+### The complaints
+
+The score tells you where you are. The list of complaints tells you what to do. Some favourites:
 
 > "...its systems ambition outruns its stiff animation, low-detail characters and empty flat plazas..."
 >
@@ -98,9 +116,7 @@ Every change below started as a complaint.
 
 1.1 draws a lot more than 1.0, so the old numbers do not count any more. The finished 1.1 build has not been measured yet, and neither has an ordinary gaming PC. If yours stutters, go to Settings > Display > Quality and pick Medium.
 
-<!-- SLOT 1.1 speed: numbers from game/tools/bench_mac.sh on the published build, as a table of place, frames per second and slowest 1%, with the machine named. -->
-
-What did get quicker: a first launch on a Mac took nearly three minutes, because macOS prepared every effect on the spot. Now most of that work is inside the download. It takes about half a minute. That is also why the Mac file is so big.
+What did get quicker: a first start on a Mac took nearly three minutes, because macOS built every shader on the spot. Now most of that work is inside the download. That is also why the Mac file is so big. Expect 40 to 60 seconds for a first start, once.
 
 ## 💥 Things that went wrong
 
@@ -123,6 +139,7 @@ What did get quicker: a first launch on a Mac took nearly three minutes, because
 - **A man floated above The Cut.** He was startled, and he was startled with both feet at once, again and again. Now he uses one foot at a time.
 - **People in the street walked through each other** when nobody was looking, and came round the corner as one person with four arms.
 - **Voss's throne was made of boxes and cylinders.** Everybody noticed.
+- **The first start could hang for ever** on a processor with few threads. The helpers that load models and the ones that build shaders were politely waiting for each other. Found the night before the release.
 - **Halfway through, every builder lost its memory.** A restart cut them all off in the middle of their work. The files survived, so the next ones read the notes and carried on.
 
 ## 🙏 Credits
@@ -136,18 +153,18 @@ People and packs this game stands on. It would be standing on a T-pose otherwise
 | 🛹 Skate tricks | "Skateboard" motion pack by Reallusion | Bought. In the downloads, not in this repo |
 | 🧱 Ramps and rails | "Props Collection - Skateboard & Skatepark" by Reallusion | Bought. In the downloads, not in this repo |
 | 🧍 People in the street and their small talk | "Party People 1", "Party People 2" and "Catering Staff" by Reallusion ActorCore, and ActorCore motions | Bought. In the downloads, not in this repo |
-| 🔊 Recordings | 178 clips from [Freesound](https://freesound.org), many by way of the [FSD50K](https://zenodo.org/records/4060432) dataset | CC0 |
+| 🔊 Recordings | 202 clips from [Freesound](https://freesound.org), many by way of the [FSD50K](https://zenodo.org/records/4060432) dataset | CC0 |
 | 🔊 Sound layers | Impact Sounds, Sci-Fi Sounds and UI SFX Set by [Kenney](https://www.kenney.nl) | CC0 |
 | 🪑 Street props and wall textures | [Poly Haven](https://polyhaven.com) | CC0 |
 | 🔤 Fonts | [Black Ops One](https://github.com/SorkinType/Black-Ops) and [Chakra Petch](https://github.com/m4rc1e/Chakra-Petch) | SIL Open Font License |
 | ⚙️ Engine | [Godot](https://godotengine.org) 4.7.2, with Jolt physics | MIT |
 
-ShoeMoney's voice is a clone of Jeremy Schoemaker's, made for him and used by him. The other voices, the six music tracks and the parts of the film score are machine made, and no real person was imitated for them. File by file, it is all in the `CREDITS.txt` next to the [sounds](../game/audio/CREDITS.txt), [voices](../game/assets/vo/CREDITS.txt), [motion clips](../game/assets/mocap/CREDITS.txt), [characters](../game/assets/models/CREDITS.txt), [street props](../game/assets/models/street/CREDITS.txt) and [textures](../game/assets/tex/city/CREDITS.txt).
+ShoeMoney speaks with Jeremy Schoemaker's own voice: recorded by himself for 18 lines and many of the grunts, and a clone made by and for him for the rest. The other voices, the six music tracks and the parts of the film score are machine made, and no real person was imitated for them. File by file, it is all in the `CREDITS.txt` next to the [sounds](../game/audio/CREDITS.txt), [voices](../game/assets/vo/CREDITS.txt), [motion clips](../game/assets/mocap/CREDITS.txt), [characters](../game/assets/models/CREDITS.txt), [street props](../game/assets/models/street/CREDITS.txt) and [textures](../game/assets/tex/city/CREDITS.txt).
 
 <details>
 <summary>🎤 <b>Everyone who recorded a door, a pan or a skateboard</b></summary>
 
-`000600`, `13F_Panska_Tlolkova_Matilda`, `13GPanska_Lakota_Jan`, `13GPanska_Langerova_Lucie`, `14FPanskaBubik_Lukas`, `1sticky8`, `Adam_N`, `aglinder`, `Alex_hears_things`, `Alexbuk`, `apinasaundi`, `BerlinGameScene`, `BlacklightKabuki`, `BlackNeon1234`, `blaukreuz`, `Breviceps`, `Bruno_Garcez`, `callumgrgbrrgbrvb`, `Cheeseness`, `cinevid`, `conleec`, `corkscr3w`, `craigsmith`, `Cribbler`, `csaszi`, `DesignDean`, `Diramus`, `dmk67`, `Donmann`, `dr19`, `DylanTheFish`, `eardeer`, `esperar`, `FartMuffin`, `florianreichelt`, `FoolBoyMedia`, `FOSSarts`, `fridobeck`, `ggc9`, `giddster`, `GiocoSound`, `greenvwbeetle`, `GregorQuendel`, `hintringer`, `ihitokage`, `iokera`, `jayfrosting`, `jjjeahh`, `jongrubbs`, `khenshom`, `Kinoton`, `Kp69606`, `krnash`, `LanooskiProductions`, `leonelmail`, `LightDJ`, `Link-Boy`, `Lunardrive`, `macdaddyno1`, `markgia`, `mbezzola`, `mdsn`, `megashroom`, `memuse`, `metrostock99`, `michorvath`, `Necrosensual`, `newagesoup`, `nico-audio`, `nolimitkid`, `pawsound`, `peridactyloptrix`, `PHetish`, `Pogmog`, `PostProdDog`, `qubodup`, `raubana`, `ReadeOnly`, `Reitanna`, `rodincoil`, `rokenjocu`, `Roxis_Boy`, `rsn267`, `Ryding`, `s-light`, `schafferdavid`, `Sclolex`, `shnur_`, `sophoclesarvanitis`, `SoundCollectah`, `Spankous`, `Starvolt`, `subcidal`, `Timmeh515`, `tjandrasounds`, `toiletrolltube`, `Vesperia94`, `Vrymaa`, `Yoyodaman234`, `zembacraftworks`.
+`000600`, `13F_Panska_Tlolkova_Matilda`, `13GPanska_Lakota_Jan`, `13GPanska_Langerova_Lucie`, `14FPanskaBubik_Lukas`, `1sticky8`, `21100495`, `Adam_N`, `aglinder`, `alegemaate`, `Alex_hears_things`, `Alexbuk`, `apinasaundi`, `BerlinGameScene`, `BlacklightKabuki`, `BlackNeon1234`, `blaukreuz`, `Breviceps`, `Bruno_Garcez`, `bspiller5`, `C-V`, `callumgrgbrrgbrvb`, `ChemiCatz`, `cinevid`, `clif_creates`, `conleec`, `corkscr3w`, `craigsmith`, `Cribbler`, `csaszi`, `danielrutterfilms`, `DesignDean`, `Diramus`, `Donmann`, `dr19`, `DylanTheFish`, `eardeer`, `Ephisus`, `EricsSoundschmiede`, `esperar`, `FartMuffin`, `florianreichelt`, `FoolBoyMedia`, `FOSSarts`, `fridobeck`, `ggc9`, `giddster`, `GiocoSound`, `greenvwbeetle`, `GregorQuendel`, `harrisonlace`, `hintringer`, `ihitokage`, `iokera`, `janbezouska`, `jayfrosting`, `jjjeahh`, `jongrubbs`, `JuanFeB`, `khenshom`, `kinglseyzissou`, `Kinoton`, `Kp69606`, `krnash`, `LanooskiProductions`, `leo153`, `leonelmail`, `LightDJ`, `Link-Boy`, `Lunardrive`, `macdaddyno1`, `markgia`, `mbezzola`, `mdsn`, `megashroom`, `memuse`, `metrostock99`, `michorvath`, `mickyman5000`, `mikewest`, `monotraum`, `Mrthenoronha`, `Necrosensual`, `NeoSpica`, `newagesoup`, `nicktermer`, `nico-audio`, `nolimitkid`, `parabolix`, `pawsound`, `peridactyloptrix`, `PHetish`, `Pogmog`, `PostProdDog`, `Project_Trident`, `qubodup`, `ReadeOnly`, `reg7783`, `Reitanna`, `rodincoil`, `rokenjocu`, `Roxis_Boy`, `rsn267`, `Ryding`, `s-light`, `schafferdavid`, `Sclolex`, `shnur_`, `sophoclesarvanitis`, `SoundCollectah`, `Spankous`, `SpliceSound`, `Starvolt`, `subcidal`, `Timmeh515`, `tjandrasounds`, `toiletrolltube`, `Vesperia94`, `visionear`, `Vrymaa`, `xkeril`, `yfjesse`, `Yoyodaman234`, `zembacraftworks`.
 
 Thank you. Somebody dropped a pan so that a Razorback could fall over properly.
 

@@ -36,30 +36,28 @@
 ## 🩹 Known issues in 1.1
 
 - 🧑 **No person has play-tested it by hand from start to finish yet.** Bots and tests have, and bots have very low standards.
-- 🖥️ An ordinary gaming PC has not been measured. If it stutters: Pause > Settings > Display > Quality > **Medium**.
-- 🪟 It has not been tried on a real Windows PC, or on a Mac with an Intel chip.
-- ⏳ The very first launch takes about half a minute, longer on a slower computer. It is preparing the graphics, once.
+- ⏳ **The first start is slow.** It takes 40 to 60 seconds, once, while the game builds its shaders. It has not crashed.
+- 🖥️ **Not tested yet:** a Windows PC with a real graphics card, graphics cards by AMD and Intel, Macs with an Intel chip, and PCs with few processor threads. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card.
+- 🐢 **An ordinary gaming PC has not been measured.** If it stutters: Pause > Settings > Display > Quality > **Medium** (recommended), then Low.
+- 🕺 **He still looks odd now and then.** Some moves are stiff, and a hard fall can end in a silly pose.
+- 🎥 **In a crowded fight** a wall can fill part of the picture for a second or two.
 
-The three from 1.0 are fixed: the mouse turns the camera, Bash is on the gamepad, and enemies show on the minimap.
-
-<!-- SLOT 1.1 known issues: compare this list with the last test runs of the published build. -->
+Found something else? [Tell us](https://github.com/shoemoney/neon-grind/issues), with what you were doing. The three from 1.0 are fixed: the mouse turns the camera, Bash is on the gamepad, and enemies show on the minimap.
 
 ## 🛹 Tricks
 
 **Hold a direction while you press the button** to choose the trick.
 
-<!-- SLOT 1.1 pictures, tricks: kickflip.jpg, boneless.jpg, indy.jpg, grind.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/kickflip.jpg" alt="A kickflip, board turning under his shoes"><br><b>Kickflip.</b> Tap flip up there.</td>
-    <td width="50%"><img src="images/v11/boneless.jpg" alt="A Boneless: one foot on the ground, board in his hand"><br><b>Boneless.</b> One foot down, board in hand, up you go.</td>
+    <td width="50%"><img src="images/v11/kickflip.jpg" alt="A kickflip, the board spinning under his shoes in front of the Chrome Heights towers"><br><b>Kickflip.</b> Tap flip up there.</td>
+    <td width="50%"><img src="images/v11/boneless.jpg" alt="A Boneless: one foot kicks off the ground while he holds the board"><br><b>Boneless.</b> One foot down, board in hand, up you go.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="images/v11/indy.jpg" alt="An Indy grab high over a ramp"><br><b>Indy.</b> Hold right and grab.</td>
-    <td width="50%"><img src="images/v11/grind.jpg" alt="A 50-50 grind with sparks under both trucks"><br><b>50-50.</b> Steer against the tilt.</td>
+    <td width="50%"><img src="images/v11/melon.jpg" alt="A Melon grab over the edge of a bowl, chrome hand on the board"><br><b>Melon.</b> Just grab. Then remember to let go.</td>
+    <td width="50%"><img src="images/v11/grind.jpg" alt="A 50-50 on the curved plaza rail with sparks under the truck"><br><b>50-50.</b> Steer against the tilt.</td>
   </tr>
 </table>
--->
 
 | Direction | Flip | Grab | Grind |
 |---|---|---|---|
@@ -113,7 +111,7 @@ Riding switch, left and right swap for the FS Pop Shove-It and the Bigspins. You
 
 🧾 Forgot one? Pause > **Trick List** shows them all with your own buttons.
 
-🤕 **Falling** takes about a second. Tap ollie to get up sooner.
+🤕 **Falling** takes about a second and a half. Tap ollie to get up sooner. In the middle of a brawl, a wall is only a stumble.
 
 ### 💎 Specials
 
@@ -141,33 +139,30 @@ The loop in one picture is on the [front page](../README.md#-the-combo-loop).
 
 **Overclock** slows the world while you stay fast, and doubles your points. It needs 35% of the special meter to start, and a full meter lasts about five seconds. Tricks you land while it runs give some back, so a good run gets seven and a half. Boost drinks from the same meter, so choose your vice.
 
-<!-- SLOT 1.1 clip: film docs/images/grind.gif again in 1.1 (560x315), then delete "Filmed in 1.0" below. -->
-<p align="center"><img src="images/grind.gif" width="75%" alt="A long grind on the curved plaza rail"><br><sub>Filmed in 1.0</sub></p>
+<p align="center"><img src="images/v11/loop.jpg" width="75%" alt="Grinding The Loop, the glowing rail high above the streets"><br><b>The Loop.</b> A good place for a long combo, and a bad place to look down.</p>
 
 ## 👊 Fighting
 
-You have a skateboard, a chrome arm and a gun that fires coins. The Razorbacks have poor judgement, but they do take turns: two of them swing at a time, sometimes with a shooter on top.
+You have a skateboard, a chrome arm and a gun that fires coins. The Razorbacks have poor judgement, but they do take turns: at most two of them attack at the same time.
 
-<!-- SLOT 1.1 pictures, fighting: parry.jpg, dodge.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/parry.jpg" alt="A gold ring round a Razorback as ShoeMoney swings his board: a parry"><br>🟡 <b>Gold:</b> swing now.</td>
-    <td width="50%"><img src="images/v11/dodge.jpg" alt="A red lane on the ground as a brute charges past"><br>🔴 <b>Red:</b> leave.</td>
+    <td width="50%"><img src="images/v11/parry.jpg" alt="A gold ring closes round a Razorback as ShoeMoney swings his chrome arm"><br>🟡 <b>Gold:</b> swing now.</td>
+    <td width="50%"><img src="images/v11/dodge.jpg" alt="A red warning on the ground as a brute attacks, with ShoeMoney just outside it"><br>🔴 <b>Red:</b> leave.</td>
   </tr>
 </table>
--->
 
 | You see | It means | Do this |
 |---|---|---|
 | ⚪ **A cold white outline** | He is next | Get ready |
-| 🟡 **Gold** | A swing you can stop | Bash as it lands. That is a **parry** |
-| 🔴 **Red ring or lane** | A blow, a shot or a charge you cannot stop | Leave. Any direction is fine |
+| 🟡 **A thin gold ring that closes** | A blow you can stop | Bash as it lands. That is a **parry** |
+| 🔴 **A red ring with teeth, or a red lane** | A blow, a shot or a charge you cannot stop | Leave. Any direction is fine |
 | 🛡️ **BLOCKED** | A big one closed his front | Hit him from the air, from behind or right after he has swung. Your third bash in a row breaks the guard |
 | 💫 **He is off balance** | You parried or dodged him | Bash now. That is a **Counter** |
 
-- **Bash** counts as a trick, so fights fit inside combos. Hitting people also keeps the combo open for a moment.
+- **Bash** is a swing of the chrome arm. It goes for whoever is nearest in front of you, and it counts as a trick, so fights fit inside combos. Hitting people also keeps the combo open for a moment.
 - **Matador:** ollie or start a manual just before he swings. He misses. You look wonderful.
-- **Lights Out:** the last man of a crew goes up, in slow motion. No button needed. It is a gift.
+- **Lights Out:** the last man of a crew goes flying, in slow motion. No button needed. It is a gift.
 - **Coin blaster:** 12 shots, for people who keep their distance. It refills by itself, four times faster while you grind.
 - **Bottles** come from the back row. The small red ring shows where one lands. Keep rolling and it is not your problem.
 - **Standing still is the mistake.** While you roll fast, an ordinary swing only costs health. When you are slow, it takes you off the board.
@@ -197,9 +192,20 @@ This is what they send at each level. Units already on you stay when the heat dr
 
 ## 🌃 Districts
 
-<!-- SLOT 1.1 picture: map.jpg in docs/images/v11. When it is there, point the picture below at it and delete "Taken in 1.0". -->
-<p align="center"><img src="images/map.jpg" width="85%" alt="The in-game map and mission list"><br><sub>Taken in 1.0</sub></p>
-
+<table>
+  <tr>
+    <td width="50%"><img src="images/v11/plaza.jpg" alt="Grinding towards the giant logo in Diamond Plaza"><br><b>Diamond Plaza.</b> You start here.</td>
+    <td width="50%"><img src="images/v11/cut.jpg" alt="Rolling through the storm drain past painted walls and standing water"><br><b>The Cut.</b> Pump the walls.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="images/v11/mega.jpg" alt="Landing the mega gap in Chrome Heights, right on the edge"><br><b>Chrome Heights.</b> That counts.</td>
+    <td width="50%"><img src="images/v11/shoe.jpg" alt="A skate shoe the size of a truck in front of Shoe HQ"><br><b>The Shoe.</b> One is enough.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="images/v11/street.jpg" alt="People with umbrellas on the wet pavement as ShoeMoney rolls by"><br><b>The locals.</b> They will step aside. Probably.</td>
+    <td width="50%"><img src="images/v11/missions.jpg" alt="The Missions page of the map: the city on the left, the list of missions with their pay on the right"><br><b>The map.</b> Tab, or Back on a gamepad.</td>
+  </tr>
+</table>
 
 | District | What to do there |
 |---|---|
@@ -258,7 +264,7 @@ flowchart LR
 | 7 | Blackout | Grind three power rails, sneak to HQ | $2,800 | Under 55 seconds | Stay out of the drone lights |
 | 8 | Tailgating | Hang on to a limo for 150 m, then lose Nova | $2,500 | Combo of 5,000 | Break line of sight, then wait |
 | 9 | Special Delivery | Yard to Heights, the long way, with Nova about | $3,000 | Under 45 seconds | Combos buy time. A bail costs eight seconds |
-| 10 | Bad Business | Beat Lieutenant Gristle, hold the HQ shutter | $3,500 | Combo of 12,000 | Combos patch the shutter |
+| 10 | Bad Business | Beat Lieutenant Gristle, hold the HQ shutter | $3,500 | Combo of 10,000 | Combos patch the shutter |
 | 11 | The Long Way Down | Top of the Mega Ramp to The Cut in one combo, worth 5,000 at the end | $4,500 | Combo of 10,000 | Manual across town. Breathe |
 | 12 | Hostile Takeover | Survive the bodyguards, beat Baron Voss | $8,000 | Combo of 15,000 | Bring everything |
 
@@ -270,23 +276,27 @@ flowchart LR
 2. **The Duel.** Watch the floor, it shows where he will hit. Ollie the shockwave, sidestep the charge, then hit him while he is stuck.
 3. **Everything Burns.** Red beam, jump. Gold beam, duck. Save Overclock for the end.
 
-He reads your shopping list: the more upgrades you own, the harder he hits. There is an ending. Stay for it.
+🩹 Three more ways to hurt him: parry his fists, grind a rail right beside him, or bank a big combo in front of him. Lost twice in a row? Della tells you what to do and what to buy.
 
-<!-- SLOT 1.1 pictures, story: flood.jpg, boss.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
+He reads your shopping list. The more upgrades you own, the faster he is and the longer he lasts. His warnings stay just as long. There is an ending. Stay for it.
+
 <table>
   <tr>
     <td width="50%"><img src="images/v11/flood.jpg" alt="Skating down The Cut with a wall of water right behind"><br><b>Drainage.</b> Do not look back.</td>
-    <td width="50%"><img src="images/v11/boss.jpg" alt="Baron Voss on his flying throne over the arena"><br><b>Baron Voss.</b> He had that jaw polished.</td>
+    <td width="50%"><img src="images/v11/boss.jpg" alt="Baron Voss sitting on his flying gold throne"><br><b>Baron Voss.</b> He had that jaw polished.</td>
   </tr>
 </table>
--->
-
-<!-- SLOT 1.1: when boss.jpg above is shown, delete the 1.0 picture below. -->
-<p align="center"><img src="images/boss.jpg" width="75%" alt="The fight with Baron Voss"><br><sub>Taken in 1.0</sub></p>
 
 ## 💰 Side hustles
 
-- **Street jobs:** answer a ringing fixer phone. There are six kinds: Collect, Run, Rush, Hit, Heat and Trick Bet. Your reputation climbs from Nobody to Legend, and your glow changes colour. Each level adds 2% to the pay, each district you own adds 4%.
+<table>
+  <tr>
+    <td width="50%"><img src="images/v11/phone.jpg" alt="Rolling up to a glowing green phone at the edge of Diamond Plaza, with a new job on the screen"><br><b>The phone rings.</b> It is never your mother.</td>
+    <td width="50%"><img src="images/v11/paint.jpg" alt="A Razorback wall in Neon Row freshly painted over with the word SHOE"><br><b>Turf.</b> You only have to roll past and hold a button.</td>
+  </tr>
+</table>
+
+- **Street jobs:** answer a ringing fixer phone. There are seven kinds: Collect, Run, Rush, Hit, Heat, Trick Bet and **Long Haul**, the best paid. That one starts on top of the Mega Ramp and ends in a brawl in the Yard. Your reputation climbs from Nobody to Legend, and your glow changes colour. Each level adds 2% to the pay, each district you own adds 4%.
 - **Hot and cold phones:** one phone is hot and pays half as much again. One you have just used is cold and pays half for seven minutes. So go round the city.
 - **Your run:** jobs, lines, raids and score attacks in a row, without getting slammed. Each one adds 5% to the pay, up to 50%, and makes the next job harder. There are prizes at 5, 10, 15 and 20.
 - **Legend Lines:** 12 marked routes with a clock. Roll over the start and press interact, or pick one on the map. The first time pays $500. Silver adds $250, gold adds $500.
@@ -317,13 +327,7 @@ Three small challenges a day, on the Jobs page of the map. They pay $400 to $700
 2. Pick a page: **Upgrades** make you better. **Style** makes you prettier.
 3. Click what you want. The one marked as recommended is a good first buy.
 
-<!-- SLOT 1.1 pictures, shop: shop.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
-<table>
-  <tr>
-    <td width="50%"><img src="images/v11/shop.jpg" alt="The Style page of the shop with ShoeMoney holding up a board"><br><b>Style.</b> It does nothing. You need it.</td>
-  </tr>
-</table>
--->
+<p align="center"><img src="images/v11/shop.jpg" width="75%" alt="The Style page of the shop, with ShoeMoney showing the goods"><br><b>Style.</b> It does nothing. You need it.</p>
 
 ### 🔧 Upgrades
 
@@ -360,6 +364,9 @@ Each has five levels, and each level costs more than the last.
 | Menus slide too much | Accessibility | Reduce Menu Motion |
 | Holding a button hurts | Controls | Set Boost, Grab and Skitch to Toggle |
 | You keep getting lost | Display | Minimap: North Up |
+| The screen is too full | Display | On-Screen Info: Compact |
+| The picture is not quite smooth | Display | Frame Pacing: Steady. It uses more power |
+| The fan gets loud | Display | Frame Limit: 60, and Frame Pacing: Save Power |
 
 📸 **Photo mode:** press Esc and click **Photo Mode**. Hold the left mouse button and drag to turn the camera, or use the keys or a stick. Zoom with the wheel, Q and E, or the triggers, then press Enter or A to save. Your pictures are in the [photos folder](INSTALL.md#-your-save-and-photos).
 

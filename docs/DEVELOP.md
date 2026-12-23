@@ -138,8 +138,8 @@ A mission is plain data. This is all of mission 2:
 
 ```gdscript
 {"id": "m2", "title": "Paint the Town", "blurb": "Cover four Razorback tags, then skate until the whole Plaza flips.",
- "reward": 1000, "combo": 6000, "mark": "hq", "stakes": "s_m2", "steps": [
-    {"say": "m2_intro", "goals": [{"type": "tag", "count": 4,
+ "reward": 1000, "combo": 6000, "mark": "north_gate", "stakes": "s_m2", "steps": [
+    {"say": "m2_intro", "aside": 0.22, "goals": [{"type": "tag", "count": 4, "walls": [11, 10, 8, 9],
         "text": "Tag Razorback walls: hold [C] / (L3) as you roll past"}]},
     {"say": "m2_sign", "line_up": true, "finale": "walls", "goals": [{"type": "bank", "score": 2500, "rail": true,
         "text": "Sign it: one big combo turns the Plaza blue"}]},
@@ -154,13 +154,13 @@ JOBS=2 game/tools/test.sh   # kinder to a small machine
 ```
 
 
-There are 30 suites. Nearly all of them run on a fixed clock, so a slow machine gets the same answer as a fast one. GitHub runs them on every pull request and on `main`, in five groups side by side. It also makes a clean import and checks that nothing private or bought slipped into the repo. Merge only when they pass.
+There are 32 suites. Nearly all of them run on a fixed clock, so a slow machine gets the same answer as a fast one. GitHub runs them on every pull request and on `main`, in five groups side by side. It also makes a clean import and checks that nothing private or bought slipped into the repo. Merge only when they pass.
 
 ```mermaid
 %%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
 flowchart TB
     P["📤 Pull request or main"] --> G["⬇️ Get Godot 4.7.2"] --> I["📦 Clean import, twice"]
-    I --> S["🧪 Five groups, 30 suites"] --> OK{"All pass?"}
+    I --> S["🧪 Five groups, 32 suites"] --> OK{"All pass?"}
     I -->|"parse or image error"| R["❌ Red"]
     OK -->|yes| V["✅ Green"]
     OK -->|no| R
@@ -208,7 +208,7 @@ game/tools/smoke.sh build/dist/<package> 5      # start it five times, play, qui
 
 The packages land in `build/dist`, with a `SHA256SUMS.txt`. The version number comes from `config/version` in `game/project.godot` and from nowhere else. Leave `PUBLIC=1` out only if you have all three bought folders. The script stops and says so if you do not.
 
-🍎 **Mac packages:** set `MAC_ON=<ssh-host>` to export on a Mac with Xcode. That puts the prepared graphics into the package: about 700 MB, a first launch of about half a minute, and macOS 14 or later on Apple Silicon. Without it the package is smaller and the first launch takes minutes.
+🍎 **Mac packages:** set `MAC_ON=<ssh-host>` to export on a Mac with Xcode. That puts the prepared graphics into the package: about 700 MB, a first launch of 40 to 60 seconds, and macOS 14 or later on Apple Silicon. Without it the package is smaller and the first launch takes minutes.
 
 A few switches, set in the environment:
 

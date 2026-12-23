@@ -13,12 +13,10 @@
 Skate a big wet city, bash the Razorbacks, lose the drones. All in one combo.
 
 
-<!-- SLOT 1.1 downloads: when v1.1.0 is published, point the three buttons straight at its files, here and in docs/INSTALL.md,
-     and put the real sizes in the alt texts and in docs/images/dl-*.svg. Until then they open the Releases page. -->
 <p align="center">
-  <a href="https://github.com/shoemoney/neon-grind/releases/latest"><img src="docs/images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/latest"><img src="docs/images/dl-mac.svg" width="31%" alt="Download for Mac, about 700 MB"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/latest"><img src="docs/images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip"><img src="docs/images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip"><img src="docs/images/dl-mac.svg" width="31%" alt="Download for Mac, about 700 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz"><img src="docs/images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
 <p align="center">Mac: macOS 14 or later on Apple Silicon.<br>Not code-signed, so your computer complains once. <a href="docs/INSTALL.md">Install</a> shows the way past, click by click.</p>
@@ -30,8 +28,7 @@ Skate a big wet city, bash the Razorbacks, lose the drones. All in one combo.
 >
 > ✅ **Proof:** it does. A bash counts as a trick, so the fight stays in the combo. Combos you bank while Nova is after you also fill a pot of hot money. Get away and it is yours.
 
-<!-- SLOT 1.1 clip: film docs/images/grind.gif again in 1.1 (560x315), then delete "Filmed in 1.0" below. -->
-<p align="center"><img src="docs/images/grind.gif" width="80%" alt="ShoeMoney flips onto a curved glowing rail in Diamond Plaza and grinds it as the combo counter climbs"><br><sub>Filmed in 1.0</sub></p>
+<p align="center"><img src="docs/images/grind.gif" width="80%" alt="ShoeMoney grinds the curved rail in Diamond Plaza, sparks flying, as the combo counter climbs"></p>
 
 <p align="center"><img src="docs/images/ticker.svg" width="100%" alt="Scrolling neon sign: kickflip, grind, bash, lose the drones, bank it"></p>
 
@@ -39,11 +36,14 @@ Neon Grind is an open-district skating game with a crime problem. String kickfli
 
 ## 🍿 Watch it first
 
-The opening film plays by itself the first time you start the game: about half a minute of skating, a gold jaw and a grudge about a parking space. Want it again? **Watch Intro** is on the title page.
+<table>
+  <tr>
+    <td width="50%"><a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/intro.mp4"><img src="docs/images/v11/watch-intro.jpg" alt="Play the opening film"></a><br>🎬 <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/intro.mp4"><b>The opening film.</b></a> A gold jaw and a grudge about a parking space.</td>
+    <td width="50%"><a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><img src="docs/images/v11/watch-tour.jpg" alt="Play the walkthrough"></a><br>🧭 <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><b>The walkthrough.</b></a> Every button and every district, explained by a clone of Jeremy's voice.</td>
+  </tr>
+</table>
 
-<!-- SLOT 1.1 video, intro: put the link to the published intro video here, for example: 🎬 [Watch the intro](INTRO_VIDEO_LINK) -->
-<!-- SLOT 1.1 video, walkthrough: put the link to the published walkthrough here, for example: 🧭 [Watch the walkthrough](WALKTHROUGH_VIDEO_LINK) -->
-
+The film plays by itself the first time you start the game. There is also a longer [director's cut](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/directors-cut.mp4), because of course there is. Both are on the title page: **Watch Intro** and **Watch the Director's Cut**.
 
 > 🟢 **Status:** 1.1 is playable, and your 1.0 save still works. Read the [Known issues](docs/PLAY.md#-known-issues-in-11), or [what changed](CHANGELOG.md).
 
@@ -83,13 +83,13 @@ The opening film plays by itself the first time you start the game: about half a
 |---|---|
 | 🛹 Keep a line going | Manuals and reverts join one ramp or rail to the next |
 | 🌃 Go where you like | Five districts, your own HQ, and a 460 metre rail above the streets |
-| 👊 Start something | Razorback crews who take turns, a board to swing and a gun that fires coins |
+| 👊 Start something | Razorback crews who take turns, a chrome arm to swing and a gun that fires coins |
 | 🚓 Get chased | Five levels of police heat, lost by staying out of sight |
-| 📖 Have a reason | 12 missions, 110 voiced lines and a boss on a flying throne |
+| 📖 Have a reason | 12 missions, 117 voiced lines and a boss on a flying throne |
 | 🤫 Poke around | 16 secrets, each marked with a small brass star |
 | 💸 Blow your money | Boards, jacket prints, and a hideout you can build up three times |
 | 📅 Come back tomorrow | Three small challenges a day. Skipping a day costs nothing |
-| 🧍 Play someone specific | A bald man from Dallas, with his real face and a clone of his real voice |
+| 🧍 Play someone specific | A bald man from Dallas, with his real face. He spoke some of the lines himself, and a clone of his voice does the rest |
 
 <p align="center"><img src="docs/images/rail.svg" width="100%" alt="Divider: a skateboard grinding a neon rail"></p>
 
@@ -105,7 +105,7 @@ The skating in 1.0 was fun. The skater was a mannequin. Here is what happened ne
 | 🧍 **Cast** | A handful of faces, over and over | 36 different Razorbacks in one gang look, and people in the street who stop, chat and duck |
 | 🏗️ **Places** | Ramps on a slab | Every park rebuilt, and a skyline with towers you can tell apart |
 | 👊 **Fights** | Getting hit was a surprise | They warn you. Gold can be parried, red must be dodged |
-| 🔊 **Sound** | Mostly made by a computer | Effects cut from 178 real recordings, and music in layers that follow the action |
+| 🔊 **Sound** | Mostly made by a computer | Effects cut from 202 real recordings, and music in layers that follow the action |
 | 🖱️ **Camera** | Did its own thing | You turn it, with the mouse or the right stick, and it stays out of walls |
 | 🎮 **Buttons** | No Bash on the gamepad | Bash is there, and every move can go on another key |
 | 🎬 **Intro** | A title screen | A short film about a parking space |
@@ -130,21 +130,16 @@ Flips, tweakable grabs, grinds, manuals, reverts, lip stalls, wallrides, spine t
 - 🪩 **The Halo.** A gold hoop over the mega gap. You go through it.
 - 👟 **The Shoe.** A giant skate shoe outside your HQ. You can grind it. Not your size.
 
-<!-- SLOT 1.1 pictures, skate: crown.jpg, hogs-throat.jpg, halo.jpg, shoe.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/v11/crown.jpg" alt="The Crown, a rail spiralling up round the Diamond Plaza statue"><br><b>The Crown.</b> Hold on until the top.</td>
-    <td width="50%"><img src="docs/images/v11/hogs-throat.jpg" alt="The Hog's Throat, a giant boar skull and ribs over a skate trough"><br><b>The Hog's Throat.</b> Open wide.</td>
+    <td width="50%"><img src="docs/images/v11/crown.jpg" alt="ShoeMoney grinding up the rail that circles the giant diamond logo in Diamond Plaza"><br><b>The Crown.</b> Hold on until the top.</td>
+    <td width="50%"><img src="docs/images/v11/hogs-throat.jpg" alt="A giant rusty boar skull with ivory tusks and a skate trough running out of its mouth"><br><b>The Hog's Throat.</b> Open wide.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/v11/halo.jpg" alt="ShoeMoney flying through The Halo, a gold hoop over the mega gap"><br><b>The Halo.</b> Mind your head.</td>
-    <td width="50%"><img src="docs/images/v11/shoe.jpg" alt="The Shoe, a giant skate shoe you can grind"><br><b>The Shoe.</b> One is enough.</td>
+    <td width="50%"><img src="docs/images/v11/halo.jpg" alt="ShoeMoney in the air, flying through a huge gold hoop between two ramps"><br><b>The Halo.</b> Mind your head.</td>
+    <td width="50%"><img src="docs/images/megadrop.gif" alt="Dropping the Mega Ramp and sailing through The Halo past the distance markers"><br><b>The Mega Ramp.</b> Point it downhill. Done.</td>
   </tr>
 </table>
--->
-
-<!-- SLOT 1.1 clip: film docs/images/megadrop.gif again in 1.1 (560x315), then delete "Filmed in 1.0" below. -->
-<p align="center"><img src="docs/images/megadrop.gif" width="80%" alt="Dropping the Mega Ramp in Chrome Heights, flying past the distance markers"><br><sub>Filmed in 1.0</sub></p>
 
 <p align="center"><img src="docs/images/card-roam.svg" width="100%" alt="Five districts, live traffic, a night market, a lot of rain"></p>
 
@@ -152,34 +147,18 @@ Flips, tweakable grabs, grinds, manuals, reverts, lip stalls, wallrides, spine t
 
 Live traffic, pedestrians and rain. **The Cut** is a storm drain with excellent transitions. **Neon Row** is a night market with a skate line on its roof.
 
-<!-- SLOT 1.1 clip: film docs/images/cut.gif again in 1.1 (560x315), take docs/images/mega.jpg again (1280x720), then delete "Taken in 1.0" below. -->
-<table>
-  <tr>
-    <td width="50%"><img src="docs/images/cut.gif" alt="Skating the drainage channel called The Cut and grinding a ramp edge"><br><b>The Cut.</b> Pump the walls. <sub>Taken in 1.0</sub></td>
-    <td width="50%"><img src="docs/images/mega.jpg" alt="High over Chrome Heights in the middle of the Mega Ramp jump"><br><b>Chrome Heights.</b> Voss lives up here. <sub>Taken in 1.0</sub></td>
-  </tr>
-</table>
+<p align="center"><img src="docs/images/v11/skyline.jpg" width="100%" alt="The city at night from high above Diamond Plaza, with a neon cowboy boot the size of a tower"><br><b>Dallas, 2089.</b> Bring a coat.</p>
 
-<!-- SLOT 1.1 pictures, roam: skyline.jpg, plaza.jpg, cut.jpg, market.jpg, roof.jpg, yard.jpg, loop.jpg, street.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/v11/skyline.jpg" alt="Dallas in 2089, wet and purple"><br><b>Dallas, 2089.</b> Bring a coat.</td>
-    <td width="50%"><img src="docs/images/v11/plaza.jpg" alt="Diamond Plaza from the spawn run"><br><b>Diamond Plaza.</b> You start here.</td>
+    <td width="50%"><img src="docs/images/v11/market.jpg" alt="Pushing down the wet main street of the Neon Row night market between glowing shop signs"><br><b>Neon Row</b>, at street level.</td>
+    <td width="50%"><img src="docs/images/v11/roof.jpg" alt="Grinding a glowing rail between two rooftops, high above the striped market stalls"><br><b>Neon Row</b>, at roof level. Mind the noodles.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/v11/cut.jpg" alt="Riding the wall of the storm drain, with water in the middle"><br><b>The Cut.</b> It drains. Mostly.</td>
-    <td width="50%"><img src="docs/images/v11/market.jpg" alt="The night market in Neon Row"><br><b>Neon Row</b>, at street level.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/v11/roof.jpg" alt="Jumping the alley between the Neon Row rooftops"><br><b>Neon Row</b>, at roof level. Mind the noodles.</td>
-    <td width="50%"><img src="docs/images/v11/yard.jpg" alt="Razorback Yard with rust, orange rails and painted containers"><br><b>Razorback Yard.</b> No visitors.</td>
-  </tr>
-  <tr>
-    <td width="50%"><img src="docs/images/v11/loop.jpg" alt="Grinding The Loop above the streets"><br><b>The Loop.</b> All 460 metres of it.</td>
-    <td width="50%"><img src="docs/images/v11/street.jpg" alt="People with umbrellas talking on a wet pavement as ShoeMoney rolls by"><br><b>The locals.</b> They will step aside. Probably.</td>
+    <td width="50%"><img src="docs/images/v11/yard.jpg" alt="A grab over a loading dock in Razorback Yard, under a yellow crane"><br><b>Razorback Yard.</b> No visitors.</td>
+    <td width="50%"><img src="docs/images/cut.gif" alt="Riding out of the water and up the painted wall of the storm drain"><br><b>The Cut.</b> It drains. Mostly.</td>
   </tr>
 </table>
--->
 
 <p align="center"><img src="docs/images/card-scrap.svg" width="100%" alt="Five heat stars, then a boss on a flying throne"></p>
 
@@ -188,40 +167,33 @@ Live traffic, pedestrians and rain. **The Cut** is a storm drain with excellent 
 Razorbacks, a coin blaster and police who take it personally. The Razorbacks take turns, and they warn you first, which is polite of them: 🟡 **gold** means swing and you parry, 🔴 **red** means be somewhere else. The last man standing gets a slow-motion goodbye. **Baron Voss** never takes the stairs.
 
 
-<!-- SLOT 1.1 clip: film docs/images/fight.gif (560x315: a gold parry, a red dodge, a Lights Out) and docs/images/boss.gif (480x270) again in 1.1, then delete "Filmed in 1.0" below. -->
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/fight.gif" alt="A fight with Razorbacks on hoverboards in their yard"><br><b>Razorback Yard.</b> They were here first. They will not be here last. <sub>Filmed in 1.0</sub></td>
-    <td width="50%"><img src="docs/images/boss.gif" alt="Skating around the arena while Baron Voss hovers overhead on his flying throne"><br><b>Baron Voss.</b> Three phases, one throne. <sub>Filmed in 1.0</sub></td>
+    <td width="50%"><img src="docs/images/fight.gif" alt="ShoeMoney fights a Razorback crew in their yard"><br><b>Razorback Yard.</b> They were here first. They will not be here last.</td>
+    <td width="50%"><img src="docs/images/boss.gif" alt="Baron Voss on his flying throne over the arena"><br><b>Baron Voss.</b> Three phases, one throne.</td>
   </tr>
-</table>
-
-<!-- SLOT 1.1 pictures, scrap: crew.jpg, heat.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
-<table>
   <tr>
     <td width="50%"><img src="docs/images/v11/crew.jpg" alt="A Razorback crew in black leather and pink, no two alike"><br><b>The Razorbacks.</b> One tailor, 36 bad ideas.</td>
     <td width="50%"><img src="docs/images/v11/heat.jpg" alt="Five stars of heat: patrol cars, shields and a heavy drone"><br><b>Five stars.</b> You did something.</td>
   </tr>
 </table>
--->
 
-<p align="center"><img src="docs/images/card-story.svg" width="100%" alt="12 missions with 110 voiced lines"></p>
+<p align="center"><img src="docs/images/card-story.svg" width="100%" alt="12 missions with 117 voiced lines"></p>
 
 ### 📖 Story and hustle
 
 
 | Side | What you get |
 |---|---|
-| 📖 **Story** | 12 missions with 110 voiced lines, checkpoints and three medals each |
-| 💰 **Hustle** | Six kinds of street job, 12 Legend Lines, 30 hidden logos and turf to own, tax and defend |
+| 📖 **Story** | 12 missions with 117 voiced lines, checkpoints and three medals each |
+| 💰 **Hustle** | Seven kinds of street job, 12 Legend Lines, 30 hidden logos and turf to own, tax and defend |
 | 🤫 **Secrets** | 16 hidden lines and perches. The map gives you one clue at a time |
 | 📅 **Dailies** | Three challenges a day, $1,000 extra for all three |
 | 🛍️ **Shop** | Six upgrades, eight boards, five jacket prints and three stages of Shoe HQ |
 | 🧥 **Looks** | 28 colour sets for the board and jacket. You earn them, you do not buy them |
 | 📸 **Show off** | Photo mode, from the pause menu |
 
-<!-- SLOT 1.1 picture: map.jpg in docs/images/v11. When it is there, point the picture below at it and delete "Taken in 1.0". -->
-<p align="center"><img src="docs/images/map.jpg" width="80%" alt="The in-game map with the mission list"><br><sub>Taken in 1.0</sub></p>
+<p align="center"><img src="docs/images/v11/map.jpg" width="80%" alt="The in-game map: blue districts are yours, pink ones are not yet, with a list of street jobs"><br><sub>More pictures, and what every button does: <a href="docs/PLAY.md">How to Play</a></sub></p>
 
 <p align="center"><img src="docs/images/rail.svg" width="100%" alt="Divider: a skateboard grinding a neon rail"></p>
 
@@ -246,8 +218,8 @@ Manuals and reverts join one rail or ramp to the next. The multiplier counts eac
 
 ## 🚀 Quick start
 
-1. 📥 Click the [download button](#shoemoney-neon-grind) for your computer, and take the file with its name in it. [Install](docs/INSTALL.md) has every click.
-2. ⏳ Start it and wait. The very first launch prepares the graphics for about half a minute. After that it is quicker.
+1. 📥 Click the [download button](#shoemoney-neon-grind) for your computer. [Install](docs/INSTALL.md) has every click.
+2. ⏳ Start it and wait. The very first start takes 40 to 60 seconds, once, while the game builds its shaders. After that it is quicker.
 3. 🎬 Watch the film, or press Space and pretend you did.
 4. ▶️ Press any key, then **New Game** (already selected), then **Start Skating** (recommended). The first mission teaches you the basics while Della insults you.
 5. 🧠 Remember the buttons below. Everything else can wait.
@@ -294,7 +266,7 @@ The full trick list and mission guide are in [How to Play](docs/PLAY.md).
 |---|---|
 | ✅ Done | **1.0:** five districts, 12 missions, combat, police heat and a boss, on Windows, macOS and Linux |
 | ✅ Done | **1.1:** captured moves, a new cast, rebuilt parks, eight new tricks, better fights, new sound, mouse camera, your own keys, secrets, dailies, an intro and an ending |
-| ⬜ Planned | **No person has play-tested it by hand from start to finish yet.** That comes first. Then a measurement on an ordinary gaming PC, and a run through the install steps on a real Windows PC |
+| ⬜ Planned | **No person has play-tested it by hand from start to finish yet.** That comes first. Then a measurement on an ordinary gaming PC, and a run on a Windows PC with a real graphics card, and on AMD and Intel cards |
 
 ## 🔧 Build from source
 
