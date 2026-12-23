@@ -10,14 +10,14 @@ Four steps, whatever you have: download, unpack, start, wait a minute. There is 
 
 <p align="center">
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip"><img src="images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 700 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 780 MB"></a>
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz"><img src="images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
 | You have | Click this file | You need |
 |---|---|---|
 | 🪟 Windows, 64‑bit | [`NeonGrind-windows.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip) | A graphics card with Vulkan |
-| 🍎 Mac | [`NeonGrind-macos.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip), about 700 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
+| 🍎 Mac | [`NeonGrind-macos.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip), about 780 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
 | 🐧 Linux, 64‑bit | [`NeonGrind-linux.tar.xz`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz) | A graphics card with Vulkan |
 
 Everything else, checksums and older versions included, is on the [Releases page](https://github.com/shoemoney/neon-grind/releases).

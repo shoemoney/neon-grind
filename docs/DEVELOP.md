@@ -208,7 +208,7 @@ game/tools/smoke.sh build/dist/<package> 5      # start it five times, play, qui
 
 The packages land in `build/dist`, with a `SHA256SUMS.txt`. The version number comes from `config/version` in `game/project.godot` and from nowhere else. Leave `PUBLIC=1` out only if you have all three bought folders. The script stops and says so if you do not.
 
-🍎 **Mac packages:** set `MAC_ON=<ssh-host>` to export on a Mac with Xcode. That puts the prepared graphics into the package: about 700 MB, a first launch of 40 to 60 seconds, and macOS 14 or later on Apple Silicon. Without it the package is smaller and the first launch takes minutes.
+🍎 **Mac packages:** set `MAC_ON=<ssh-host>` to export on a Mac with Xcode. That puts the prepared graphics into the package: about 780 MB, a first launch of 40 to 60 seconds, and macOS 14 or later on Apple Silicon. Without it the package is smaller and the first launch takes minutes.
 
 A few switches, set in the environment:
 

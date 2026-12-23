@@ -15,7 +15,7 @@ Skate a big wet city, bash the Razorbacks, lose the drones. All in one combo.
 
 <p align="center">
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip"><img src="docs/images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip"><img src="docs/images/dl-mac.svg" width="31%" alt="Download for Mac, about 700 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip"><img src="docs/images/dl-mac.svg" width="31%" alt="Download for Mac, about 780 MB"></a>
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz"><img src="docs/images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
@@ -39,7 +39,7 @@ Neon Grind is an open-district skating game with a crime problem. String kickfli
 <table>
   <tr>
     <td width="50%"><a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/intro.mp4"><img src="docs/images/v11/watch-intro.jpg" alt="Play the opening film"></a><br>🎬 <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/intro.mp4"><b>The opening film.</b></a> A gold jaw and a grudge about a parking space.</td>
-    <td width="50%"><a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><img src="docs/images/v11/watch-tour.jpg" alt="Play the walkthrough"></a><br>🧭 <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><b>The walkthrough.</b></a> Every button and every district, explained by a clone of Jeremy's voice.</td>
+    <td width="50%"><a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><img src="docs/images/v11/watch-tour.jpg" alt="Play the walkthrough"></a><br>🧭 <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><b>The walkthrough.</b></a> The moves, the five districts and the trouble, explained by a clone of Jeremy's voice.</td>
   </tr>
 </table>
 
@@ -101,7 +101,7 @@ The skating in 1.0 was fun. The skater was a mannequin. Here is what happened ne
 |---|---|---|
 | 🕺 **Moves** | Poses driven by code | Captured from real people, for the hero, the gang and the street |
 | 🛹 **Tricks** | 10 or so flips | Eight more, among them the Boneless, the No Comply and the Bigspin |
-| 💥 **Falls** | One kind, rather stiff | Five kinds, all with weight. You will see each of them |
+| 💥 **Falls** | One kind, rather stiff | Eight kinds, picked by what hit you and how fast you were going. You will see all of them |
 | 🧍 **Cast** | A handful of faces, over and over | 36 different Razorbacks in one gang look, and people in the street who stop, chat and duck |
 | 🏗️ **Places** | Ramps on a slab | Every park rebuilt, and a skyline with towers you can tell apart |
 | 👊 **Fights** | Getting hit was a surprise | They warn you. Gold can be parried, red must be dodged |
@@ -169,12 +169,12 @@ Razorbacks, a coin blaster and police who take it personally. The Razorbacks tak
 
 <table>
   <tr>
-    <td width="50%"><img src="docs/images/fight.gif" alt="ShoeMoney fights a Razorback crew in their yard"><br><b>Razorback Yard.</b> They were here first. They will not be here last.</td>
-    <td width="50%"><img src="docs/images/boss.gif" alt="Baron Voss on his flying throne over the arena"><br><b>Baron Voss.</b> Three phases, one throne.</td>
+    <td width="50%"><img src="docs/images/fight.gif" alt="ShoeMoney parries a Razorback, counters, and two of them end up on the floor"><br><b>Razorback Yard.</b> They were here first. They will not be here last.</td>
+    <td width="50%"><img src="docs/images/boss.gif" alt="ShoeMoney rolls up a glowing ramp and lands a hit on Baron Voss in his golden throne"><br><b>Baron Voss.</b> Three phases, one throne.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="docs/images/v11/crew.jpg" alt="A Razorback crew in black leather and pink, no two alike"><br><b>The Razorbacks.</b> One tailor, 36 bad ideas.</td>
-    <td width="50%"><img src="docs/images/v11/heat.jpg" alt="Five stars of heat: patrol cars, shields and a heavy drone"><br><b>Five stars.</b> You did something.</td>
+    <td width="50%"><img src="docs/images/v11/crew.jpg" alt="Six Razorbacks between the containers of their yard, all in black and pink, no two alike"><br><b>The Razorbacks.</b> One tailor, 36 bad ideas.</td>
+    <td width="50%"><img src="docs/images/v11/heat.jpg" alt="Five stars of heat: two Nova men with orange shields block the road, and a patrol car flies beside ShoeMoney"><br><b>Five stars.</b> You did something.</td>
   </tr>
 </table>
 

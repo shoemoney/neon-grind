@@ -104,7 +104,7 @@ Every change below started as a complaint.
 | 🕺 "Stiff" | Swapped poses made by code for captured moves. First free clips for walking, fighting and falling, then a bought pack of real skate tricks |
 | 🧍 Characters like mannequins | Rebuilt the cast: new gang, new police, new people in the street. ShoeMoney got pores, stubble, separate fingers and eyes that move |
 | 👯 The same thug six times | 36 Razorbacks in black leather and pink, dealt out like cards, so twins only turn up when the deck is empty |
-| 🤕 A fall like a falling plank | Five kinds of fall with weight, picked by what hit him and how fast he was |
+| 🤕 A fall like a falling plank | Eight kinds of fall with weight, picked by what hit him and how fast he was |
 | 🔊 "Grating sound design" | Threw out most of the computer-made sounds and cut new ones from field recordings |
 | 💡 Boss effects that turn the screen white | Turned the glow down and drew the warnings on the floor instead |
 | 🏗️ Empty plazas | Rebuilt every park with more to hit on the way, and gave each district its own look |

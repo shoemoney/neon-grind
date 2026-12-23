@@ -51,7 +51,7 @@ Found something else? [Tell us](https://github.com/shoemoney/neon-grind/issues),
 <table>
   <tr>
     <td width="50%"><img src="images/v11/kickflip.jpg" alt="A kickflip, the board spinning under his shoes in front of the Chrome Heights towers"><br><b>Kickflip.</b> Tap flip up there.</td>
-    <td width="50%"><img src="images/v11/boneless.jpg" alt="A Boneless: one foot kicks off the ground while he holds the board"><br><b>Boneless.</b> One foot down, board in hand, up you go.</td>
+    <td width="50%"><img src="images/v11/boneless.jpg" alt="A Boneless just off the ground, with the board in his hand and one foot still behind it"><br><b>Boneless.</b> One foot down, board in hand, up you go.</td>
   </tr>
   <tr>
     <td width="50%"><img src="images/v11/melon.jpg" alt="A Melon grab over the edge of a bowl, chrome hand on the board"><br><b>Melon.</b> Just grab. Then remember to let go.</td>
@@ -147,8 +147,8 @@ You have a skateboard, a chrome arm and a gun that fires coins. The Razorbacks h
 
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/parry.jpg" alt="A gold ring closes round a Razorback as ShoeMoney swings his chrome arm"><br>🟡 <b>Gold:</b> swing now.</td>
-    <td width="50%"><img src="images/v11/dodge.jpg" alt="A red warning on the ground as a brute attacks, with ShoeMoney just outside it"><br>🔴 <b>Red:</b> leave.</td>
+    <td width="50%"><img src="images/v11/parry.jpg" alt="A Razorback in a cowboy hat pulls back his club, with a thin gold ring on the ground around him"><br>🟡 <b>Gold:</b> swing now.</td>
+    <td width="50%"><img src="images/v11/dodge.jpg" alt="A brute with a shield, a red X over his head and a red toothed ring at his feet. ShoeMoney is just outside it"><br>🔴 <b>Red:</b> leave.</td>
   </tr>
 </table>
 
@@ -195,14 +195,14 @@ This is what they send at each level. Units already on you stay when the heat dr
 <table>
   <tr>
     <td width="50%"><img src="images/v11/plaza.jpg" alt="Grinding towards the giant logo in Diamond Plaza"><br><b>Diamond Plaza.</b> You start here.</td>
-    <td width="50%"><img src="images/v11/cut.jpg" alt="Rolling through the storm drain past painted walls and standing water"><br><b>The Cut.</b> Pump the walls.</td>
+    <td width="50%"><img src="images/v11/cut.jpg" alt="Crouched at the foot of the storm drain wall, under a big blue SHOE painted on the concrete"><br><b>The Cut.</b> Pump the walls.</td>
   </tr>
   <tr>
     <td width="50%"><img src="images/v11/mega.jpg" alt="Landing the mega gap in Chrome Heights, right on the edge"><br><b>Chrome Heights.</b> That counts.</td>
     <td width="50%"><img src="images/v11/shoe.jpg" alt="A skate shoe the size of a truck in front of Shoe HQ"><br><b>The Shoe.</b> One is enough.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="images/v11/street.jpg" alt="People with umbrellas on the wet pavement as ShoeMoney rolls by"><br><b>The locals.</b> They will step aside. Probably.</td>
+    <td width="50%"><img src="images/v11/street.jpg" alt="ShoeMoney rolls past two people on a wet pavement, one with an umbrella"><br><b>The locals.</b> They will step aside. Probably.</td>
     <td width="50%"><img src="images/v11/missions.jpg" alt="The Missions page of the map: the city on the left, the list of missions with their pay on the right"><br><b>The map.</b> Tab, or Back on a gamepad.</td>
   </tr>
 </table>
