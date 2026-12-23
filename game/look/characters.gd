@@ -350,9 +350,9 @@ func _outline(body: MeshInstance3D, on: bool) -> void:
 ## Returns all that belongs to him.
 func _fit(person: Node3D, parts: Array) -> Array:
 	var owner_: Node = person.get_parent()
-	var kit: Array = parts
-	if owner_ and "_fade" in owner_:
-		kit = owner_.find_children("*", "MeshInstance3D", true, false)
+	if owner_ == null or not "_fade" in owner_: # nobody who fades: an actor in the opening film, whose blade is lit by hand
+		return parts
+	var kit: Array = owner_.find_children("*", "MeshInstance3D", true, false)
 	person.set_meta("dotted", _dotted(parts))
 	if not person.get_meta("dotted"):
 		return parts
