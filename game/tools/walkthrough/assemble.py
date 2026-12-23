@@ -215,10 +215,11 @@ def main():
            f"[g0][m]amix=inputs=2:normalize=0:duration=first[bed];"
            f"[bed][key]sidechaincompress=threshold=0.02:ratio=3:attack=15:release=350[g];"
            f"[g][say]amix=inputs=2:normalize=0:duration=first,loudnorm=I=-16:TP=-1.5:LRA=11,aresample=48000[a];"
-           f"[0:v]subtitles='{esc(cap)}':fontsdir='{esc(FONTS)}'[v]")
+           # the game films in JPEG colours, full range; players expect those of television
+           f"[0:v]scale=in_color_matrix=bt601:in_range=full:out_color_matrix=bt709:out_range=tv:flags=accurate_rnd+full_chroma_int,format=yuv420p,setparams=range=tv:colorspace=bt709:color_primaries=bt709:color_trc=bt709,subtitles='{esc(cap)}':fontsdir='{esc(FONTS)}'[v]")
     rate = float(os.environ.get("MBIT", MBIT))
     # in two passes: the menus need next to nothing, the rain and the sparks get what is left
-    video = ["-c:v", "libx264", "-preset", os.environ.get("PRESET", "medium"), "-b:v", f"{rate}M", "-maxrate", f"{rate * 3}M", "-bufsize", f"{rate * 4}M", "-g", 2 * FPS, "-pix_fmt", "yuv420p", "-passlogfile", OUT / "pass"]
+    video = ["-c:v", "libx264", "-preset", os.environ.get("PRESET", "medium"), "-b:v", f"{rate}M", "-maxrate", f"{rate * 3}M", "-bufsize", f"{rate * 4}M", "-g", 2 * FPS, "-pix_fmt", "yuv420p", "-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709", "-color_trc", "bt709", "-passlogfile", OUT / "pass"]
     burn = mix[mix.index("[0:v]"):]
     run("ffmpeg", "-y", "-loglevel", "error", "-i", OUT / "picture.mov", "-filter_complex", burn, "-map", "[v]", *video, "-pass", 1, "-t", f"{total:.3f}", "-f", "null", "-")
     run("ffmpeg", "-y", "-loglevel", "error", "-i", OUT / "picture.mov", "-i", OUT / "voice.wav", "-i", OUT / "music.wav", "-filter_complex", mix, "-map", "[v]", "-map", "[a]",
