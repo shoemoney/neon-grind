@@ -4,12 +4,14 @@ extends Node
 ## meshes out of the static global illumination.
 
 const NPC_LAYER := 1 << 11 ## set on NPC meshes within reach of the fill light
+const PEOPLE := 1 << 14 ## instead of the world's layer 1: shadows laid on the ground must not lie on shins
 const FILL := 1.25
 const Cinema := preload("res://look/cinema.gd")
 const Plain := preload("res://look/plain.gd")
 const FILL_RANGE := 15.0
-const BLOBS := 10
-const FEET := 12 ## contact shadows under single feet, for the nearest six
+const SHADOWS := 16 ## people near the lens with a shadow under body and soles
+const SHADOW_RANGE := 20.0
+const SHADOW_TIER := [6, 10, SHADOWS]
 const RIMS := 8 ## back lights shared by the nearest people
 const RIM_RANGE := 15.0
 ## Whose side somebody is on, in the light on their back: it cuts jacket and legs out of the dark street,
@@ -26,13 +28,16 @@ const NEAR_FADE := 0.86 ## how far things between the lens and the rider melt aw
 var _people: Array[Node3D] = []
 var _blobs: Array[Decal] = []
 var _fill: DirectionalLight3D
-var _feet: Array[Decal] = []
+var _feet: Array[Decal] = [] ## two for each of _blobs
+var _ground: Dictionary = {} ## instance id -> [Plane under him, when to look again]
+var _shadow_count := SHADOWS
 var _rims: Array[OmniLight3D] = []
 var _rim_on: Array[Node3D] = [] ## who each back light stands behind
 var _rim_level: PackedFloat32Array = []
 var _rim_keep: Array[bool] = []
 var _rim_count := RIMS
 var _share := 1.0
+var near_people: Array[Node3D] = [] ## within 22 m of the lens, nearest first
 var _breath: GPUParticles3D
 var _done_materials: Dictionary = {} ## by instance id: holding the material itself would keep it for ever
 var _wait := 0.0
@@ -51,23 +56,10 @@ func _ready() -> void:
 	_fill.light_volumetric_fog_energy = 0.0
 	_fill.sky_mode = DirectionalLight3D.SKY_MODE_LIGHT_ONLY
 	add_child(_fill)
-	var shadow: GradientTexture2D = (load("res://look/rider_fx.gd") as GDScript).call("_blob")
-	for i in BLOBS:
-		var d := Decal.new()
-		d.texture_albedo = shadow
-		d.cull_mask = 1 # world surfaces only
-		d.size = Vector3(0.9, 0.24, 0.9) # low: the box darkens his own shins too
-		d.upper_fade = 0.05
-		d.lower_fade = 0.05
-		d.modulate = Color(1, 1, 1, 0.75)
-		d.visible = false
-		add_child(d)
-		_blobs.append(d)
-	for i in FEET:
-		var d := _blobs[0].duplicate() as Decal
-		d.size = Vector3(0.2, 0.12, 0.38)
-		add_child(d)
-		_feet.append(d)
+	for i in SHADOWS:
+		_blobs.append(_print(Vector3(0.95, 0.5, 0.95), false))
+		for k in 2:
+			_feet.append(_print(Vector3(0.2, 0.3, 0.4), true))
 	for i in RIMS:
 		var l := OmniLight3D.new()
 		l.omni_range = 1.9 # his own back, not the front of the man behind him
@@ -90,7 +82,24 @@ func set_people_light(k: float) -> void:
 	_fill.light_energy = FILL * k
 	_share = k
 
+func _print(size: Vector3, sole: bool) -> Decal:
+	var d := Decal.new()
+	var fx: GDScript = load("res://look/rider_fx.gd")
+	d.texture_albedo = fx.call("_sole" if sole else "_blob")
+	d.texture_orm = fx.call("_dull")
+	d.cull_mask = 1 # world surfaces only
+	d.size = size
+	d.upper_fade = 0.05
+	d.lower_fade = 0.05
+	d.distance_fade_enabled = true
+	d.distance_fade_begin = SHADOW_RANGE - 5.0
+	d.distance_fade_length = 5.0
+	d.visible = false
+	add_child(d)
+	return d
+
 func apply_quality(q: int) -> void:
+	_shadow_count = SHADOW_TIER[q]
 	_rim_count = [3, 6, RIMS][q]
 
 static func role(kind: String) -> String:
@@ -143,18 +152,74 @@ func _back_light(near: Array[Node3D], cam: Camera3D, refresh: bool, real: float)
 			away = away.normalized()
 			_rims[i].global_position = at + away * 0.85 + away.cross(Vector3.UP) * 0.55 + Vector3(0.0, 1.35, 0.0)
 
-## Two soft dark prints where the soles meet the street; a lifted foot loses its print.
-func _footprints(near: Array[Node3D]) -> void:
-	for i in FEET:
-		var d := _feet[i]
-		var person: Node3D = near[i / 2] if i / 2 < near.size() else null
-		d.visible = person != null and person.has_method("bone_position")
-		if not d.visible:
+## The ground under somebody, asked for ten times a second: he runs up banks and over kerbs.
+func _under(person: Node3D, now: float) -> Plane:
+	var id := person.get_instance_id()
+	var known: Variant = _ground.get(id)
+	if known and now < float(known[1]):
+		return known[0]
+	var at := person.global_position
+	var hit := person.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.7, at + Vector3.DOWN * 2.5, 1))
+	var plane := Plane(hit.normal, hit.position) if not hit.is_empty() else Plane(Vector3.UP, at + Vector3.DOWN * 50.0)
+	_ground[id] = [plane, now + 0.08 + fmod(id * 0.013, 0.05)]
+	return plane
+
+static func _drop(on: Plane, p: Vector3) -> Vector3:
+	return Vector3(p.x, (on.d - on.normal.x * p.x - on.normal.z * p.z) / maxf(on.normal.y, 0.2), p.z)
+
+## Dark where he meets the street: a tight print under each sole that dies as the foot lifts, dull, so it takes the
+## shine off wet ground too; and a soft patch under the body, longer when he lies.
+func _shade(near: Array[Node3D]) -> void:
+	var now := Time.get_ticks_msec() * 0.001
+	if _ground.size() > 80:
+		_ground.clear()
+	for i in SHADOWS:
+		var person: Node3D = near[i] if i < mini(near.size(), _shadow_count) else null
+		var body := _blobs[i]
+		var there := person != null and person.has_method("bone_position")
+		body.visible = there
+		_feet[i * 2].visible = there
+		_feet[i * 2 + 1].visible = there
+		if not there:
 			continue
-		var foot: Vector3 = person.global_transform * (person.call("bone_position", "foot.L" if i % 2 == 0 else "foot.R") as Vector3)
-		var lift := foot.y - person.global_position.y
-		d.global_transform = Transform3D(person.global_basis.orthonormalized(), Vector3(foot.x, person.global_position.y, foot.z) - person.global_basis.z.normalized() * 0.06)
-		d.modulate.a = 0.9 * (1.0 - smoothstep(0.12, 0.35, lift))
+		var on := _under(person, now)
+		var ahead := (-person.global_basis.z).slide(on.normal).normalized()
+		if ahead.length() < 0.5:
+			ahead = Vector3.FORWARD
+		var lay := Basis(ahead.cross(on.normal), on.normal, -ahead)
+		var sole: float = person.call("ankle_height") if person.has_method("ankle_height") else 0.09
+		for k in 2:
+			var foot: Vector3 = person.global_transform * (person.call("bone_position", "foot.L" if k == 0 else "foot.R") as Vector3)
+			var at := _drop(on, foot)
+			var lift := foot.y - at.y - sole
+			_feet[i * 2 + k].global_transform = Transform3D(lay, at + ahead * 0.06)
+			_feet[i * 2 + k].modulate.a = 1.0 - smoothstep(0.03, 0.22, lift)
+		var hips: Vector3 = person.global_transform * (person.call("bone_position", "hips") as Vector3)
+		var under := _drop(on, hips)
+		var high := hips.y - under.y
+		var lying := 1.0 - smoothstep(0.35, 0.65, high)
+		body.global_transform = Transform3D(lay, under)
+		body.size = Vector3(lerpf(0.95, 1.15, lying), 0.5, lerpf(0.95, 1.9, lying))
+		body.modulate.a = lerpf(0.8, 0.92, lying) * (1.0 - smoothstep(1.1, 2.4, high))
+
+## Where people stand on screen, nearest first: [middle x, y, half width, half height] in screen shares.
+static func boxes(cam: Camera3D, list: Array, size: Vector2) -> PackedVector4Array:
+	var out: PackedVector4Array = []
+	out.resize(8)
+	var n := 0
+	for p: Variant in list:
+		if n >= 8:
+			break
+		if not is_instance_valid(p) or not (p as Node3D).is_inside_tree():
+			continue
+		var mid := (p as Node3D).global_position + Vector3.UP * 0.9
+		if cam.is_position_behind(mid):
+			continue
+		var at := cam.unproject_position(mid) / size
+		var tall := 1.05 / maxf(cam.global_position.distance_to(mid), 0.8) / tan(deg_to_rad(cam.fov) * 0.5) * 0.5
+		out[n] = Vector4(at.x, at.y, tall * 0.6 * size.y / size.x, tall)
+		n += 1
+	return out
 
 func _scan(node: Node) -> void:
 	_on_node(node)
@@ -464,7 +529,7 @@ func _process(delta: float) -> void:
 		var d := person.global_position.distance_to(eye)
 		var is_hero := str(person.get("kind")) == "hero"
 		if refresh and not is_hero:
-			var bits := 1 | NPC_LAYER if d < FILL_RANGE else 1
+			var bits := PEOPLE | NPC_LAYER if d < FILL_RANGE else PEOPLE
 			var parts := person.find_children("*", "MeshInstance3D", true, false)
 			_bodies[person.get_instance_id()] = parts
 			for m: Node in parts:
@@ -485,9 +550,5 @@ func _process(delta: float) -> void:
 			if d < 12.0 and phase < delta:
 				_exhale(person)
 	_back_light(near, cam, refresh, delta / maxf(Engine.time_scale, 0.01))
-	_footprints(near)
-	for i in BLOBS:
-		var d := _blobs[i]
-		d.visible = i < near.size()
-		if d.visible:
-			d.global_position = near[i].global_position
+	_shade(near)
+	near_people = near

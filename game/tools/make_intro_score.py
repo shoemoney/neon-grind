@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Builds the score of an opening film on the grid of its shot list: assets/music/intro.ogg for the cut "story",
-intro_skate.ogg for the cut "skate".
+intro_skate.ogg for the cut "skate", intro_flare.ogg for the cut "flare", intro_director.ogg for the cut "director".
 
-    python3 tools/make_intro_score.py STEMS_DIR [--cut skate] [--timing FILE] [--out FILE.ogg] [--wav FILE.wav]
+    python3 tools/make_intro_score.py STEMS_DIR [--cut skate|flare|director] [--timing FILE] [--out FILE.ogg] [--wav FILE.wav]
 
 90 BPM, E minor, bar 1 at 0.000. The start of every shot, in beats, comes from intro/timing.gd (see TIMES below for
 what may stretch). 3 s of tail lie over the menu track, which starts on FIN in the same key.
@@ -39,14 +39,16 @@ BEAT = 2 / 3
 GAME = Path(__file__).resolve().parent.parent
 ARGS = argparse.ArgumentParser(description="Builds the score of the opening film.")
 ARGS.add_argument("stems", type=Path)
-ARGS.add_argument("--cut", choices=("story", "skate"), default="story")
+ARGS.add_argument("--cut", choices=("story", "skate", "flare", "director"), default="story")
 ARGS.add_argument("--timing", type=Path)
 ARGS.add_argument("--out", type=Path)
 ARGS.add_argument("--wav", type=Path)
 ARGS = ARGS.parse_args()
-SKATE = ARGS.cut == "skate"
-ARGS.timing = ARGS.timing or GAME / "intro" / ("timing_skate.gd" if SKATE else "timing.gd")
-ARGS.out = ARGS.out or GAME / "assets" / "music" / ("intro_skate.ogg" if SKATE else "intro.ogg")
+FLARE = ARGS.cut == "flare"
+DIRECTOR = ARGS.cut == "director"
+SKATE = ARGS.cut in ("skate", "flare", "director")  # they share the names of their files
+ARGS.timing = ARGS.timing or GAME / "intro" / ("timing.gd" if not SKATE else "timing_%s.gd" % ARGS.cut)
+ARGS.out = ARGS.out or GAME / "assets" / "music" / ("intro.ogg" if not SKATE else "intro_%s.ogg" % ARGS.cut)
 STEMS = ARGS.stems
 
 # Shot starts in beats. These are used when there is no timing file.
@@ -59,6 +61,19 @@ if SKATE:
     TIMES = dict(RUN=4, THRONE=12, JAW=16, GANG=18, EDGE=24, DROP=26, LAP=36, AWAY=41, TITLE=45, FIN=48)
     SPANS = [(2.8, 6.9), (7.2, 11.6), (12.1, 15.9), (25.33, 27.3), (27.5, 29.4)]
     LENGTHS = [("RUN", "THRONE", 8, 14), ("THRONE", "JAW", 4, 6), ("JAW", "GANG", 2, 2), ("GANG", "EDGE", 4, 9), ("EDGE", "DROP", 2, 2), ("DROP", "LAP", 10, 10), ("LAP", "AWAY", 4, 8), ("AWAY", "TITLE", 4, 4), ("TITLE", "FIN", 3, 3)]
+if FLARE:
+    TIMES = dict(RUN=6, THRONE=15, JAW=20, GANG=22, EDGE=29, DROP=32, LAP=45, AWAY=50, TITLE=53, FIN=56)
+    SPANS = [(4.1, 9.5), (9.8, 14.3), (14.8, 19.4), (19.5, 20.9), (31.3, 33.3), (33.5, 35.1)]
+    LENGTHS = [("RUN", "THRONE", 9, 14), *LENGTHS[1:4], ("EDGE", "DROP", 3, 4), ("DROP", "LAP", 13, 13), LENGTHS[6], ("AWAY", "TITLE", 3, 4), LENGTHS[8]]
+
+
+if DIRECTOR:  # only looked at for the names: retime.py knows what may stretch
+    TIMES = dict(RAIN=11, PALM=15.5, EYES=19, OUT=22, STREET=31, LID=34.5, JAW=37, FOG=40, LAMPS=45, STILL=49, CLACK=54, LOOSE=58, HUNT=62, GRIND=73, PARRY=76, BLAZE=82, BOOM=88, TOP=92, OTHER=94.5,
+                 PLUNGE=98, HANG=101, KNOWS=106, IMPACT=109, DARK=110, TITLE=112, FIN=117)
+    SPANS, LENGTHS = [], []
+
+
+LIT = 24  # flare: the beat on which one of the gang lights his weapon
 
 
 def read_timing(path):
@@ -72,16 +87,21 @@ def read_timing(path):
     if lost:
         sys.exit("%s has no %s" % (path, ", ".join(lost)))
     t = {k: found[k] for k in TIMES}
+    if DIRECTOR:
+        return {k: v if v % 1 else int(v) for k, v in t.items()}, [tuple(map(float, x)) for x in ast.literal_eval(spans.group(1))]
     wrong = ["%s is %g: whole beats only" % (k, v) for k, v in t.items() if v != int(v)] + ([] if 4 <= t.get("CITY", 4) <= 8 else ["CITY must start on 4 to 8"])
     wrong += ["%s to %s is %g beats, not %s" % (a, b, t[b] - t[a], lo if lo == hi else "%d to %d" % (lo, hi)) for a, b, lo, hi in LENGTHS if not lo <= t[b] - t[a] <= hi]
     if wrong:
         sys.exit("%s:\n  %s" % (path, "\n  ".join(wrong)))
+    global LIT
+    LIT = found.get("LIT", LIT)
     return {k: int(v) for k, v in t.items()}, [tuple(map(float, x)) for x in ast.literal_eval(spans.group(1))]
 
 
 TIMES, SPANS = read_timing(ARGS.timing)
-CITY = BRUTE = ABOVE = RUN = TITLE = 0
+CITY = BRUTE = ABOVE = RUN = TITLE = THRONE = GANG = EDGE = DROP = LAP = AWAY = 0
 globals().update(TIMES)
+BOX = BOOM if DIRECTOR else 0  # `boom` is an instrument here
 LEN = FIN * BEAT + 3.0
 rng = np.random.default_rng(2089)
 NOTE = {n: i for i, n in enumerate("C C# D D# E F F# G G# A A# B".split())}
@@ -445,6 +465,196 @@ def build_skate():
     return {"bed": bed.x, "hit": hit.x, "band": band.x, "air": air.x}
 
 
+def build_flare():
+    """As the cut "skate", with more under it: every piece of the name has its blow, the flip its breath, there is a hole before
+    the jump and one long rise over it, and the title falls in two."""
+    bed, hit, band, air = Track(), Track(), Track(), Track()
+    # the card: the riff under the street; the puddle, the diamond, three blows, and all of it goes up
+    far = clip("punk", A, 40, RUN, .003, .004); u = np.linspace(0, 1, len(far))
+    band.add(sweep(far, 240 + 1100 * u ** 1.5) * (.6 + .4 * u)[:, None], 0); hit.add(sub(70, 41.2, 1.4), 0, -12)
+    hit.add(boom(2.0, .8), B(1), -6); air.add(swell(B(.5), 7000, .01), B(1), -10); hit.add(ting(3520.0, 1.6, 0), B(1.5), -4); hit.add(sub(110, 55, .8), B(1.5), -8)
+    hit.add(taiko(60, p=-.2), B(2), -3); hit.add(taiko(66, p=.2), B(4), -2); hit.add(boom(1.4, .6), B(4), -8)
+    hit.add(boom(2.6, 1.1), B(3), -1); hit.add(braam(["E1", "E2", "B2", "E3"], B(1.7), 3000), B(3), -4); hit.add(sub(120, 41.2, 1.4), B(3), -5)
+    air.add(swell(B(1.4), 8000, .01), B(RUN - 1.9), -9); hit.add(snare(), B(RUN - .5), -4)
+    # the city: all of it, and a blow for every second frame of light
+    band.add(clip("punk", A, 44, THRONE - RUN, .003, .02), B(RUN)); band.add(gtr("E2", B(1.5)), B(RUN), -6); hit.add(boom(2.8, 1.1), B(RUN), -4); hit.add(sub(120, 41.2, 1.6), B(RUN), -7)
+    for b in range(RUN + 1, THRONE - 3): hit.add(taiko(46, p=(-.2, .2)[b % 2]), B(b), -10 + (b % 2) * 2)
+    hit.add(ting(2637.0, 1.4, .3), B(RUN + 4.42), -7)
+    # the flip: the band goes under for as long as he hangs there, and comes up where he lands
+    a, b = n_(B(THRONE - 3) + .36), n_(B(THRONE - 1)); u = np.linspace(0, 1, b - a); pre = n_(.2)
+    band.x[a:b] = room(sweep(band.x[a - pre:b], np.concatenate([np.full(pre, 3000.0), 300 + 500 * u ** 3]), 2), 2.0, .45, 3000)[pre:pre + b - a]
+    air.add(swell(b / SR - a / SR, 9000, .01), a / SR, -8); hit.add(boom(2.0, .9), B(THRONE - 1), -3); band.add(gtr("B2", B(1)), B(THRONE - 1), -7)
+    air.add(swell(B(1), 8000, .01), B(THRONE - 1), -8)
+    for t in (band, hit): wall(t, THRONE)
+    ring(band, THRONE, -13, .3, 2.0)
+    voss_on(bed, hit)
+    hit.add(sub(100, 32.7, 2.4), B(THRONE), -6); hit.add(boom(2.4, 1.0), B(JAW), -5); hit.add(braam(["C1", "C2", "G2"], 1.2, 2200), B(JAW), -8)  # the word
+    for k in (1, 2): hit.add(boom(1.4, .5), B(THRONE + k), -16)
+    # the Razorbacks: boots and iron first, then the band under them
+    n = EDGE - GANG
+    band.add(clip("punk", A, 152, n, .003, .02), B(GANG), 0); bed.add(clip("march", "bass+other", 24, min(n, 8), .02, .05), B(GANG), -3); hit.add(boom(1.6, .7), B(GANG), -8)
+    a, b = n_(B(GANG)), n_(B(GANG + 2)); u = np.linspace(0, 1, b - a); band.x[a:b] = sweep(band.x[a:b], 500 + 2500 * u ** 2)
+    for i in range(n): hit.add(taiko(50, p=(-.25, .25)[i % 2]), B(GANG + i), -8 + i * .6)
+    hit.add(ting(2637.0, 1.6, -.3), B(LIT), -7); air.add(swell(B(2), 6000, .01), B(EDGE - 2), -12)
+    for t in (bed, hit, air, band): wall(t, EDGE)
+    for t in (bed, hit, band): ring(t, EDGE, -19, .35, 2.4)
+    # nothing, and somebody breathing in
+    hit.add(taiko(41, hard=.1), B(EDGE), -16); hit.add(taiko(41, hard=.1), B(DROP - 1), -14); bed.add(filt(pad(["E1", "E2"], B(DROP - EDGE) - .08, .02, .06, 120, 380, 7, .003), "high", 28), B(EDGE), -9)
+    air.add(swell(1.0, 8000, .02), B(DROP) - 1.06, -10); back = room(gtr("E2", 1.2), 2.2, .5, 5000)[:n_(1.1)][::-1]; back = back * (np.linspace(0, 1, len(back)) ** 2.2)[:, None]; back[-n_(.03):] *= np.linspace(1, 0, n_(.03))[:, None]; air.add(back, B(DROP) - .06 - len(back) / SR, -9)
+    # the drop: two bars' worth of band in two and a half beats, pushing
+    hit.add(boom(3), B(DROP), -2); hit.add(sub(115, 41.2, 1.6), B(DROP), -5); band.add(clip("punk", A, 8, 2.5, .003, .006), B(DROP), 0); band.add(gtr("E2", B(1)), B(DROP), -4); band.add(gtr("G2", B(1)), B(DROP + 1), -6); band.add(gtr("A2", B(.5)), B(DROP + 2), -5)
+    for k in range(10): hit.add(taiko(48 + 2 * k, p=(-.25, .25)[k % 2]), B(DROP + k / 4), -13 + k * .9)
+    for k in range(4): hit.add(snare(), B(DROP + 1.5 + k / 4), -12 + 2 * k)
+    # and out: a beat of nothing but wheels, and the tail of the board
+    for t in (band, hit, air, bed): wall(t, DROP + 2.5, .006)
+    ring(band, DROP + 2.5, -22, .25, 1.6)
+    # he hangs there: a floor that falls away, strings going up with him, a drum like a heart, then not like a heart
+    up = DROP + 3.4; rise = B(DROP + 8 - up) - .05
+    hit.add(sub(90, 27, 2.4, .4), B(up), -4); air.add(strings_up(NOTES, rise), B(up), -5); lift = room(clip("western", "other", 42, 4.6, .8, .05), 3, .6)[:n_(rise)]; air.add(lift * np.linspace(.3, 1.2, len(lift))[:, None], B(up), 5)
+    for b, d in ((4, -11), (4.33, -15), (5, -10), (5.33, -14), (6, -9), (6.5, -9), (7, -7), (7.25, -8), (7.5, -6), (7.75, -5)): hit.add(taiko(44, hard=.4), B(DROP + b), d)
+    for k in range(8): hit.add(snare(), B(DROP + 7 + k / 8), -17 + 1.6 * k)
+    for q, b in (("E2", 5), ("G2", 6), ("B2", 7)): band.add(room(gtr(q, B(1) - (.05 if b == 7 else 0)), 2.4, .5, 5000)[:n_(B(8 - b) - .05)], B(DROP + b), -16 + 3 * (b - 5))
+    air.add(swell(B(1) - .04, 9000, .01), B(DROP + 7), -7)
+    for t in (band, hit, air): wall(t, DROP + 7.94, .01)
+    # on the horn: everything there is
+    hit.add(boom(3.0, 1.2), B(DROP + 8), 0); hit.add(sub(130, 41.2, 1.6), B(DROP + 8), -4); band.add(clip("punk", A, 104, 4, .003, .02), B(DROP + 8), 2); band.add(clip("voss", "other+vocals", 144, 4, .003, .02), B(DROP + 8), -2); band.add(gtr("E2", B(1)), B(DROP + 8), -3); band.add(gtr("G2", B(1)), B(DROP + 9), -4); band.add(gtr("A2", B(.5)), B(DROP + 10), -3)
+    for k in range(5): hit.add(taiko(48, p=(-.2, .2)[k % 2]), B(DROP + 8.5 + k / 2), -7 + k)
+    # it goes: the light, and a hole behind it
+    hit.add(boom(3.2, 1.3), B(DROP + 10.5), 2); hit.add(braam(["E1", "E2", "B2", "E3"], 1.3, 4200), B(DROP + 10.5), 0); hit.add(ting(3520.0, 1.4, .2), B(DROP + 10.5), -2); hit.add(snare(1.0), B(DROP + 10.5), -2)
+    for t in (band,): wall(t, DROP + 11.25)
+    air.add(swell(B(.7), 9000, .01), B(DROP + 11.25), -8)
+    # wheels on wood
+    hit.add(boom(3.2, 1.3), B(DROP + 12), 2); hit.add(sub(140, 41.2, 1.2), B(DROP + 12), -4); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.0, 3400), B(DROP + 12), 0); band.add(gtr("E2", .65), B(DROP + 12), 1); band.add(clip("punk", "drums", 104, .95, .002, .06), B(DROP + 12), 3)
+    for t in (band, hit, air): wall(t, LAP)
+    ring(hit, LAP, -14, .3, 1.8); ring(band, LAP, -20, .2, 1.4)
+    # his phrase again, alone, in a hurry, and it does not hold its pitch
+    for b, src, n, d in ((LAP, 28.51, .30, 0), (LAP + .25, 29.26, .30, 0), (LAP + .5, 30.0, 1.3, 1.6)):
+        x = harp(src, n); bed.add(room(droop(x, d) if d else x, 1.8, .45, 6000), B(b), -4)
+    # home, with the band, and a run-up to the name
+    n = TITLE - AWAY; band.add(clip("punk", A, 104, n, .003, .02), B(AWAY), -4); band.add(gtr("C2", B(2)), B(AWAY), -6); band.add(gtr("D2", B(n - 2) - .05), B(AWAY + 2), -5); air.add(swell(B(2), 8000, .02), B(TITLE - 2), -8)
+    for k in range(4): hit.add(snare(), B(TITLE - 1 + k / 4), -11 + 2 * k)
+    for t in (band, hit): wall(t, TITLE - .25)
+    # SHOEMONEY. NEON GRIND. And the board
+    hit.add(boom(3.0, 1.2), B(TITLE), 0); hit.add(sub(110, 41.2, 1.2), B(TITLE), -5); hit.add(braam(["E1", "E2", "B2"], 1.0, 2600), B(TITLE), -5); band.add(gtr("E2", B(1) - .02), B(TITLE), -2); band.add(clip("punk", "drums", 104, .95, .002, .05), B(TITLE), 1)
+    hit.add(boom(3.6, 1.4), B(TITLE + 1), 3); hit.add(sub(130, 41.2, 2.6), B(TITLE + 1), -3); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.6, 3800), B(TITLE + 1), -2); band.add(clip("western", A, 48, 1.8, .003, 1.0, tail=.2), B(TITLE + 1), -4); band.add(room(gtr("E2", 3.2) * decay(3.2, 4)[:, None], 3, .4), B(TITLE + 1), -3); band.add(clip("punk", "drums", 104, .8, .002, .4), B(TITLE + 1), 2)
+    bed.add(clip("menu", "other", 32, 6, .01, 2.5), B(TITLE), 0); hit.add(taiko(60, hard=1.2), B(TITLE + 2), -3)
+    bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], 4.0, .01, 3.3, 600, 1400), 3, .4), B(TITLE + 1), -5)
+    return {"bed": bed.x, "hit": hit.x, "band": band.x, "air": air.x}
+
+
+def heart(size=1.0, far=0.0):
+    """Two beats of a heart from inside the chest."""
+    n = n_(.75); x = np.zeros(n)
+    for at, f, g, t60 in ((0, 46, 1.0, .20), (.21, 58, .62, .15)):
+        i = n_(at); m = n - i; t = np.arange(m) / SR
+        x[i:] += g * sine(f * (1 + .8 * np.exp(-t / .012)), m) * 10 ** (-3 * t / t60) * np.minimum(t / .004, 1)
+    x = np.tanh(2.2 * size * x) * .8; x = filt(x, "low", 420 - 260 * far)
+    return room(pan(x, 0), 1.2, .10 + .3 * far, 700)
+
+
+def iron(f=190, sec=1.6, hard=1.0, p=0.0):
+    """A blow on something made of iron: not tuned to anything."""
+    n = n_(sec); t = np.arange(n) / SR
+    x = sum(g * sine(f * q, n, .13 * k) * decay(sec, t60) for k, (q, g, t60) in enumerate(((1, 1, 1.1), (1.483, .8, .9), (2.09, .7, .7), (2.76, .55, .5), (3.41, .5, .4), (4.87, .4, .25), (6.3, .3, .16), (8.9, .25, .1))))
+    x = np.tanh(1.8 * hard * x * .5) + filt(rng.standard_normal(n), "band", (700, 7000)) * decay(sec, .05) * .6 * hard
+    return room(pan(x * .5, p), 2.2, .28, 6500)
+
+
+def engine_note(sec, f0=38, f1=52):
+    """The truck, as the music has it: a low saw that leans on you."""
+    n = n_(sec); f = np.linspace(f0, f1, n) * (1 + .02 * np.sin(np.arange(n) / SR * 2 * np.pi * 7)); x = unison(f, n, 5, 22, .7) + .6 * unison(f * 2.01, n, 3, 14, .9)
+    return np.tanh(1.8 * sweep(x, np.linspace(180, 900, n))) * .4
+
+
+def fall(sec, f0=1500, f1=60):
+    """Everything goes down at once."""
+    n = n_(sec); u = np.linspace(0, 1, n); f = f0 * (f1 / f0) ** (u ** .7)
+    return sweep(unison(f, n, 7, 30, 1.0), f * 5 + 200) * (env(sec, .01, .05) * (1 - .5 * u))[:, None] * .35
+
+
+def build_director():
+    """A heart, a hunt, two silences. The first eleven beats belong to the logo and can be played alone (intro/studio.tscn)."""
+    bed, hit, band, air = Track(), Track(), Track(), Track()
+    # the logo: steel moving in the dark, a lamp that wakes, and both halves lock
+    bed.add(filt(pad(["E1", "B1"], B(6), 1.6, .05, 60, 260), "high", 28), 0, -10); air.add(room(clip("night", "other", 2, 6, 1.5, .05), 3, .5)[:n_(B(6))], 0, -20)
+    for b, f, d, q in ((.0, 71, -13, -.6), (1.1, 83, -15, .5), (2.0, 64, -11, 0), (3.2, 92, -16, .6), (4.0, 58, -8, -.2)): hit.add(filt(iron(f, 2.2, .5, q), "low", 900), B(b), d)
+    n = n_(B(1.9)); lamp = pan(sine(np.linspace(110, 220, n), n) * np.linspace(0, 1, n) ** 2, 0) + .4 * unison(np.linspace(110, 220, n), n, 5, 9) * (np.linspace(0, 1, n) ** 3)[:, None]; bed.add(lamp * env(B(1.9), .1, .1)[:, None], B(2), -17)
+    air.add(swell(B(2) - .02, 7000, .008), B(4), -5); bed.add(strings_up(["E3", "F3", "G3", "G#3"], B(2) - .02), B(4), -8)
+    hit.add(boom(3.6, 1.5), B(6), 3); hit.add(iron(98, 3.2, 1.6), B(6), 3); hit.add(iron(147, 2.6, 1.3, .3), B(6) + .035, -3); hit.add(sub(140, 32.7, 2.6), B(6), -1); hit.add(braam(["E1", "E2", "B2", "E3"], 2.6, 3000), B(6), -3)
+    bed.add(room(pad(["E2", "B2", "E3", "F#3", "B3"], B(4.2), .02, 1.6, 500, 1500), 3, .5), B(6), -9)
+    for k in range(3): hit.add(iron(330 + 55 * k, .9, .5, (k - 1) * .4), B(7.5 + .25 * k), -13)
+    # the first beat of the film is the last sound of the logo
+    for t in (bed, air, band): wall(t, 10, .6)
+    hit.add(heart(1.2), B(10), 0)
+    # rain: nothing but him
+    for b in (12, 14): hit.add(heart(1.0, .3), B(b), -3)
+    n = n_(B(PALM + .5 - 11.5)); u = np.linspace(0, 1, n); bed.add(pan(sine(np.linspace(1900, 620, n), n) * u ** 2 * .3, 0) * env(n / SR, .5, .01)[:, None], B(11.5), -22)
+    drop = B(PALM + .5); hit.add(room(ting(1318.5, 2.6, 0), 4.0, .6), drop, 1); hit.add(sub(70, 41.2, 1.8), drop, -6)
+    bed.add(filt(pad(["E1", "E2"], B(OUT - PALM), .4, .4, 90, 300, 7, .002), "high", 28), B(PALM + .5), -9)
+    for b in (17, 18, 19): hit.add(heart(1.0, .2), B(b), -3)
+    hit.add(ting(2637, 1.8, -.2), B(EYES + 1), -7); hit.add(heart(1.3), B(EYES + 1), 0); air.add(swell(B(2) - .03, 5000, .01), B(OUT - 2), -11)
+    # the city goes out, a tower on every beat
+    n = STREET - OUT
+    bed.add(room(pad(["E1", "E2", "B2", "G3"], B(n), .5, .6, 200, 800), 3.4, .5), B(OUT), -9); bed.add(room(clip("night", "other+bass", 28, n, .8, .5), 3, .4), B(OUT), -12); hit.add(boom(2.2, .8), B(OUT), -8)
+    for k in range(int(n) - 1): hit.add(room(filt(iron(52 + 6 * (k * 5 % 4), 1.4, .7, (-.6, .5, -.2, .7)[k % 4]), "low", 700), 2.6, .5), B(OUT + 1 + k), -6 + .3 * k); hit.add(heart(.9, .5), B(OUT + 1 + k), -11)
+    air.add(swell(B(1.5), 6000, .01), B(STREET - 1.5), -11)
+    # his streets on the drum, his sky like a lid, his jaw
+    hit.add(boom(2.6, 1.0), B(STREET), -3); hit.add(braam(["E1", "E2", "B2"], 2.0, 1300), B(STREET), -7)
+    for k in range(int((JAW - STREET) * 2)): hit.add(taiko(56 if k % 2 == 0 else 74, p=(-.4, .4)[k % 2]), B(STREET + k / 2), -7 + .25 * k); hit.add(iron(240, .5, .6, (.5, -.5)[k % 2]), B(STREET + k / 2), -17 + .3 * k)
+    bed.add(clip("voss", "bass+other", 30 - (JAW - STREET), JAW - STREET, .01, .05), B(STREET), -5); bed.add(engine_note(B(JAW - LID), 41, 62), B(LID), -9); air.add(swell(B(JAW - LID) - .02, 9000, .008), B(LID), -5)
+    for t in (bed, hit, air): wall(t, JAW)
+    hit.add(boom(3.2, 1.3), B(JAW), 2); hit.add(iron(110, 3.0, 1.5), B(JAW), 0); hit.add(sub(130, 32.7, 2.4), B(JAW), -3); hit.add(ting(5274, 2.2, .1), B(JAW) + .02, -5)
+    # out of the fog: boots, iron on the ground, and then the lamps
+    n = STILL - FOG
+    for k in range(int(n)): hit.add(taiko(47, p=(-.25, .25)[k % 2]), B(FOG + k), -8 + .5 * k); hit.add(filt(iron(70, .5, .4), "low", 500), B(FOG + k) + .02, -13 + .4 * k)
+    bed.add(engine_note(B(n), 34, 46), B(FOG), -12); bed.add(clip("march", "bass+other", 24, min(n, 8), .3, .05), B(FOG), -6); band.add(sweep(clip("punk", "bass+drums", 152, n, .01, .01), np.linspace(160, 1200, n_(B(n)))), B(FOG), -7)
+    hit.add(braam(["E1", "E2", "A#2"], 2.6, 2400), B(LAMPS), -1); hit.add(boom(2.6, 1.1), B(LAMPS), -2); air.add(swell(B(2) - .01, 9000, .006), B(STILL - 2), -4)
+    for t in (bed, hit, air, band): wall(t, STILL, .005)
+    # the first silence. One foot on the board
+    hit.add(heart(1.1, .2), B(STILL + 4), -6)
+    hit.add(boom(2.0, .9), B(LOOSE - 1), 0); hit.add(iron(82, 2.0, 1.4), B(LOOSE - 1), 0); hit.add(taiko(50), B(LOOSE - .5), -3); hit.add(taiko(50), B(LOOSE - .25), -1)
+    # drums: a hunt
+    for b in np.arange(LOOSE, BLAZE + .01, .25):
+        k = int(round((b - LOOSE) * 4)); big = k % 8 in (0, 3, 6)
+        hit.add(taiko(48 if big else 82, hard=1.2 if big else .8, p=(-.35, .35, -.1, .5)[k % 4]), B(b), (-4 if big else -13) + 1.2 * (b - LOOSE) / (BLAZE - LOOSE) * 2)
+        if k % 8 == 4: hit.add(snare(), B(b), -8)
+        if k % 16 in (7, 13): hit.add(iron(210, .6, .9, .4), B(b), -12)
+    n = GRIND - LOOSE
+    bed.add(engine_note(B(4), 36, 55), B(LOOSE), -9); bed.add(engine_note(B(n - 4), 41, 58), B(HUNT), -13); hit.add(boom(3, 1.2), B(LOOSE), 1); hit.add(sub(120, 41.2, 1.6), B(LOOSE), -4)
+    band.add(clip("punk", "bass+other", 40, 4, .003, .02), B(LOOSE), -4); band.add(clip("punk", A, 44, GRIND - HUNT, .003, .02), B(HUNT), -2); band.add(clip("punk", A, 104, 3, .003, .02), B(GRIND), 0); band.add(clip("punk", A, 8, 6, .003, .02), B(PARRY), 0)
+    for b, q in ((HUNT, "E2"), (HUNT + 4, "G2"), (HUNT + 8, "A2"), (GRIND, "B2"), (PARRY, "E2"), (PARRY + 2.5, "G2"), (PARRY + 4.5, "B2")): band.add(gtr(q, B(1.4)), B(b), -7); hit.add(boom(2.0, .8), B(b), -5)
+    hit.add(iron(300, 2.0, 1.6), B(PARRY + 1), 0); hit.add(iron(160, 1.4, 1.4), B(PARRY + 5), -2); hit.add(fall(B(.9)), B(HUNT + 6.6), -10)
+    air.add(swell(B(2) - .02, 8000, .01), B(BLAZE - 2), -8)
+    # he rides on; it goes up behind him
+    n = BOX - BLAZE; hit.add(boom(2.4, 1.0), B(BLAZE), -2); band.add(sweep(clip("punk", A, 152, n, .003, .02), np.linspace(700, 5000, n_(B(n)))), B(BLAZE), -3); bed.add(engine_note(B(n), 48, 30), B(BLAZE), -10); air.add(fall(B(1.4), 900, 90), B(BOX - 1.5), -8); air.add(swell(B(1.5) - .02, 9000, .008), B(BOX - 1.5), -6)
+    for t in (band, bed, hit, air): wall(t, BOX, .006)
+    hit.add(boom(4.0, 1.7), B(BOX), 4); hit.add(sub(150, 30, 3.0), B(BOX), 0); hit.add(iron(74, 3.0, 1.8), B(BOX), 0); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 2.4, 3800), B(BOX), 1); band.add(gtr("E2", B(3)), B(BOX), -3); bed.add(room(pad(["E2", "B2", "E3", "G3"], B(4), .02, 1.4, 700, 1800), 3, .5), B(BOX), -8)
+    for t in (band, bed, air): wall(t, TOP, .5)
+    # the ramp: the heart again, and it hurries
+    n = PLUNGE - TOP; at, step = float(TOP), 1.0
+    while at < PLUNGE - .1:
+        hit.add(heart(1.1 + .06 * (at - TOP)), B(at), -4 + .6 * (at - TOP)); at += step; step = max(.5, step * .9)
+    bed.add(filt(pad(["E1", "E2", "F2"], B(n), 1.0, .03, 120, 700, 9, .004), "high", 28), B(TOP), -10); air.add(strings_up(NOTES[:6], B(3.5) - .03), B(PLUNGE - 3.5), -7); air.add(swell(B(2.5) - .03, 8000, .01), B(PLUNGE - 2.5), -7)
+    for t in (bed, hit, air): wall(t, PLUNGE)
+    # down
+    hit.add(boom(3.2, 1.4), B(PLUNGE), 2); hit.add(sub(130, 30, 2.0), B(PLUNGE), -2); band.add(clip("punk", A, 104, 3, .003, .004), B(PLUNGE), 1); band.add(gtr("E2", B(3)), B(PLUNGE), -4); air.add(strings_up(NOTES, B(3) - .01), B(PLUNGE), -4); air.add(swell(B(3) - .01, 10000, .006), B(PLUNGE), -2)
+    for b in np.arange(PLUNGE, HANG, .25): hit.add(taiko(50 + 6 * (b - PLUNGE), p=(-.3, .3)[int(b * 4) % 2]), B(b), -7 + 2 * (b - PLUNGE)); hit.add(snare(), B(b), -20 + 4 * (b - PLUNGE))
+    # the second silence is the sky: a bell from very far away and no floor
+    for t in (band, bed, hit, air): wall(t, HANG, .006)
+    ring(band, HANG, -20, .3, 3.0)
+    bed.add(room(clip("western", "other", 42, 5, 1.2, .8), 4, .8)[:n_(B(KNOWS - HANG))], B(HANG), -14)
+    hit.add(heart(1.5), B(KNOWS + 1.5), 2)
+    air.add(swell(B(1.4) - .01, 11000, .005), B(IMPACT - .5), 0)
+    # iron, gold, wood: cut to black
+    for t in (band, bed, air, hit): wall(t, DARK - .1, .004)
+    x = boom(3.0, 1.6) * 1.2; hit.add(x[:n_(B(.16))], B(DARK - .16), 3)
+    for t in (band, bed, air, hit): wall(t, DARK, .003)
+    # nothing, two beats of it. Then the name, once
+    hit.add(boom(4.2, 1.8), B(TITLE), 4); hit.add(iron(98, 3.6, 1.8), B(TITLE), 1); hit.add(sub(150, 30, 3.2), B(TITLE), 0); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.6, 3600), B(TITLE), 1); band.add(gtr("E2", 1.0) * decay(1.0, 1.6)[:, None], B(TITLE), -2)
+    bed.add(clip("menu", "other", 32, 6, 1.2, 2.5), B(TITLE + 1.4), -6); bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], 4.6, 1.6, 2.6, 500, 1200), 3, .4), B(TITLE + 1.4), -9)
+    return {"bed": bed.x, "hit": hit.x, "band": band.x, "air": air.x}
+
+
 # ---------------------------------------------------------------- levels
 
 # picture cut -> loudness of that shot (RMS dBFS). This is the shape of the film.
@@ -454,11 +664,19 @@ SHAPE = [(0, -32, 0), (CITY, -20.5, 0), (THRONE, -19.5, 0), (JAW, -22, 0), (GANG
 if SKATE:
     SHAPE = [(0, -21, 0), (RUN, -16.5, 0), (THRONE, -19.5, 0), (JAW, -22, 0), (GANG, -20, 0), (EDGE, -34, 0), (DROP, -13.8, 0), (DROP + 4, -20.5, 0), (DROP + 5, -15, 0), (DROP + 6, -13.2, 0), (DROP + 9.25, -28, 0), (DROP + 9.5, -10.5, 0),
              (LAP, -29, 4), (AWAY, -19, 0), (TITLE, -16.5, 0)]
+if FLARE:
+    SHAPE = [(0, -22, 0), (3, -17, 0), (RUN, -15.5, 0), (THRONE - 2.4, -21, 0), (THRONE - 1, -16, 0), (THRONE, -19, 0), (JAW, -19, 0), (GANG, -21.5, 0), (GANG + 2, -19, 0), (EDGE, -34, 0), (DROP, -13.2, 0), (DROP + 2.5, -44, 0),
+             (DROP + 3.4, -24, 0), (DROP + 5, -20, 0), (DROP + 6, -17.5, 0), (DROP + 7, -15, 0), (DROP + 7.94, -40, 0), (DROP + 8, -11.8, 0), (DROP + 10.5, -10.8, 0), (DROP + 11.25, -26, 0), (DROP + 12, -10.2, 0),
+             (LAP, -29, 4), (AWAY, -18, 0), (TITLE - .25, -40, 0), (TITLE, -13, 0), (TITLE + 1, -12.5, 2)]
+if DIRECTOR:
+    SHAPE = [(0, -27, 0), (4, -21, 0), (6, -14, 2), (10, -26, 1), (11, -33, 0), (PALM + .5, -29, 0), (OUT, -23, 0), (STREET, -18, 0), (LID, -16.5, 0), (JAW, -14.5, 1), (FOG, -21, 0), (LAMPS, -17, 0), (STILL, -60, 0), (STILL + 4, -30, 1), (LOOSE - 1, -15, 0), (LOOSE, -13.5, 0),
+             (HUNT, -15, 0), (GRIND, -13, 0), (PARRY, -12.5, 0), (BLAZE, -15.5, 0), (BOX, -11, 1), (TOP, -24, 0), (OTHER, -20, 0), (PLUNGE, -11.5, 0), (HANG, -36, 0), (KNOWS, -60, 0), (KNOWS + 1.5, -19, .5), (IMPACT - .5, -16, 0), (DARK, -90, 0), (TITLE, -11.5, 1), (TITLE + 1.4, -27, 0)]
 f = lambda z: 20 * np.log10(np.sqrt((z ** 2).mean()) + 1e-9)
 def shape(x):
     g = np.ones(len(x)); r = n_(.008); prev = None; info = []
     for i, (a, want, part) in enumerate(SHAPE):
         i0 = n_(a * BEAT); i1 = n_(SHAPE[i + 1][0] * BEAT) if i + 1 < len(SHAPE) else len(x)
+        if DIRECTOR and want <= -60: k = prev or 1.0; prev = k; g[i0:i1] = k; continue
         k = 10 ** ((want - f(x[i0:min(i1, i0 + n_(part * BEAT)) if part else i1])) / 20); g[i0:i1] = k; info.append("%g:%+.0f" % (a * BEAT, 20 * np.log10(k)))
         if prev: g[i0 - r:i0] = np.linspace(prev, k, r)
         prev = k
@@ -499,15 +717,18 @@ def main():
         sys.exit("missing stems:\n  " + "\n  ".join(missing))
     with ThreadPoolExecutor(6) as pool:
         list(pool.map(lambda p: stem(*p), PARTS))
-    x = sum((build_skate() if SKATE else build()).values())
-    y = master(shape(x + .09 * (room(x, 2.4, 1, 4500)[:len(x)] - x)), -16)
+    x = sum((build_director() if DIRECTOR else build_flare() if FLARE else build_skate() if SKATE else build()).values())
+    y = master(shape(x + .09 * (room(x, 2.4, 1, 4500)[:len(x)] - x)), -17 if FLARE else -16)  # flare: his own voice is on top of it, and the sum has to stay under -1 dBTP
     if ARGS.wav:
         sf.write(str(ARGS.wav), y, SR, "PCM_24")
     new = ARGS.out.with_name(ARGS.out.stem + ".new.ogg")  # the old file stays whole until the new one is
     subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "f32le", "-ar", str(SR), "-ac", "2", "-i", "-", "-map_metadata", "-1", "-c:a", "libvorbis", "-q:a", "6", str(new)],
                    input=y.astype("<f4").tobytes(), check=True)
     new.replace(ARGS.out)
-    cues = (("city", RUN), ("throne", THRONE), ("jaw", JAW), ("gang", GANG), ("stop", EDGE), ("DROP", DROP), ("under", DROP + 4), ("horns", DROP + 6), ("HIT", DROP + 9.5), ("sag", LAP), ("home", AWAY), ("title", TITLE), ("menu", FIN)) if SKATE else (
+    if DIRECTOR:
+        print("wrote %s, %.3f s: %s" % (ARGS.out.name, len(y) / SR, ", ".join("%s %.3f" % (n.lower(), b * BEAT) for n, b in TIMES.items())))
+        return
+    cues = (("puddle", 1), ("diamond", 1.5), ("BIG", 3), ("break", RUN - .5), ("city", RUN), ("lands", THRONE - 1), ("throne", THRONE), ("jaw", JAW), ("gang", GANG), ("stop", EDGE), ("DROP", DROP), ("hole", DROP + 2.5), ("rise", DROP + 3.4), ("horns", DROP + 8), ("snap", DROP + 10.5), ("HIT", DROP + 12), ("sag", LAP), ("home", AWAY), ("title", TITLE), ("second", TITLE + 1), ("menu", FIN)) if FLARE else (("city", RUN), ("throne", THRONE), ("jaw", JAW), ("gang", GANG), ("stop", EDGE), ("DROP", DROP), ("under", DROP + 4), ("horns", DROP + 6), ("HIT", DROP + 9.5), ("sag", LAP), ("home", AWAY), ("title", TITLE), ("menu", FIN)) if SKATE else (
         ("stop", EDGE), ("held note", ABOVE), ("DROP", DROP), ("muffled", DROP + 4), ("floor", DROP + 6), ("horns", DROP + 12), ("HIT", DROP + 16), ("sag", DROP + 18), ("resolve", AWAY), ("title", AWAY + 4), ("menu", FIN))
     print("wrote %s, %.3f s: %s" % (ARGS.out.name, len(y) / SR, ", ".join("%s %.3f" % (n, b * BEAT) for n, b in cues)))
 

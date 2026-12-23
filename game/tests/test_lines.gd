@@ -50,7 +50,7 @@ func _run() -> void:
 		await physics_frame
 	var only := OS.get_environment("LINE")
 	for line: Callable in [l_spawn_wow, l_loop_kickers, l_loop_lap, l_mega, l_mega_quarter, l_cut_run, l_cut_airs, l_cut_in_out, l_halfpipe,
-			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_plain, l_marker, l_low_box, l_specials, l_crossings, l_contact, l_boss_frame, l_fight_frame]:
+			l_roof, l_stairs14, l_containers, l_hq_lap, l_wallride, l_bowl, l_plain, l_marker, l_low_box, l_specials, l_crossings, l_contact, l_wedged, l_upright, l_wall_bend, l_boss_frame, l_fight_frame]:
 		var name := line.get_method().trim_prefix("l_")
 		if only != "" and only != name:
 			continue
@@ -840,6 +840,69 @@ func l_boss_frame() -> void:
 	rig.free()
 	crowd.free()
 	combat.free()
+
+
+## Five spots where the hunt found him at speed on the same square metre (9 times in 18 hours of riding), for as long
+## as he liked: nose down against the foot of a wall, or into a slot. He hops out.
+func l_wedged() -> void:
+	for spot: Array in [[Vector3(-71.33, 0.21, 29.71), Vector3(6.2, 0, 0.7), Vector3.UP], [Vector3(8.6, 0.45, -80.65), Vector3(0, -9.7, 0), Vector3.RIGHT],
+			[Vector3(48.0, 0.45, 11.48), Vector3(0, -13.3, -0.2), Vector3.RIGHT], [Vector3(105.86, 0.16, -77.43), Vector3(-9, 0, 0), Vector3.UP],
+			[Vector3(104.53, 0.16, -77.43), Vector3(9.9, 0, 0), Vector3.UP]]:
+		var v: Vector3 = spot[1]
+		place(spot[0] - v.normalized() * 0.3, v if spot[2] == Vector3.UP else Vector3.FORWARD, v.length())
+		s.set("up_normal", spot[2])
+		s.set("heading", v.normalized())
+		s.set("velocity", v)
+		var held := [0.0, 0.0, pos()]
+		play(2.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool:
+			held[0] = held[0] + DT if pos().distance_to(held[2]) < spd() * DT * 0.25 and spd() > 3.0 and st() == GROUND else 0.0
+			held[1] = maxf(held[1], held[0])
+			held[2] = pos()
+			return false)
+		check(held[1] < 0.3 and pos().distance_to(spot[0]) > 1.5, "wedged at %s: %.2f s on the spot, ends at %s" % [spot[0], held[1], pos().snappedf(0.1)])
+
+
+## Nothing that stands up like a post or a mast can be ground.
+func l_upright() -> void:
+	var worst := 0.0
+	var where := ""
+	for r: RefCounted in city.get("rails"):
+		var pts: PackedVector3Array = r.get("points")
+		for i in pts.size() - 1:
+			var d := pts[i + 1] - pts[i]
+			if d.length() > 0.05 and absf(d.y) / d.length() > worst:
+				worst = absf(d.y) / d.length()
+				where = str(pts[i].snappedf(0.1))
+	check(worst < 0.77, "the steepest thing to grind stands at %.0f degrees, at %s" % [rad_to_deg(asin(worst)), where])
+
+
+## A blow struck beside a wall: his line comes off it towards the man who is left. Without a blow it stays where it
+## is, and the stick has the last word.
+func l_wall_bend() -> void:
+	var crowd: Node3D = load("res://ai/crowd.gd").new()
+	crowd.set("auto_populate", false)
+	root.add_child(crowd)
+	var man: Node3D = crowd.call("spawn", "thug", Vector3(114, 0.3, 112), {})
+	for i in 10:
+		await physics_frame
+	man.set_physics_process(false)
+	var ends := {}
+	for how: String in ["rides on", "strikes", "strikes, stick to the wall"]:
+		man.global_position = Vector3(114, 0.3, 108)
+		place(Vector3(121.7, 0.2, 118), Vector3.FORWARD, 9.0)
+		play(1.3, func() -> Dictionary:
+			var v := {"fwd": 1.0}
+			if how != "rides on" and t > 0.1 and t < 0.15:
+				v["attack"] = 1.0
+			if how.ends_with("wall"):
+				v["right"] = 0.4
+			return v, func() -> bool: return false)
+		ends[how] = 122.2 - pos().x
+	print("    off the wall after 1.3 s: ", ends)
+	check(ends["rides on"] < 0.8, "without a blow he rides on along the wall (%.1f m off)" % ends["rides on"])
+	check(ends["strikes"] > ends["rides on"] + 1.5, "after a blow his line comes off the wall (%.1f m off)" % ends["strikes"])
+	check(ends["strikes, stick to the wall"] < 0.8, "but not against the stick (%.1f m off)" % ends["strikes, stick to the wall"])
+	crowd.free()
 
 
 ## Within 12 m the rider, head to board, and the head of whoever he fights are both in the picture:

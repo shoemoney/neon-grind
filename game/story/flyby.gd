@@ -14,6 +14,8 @@ var _from := Vector3.ZERO
 var _to := Vector3.ZERO
 var _t := -1.0
 var _hit := false
+var _dip := 7.0 ## how far down he comes for a look
+var _pace := PACE / (FAR * 2.0) ## share of the way per second
 
 
 static func ready_made(m: Missions) -> Node3D:
@@ -50,6 +52,8 @@ func fly(at: Vector3, out: Vector3) -> void:
 	_to = at - out * FAR + Vector3.UP * 24.0
 	_t = 0.0
 	_hit = false
+	_dip = 7.0
+	_pace = PACE / (FAR * 2.0)
 	process_mode = Node.PROCESS_MODE_INHERIT
 	visible = true
 	global_position = _from
@@ -57,15 +61,36 @@ func fly(at: Vector3, out: Vector3) -> void:
 	reset_physics_interpolation()
 
 
+## Out of the smoke behind the skater, low over his head and away: the opening of mission 3, which runs in slow motion.
+func pass_over(at: Vector3, along: Vector3) -> void:
+	fly(at + along * 26.0, along)
+	_from = at + Vector3.UP * 4.5
+	_to = at + along * 60.0 + Vector3.UP * 16.0
+	_hit = true # nothing hits him this time
+	_dip = 0.0
+	_pace = 0.5
+	look_at(global_position + along, Vector3.UP)
+
+
+## Somebody else flies him (dam.gd): here he is, this way he looks.
+func carry(at: Vector3, facing: Vector3, tilt: float) -> void:
+	process_mode = Node.PROCESS_MODE_INHERIT
+	visible = true
+	_t = -1.0
+	global_position = at
+	look_at(at + facing, Vector3.UP)
+	rotation.z += tilt
+
+
 func _process(delta: float) -> void:
 	if _t < 0.0 or G.state != "play":
 		return
-	_t += delta * PACE / (FAR * 2.0)
+	_t += delta * _pace
 	if _t >= 1.0:
 		rest()
 		return
 	var p := _from.lerp(_to, _t)
-	p.y -= sin(_t * PI) * 7.0 # down for a look, up again
+	p.y -= sin(_t * PI) * _dip # down for a look, up again
 	var tilt := 0.0
 	if _t > HIT_AT:
 		if not _hit:

@@ -44,7 +44,9 @@ void fragment() {
 	float f = fract(k);
 	float arm = (1.0 - smoothstep(1.12 - px.x, 1.12 + px.x, abs(p.x))) * smoothstep(-kw, kw, k) * (1.0 - smoothstep(4.0 - kw, 4.0 + kw, k)) * (smoothstep(0.0, kw * 1.5, f) - smoothstep(0.36 - kw * 0.75, 0.36 + kw * 0.75, f));
 	float side = smoothstep(1.42 - px.x, 1.42 + px.x, abs(p.x)) * (1.0 - smoothstep(1.52 - px.x, 1.52 + px.x, abs(p.x)));
-	float worn = smoothstep(0.17, 0.23, grime + h * 0.06 - track * 0.12);
+	// chips: three scales laid askew to one another, so that none of them shows its squares
+	float flake = noise(mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * 7.0) * 0.5 + noise(mat2(vec2(0.45, 0.89), vec2(-0.89, 0.45)) * p * 19.0) * 0.3 + noise(p * 47.0) * 0.2;
+	float worn = smoothstep(0.2, 0.34, flake + h * 0.05 * near - track * 0.12);
 	float ink = max(arm, side) * worn;
 	ALBEDO = mix(steel, paint.rgb * 0.7, ink);
 	METALLIC = mix(0.55, 0.0, ink);

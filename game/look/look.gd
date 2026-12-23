@@ -4,6 +4,7 @@ extends Node3D
 ## Add one Look node to the world; Look.mat()/neon()/poster()/hero_light() are static and work without it.
 
 const Plain := preload("res://look/plain.gd")
+const Mirror := preload("res://look/mirror.gd")
 const SHADERS := "res://look/shaders/"
 const TEX := "res://assets/tex/look/"
 const MATERIAL_IDS: PackedStringArray = ["asphalt_wet", "concrete", "concrete_dark", "metal_dark", "chrome", "plaza_tile", "brick", "container_blue", "container_rust", "facade_a", "facade_b", "facade_c", "facade_d", "glass", "gold", "neon_blue", "neon_magenta", "neon_amber", "neon_teal", "neon_red", "neon_white", "rail_metal", "ramp_ply", "ramp_steel", "water", "hazard", "curb"]
@@ -30,7 +31,7 @@ const MOODS: Dictionary = {
 		"fog": Color(0.09, 0.11, 0.24), "fog_d": 0.0062, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
 		"overclock": 0.0, "chase": 1.0, "vignette": 0.5},
 	"boss": {
-		"bloom_at": 1.8, "protect": 0.7, "key_yaw": -105.0, "exposure": 1.38, "ambient": 1.7, "amb_c": Color(0.42, 0.45, 0.54), "glow": 0.32, "saturation": 1.02, "contrast": 1.06,
+		"bloom_at": 1.8, "protect": 0.7, "key_yaw": -105.0, "exposure": 1.38, "ambient": 1.75, "amb_c": Color(0.47, 0.47, 0.49), "glow": 0.32, "saturation": 1.02, "contrast": 1.06,
 		"moon": Color(0.7, 0.8, 1.0), "moon_e": 0.95, "rim": Color(1.0, 0.76, 0.36), "rim_e": 0.55,
 		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.09, 0.04, 0.08), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.6, 0.38, 0.06),
 		"fog": Color(0.08, 0.08, 0.14), "fog_d": 0.0048, "haze": 0.009, "haze_c": Color(0.58, 0.57, 0.66), "haze_e": Color(0.012, 0.008, 0.012),
@@ -40,18 +41,18 @@ const MOODS: Dictionary = {
 ## Split-tone per district: [darks multiplier, lights multiplier, accent for fog, fill and rim].
 const DISTRICT_GRADES: Dictionary = {
 	"Diamond Plaza": [Color(0.86, 1.02, 1.13), Color(1.1, 1.0, 0.88), Color(0.16, 0.58, 0.85)],
-	"Neon Row": [Color(1.12, 0.88, 1.1), Color(1.06, 0.98, 0.98), Color(0.9, 0.2, 0.62)],
-	"The Cut": [Color(0.82, 1.08, 1.0), Color(1.02, 1.07, 0.84), Color(0.08, 0.66, 0.4)],
-	"Razorback Yard": [Color(1.1, 0.95, 0.9), Color(1.16, 0.99, 0.8), Color(0.95, 0.42, 0.12)],
+	"Neon Row": [Color(1.07, 0.94, 1.06), Color(1.04, 0.99, 0.98), Color(0.9, 0.2, 0.62)],
+	"The Cut": [Color(0.94, 1.03, 1.01), Color(1.02, 1.02, 0.94), Color(0.08, 0.66, 0.4)],
+	"Razorback Yard": [Color(1.02, 0.99, 1.0), Color(1.06, 1.0, 0.92), Color(0.95, 0.42, 0.12)],
 	"Chrome Heights": [Color(0.9, 0.96, 1.12), Color(1.05, 1.03, 0.95), Color(0.6, 0.7, 0.95)],
 }
 ## The air of each district, multiplied onto the mood. haze: ground mist, fog: distance, rain: how hard
 ## it falls (1 = the full emitters), clear: metres before the mist begins, moon/ambient: how much light, tint: how far the accent colours it all.
 const DISTRICT_AIR: Dictionary = {
 	"Diamond Plaza": {"clear": 5.0, "haze": 0.7, "fog": 0.5, "rain": 0.6, "moon": 0.6, "ambient": 1.0, "tint": 0.22, "sat": 1.0, "contrast": 1.0}, # open, clean, cool
-	"Neon Row": {"clear": 0.0, "haze": 2.0, "fog": 1.15, "rain": 0.45, "moon": 0.6, "ambient": 1.12, "tint": 0.36, "sat": 1.06, "contrast": 1.0}, # steam and pink light
-	"The Cut": {"clear": 6.0, "haze": 1.7, "fog": 1.35, "rain": 1.0, "moon": 1.25, "ambient": 1.3, "tint": 0.36, "sat": 0.92, "contrast": 1.02}, # downpour in a green drain
-	"Razorback Yard": {"clear": 13.0, "haze": 1.5, "fog": 1.2, "rain": 0.55, "moon": 0.9, "ambient": 1.35, "tint": 0.34, "sat": 1.0, "contrast": 1.04}, # sodium lamps and smoke
+	"Neon Row": {"clear": 0.0, "haze": 2.0, "fog": 1.15, "rain": 0.45, "moon": 0.75, "ambient": 1.12, "tint": 0.26, "sat": 1.06, "contrast": 1.0}, # steam and pink light
+	"The Cut": {"clear": 6.0, "haze": 1.7, "fog": 1.35, "rain": 1.0, "moon": 1.7, "ambient": 1.8, "tint": 0.14, "sat": 0.98, "contrast": 0.99}, # downpour in a drain: the green is in the mist and the tubes, not in the concrete
+	"Razorback Yard": {"clear": 13.0, "haze": 1.5, "fog": 1.2, "rain": 0.55, "moon": 1.5, "ambient": 1.45, "tint": 0.1, "sat": 0.96, "contrast": 1.03}, # sodium lamps and smoke over grey concrete
 	"Chrome Heights": {"clear": 5.0, "haze": 0.45, "fog": 0.65, "rain": 0.3, "moon": 1.0, "ambient": 0.95, "tint": 0.24, "sat": 0.9, "contrast": 1.07}, # cold, expensive, crisp
 }
 
@@ -59,7 +60,7 @@ const DISTRICT_AIR: Dictionary = {
 const TIERS: Array[Dictionary] = [
 	{"name": "Low", "scale": 0.77, "ssr": 0, "ssao": false, "ssil": false, "sdfgi": false, "fog": 0, "splits": 2, "shadow_far": 45.0, "spill": 16, "glow": true},
 	{"name": "Medium", "scale": 1.0, "ssr": 32, "ssao": true, "ssil": false, "sdfgi": false, "fog": 64, "splits": 2, "shadow_far": 80.0, "spill": 36, "glow": true},
-	{"name": "High", "scale": 1.0, "ssr": 64, "ssao": true, "ssil": true, "sdfgi": true, "fog": 96, "splits": 4, "shadow_far": 110.0, "spill": 56, "glow": true},
+	{"name": "High", "scale": 1.0, "ssr": 40, "ssao": true, "ssil": true, "sdfgi": true, "fog": 96, "splits": 4, "shadow_far": 110.0, "spill": 56, "glow": true},
 ]
 
 const KICK := 0.3
@@ -103,6 +104,8 @@ var floods: Node3D
 var _cinema: Node3D ## lamps and moods for film scenes, look/cinema.gd
 var _cine: Dictionary = {} ## the scene being lit; empty in play
 var _dof_cam: Camera3D
+var _people: Node ## look/characters.gd
+var _mirror: Node ## the signs standing water shows
 var _pieces: Array[AABB] = [] ## his own graffiti in The Cut, see hero_light.gd
 var _hidden := 0.0 ## how far the hole in front of him is open
 var _hidden_for := 0.0
@@ -205,6 +208,8 @@ static func shader_mat(shader: String, params: Dictionary = {}) -> ShaderMateria
 		cut_away_material(m)
 	m.set_shader_parameter("noise_tex", texture("noise.png"))
 	m.set_shader_parameter("soft_tex", texture("soft_n.png"))
+	if own[0] in ["asphalt", "solid", "stone"]:
+		m.set_shader_parameter("signs_tex", Mirror.texture())
 	if shader == "slab" or shader == "asphalt":
 		m.set_shader_parameter("detail_tex", texture("detail.png"))
 		m.set_shader_parameter("agg_tex", texture("agg_n.png"))
@@ -335,13 +340,16 @@ func _ready() -> void:
 	police = (load("res://look/police.gd") as GDScript).new()
 	add_child(police)
 	add_child((load("res://look/rider_fx.gd") as GDScript).new())
-	add_child((load("res://look/characters.gd") as GDScript).new())
+	_people = (load("res://look/characters.gd") as GDScript).new()
+	add_child(_people)
 	add_child((load("res://look/line_glow.gd") as GDScript).new())
 	add_child((load("res://look/ghosts.gd") as GDScript).new())
 	street = (load("res://look/street_light.gd") as GDScript).new()
 	add_child(street)
 	floods = (load("res://look/floods.gd") as GDScript).new()
 	add_child(floods)
+	_mirror = Mirror.new()
+	add_child(_mirror)
 	_cinema = (load("res://look/cinema.gd") as GDScript).new()
 	add_child(_cinema)
 	_embers = _make_embers()
@@ -645,7 +653,7 @@ func _apply() -> void:
 	e.glow_hdr_threshold = v.bloom_at
 	e.adjustment_saturation = float(v.saturation) * lerpf(1.0, _air.sat, w)
 	e.adjustment_contrast = float(v.contrast) * lerpf(1.0, _air.contrast, w)
-	e.fog_light_color = (v.fog as Color).lerp(_accent * 0.28, minf(tint * 1.7, 0.7)).lerp(Color(0.55, 0.65, 1.0), minf(_flash, 1.0) * 0.5)
+	e.fog_light_color = (v.fog as Color).lerp(_accent * 0.28, 0.55 * w).lerp(Color(0.55, 0.65, 1.0), minf(_flash, 1.0) * 0.5)
 	e.fog_density = clampf(float(v.fog_d) * 95.0 * lerpf(1.0, _air.fog, w), 0.0, 0.85) # depth fog: opacity at the far end
 	moon.light_color = v.moon
 	moon.light_energy = float(v.moon_e) * lerpf(1.0, _air.moon, w) + _flash * 2.6
@@ -732,6 +740,7 @@ func _process(delta: float) -> void:
 	_boost = move_toward(_boost, 1.0 if boosting else 0.0, real * 4.0)
 	_post.set_shader_parameter("boost", _boost)
 	_post.set_shader_parameter("speed", _speed)
+	_post.set_shader_parameter("smear", lerpf(1.0, 0.33, fight)) # with enemies about their blows must be read
 	_post.set_shader_parameter("overclock", over)
 	_post.set_shader_parameter("chase", _values.chase)
 	police.set("strength", _values.chase)
@@ -765,6 +774,7 @@ func _city_once() -> void:
 	_city_done = true
 	(load("res://look/city_pass.gd") as GDScript).call("run", city)
 	_pieces.assign((load("res://look/city_pass.gd") as GDScript).call("drain_pieces", city))
+	_mirror.call("adopt", (load("res://look/city_pass.gd") as GDScript).get("signs"))
 	street.call("adopt", city)
 	floods.call("adopt", city)
 	apply_quality()
@@ -836,6 +846,10 @@ func _spot_hero() -> void:
 			var reach := 1.15 / maxf(cam.global_position.distance_to(at), 0.8) / tan(deg_to_rad(cam.fov) * 0.5) * 0.5
 			out = Vector4(p.x, p.y, clampf(reach, 0.04, 0.45), size.x / size.y)
 	_post.set_shader_parameter("hero", out)
+	if cam and (_speed > 0.5 or _kick > 0.0): # only then is anything smeared
+		var seen: Array = [player] if player is Node3D and is_instance_valid(player) else []
+		seen.append_array(_people.get("near_people"))
+		_post.set_shader_parameter("people", _people.call("boxes", cam, seen, get_viewport().get_visible_rect().size))
 	_post.set_shader_parameter("protect", _values.protect)
 	_cut_away(cam, g)
 

@@ -47,6 +47,8 @@ func _run() -> void:
 			await _fight(stub)
 		"boss":
 			await _boss(stub)
+			if OS.get_environment("PHASE") in ["tell", "fists"]:
+				return
 		"strip":
 			await _strip(stub)
 			return
@@ -173,7 +175,7 @@ func _strip(stub: GDScript) -> void:
 			_view(pp + Vector3(5.2, 1.5, -0.6), pp + Vector3(0, 0.95, -2.2), 44.0)
 			await process_frame
 		if bashed and t >= next:
-			next += 1.0 / 30.0
+			next += maxf(1.0 / 30.0, OS.get_environment("EVERY").to_float())
 			shots.append(root.get_texture().get_image())
 	_sheet(shots, 4)
 	quit()
@@ -320,6 +322,49 @@ func _boss(stub: GDScript) -> void:
 	_lamp(Vector3(-6, 6, 4), Color("dfe8ff"), 2.5)
 	_view(Vector3(7.0, 6.5, 14.0), Vector3(0.0, 1.2, -3.0), 65.0)
 	await frames(150)
+	if OS.get_environment("PHASE") == "tell": # each attack from the throne: his arms, then the blow
+		var page: Array[Image] = []
+		for pick in 4:
+			for i in 3:
+				boss._attack_t = 9.0
+				boss._lob_cd = 9.0
+				if i == 0:
+					boss._end_ram()
+					boss._aim_t = -1.0
+					await frames(40)
+					boss._arms.show_(["crew", "coins", "aim", "ram"][pick])
+					if pick == 3:
+						boss._start_ram(player.global_position)
+				elif i == 2:
+					boss._arms.let_go()
+				await frames([12, 14, 7][i])
+				var eye: Vector3 = boss.focus_point()
+				var ahead: Vector3 = -boss.global_basis.z
+				_view(eye + ahead * 9.0 + Vector3(ahead.z, 0, -ahead.x) * 3.0 + Vector3.DOWN * 0.6, eye, 40.0)
+				await process_frame
+				await process_frame
+				page.append(root.get_texture().get_image())
+		_sheet(page, 3)
+		quit()
+		return
+	if OS.get_environment("PHASE") == "fists": # his three punches, from the run-up to the last
+		boss.checkpoint = 2
+		boss._resume(2)
+		await frames(20)
+		boss.global_position = Vector3(-1, 0, -9)
+		boss.attack_i = 0
+		boss._next_attack(player.global_position)
+		var page: Array[Image] = []
+		var t := 0.0
+		_view(Vector3(6.5, 2.6, 8.0), Vector3(0.0, 1.6, 0.5), 60.0)
+		while page.size() < 16:
+			await process_frame
+			t += root.get_process_delta_time()
+			if t >= page.size() * 0.13:
+				page.append(root.get_texture().get_image())
+		_sheet(page, 4)
+		quit()
+		return
 	boss.on_combo(9000)
 	var want := 4 if OS.get_environment("PHASE") != "3" else 8
 	if want == 8:
@@ -376,8 +421,17 @@ func _ring(stub: GDScript) -> void:
 		a.alert(false)
 	_lamp(Vector3(-4, 4, 2), Color("dfe8ff"), 2.5)
 	_view(Vector3(0.8, 3.0, 5.2), Vector3(0, 0.9, -1.6), 66.0)
-	await frames(240)
-	await _series(player, Vector3.ZERO, 0.4, 12)
+	await frames(200)
+	var shots: Array[Image] = []
+	var t := 0.0
+	while shots.size() < 16: # a page of it, a quarter of a second apart
+		await process_frame
+		t += root.get_process_delta_time()
+		player.velocity = Vector3.ZERO # a shove would send this one gliding for ever
+		if t >= shots.size() * 0.25:
+			shots.append(root.get_texture().get_image())
+	_sheet(shots, 4)
+	quit()
 
 
 func _series(player: Node3D, vel: Vector3, every: float, count: int) -> void:

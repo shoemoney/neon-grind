@@ -14,23 +14,30 @@ const SHUTTER_DPS := 1.5 ## per raider at the door
 const SEARCH_PACE := 3.0 ## m/s the drones' beat moves towards him ...
 const SEARCH_WIDE := 24.0 ## ... and how far it goes to either side
 const SHUTTER_FIX := 0.004 ## shutter health per combo point banked near the door
+const GATE_COST := 4.0 ## metres the water gains for a gate he rides past
 const FLOOD_START := 24.0
 const COURIER := 11.0 ## m/s
 const COURIER_STUCK := 6.5
 const COURIER_PULL := 1.2 ## m/s more every second when he gets going again
 const DARK := preload("res://story/dark.gdshader")
+const Dam := preload("res://story/dam.gd")
 const PEOPLE := 24 ## as many as the darkness knows
 const LOOK_BACK := 2.3 ## seconds, on the wall clock
+const ROLL_MOST := 1.3 ## seconds of play
 
 var m: Missions
 var flood: Flood
 var _flood_gap := FLOOD_START
+var dam: Node3D ## Voss ahead of the flood with his charges
 var _trail: PackedVector3Array = [] ## where he was, for the blasts that run after him
 var _blast_t := 0.0
 var _pop: Array = [] ## [seconds, place]: explosions still to come
 var _fizz: Array = [] ## [seconds, actor or place]: sparks still to come
 var _shot := 0 ## counts look-back shots, so that a new game can call one off
 var _look_left := false ## a look-back shot is running
+var _roll := Vector3.ZERO ## which way he rolls by himself while the opening shot runs
+var _roll_held := true
+var _roll_t := 0.0
 var _dark_mat: ShaderMaterial
 var _dark: Array = [] ## the darkness volume and the lamps we switched off
 
@@ -121,16 +128,25 @@ func enter(step: Dictionary, retrying: bool) -> void:
 	if step.get("flood", false) and G.player:
 		flood = Flood.new()
 		var fresh: bool = retrying or m.step_index == 0
-		flood.ease = maxf(0.7, 1.0 - 0.12 * m._fails) # it takes a good third of the first tries, not the second
+		flood.ease = maxf(0.7, 1.0 - 0.15 * m._fails) # it takes a good third of the first tries, not the second
+		if step.get("charges", false): # steering round them costs him about this much
+			flood.ease *= 0.9
 		flood.grace = 1.5 if fresh else 0.0
 		m.add_step_node(flood)
 		flood.place(G.player.position.z + (FLOOD_START if fresh else _flood_gap))
+	if step.get("charges", false) and G.player:
+		dam = Dam.new(m)
+		m.add_child(dam) # not a step node: he flies on after the last gate
 
 func tick_step(pos: Vector3, delta: float) -> void:
 	if m._step.get("fuse", false):
 		_tick_fuse(pos, delta)
 	if flood == null:
 		return
+	if is_instance_valid(dam):
+		dam.call("tick", pos, m._pget(G.player, &"velocity", Vector3.ZERO), delta)
+		if m._step_age > 1.0 and m._step_age - delta <= 1.0 and m._clock >= m._voice_until:
+			m.say("taunt_1")
 	var caught := flood.tick(pos, delta, int(m._pget(G.player, &"state", 0)) == Missions.BAIL)
 	_flood_gap = flood.gap(pos)
 	if _flood_gap < Flood.CLOSE and flood.grace < -1.0:
@@ -138,6 +154,14 @@ func tick_step(pos: Vector3, delta: float) -> void:
 	G.boss_hp.emit("FLOOD  %d m" % maxi(0, int(_flood_gap)), clampf(1.0 - _flood_gap / Flood.LEASH, 0.02, 1.0))
 	if caught:
 		m.fail("The flood took you.")
+
+## Beside a gate instead of through it, with the water behind him: that costs him some of his lead.
+func passed_by(gate: Vector3, pos: Vector3) -> bool:
+	if flood == null or pos.z > gate.z - 5.0:
+		return false
+	flood.place(maxf(flood.front - GATE_COST, pos.z + 2.5)) # it never takes him there and then
+	G.toast.emit("Gate missed: the water gains", "bad")
+	return true
 
 ## The Yard goes up behind him, one blast after the other, always where he has just been.
 func _tick_fuse(pos: Vector3, delta: float) -> void:
@@ -193,8 +217,9 @@ func drop_waiting() -> void:
 	_pop.clear()
 	_fizz.clear()
 	_trail.clear()
-	if _shot > 0:
-		_shot = -1
+	_drop_dam()
+	stop_roll()
+	_shot += 1
 
 ## The package was never data: every light in the Heights goes out and Nova falls out of the sky.
 func emp(at: Vector3) -> void:
@@ -247,6 +272,61 @@ func _nova_on() -> void:
 	if combat and "police_enabled" in combat:
 		combat.set("police_enabled", true)
 
+func _drop_dam() -> void:
+	if is_instance_valid(dam):
+		dam.queue_free()
+	dam = null
+
+## Mission 3 opens on this: he rolls, the sluice behind him goes up, and Voss comes out of the fire over his head.
+func opening(at: Vector3, ahead: Vector3) -> void:
+	var back := ((at - ahead) * Vector3(1, 0, 1)).normalized()
+	if m._flyby:
+		m._flyby.call("pass_over", at + back * 13.0, -back)
+	_roll = -back
+	_roll_held = true
+	_roll_t = 0.0
+	if G.player.has_method("set_input_enabled"):
+		G.player.call("set_input_enabled", false)
+	await _look_back(at, at + back * 20.0, false)
+	stop_roll()
+
+func stop_roll() -> void:
+	if _roll == Vector3.ZERO:
+		return
+	_roll = Vector3.ZERO
+	_shot += 1 # ends the shot
+	if G.state != "play" or not is_instance_valid(G.player):
+		return
+	if G.player.has_method("set_input_enabled"):
+		G.player.call("set_input_enabled", true)
+	if m._rig():
+		m._rig().call("chase")
+
+## The lens looks back at him, and "forward" would turn him round: so he rolls on by himself and neither the clock nor
+## the water runs. The ollie button ends it. False when no such shot is running.
+func roll_in(p: Node3D, delta: float) -> bool:
+	if _roll == Vector3.ZERO:
+		return false
+	_roll_t += delta
+	if _roll_t > ROLL_MOST: # the shot goes by the wall clock; a machine that stutters must not carry him past the gates
+		stop_roll()
+		return false
+	var combat := m.get_tree().get_first_node_in_group("combat")
+	if combat:
+		combat.set("_immune", 0.5)
+	if int(m._pget(p, &"state", 0)) == Missions.GROUND:
+		p.set("velocity", _roll * 7.0)
+	var held := Input.is_action_pressed("ollie") or Input.is_action_pressed("interact")
+	if m._pget(p, &"use_virtual_input", false):
+		held = float((p.get("virtual_input") as Dictionary).get("ollie", 0.0)) > 0.5
+	if held and not _roll_held:
+		stop_roll()
+	_roll_held = held
+	return true
+
+func rolling_in() -> bool:
+	return _roll != Vector3.ZERO
+
 ## The picture a mission leaves you with.
 func finale(kind: String, at: Vector3) -> void:
 	match kind:
@@ -272,10 +352,17 @@ func finale(kind: String, at: Vector3) -> void:
 			_look_back(at, m.mark("yard"))
 		"party":
 			m.turf.party(at, 8.0)
+		"dam": # the wave has run into the end of the drain
+			if is_instance_valid(dam):
+				dam.call("leave")
+			for i in 4:
+				_pop.append([0.15 + 0.3 * i, at + Vector3(-7.0 + 4.6 * i, 1.0 + (i % 2) * 2.0, 9.0 + 3.0 * (i % 2))])
+			Juice.shake(0.8)
+			m.turf.party(at, 8.0)
 
 ## He is out and the Yard goes up behind him. The lens rides backwards in front of him, low, in slow motion; the light is
 ## there at once, the bang and the blow come after it. The HUD waits until the results page is up.
-func _look_back(at: Vector3, fire: Vector3) -> void:
+func _look_back(at: Vector3, fire: Vector3, ends := true) -> void: ## `ends`: the results page is waiting behind it
 	if not m.flyovers or not m.is_inside_tree() or m._rig() == null:
 		for i in 4:
 			_pop.append([0.1 * i, fire.lerp(at, 0.2 * i) + Vector3.UP * 1.5])
@@ -286,13 +373,13 @@ func _look_back(at: Vector3, fire: Vector3) -> void:
 	var home := m.get_parent()
 	var menus := home.get_node_or_null(^"Menus") if home else null
 	var hud := home.get_node_or_null(^"Hud") if home else null
-	if menus:
+	if menus and ends:
 		menus.set_deferred("_pending_t", LOOK_BACK + 0.1) # else the results page would lie over it
 	if hud:
 		hud.set("visible", false)
 	Juice.set_slow(0.35, "yard")
 	_look_left = true
-	_shot = maxi(_shot, 0) + 1
+	_shot += 1
 	var mine := _shot
 	# [wall clock, metres behind him, to the side, size]
 	var blasts: Array = [[0.1, 15.0, 1.5, 1.0], [0.5, 11.0, -5.0, 0.9], [0.85, 12.0, 6.0, 1.1], [1.3, 10.0, -8.0, 0.9]]
@@ -319,7 +406,7 @@ func _look_back(at: Vector3, fire: Vector3) -> void:
 	if not is_instance_valid(hud):
 		return
 	var wait := 0.0
-	while _shot == mine and is_instance_valid(menus) and str(menus.get("page")) == "" and wait < 1.5:
+	while ends and _shot == mine and is_instance_valid(menus) and str(menus.get("page")) == "" and wait < 1.5:
 		await tree.process_frame
 		wait += tree.root.get_process_delta_time()
 	if is_instance_valid(hud) and G.state != "title":
@@ -703,6 +790,8 @@ func _district_rect(district: String) -> Rect2:
 	return Rect2(-53, -53, 106, 106)
 
 func restore() -> void:
+	if is_instance_valid(dam) and not dam.call("leaving"):
+		_drop_dam()
 	_nova_on()
 	_dark_mat = null
 	if flood != null:

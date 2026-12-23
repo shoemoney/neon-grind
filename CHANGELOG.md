@@ -2,15 +2,15 @@
 
 ## Unreleased
 
-- Skating: riding, tricks and idles from captured motion, eight more tricks, falls with real weight in five kinds, a camera that goes round bodies, right stick look-around in the air, and bowls you can always ride out of.
-- Hero: a new face with eyes that move, skin that shows drops and wear, one outfit system for every coat in the shop.
+- Skating: riding, tricks and idles from captured motion, eight more tricks, ten grabs redone as whole-body poses, shoulders and feet that work in every flip, knees that answer rails and curves, falls with hands first, a slide and a rest, a camera that goes round bodies, right stick look-around in the air, and bowls you can always ride out of.
+- Hero: a new face with eyes that move, pores, stubble and a shaved hairline, knees and elbows that keep their shape, one outfit system for every coat in the shop.
 - City: landmarks and five new skyline forms, facades with loggias and machine floors, a rust and orange Razorback Yard, a rebuilt mega ramp deck, water in the Cut, rain drops on the lens and splashes.
-- People: 36 different Razorbacks in one gang look, passers-by that stand and talk in twos, step out of the way and feel it when you fall.
-- Fights: a hit pause, clear warnings with two at most at once, shields that hold, thugs that take turns with a beginner, wreckage that melts out of the picture. Baron Voss scales with your upgrades.
-- Opening: a new 32 second film that starts on the board. Any key skips it.
-- Story: missions 2 and 3 teach on the way, missions 10 and 11 and the flood are harder, "Sign it" comes down to you after each miss.
-- Sound: the hero's lines are all in one voice, Della has seven new lines, a line comes back after ten minutes at the earliest instead of half a minute, music stays present in every district, 39 new effects for falls, steps, rail joints and hard landings.
-- Interface: the score corner is kept free, two banners at most, page changes in sequence, a tricks page, a second hasty press no longer takes off what you just bought.
+- People: 36 different Razorbacks in one gang look, passers-by that talk, film, cheer, step back and follow you with their eyes. Nobody walks through anybody.
+- Fights: a hit pause, clear warnings with two at most at once, shields that hold, thugs that take turns with a beginner, wreckage that melts out of the picture. The crew feints, shoves and throws bottles, blows and falls come from captured motion, and Baron Voss runs, leaps, can be parried and can be hit with his own lamp masts.
+- Opening: a new film that starts on the board, 38 seconds, in the voice of the real ShoeMoney. Any key skips it.
+- Story: mission 3 opens with a dam going up, a new street job "Long Haul" runs from the mega ramp to a fight in the Yard, missions 2 and 3 teach on the way, missions 10 and 11 and the flood are harder, "Sign it" comes down to you after each miss.
+- Sound: eighteen of the hero's lines and his grunts and laughs are recorded by himself, new grinds, blows and landings, Della has seven new lines, a line comes back after ten minutes at the earliest instead of half a minute, music stays present in every district, 39 new effects for falls, steps, rail joints and hard landings.
+- Interface: the last four tricks show what each one pays, signs in the world step back while you trick or fight, pages slide, the score corner is kept free, two banners at most, page changes in sequence, a tricks page, a second hasty press no longer takes off what you just bought.
 - Speed: 48 shaders before the title instead of 95, steadier frames in fights and in the plaza, no wait on the audio clock.
 - macOS: shaders are compiled into the package, so the first launch takes seconds instead of minutes on an M1 (166 to 24 s) and the package is about 700 MB. Apple Silicon needs macOS 14 or later.
 - Docs: list known issues in 1.0 and correct the build-from-source steps (import twice).

@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Bake surface detail for the hero from his own maps: leather grain and creases, cloth twill, skin pores.
-Colour is not touched. Everything is generated here, nothing is downloaded. Usage: tools/hero_detail.py
+Everything is generated here, nothing is downloaded. Usage: RIG_SRC=/folder/with/the/originals tools/hero_detail.py body|hand [out folder]
+The body also gets its colour: shade in the folds and worn leather (tools/hero_cloth.py). The head is tools/hero_skin.py's now.
 Writes assets/models/hero/{body,head}_{normal,orm}.webp, which player/rider_visual.gd puts on the hero."""
-import io, json, struct
+import io, json, os, struct, sys
 from pathlib import Path
 import numpy as np
 from PIL import Image, ImageFilter
@@ -98,14 +99,16 @@ def smoothstep(a, b, v):
     return t * t * (3.0 - 2.0 * t)
 
 
-def places(glb, surface, size, keep=None):
+def places(glb, surface, size, keep=None, value=None):
     """Which point of the body each texel lies on: (rows, columns, positions). `keep` limits it to triangles
-    whose vertices it holds for."""
+    whose vertices it holds for. With `value`, three numbers to a vertex, those instead of the point."""
     prim = glb.doc["meshes"][0]["primitives"][surface]
     P, UV = glb.get(prim["attributes"]["POSITION"]), glb.get(prim["attributes"]["TEXCOORD_0"])
     tris = glb.get(prim["indices"]).reshape(-1, 3)
     if keep is not None:
         tris = tris[keep[tris].all(1)]
+    if value is not None:
+        P = value
     hit = np.zeros((size, size), np.float32)
     where = np.zeros((size, size, 3), np.float32)
     for t in tris:
@@ -130,8 +133,11 @@ def places(glb, surface, size, keep=None):
 
 
 def body(maps):
+    from hero_cloth import arm, folds, wear
+    from hero_skin import BODY, TONE, put, spread
     size = 4096
-    normal, albedo, orm = load(maps[0], size), load(maps[1], size), load(maps[2], size)
+    source = Image.open(Path(os.environ["RIG_SRC"]) / "hero_body_albedo.png").convert("RGB")
+    normal, albedo, orm = load(maps[0], size), load(source, size), load(maps[2], size)
     skin = np.asarray(Image.open(ROOT / "assets/models/chars/hero_skin.png").convert("L").resize((size, size)), np.float32) / 255.0
     luma = albedo.mean(2)
     metal = orm[..., 2]
@@ -159,42 +165,77 @@ def body(maps):
     # his forearm came pebbled like orange peel: keep a third of it (the right hand has maps of its own)
     calm = (skin * 0.65)[..., None]
     normal = normal * (1 - calm) + np.array((0.5, 0.5, 1.0), np.float32) * calm
+    # folds where he bends, in metres, and what years of that did to the leather
+    glb = Glb(MODEL)
+    rows, cols, at = places(glb, 0, size)
+    on = np.zeros((size, size), np.float32)
+    on[rows, cols] = 1
+    part = {"leather": blur(leather, 2)[rows, cols], "cloth": blur(cloth, 2)[rows, cols]}
+    h = folds(at)
+    texel = np.median(np.linalg.norm(np.diff(at, axis=0)[np.diff(cols) == 1], axis=1))
+    print("a texel is %.2f mm" % (texel * 1000))
+    broad = np.zeros((size, size, 1), np.float32)
+    flesh = skin[rows, cols] * (np.abs(at[:, 0]) > 0.3)
+    dark, red, bumps, dull = arm(at * np.array([-1.0, 1.0, 1.0]) if at[flesh > 0.5][:, 0].mean() < 0 else at)
+    broad[rows, cols, 0] = (h * np.clip(part["leather"] + part["cloth"], 0, 1) + bumps * flesh) / texel
+    broad = blur(spread(broad, on)[..., 0], 1)
+    normal = normal * 2.0 - 1.0
+    normal[..., 0] -= (np.roll(broad, -1, 1) - np.roll(broad, 1, 1)) * 0.5
+    normal[..., 1] += (np.roll(broad, -1, 0) - np.roll(broad, 1, 0)) * 0.5
+    normal = normal / np.linalg.norm(normal, axis=2, keepdims=True) * 0.5 + 0.5
+    worn_ = wear(at, h) * part["leather"]
+    hollow = (blur(broad, 14) / np.maximum(blur(on, 14), 0.2) - broad)[rows, cols] * texel  # lower than the cloth round it
+    deep = np.clip(hollow / 0.0011, 0, 1) * np.clip(part["leather"] * 0.7 + part["cloth"], 0, 1)
+    colour = albedo[rows, cols] * (1 - 0.30 * deep[:, None])
+    colour += (np.array((0.33, 0.31, 0.30), np.float32) - colour) * (worn_ * 0.26)[:, None]
+    fade = part["cloth"] * np.clip(h / 0.0034, 0, 1) # washed cloth is paler where it rubs
+    colour *= (1 + 0.28 * fade)[:, None]
+    colour *= (1 - 0.85 * dark * flesh)[:, None] * (1 + np.stack([red * 0.05, -red * 0.06, -red * 0.07], 1) * flesh[:, None])
+    painted = albedo.copy()
+    painted[rows, cols] = colour
+    painted = spread(painted, on)
+    orm[rows, cols, 1] += worn_ * 0.13 + deep * 0.03 + dull * flesh * 0.12
     write("body", normal, height, np.asarray(orm), 82)
+    put(glb, BODY, painted * (1 - np.clip(skin, 0, 1)[..., None] * (1 - TONE ** (1 / 2.2))))
+    glb.compact()
+    glb.save(OUT / "hero.glb" if len(sys.argv) > 2 else MODEL)
 
 
-def head(maps):
-    size = 2048
-    normal, albedo, orm = load(maps[0], size), load(maps[1], size), load(maps[2], size)
-    skin = np.asarray(Image.open(ROOT / "assets/models/chars/hero_head_skin.png").convert("L").resize((size, size)), np.float32) / 255.0
-    pores = tile(cells(1024, 5), size)
-    lines = tile(cells(1024, 11), size)
-    luma = albedo.mean(2)
-    fine = np.clip((blur(luma, 1) - blur(luma, 7)) * 5.0, -0.5, 0.5)  # creases, lids and stubble from the photo
-    glb = Glb(ROOT / "assets/models/hero.glb")
-    rows, cols, at = places(glb, 1, size)
-    face, oily, crown = (np.zeros((size, size), np.float32) for _ in range(3))
-    top = at[:, 1].max()
-    front = smoothstep(-0.03, -0.075, at[:, 2])  # he faces -z
-    down = top - at[:, 1]
-    nose = np.exp(-(at[:, 0] / 0.02) ** 2) * smoothstep(0.17, 0.15, down) * smoothstep(0.08, 0.1, down) * front
-    brow = smoothstep(0.095, 0.075, down) * front * np.exp(-(at[:, 0] / 0.055) ** 2)
-    face[rows, cols] = front * smoothstep(0.07, 0.1, down)
-    oily[rows, cols] = np.clip(nose + brow * 0.8, 0, 1)
-    crown[rows, cols] = smoothstep(0.1, 0.05, down)
-    face, oily, crown = blur(face, 3), blur(oily, 3), blur(crown, 3)
-    # open pores on nose and cheeks, finer skin on brow and scalp, the shadow of shaved hair on the crown
-    big, tiny = tile(cells(1024, 7), size), tile(cells(1024, 3), size)
-    height = skin * (pores * 0.16 + lines * 0.09 + face * np.clip(0.55 - big, 0, 1) * -0.5 + crown * (tiny - 0.5) * 0.16) + fine * 0.8
-    oil = tile(unit(blur(rng.standard_normal((1024, 1024)).astype(np.float32), 60)), size)
-    orm[..., 1] += skin * ((1 - pores) * 0.12 + oil * 0.05 + 0.05 - oily * 0.09 + crown * 0.02)
-    # beard and brows scatter light instead of shining, or their dark hair would read pale
-    orm[..., 1] += (1 - skin) * np.clip((0.3 - luma) / 0.12, 0, 1) * face * 0.25
-    write("head", normal, height, np.asarray(orm), 88)
+def hand():
+    """His right hand: the skin of the forearm goes on, with shade between the fingers, red knuckles and tips, and lines in the palm."""
+    from hero_cloth import HAND, arm
+    from hero_skin import noise, put, shade, spread
+    glb = Glb(OUT / "hero.glb" if len(sys.argv) > 2 else MODEL)
+    names = [m["name"] for m in glb.doc["materials"]]
+    surface = next(n for n, p in enumerate(glb.doc["meshes"][0]["primitives"]) if names[p["material"]] == "hero_hand_skin")
+    source = {k: Image.open(Path(os.environ["RIG_SRC"]) / f"hero_hand_{k}.png").convert("RGB") for k in ("colour", "normal", "orm")}
+    size = 1024
+    rows, cols, at = places(glb, surface, size)
+    rays = places(glb, surface, size, value=shade(glb, [surface], 0.025)[0])[2]
+    on = np.zeros((size, size), np.float32)
+    on[rows, cols] = 1
+    p = at * np.array([np.sign(at[:, 0].mean()), 1.0, 1.0])
+    down = smoothstep(0.0, 0.05, np.linalg.norm(p - np.array(HAND), axis=1)) # 0 at the wrist, where it meets the arm
+    dark, red, bumps, dull = arm(p)
+    hollow = np.clip(1 - rays[:, 0], 0, 1) * down
+    tips = smoothstep(0.13, 0.17, np.linalg.norm(p - np.array(HAND), axis=1))
+    line = smoothstep(0.045, 0.0, np.abs(noise(p * np.array([1.0, 1.6, 1.0]), 0.013, 150) - 0.5)) * down
+    picture = load(source["colour"], size)
+    c = picture[rows, cols] * (1 - 0.85 * dark * (1 - 0.35 * down) - 0.62 * hollow - 0.07 * line)[:, None]
+    warm = red * 0.05 + 0.05 * tips + 0.10 * hollow
+    picture[rows, cols] = np.clip(c * np.stack([1 + warm, 1 - warm * 1.2, 1 - warm * 1.3], 1), 0, 1)
+    put(glb, "hero_hand_colour", spread(picture, on))
+    glb.compact()
+    glb.save(OUT / "hero.glb" if len(sys.argv) > 2 else MODEL)
 
 
 if __name__ == "__main__":
+    sys.modules["hero_detail"] = sys.modules["__main__"]
+    MODEL = ROOT / "assets/models/hero.glb"
+    if len(sys.argv) > 2:
+        OUT = Path(sys.argv[2])
     OUT.mkdir(parents=True, exist_ok=True)
-    maps = images()
-    body(maps["hero"])
-    head(maps["hero_head"])
-    (OUT / "CREDITS.txt").write_text("body_*.webp, head_*.webp: baked by tools/hero_detail.py from this project's own hero maps and procedural noise.\nNo third-party assets.\n")
+    if "hand" not in sys.argv[1]:
+        body(images()["hero"])
+    hand()
+    (OUT / "CREDITS.txt").write_text("body_*.webp baked by tools/hero_detail.py, head_*.webp by tools/hero_skin.py, from this project's own hero maps and procedural noise.\nNo third-party assets.\n")

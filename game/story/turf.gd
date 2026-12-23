@@ -92,6 +92,8 @@ func _on_turf(district: String, control: float) -> void:
 	paint(district, "shoe")
 	G.toast.emit("%s is yours! Its rent waits for you at Shoe HQ" % district, "good")
 	missions.say("turf_won")
+	if district == "Razorback Yard":
+		missions.queue_line("yard_block")
 	missions.play_sfx("mission_win")
 	party(missions.mark(Missions.DISTRICT_MARKS[district]), 5.0)
 	if StreetJobs.districts_owned() == G.DISTRICTS.size():

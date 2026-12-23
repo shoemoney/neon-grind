@@ -71,11 +71,13 @@ var b: CityBlocks
 var rng: RandomNumberGenerator
 var used: Dictionary = {} ## room -> panes showing it
 var _next: Dictionary = {}
+var _own := RandomNumberGenerator.new() ## what was added later draws from here: the streets keep the order they had
 var _tag_u := INF ## where the spray spot of this wall is: keep paper off it
 
 func _init(blocks: CityBlocks) -> void:
 	b = blocks
 	rng = b.rng
+	_own.seed = 5150
 
 func _pick(zone: Dictionary, key: String) -> Variant:
 	var list: Array = zone[key]
@@ -188,6 +190,7 @@ func _bay(f: Transform3D, u: float, w: float, zone_name: String, z: Dictionary, 
 		b._fb(f, "neon_red", u + w * 0.32, 2.75, -0.2, 0.14, 0.08, 0.04)
 		if rng.randf() < 0.6:
 			b.signs.panel(b._at(f, u, 1.55, -0.235), Vector2(minf(clear * 0.8, 3.8), minf(clear * 0.8, 3.8) * 0.43), "decal:tag_rival")
+		_shut_front(f, u, clear, room, z, zone_name)
 		return
 	var heights := zone_name == "Chrome Heights"
 	var door := 1.35
@@ -227,14 +230,126 @@ func _bay(f: Transform3D, u: float, w: float, zone_name: String, z: Dictionary, 
 		b.signs.text(b._at(f, gu + (gw * 0.5 - 0.6) * side, 2.25, GLASS + 0.08), ["OPEN", "24/7", "CASH $", "HOT", "EAT"][rng.randi() % 5], 0.24, "neon_red" if rng.randf() < 0.5 else nid, 0.9, SignKit.FONT)
 	if rng.randf() < float(z.awning):
 		_awning(f, u, clear, zone_name, nid)
+	elif not heights and _own.randf() < 0.6:
+		var keep := rng
+		rng = _own
+		_awning(f, u, clear, zone_name, nid)
+		rng = keep
 	elif heights:
 		# thin bronze canopy with a lit soffit
 		b._p(f, u, 3.1, 0.75, clear + 0.4, 0.09, 1.5, Color("1a1612"), "gloss")
 		b._p(f, u, 3.1, 1.5, clear + 0.4, 0.13, 0.05, Color(z.trim as String), "gloss")
 		b._g(f, u, 3.04, 0.8, clear - 0.4, 0.02, 0.9, Color("ffe8c0"), 2.2)
+	_window_goods(f, gu, gw, sill, room, heights)
+	if not heights:
+		_out_front(f, gu, gw, room, z, zone_name, nid)
 	if zone_name == "Neon Row":
 		# hanging shop signs over the pavement, two deep
 		b.signs.blade(b._at(f, u + side * (w * 0.5 - 0.3), 3.05, 0.35), ["ROLL", "HOT", "SAKE", "BBQ", "$$$", "TEA", "OPEN"][rng.randi() % 7], _pick(z, "neon"), 0.3)
+
+const WARES: Dictionary = { ## what stands in the window, by trade: [colours], tallest, narrowest, hung from a rail
+	"ramen": [["c8a070", "a83a28", "e8dcc0"], 0.24, 0.16, true], "market": [["d8b040", "4a8a4a", "b83a30", "3a6aa8"], 0.4, 0.14, false], "arcade": [["3a2a6a", "a83a8a", "2a8a9a"], 0.5, 0.3, false],
+	"barber": [["2a5a9a", "c8c8d0", "a83a3a"], 0.32, 0.09, false], "clinic": [["c8dce0", "5ab0b8", "e0e4e8"], 0.3, 0.2, false], "pawn": [["b8902a", "6a6a72", "7a4a2a", "2a2a30"], 0.42, 0.2, true],
+	"garage": [["1a1a1e", "8a3a20", "6a7078"], 0.5, 0.26, true], "tea": [["7a3a20", "3a6a4a", "c8a050"], 0.3, 0.16, false], "gallery": [["c8b070", "e8e4da", "2a2a30"], 0.62, 0.3, false], "lobby": [["c8a050", "2a2420"], 0.4, 0.34, false],
+	"bar": [["3a6a3a", "a8702a", "7a2a2a", "c8d8d0"], 0.34, 0.09, false], "servers": [["1c2228", "2a4a4a"], 0.55, 0.32, false], "plants": [["3a7a3a", "5a9a4a", "2a5a34"], 0.5, 0.2, true], "boots": [["8a4a24", "2a1c16", "c89a60"], 0.36, 0.17, false],
+	"laundry": [["d8d8e0", "a0b8d0", "d0a0a8"], 0.3, 0.3, true], "synth": [["2a2430", "6a5a7a", "a8322a"], 0.34, 0.4, true]}
+
+## The sill is a shelf: goods on it in front of the lit room, some hung from a rail, a price card or two.
+func _window_goods(f: Transform3D, u: float, w: float, sill: float, room: String, heights: bool) -> void:
+	var kind: Array = WARES[room]
+	var x := -w * 0.5 + 0.22
+	while x < w * 0.5 - 0.2:
+		var wide := float(kind[2]) * _own.randf_range(0.85, 1.6)
+		var tall := float(kind[1]) * _own.randf_range(0.45, 1.0)
+		if _own.randf() < (0.4 if heights else 0.78):
+			var tone := Color((kind[0] as Array)[_own.randi() % (kind[0] as Array).size()] as String)
+			b._p(f, u + x + wide * 0.5, sill + 0.035 + tall * 0.5, -0.2 + _own.randf_range(-0.05, 0.05), wide, tall, 0.14, tone)
+			b._p(f, u + x + wide * 0.5, sill + 0.035 + tall * 1.08, -0.2, wide * 0.42, tall * 0.18, 0.08, tone.lightened(0.25))
+			if _own.randf() < 0.3:
+				b._p(f, u + x + wide * 0.5, sill + 0.1, -0.1, 0.11, 0.08, 0.006, Color("e8e0c8"))
+		x += wide + _own.randf_range(0.05, 0.3)
+	if kind[3]:
+		b._p(f, u, 2.98, -0.24, w - 0.2, 0.025, 0.025, Color("20242c"), "gloss")
+		x = -w * 0.5 + 0.35
+		while x < w * 0.5 - 0.3:
+			var tone := Color((kind[0] as Array)[_own.randi() % (kind[0] as Array).size()] as String)
+			var drop := _own.randf_range(0.22, 0.5)
+			b._p(f, u + x, 2.95 - drop * 0.5, -0.24, _own.randf_range(0.1, 0.26), drop, 0.09, tone)
+			x += _own.randf_range(0.32, 0.8)
+
+## What a trade puts on the pavement under its own window, close enough to the wall that nobody rides into it.
+func _out_front(f: Transform3D, u: float, w: float, room: String, z: Dictionary, zone_name: String, nid: String) -> void:
+	# a run of duct and a fan over the door height, straps to the wall
+	if zone_name == "The Cut" or zone_name == "Razorback Yard":
+		var tin := SignKit.wall("oldiron", Color("8a7a70"))
+		b._p(f, u, 3.02, 0.22, w * 0.8, 0.2, 0.2, tin)
+		for s: float in [-0.36, 0.0, 0.36]:
+			b._p(f, u + s * w, 3.02, 0.21, 0.05, 0.25, 0.24, Color("20232a"))
+	match _own.randi() % 4:
+		0: # sloping trays of goods
+			var kind: Array = WARES[room]
+			var trays := maxi(2, int(w / 0.8))
+			for i in trays:
+				var at := u - w * 0.4 + i * (w * 0.8 / maxf(1.0, trays - 1.0))
+				b._p(f, at, 0.42, 0.24, 0.66, 0.06, 0.4, Color("5a4028"))
+				b._p(f, at, 0.28, 0.24, 0.05, 0.3, 0.3, Color("3a2a1c"))
+				for q in 6:
+					b._p(f, at - 0.22 + (q % 3) * 0.22, 0.5, 0.15 + (q / 3) * 0.17, 0.17, _own.randf_range(0.07, 0.14), 0.13, Color((kind[0] as Array)[(i + q / 3) % (kind[0] as Array).size()] as String))
+				b._p(f, at, 0.66, 0.1, 0.16, 0.11, 0.008, Color("e8e0c8"))
+		1: # a bench and a board with the day's price
+			b._p(f, u - w * 0.15, 0.6, 0.26, 1.5, 0.05, 0.34, Color("6a4428"))
+			for s: float in [-0.6, 0.6]:
+				b._p(f, u - w * 0.15 + s, 0.37, 0.26, 0.06, 0.42, 0.3, Color("20232a"))
+			var board := b._at(f, u + w * 0.34, 0.15, 0.5) * Transform3D(Basis(Vector3.RIGHT, -0.2), Vector3.ZERO)
+			b._p(board, 0, 0.48, 0, 0.56, 0.9, 0.04, Color("3a2418"))
+			b._p(board, 0, 0.5, 0.024, 0.48, 0.76, 0.006, Color("14181a"))
+			b.signs.text(b._at(board, 0, 0.7, 0.03), ["HOT", "2 FOR 1", "FRESH", "TODAY"][_own.randi() % 4], 0.12, nid, 0.42, SignKit.FONT)
+			for q in 3:
+				b._p(board, -0.03 * q, 0.5 - q * 0.1, 0.03, 0.36 - q * 0.07, 0.022, 0.004, Color("d8d4c4"))
+		2: # stock that came this morning
+			for q in 5:
+				var side := (q % 3) * 0.44 - 0.44
+				b._p(f, u + w * 0.12 + side, 0.32 + (q / 3) * 0.33, 0.24, 0.4, 0.31, 0.32, Color(["7a5a3a", "8a6a44", "4a5a68"][(q + int(absf(u))) % 3]).darkened(_own.randf() * 0.3))
+				b._p(f, u + w * 0.12 + side, 0.32 + (q / 3) * 0.33, 0.405, 0.2, 0.1, 0.004, Color("d8d0b8"))
+		3: # planters
+			for s: float in [-0.3, 0.3]:
+				b._p(f, u + s * w, 0.36, 0.26, 0.9, 0.36, 0.3, SignKit.wall(z.base[0], Color(z.base[1] as String).lightened(0.12)))
+				for q in 4:
+					b._card(f * Vector3(u + s * w - 0.33 + q * 0.22, 0.74, 0.26), 0.5, q * 0.8, Color("5a8a4a"))
+
+## A shuttered shop is still somebody's front: a frame, a padlocked hatch, the step, what was left outside; one in three
+## is not quite down, with the light on inside.
+func _shut_front(f: Transform3D, u: float, w: float, room: String, z: Dictionary, _zone_name: String) -> void:
+	var iron := SignKit.wall("plate", Color("4a4e58"))
+	for i in int(2.7 / 0.2): # slats that catch the street light
+		b._p(f, u, 0.42 + i * 0.2, -0.243, w - 0.1, 0.035, 0.02, Color("2a2e36"))
+	for s: float in [-1.0, 1.0]:
+		b._p(f, u + s * (w * 0.5 - 0.05), 1.7, -0.2, 0.12, 3.0, 0.16, iron)
+	match _own.randi() % 3:
+		0: # not quite shut
+			b._p(f, u, 0.46, -0.232, w - 0.24, 0.5, 0.012, Color("07080a"))
+			b._g(f, u, 0.3, -0.224, w - 0.3, 0.08, 0.01, _room_tint(room), 3.2)
+			b._glow(f, u, 0.5, w, 2.6, _room_tint(room), 0.16)
+			b._p(f, u, 0.74, -0.2, w - 0.16, 0.07, 0.07, iron)
+		1: # boarded where the glass went
+			for i in 4:
+				var tilt := b._at(f, u + (i - 1.5) * 0.1, 0.75 + i * 0.52, -0.2) * Transform3D(Basis(Vector3.BACK, (i % 2 - 0.5) * 0.09), Vector3.ZERO)
+				b._p(tilt, 0, 0, 0, w - 0.3 - i * 0.15, 0.24, 0.035, Color(["6a4a2c", "54381f", "7a5a38", "4a3220"][i] as String))
+				for s: float in [-0.44, 0.44]:
+					b._p(tilt, s * w, 0, 0.02, 0.03, 0.03, 0.012, Color("14161a"))
+		2: # a door in the shutter, a roll of mail, a chair somebody sits on in the daytime
+			b._p(f, u + w * 0.2, 1.35, -0.228, 0.95, 2.2, 0.03, iron)
+			b._p(f, u + w * 0.2, 1.35, -0.21, 0.8, 2.04, 0.02, SignKit.wall("plate", Color("3a4048")))
+			b._p(f, u + w * 0.2 - 0.32, 1.25, -0.18, 0.07, 0.16, 0.06, Color("b89a4a"), "gloss")
+			b._p(f, u - w * 0.22, 0.58, 0.22, 0.42, 0.04, 0.4, Color("8a3a2a"))
+			b._p(f, u - w * 0.22, 0.85, 0.03, 0.42, 0.42, 0.03, Color("8a3a2a"))
+			for sx: float in [-0.18, 0.18]:
+				for sz: float in [0.05, 0.38]:
+					b._p(f, u - w * 0.22 + sx, 0.36, sz, 0.025, 0.42, 0.025, Color("9a9ea8"), "gloss")
+	var keep := rng
+	rng = _own
+	_paste(f, u - w * 0.36, 0.3, -0.225)
+	rng = keep
 
 ## Gig posters and stickers, layered, some half torn. half = how far they spread either side of u.
 func _paste(f: Transform3D, u: float, half: float, w: float) -> void:

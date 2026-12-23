@@ -135,6 +135,7 @@ static func _sculpture(k: Kit) -> void:
 
 ## Art wrapped round an arc: angles a0..a1 around `c`, heights y0..y1. `outer` = read from outside.
 static func _wrap(k: Kit, mat: String, c: Vector3, radius: float, a0: float, a1: float, y0: float, y1: float, outer: bool) -> void:
+	var uv := Kit.piece(mat, c + Vector3(cos((a0 + a1) * 0.5), 0, sin((a0 + a1) * 0.5)) * radius, false)
 	for i in 12:
 		var t0 := float(i) / 12.0
 		var t1 := float(i + 1) / 12.0
@@ -147,8 +148,8 @@ static func _wrap(k: Kit, mat: String, c: Vector3, radius: float, a0: float, a1:
 		var u1 := 1.0 - t1 if outer else t1
 		var lo := Vector3(0, y0, 0)
 		var hi := Vector3(0, y1, 0)
-		k.tri(mat, p + hi, q + hi, q + lo, d0 * s, d1 * s, d1 * s, false, Vector2(u0, 0), Vector2(u1, 0), Vector2(u1, 1))
-		k.tri(mat, p + hi, q + lo, p + lo, d0 * s, d1 * s, d0 * s, false, Vector2(u0, 0), Vector2(u1, 1), Vector2(u0, 1))
+		k.tri(mat, p + hi, q + hi, q + lo, d0 * s, d1 * s, d1 * s, false, uv.position + uv.size * Vector2(u0, 0), uv.position + uv.size * Vector2(u1, 0), uv.position + uv.size * Vector2(u1, 1))
+		k.tri(mat, p + hi, q + lo, p + lo, d0 * s, d1 * s, d0 * s, false, uv.position + uv.size * Vector2(u0, 0), uv.position + uv.size * Vector2(u1, 1), uv.position + uv.size * Vector2(u0, 1))
 
 
 ## Hard-light bollards mark the lanes; you skate straight through them.

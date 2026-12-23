@@ -347,7 +347,7 @@
  {
   "id": "m9_outro",
   "speaker": "SHOEMONEY",
-  "text": "Payroll's ours. His boys can get paid in exposure."
+  "text": "Payroll's ours. Your boys can't get paid in exposure."
  },
  {
   "id": "m10_intro",
@@ -548,5 +548,25 @@
   "id": "medal_2",
   "speaker": "DELLA",
   "text": "Another one for the shelf. I'm running out of shelf."
+ },
+ {
+  "id": "combo_9",
+  "speaker": "SHOEMONEY",
+  "text": "Oh! Did you see that?"
+ },
+ {
+  "id": "boss_go",
+  "speaker": "SHOEMONEY",
+  "text": "Come on, one more, right over the throne. Let's go!"
+ },
+ {
+  "id": "yard_hey",
+  "speaker": "SHOEMONEY",
+  "text": "Hey! Yeah, you! That's my parking space!"
+ },
+ {
+  "id": "yard_block",
+  "speaker": "SHOEMONEY",
+  "text": "Get off my block, and take your ugly ass truck with you."
  }
 ]

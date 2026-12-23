@@ -330,7 +330,10 @@ static func _face(k: RefCounted, origin: Vector3, yaw: float, width: float, p: P
 		var x := -hw + rng.randf_range(0.1, 0.8)
 		while x < hw - 0.9:
 			var w := minf(1.5, hw - x)
-			Dress.patch(k, "px:scuff", origin, yaw, p, 0.04, minf(total * 0.96, 5.0), x, x + w, 0.007 + 0.0002 * fmod(absf(x) * 3.0, 4.0))
+			var from := rng.randf_range(0.0, 0.45) # another strip of the picture each time, half of them mirrored
+			var part := rng.randf_range(0.4, 0.55)
+			var strip := Rect2(from, 0, part, 1) if rng.randf() < 0.5 else Rect2(from + part, 0, -part, 1)
+			Dress.patch(k, "px:scuff", origin, yaw, p, 0.04, minf(total * rng.randf_range(0.65, 0.96), 5.0), x, x + w, 0.007 + 0.0002 * fmod(absf(x) * 3.0, 4.0), false, strip)
 			x += w + rng.randf_range(0.6, 3.0)
 	if total > 2.6 and k.surface_free("stain"):
 		var x := -hw + rng.randf_range(0.0, 1.2)

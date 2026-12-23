@@ -38,6 +38,7 @@ func _run() -> void:
 	await _scout()
 	await _cruiser_is_hit()
 	await _picture_and_voices()
+	await _duel_tools()
 	await _idle_loses()
 	await _bot_wins()
 	print("test_boss: %d failure(s), %.0f s wall" % [fails, Time.get_ticks_msec() / 1000.0])
@@ -117,14 +118,17 @@ func _picture_and_voices() -> void:
 	var owned: Dictionary = game.get("upgrades").duplicate()
 	var bites: Array = []
 	var opens: Array = []
+	var costs: Array = []
 	for kit: Array in [[0, 0, 0, 0, 0, 0], [3, 3, 4, 2, 2, 2], [1, 1, 1, 1, 1, 0]]: # nothing, a whole campaign, a careful start
 		var k := 0
 		for id: String in ["pop", "speed", "balance", "armor", "blaster", "overclock"]:
 			game.get("upgrades")[id] = kit[k]
 			k += 1
 		bites.append(script.call("bite"))
+		costs.append(bites[-1] * (1.0 - 0.12 * kit[3])) # what G.damage_player leaves of it
 		opens.append(script.call("openings"))
 	check(bites[0] < bites[2] and bites[2] < bites[1] and opens == [2.0, 5.0, 3.0], "he fights the man he meets: damage %s, openings %s" % [bites, opens])
+	check(costs[1] < costs[2] and costs[2] < costs[0], "but a blow never costs a man with upgrades more than one without %s" % [costs])
 	boss.set("phase", 2)
 	boss.set("hp", 400.0)
 	boss.set("dash_dir", Vector3.FORWARD)
@@ -202,6 +206,13 @@ func _rules() -> void:
 	put(center + Vector3(0, 0.2, 9))
 	g.call("bank", 9000, "test")
 	check(boss.get("phase") == 1 and boss.get("hp") == 500.0, "no combo skips the couplings")
+	# coins first and the couplings after them: the throne still only comes down by the ramps
+	for i in 3:
+		put(arena.get("couplings")[i] + Vector3.UP * 0.1)
+		s.set("state", GRIND)
+		boss.call("_couple")
+		s.set("state", GROUND)
+	check(arena.call("left") == 0 and boss.get("phase") == 1 and boss.get("shield_down") and boss.get("hp") > 400.0, "all three cut after a hail of coins: shield down, throne up (hp %.0f)" % boss.get("hp"))
 	await _clear()
 	check(city.get("rails").size() == rails, "the fight's rails are taken away")
 	_checkpoint(3)
@@ -298,6 +309,137 @@ func _scout() -> void:
 	check(_checkpoint() == 1, "the checkpoint can be reset for a new game")
 
 
+## On foot: a gold fist can be turned aside, a mast brought down on him, a rail beside him bites. On the throne his arms
+## say what is coming before the floor does.
+func _duel_tools() -> void:
+	print("the tools of the duel")
+	g.set("hp", g.get("max_hp"))
+	put(center + Vector3(0, 0.2, 9))
+	spawn_boss()
+	var told := {} # attack -> seconds between his arms and the floor
+	var up := -1.0
+	var end := t + 40.0
+	while t < end and told.size() < 3:
+		await step()
+		g.set("hp", g.get("max_hp"))
+		if boss.get("_tell") >= 0:
+			if up < 0.0:
+				up = t
+				check(boss.get("_arms").get("kind") != "" and boss.get("_strip") == null and not boss.get("_aim_ring").visible, "his arms go first (attack %d)" % boss.get("_tell"))
+		elif up >= 0.0:
+			if not load("res://ai/ai_util.gd").player_down_now(): # knocked down meanwhile: he calls it off, that is no attack
+				told[boss.get("attack_i")] = t - up
+			up = -1.0
+	check(told.size() == 3 and told.values().min() > 0.35, "by %s s" % [told.values()])
+	await _clear()
+	(load("res://ai/boss.gd") as GDScript).set("checkpoint", 2)
+	spawn_boss()
+	await wait(0.4)
+	# both down at once: a coin already in the air does not win it for a man who lies on the ground
+	var life: float = boss.get("hp")
+	boss.set("phase", 3)
+	boss.set("hp", 2.0)
+	g.set("hp", 0.0)
+	boss.call("take_hit", 100.0, Vector3.FORWARD, "coin")
+	check(boss.get("alive") and boss.get("hp") >= 1.0, "whoever is down first has lost: no coin wins it for him afterwards")
+	g.set("hp", g.get("max_hp"))
+	boss.set("phase", 2)
+	boss.set("hp", life)
+	var arena: Node3D = boss.get("arena")
+	for what: String in ["parry", "late", "lamp", "rail", "wheel", "slam", "far"]:
+		g.set("hp", g.get("max_hp"))
+		boss.call("_set_mode", M_IDLE)
+		boss.set("mode_t", -9.0)
+		boss.global_position = center
+		put(center + Vector3(0, 0.2, 2.2))
+		await step()
+		var hp: float = boss.get("hp")
+		match what:
+			"parry", "late":
+				boss.set("attack_i", 0)
+				boss.call("_next_attack", pos())
+				check(boss.get("mode") == 9, "his fists")
+				while boss.get("mode") == 9 and float(boss.get("mode_t")) < (0.62 if what == "parry" else 0.9):
+					put(boss.global_position + Vector3(0, 0.2, 2.0))
+					await step()
+				if what == "parry":
+					check(boss.call("gold"), "gold just before the first one lands")
+					s.emit_signal("attacked")
+					await step()
+					check(boss.get("mode") == 7 and boss.get("_window") > 5.0, "a swing then turns it aside and he stands open for %.0f" % boss.get("_window"))
+				else:
+					check(boss.get("mode") == 9 and not boss.call("gold"), "right after it no swing helps")
+			"lamp":
+				var mast: Node3D = arena.masts[0]
+				boss.global_position = mast.global_position + (center - mast.global_position).normalized() * 3.5
+				boss.global_position.y = center.y
+				boss.set("mode_t", -9.0)
+				put(mast.global_position + (mast.global_position - center).normalized() * 1.2 + Vector3.UP * 0.2)
+				mast.bash(pos(), Vector3.FORWARD)
+				var stop := t + 1.0
+				while t < stop and boss.get("mode") != 7:
+					await step()
+				check(boss.get("mode") == 7 and mast.down, "a mast brought down on him opens him (%.0f)" % boss.get("_window"))
+			"rail":
+				var rail: Rail = arena.rails[0]
+				var at: Vector3 = rail.sample(rail.length * 0.5)
+				boss.global_position = at + (center - at).normalized() * 3.0
+				boss.global_position.y = center.y
+				boss.set("mode_t", -9.0)
+				put(at + Vector3.UP * 0.1)
+				s.set("state", 2)
+				boss.call("_foot_phase", 0.01, at)
+				check(boss.get("mode") == 7, "grinding right beside him shocks him")
+				s.set("state", 0)
+			"wheel":
+				# the terrace's own low rails round the middle of the disc, where he usually is
+				var low: Array = city.get("rails").filter(func(r: Rail) -> bool: return not r in arena.rails and flat(r.sample(r.length * 0.5) - center).length() < 8.0)
+				check(low.size() == 3, "three low rails round the middle (%d)" % low.size())
+				var on: Vector3 = low[0].sample(low[0].length * 0.5)
+				boss.global_position = on + flat(center - on).normalized() * 2.5
+				boss.global_position.y = center.y
+				boss.set("mode_t", -9.0)
+				boss.set("_rail_ready", 0.0)
+				put(on + Vector3.UP * 0.1)
+				s.set("state", GRIND)
+				boss.call("_foot_phase", 0.01, on)
+				check(boss.get("mode") == 7, "a grind on one of them bites him as well")
+				s.set("state", GROUND)
+			"slam":
+				boss.global_position = center + Vector3(6, 0, 2)
+				put(center + Vector3(6, 0.2, 7))
+				boss.set("attack_i", 1)
+				boss.call("_next_attack", pos())
+				check(boss.get("mode") == 3, "close by he pounds the floor")
+				var stop := t + 2.0
+				while t < stop and boss.get("mode") != 4:
+					await step()
+				await step()
+				var ring: Node3D = boss.get("_ring")
+				check(boss.get("mode") == 4 and flat(ring.global_position - boss.global_position).length() < 0.1, "and the shock runs out from him, not from the middle")
+			"far":
+				boss.global_position = center + Vector3(-11, 0, 0)
+				put(center + Vector3(5, 0.2, 0))
+				boss.set("attack_i", 1) # the slam would be next
+				boss.call("_next_attack", pos())
+				check(boss.get("mode") == 9, "from far off he comes instead of pounding the floor")
+				var near := 99.0
+				var stop := t + 1.6
+				while t < stop:
+					await step()
+					near = minf(near, boss.global_position.distance_to(pos()))
+				boss.call("_set_mode", M_IDLE)
+				boss.set("mode_t", -9.0)
+				boss.global_position = center + Vector3(-11, 0, 0)
+				put(center + Vector3(5, 0.2, 0))
+				boss.set("attack_i", 4)
+				boss.call("_next_attack", pos())
+				check(boss.get("mode") == 3, "but not twice running: the shockwave is always part of the duel")
+				check(near < 3.3, "and sixteen metres are gone in one attack (%.1f m)" % near)
+	await _clear()
+	(load("res://ai/boss.gd") as GDScript).call("reset_checkpoint")
+
+
 ## Phase 1 must punish somebody who only cruises: round the ring at speed, never dodging, for 30 s.
 func _cruiser_is_hit() -> void:
 	print("cruising in phase 1")
@@ -366,18 +508,28 @@ func _bot_wins() -> void:
 	var away := 0.0
 	var duel := 0
 	var was := t
+	var quiet := 0.0 # neither of them doing anything
+	var longest := 0.0
+	var press := [t]
+	for sig: String in ["attacked", "blasted"]:
+		s.connect(sig, func() -> void: press[0] = t)
+	var duels := "" # every attack of the second phase and how far off he was: says why one of them never ran
+	var turn := -1
 	var rings := 0 # most circles and paths on the floor at once
 	while not won[0] and t - began < 240.0:
 		await step(think())
 		if not is_instance_valid(boss) or not boss.get("alive"):
 			continue
 		var now: int = boss.get("phase")
+		var his: bool = not boss.get("mode") in [M_IDLE, 7, 12, 1, 0] or boss.get("_tell") >= 0 or boss.get("_ram") > 0 or boss.get("_aim_t") > 0.0 or boss.get("_bombs").any(func(b: Dictionary) -> bool: return float(b.t) >= 0.0)
+		quiet = 0.0 if his or t - press[0] < 0.2 or s.get("state") in [2, 6] else quiet + t - was
+		longest = maxf(longest, quiet)
 		if now > 1 and s.get("state") != 6:
 			idle = idle + t - was if boss.get("mode") == M_IDLE else 0.0
 			dull = maxf(dull, idle)
 			away += pos().distance_to(boss.global_position)
 			duel += 1
-			var floor_ := [boss.get("_swipe_ring"), boss.get("_strip"), boss.get("_limo_strip")]
+			var floor_ := [boss.get("_swipe_ring"), boss.get("_gold_ring"), boss.get("_strip"), boss.get("_limo_strip")]
 			for b: Dictionary in boss.get("_bombs"):
 				floor_.append(b.arc)
 			var lit := floor_.filter(func(n: Variant) -> bool: return is_instance_valid(n) and (n as Node3D).visible).size()
@@ -390,6 +542,9 @@ func _bot_wins() -> void:
 		hurt[now] += maxf(0.0, last_hp - float(g.get("hp")))
 		last_hp = g.get("hp")
 		seen["%d:%d" % [now, boss.get("mode")]] = true
+		if now == 2 and boss.get("attack_i") != turn:
+			turn = boss.get("attack_i")
+			duels += " %d@%.1f" % [boss.get("mode"), pos().distance_to(boss.global_position)]
 		limo = limo or float(boss.get("limo_p")) > 1.2
 		for b: Dictionary in boss.get("_bombs"):
 			bombs = bombs or float(b.t) >= 0.0
@@ -417,10 +572,11 @@ func _bot_wins() -> void:
 	check(phase == 3, "reached phase 3")
 	print("      damage taken by phase: %s" % hurt)
 	check(dull < 1.0, "on foot he never waits a second between attacks (%.2f s at most, %.1f m away on average)" % [dull, away / maxi(1, duel)])
+	check(longest < 4.0, "never four seconds without either of them doing something (%.1f s)" % longest)
 	check(rings in [1, 2], "and never more than two warnings on the floor (%d)" % rings)
 	check(hurt[1] + hurt[2] > 0.0, "a bot that reads him still gets hit before phase 3")
 	check(bombs, "phase 1: exploding coins were thrown")
-	check(seen.has("2:9") and seen.has("2:4") and seen.has("2:7"), "phase 2: combo, shockwave and the open charge all ran")
+	check(seen.has("2:9") and seen.has("2:4") and seen.has("2:7"), "phase 2: combo, shockwave and the open charge all ran (%s )" % duels)
 	check(seen.has("3:8") and limo, "phase 3: lasers and the limo ran")
 	check(won[0] and took < 240.0, "the bot beats Voss in %.0f simulated s" % took)
 	await wait(2.0)

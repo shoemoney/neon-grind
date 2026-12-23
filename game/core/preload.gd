@@ -6,6 +6,7 @@ const MODELS: PackedStringArray = ["hero", "boss", "drone", "enforcer", "thug", 
 const SONGS: PackedStringArray = ["boss_bed", "boss_bass", "boss_drums", "chase_bed", "chase_bass", "chase_drums"]
 
 static var _work: Thread
+static var _asked: PackedStringArray = []
 
 
 ## Clips and outfits on a thread while the main one builds the city. OFF unless NG_THREADS=1, and to stay off: outfits
@@ -51,5 +52,15 @@ static func request() -> void:
 
 
 static func _ask(path: String) -> void:
-	if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path):
-		ResourceLoader.load_threaded_request(path)
+	if ResourceLoader.exists(path) and not ResourceLoader.has_cached(path) and ResourceLoader.load_threaded_request(path) == OK:
+		_asked.append(path)
+
+
+## Only when the game ends: until then the open request keeps the file in memory for whoever load()s it. One that nobody
+## fetches stays behind as an object when the engine closes.
+static func drop() -> void:
+	for path: String in _asked + People.asked:
+		if ResourceLoader.load_threaded_get_status(path) == ResourceLoader.THREAD_LOAD_LOADED:
+			ResourceLoader.load_threaded_get(path)
+	_asked.clear()
+	People.asked.clear()

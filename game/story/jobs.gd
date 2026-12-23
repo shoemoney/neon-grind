@@ -1,23 +1,25 @@
 class_name StreetJobs
 extends RefCounted
 ## Endless procedural jobs in the same step/goal format as the campaign, plus reputation and tints.
-## Collect is a grind, Hit is a car chase that ends in a fight, Run and Rush are riding, Heat is Nova, Bet is one trick.
+## Collect is a grind, Hit is a car chase that ends in a fight, Run and Rush are riding, Heat is Nova, Bet is one trick,
+## and the Long Haul is all of it in one go: the mega jump, Nova on his tail, and the Yard at the end.
 
 const Run := preload("res://story/hustle_run.gd")
 
-const TYPES: Array[String] = ["collect", "run", "rush", "hit", "heat", "bet"]
-const TITLES: Dictionary = {"collect": "Collect", "run": "Run", "rush": "Rush", "hit": "Hit", "heat": "Heat", "bet": "Trick Bet"}
-const BASE: Dictionary = {"collect": 650, "run": 900, "rush": 700, "hit": 750, "heat": 700, "bet": 450}
+const TYPES: Array[String] = ["collect", "run", "rush", "hit", "heat", "bet", "haul"]
+const TITLES: Dictionary = {"collect": "Collect", "run": "Run", "rush": "Rush", "hit": "Hit", "heat": "Heat", "bet": "Trick Bet", "haul": "Long Haul"}
+const BASE: Dictionary = {"collect": 650, "run": 900, "rush": 700, "hit": 750, "heat": 700, "bet": 450, "haul": 1500}
 const MAX_REP := 20
 const FIRST: Array[String] = ["Soggy", "Discount", "Lil", "Big", "Greasy", "Two-Stroke", "Gutter", "Expired", "Sideways", "Microwave"]
 const LAST: Array[String] = ["Tusk", "Snout", "Bacon Bits", "Mullet", "Pork Chop", "Hubcap", "Sausage", "Trotter", "Gristle", "Kneepads"]
 const BET_TRICKS: Array[String] = ["Kickflip", "Heelflip", "360 Shove-It", "Tre Flip", "Manual", "Melon", "Indy"]
 const RUN_MARKS: Array[String] = ["plaza", "yard", "heights", "neon_row", "hq", "cut"]
 ## One fixer phone per job type, in TYPES order.
-const PHONE_MARKS: Array[String] = ["hq", "plaza", "yard", "heights", "neon_row", "cut"]
+const PHONE_MARKS: Array[String] = ["hq", "plaza", "yard", "heights", "neon_row", "cut", "mega_top"]
 const BLURBS: Dictionary = {"collect": "The money is taped under three rails. Grind it loose.", "run": "Deliver across districts. Every fall costs a third.",
 	"rush": "Gate race over rails and ramps.", "hit": "Run a lieutenant's car off the road, then finish it on foot.",
-	"heat": "Get to heat 3, then lose Nova.", "bet": "Land the trick they say you can't."}
+	"heat": "Get to heat 3, then lose Nova.", "bet": "Land the trick they say you can't.",
+	"haul": "Fly the Mega Gap with the bag, lose nothing on the way to the Yard, then fight for it. Every fall costs a third."}
 const RANKS: Array[String] = ["Nobody", "Runner", "Hustler", "Operator", "Shot Caller", "Legend"]
 ## Board and jacket glow, one per reputation level (0 is factory blue).
 const TINTS: Array[String] = ["#19B5FF", "#3CFFB4", "#FFFFFF", "#8A6CFF", "#FF5A36", "#B6FF3C", "#FF6FD8", "#00E5D0",
@@ -77,6 +79,7 @@ static func make(type: String, m: Missions, from: Vector3) -> Dictionary:
 		"run":
 			var stops: Array[String] = RUN_MARKS.duplicate()
 			stops.shuffle()
+			var wanted := 2 + randi() % 2
 			var at := from
 			for stop in stops:
 				var to := m.mark(stop)
@@ -85,7 +88,7 @@ static func make(type: String, m: Missions, from: Vector3) -> Dictionary:
 				steps.append({"time": at.distance_to(to) / quick + 15.0, "no_bail": true,
 					"goals": [{"type": "goto", "pos": to, "radius": 6.0, "text": "Deliver to %s. It survives two falls" % Missions.PLACES[stop]}]})
 				at = to
-				if steps.size() == 2 + randi() % 2:
+				if steps.size() == wanted:
 					break
 		"rush":
 			var points := _rail_run(m, from, 8 + mini(hard / 3, 4))
@@ -112,6 +115,16 @@ static func make(type: String, m: Missions, from: Vector3) -> Dictionary:
 			def["stake"] = int(def["reward"]) / 4
 			steps.append({"time": maxf(30.0, 60.0 - 3.0 * hard) + from.distance_to(m.mark(spot)) / 6.0, "goals": [{"type": "bet", "trick": trick, "pos": m.mark(spot), "radius": 12.0,
 				"text": "Bet: land a %s at %s" % [trick, Missions.PLACES[spot]]}]})
+		"haul":
+			var yard := m.mark("yard")
+			var gap := m.mark("mega_top") * Vector3(1, 0, 1)
+			steps.append({"goals": [{"type": "goto", "at": "mega_top", "radius": 6.0, "label": "The bag", "text": "Up the Mega Ramp: the bag is at the top"}]})
+			steps.append({"goals": [{"type": "flight", "gap": "Mega Gap", "at": "mega_top", "land": Vector3(gap.x - 58.0, 0.2, gap.z), "text": "Fly the Mega Gap with the bag"}]})
+			steps.append({"no_bail": true, "heat": 1.0, "time": Vector3(gap.x - 58.0, 0.2, gap.z).distance_to(yard) / quick + 20.0,
+				"goals": [{"type": "goto", "at": "yard", "radius": 16.0, "text": "Nova saw that. Get the bag to the Yard"}]})
+			var men := mini(4 + hard / 3, 7)
+			steps.append({"duel": true, "finale": "crash", "spawn": {"kind": "thug", "count": men, "at": "yard", "last": "brute"},
+				"goals": [{"type": "defeat", "count": men, "text": "The buyers want it for free. Drop them"}]})
 	return def
 
 ## The lieutenant's crew gets out where the car stops.
@@ -147,7 +160,7 @@ static func _spots(m: Missions, from: Vector3, count: int) -> PackedVector3Array
 		var w: Rail = walks.pick_random()
 		var p := w.sample(randf() * w.length)
 		var d := p.distance_to(from)
-		if d < 25.0 or d > 90.0:
+		if d < 25.0 or d > 90.0 or not m._room_at(p):
 			continue
 		var ok := true
 		for o in out:

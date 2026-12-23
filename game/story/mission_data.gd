@@ -27,11 +27,11 @@ const LOGOS: Array[Vector3] = [
 
 ## What to press, for a player who has been stuck on a goal for a while. Only shown then.
 const HINTS: Dictionary = {
-	"push": "Hold [W] or push the left stick up. That is all it takes.",
+	"push": "Hold [W]  /  (Left Stick Up). That is all it takes.",
 	"ollie": "Hold [Space] or (A) to crouch, let go to pop. Longer hold, higher pop.",
 	"flip": "Pop first, then tap [J] or (X) while you are in the air.",
 	"grind": "Roll at a rail, pop, and press [L] or (Y) as you come down on it. Steer against the lean.",
-	"manual": "Let go of [W], then hold [Ctrl] or (RB) as you roll. Tap [W] and [S] to stay level.",
+	"manual": "Let go of [W], then hold [Ctrl] or (RB) as you roll. Then tap forward and back to stay level.",
 	"bank": "Flip onto a rail, flip off it, land in a manual. Let it end and roll clean to bank.",
 	"crew": "[E] or a tap of (B) swings the board. A gold ring round him means he is about to hit: swing now.",
 	"tag": "Follow the marker to a pink wall and hold [C] or (L3) beside it.",
@@ -50,6 +50,7 @@ const HINTS: Dictionary = {
 	"line": "Hold a manual on the flat and hop to the next one before you tip.",
 	"leave": "Any way out will do. Follow the marker and keep pushing.",
 	"goto": "Follow the marker. The map is on [Tab].",
+	"flight": "Roll straight off the top and let the ramp throw you. [K] or (B) grabs the board for more.",
 	"boss": "Watch the ground: it shows where he hits. Swing when he is stunned.",
 	"survive": "Keep moving. They only knock you down when you are slow.",
 }
@@ -67,7 +68,7 @@ static func missions() -> Array[Dictionary]:
 			{"say": "m1_intro", "goals": [{"type": "push", "text": "Push   [W]  /  (Left Stick Up)"}]},
 			{"say": "m1_ollie", "goals": [{"type": "ollie", "text": "Ollie   [Space]  /  (A)"}]},
 			{"say": "m1_flip", "goals": [{"type": "flip", "text": "Flip in the air   [J]  /  (X)"}]},
-			{"say": "m1_grind", "line_up": true, "goals": [{"type": "grind", "metres": 8.0, "text": "Grind the long rail   [L]  /  (Y)"}]},
+			{"say": "m1_grind", "line_up": true, "goals": [{"type": "grind", "metres": 8.0, "text": "Pop, then hold [L]  /  (Y) over the long rail"}]},
 			{"say": "m1_manual", "goals": [{"type": "manual", "seconds": 0.5, "text": "Manual to link: let go of [W], hold [Ctrl]  /  (RB)"}]},
 			{"say": "m1_bank", "goals": [{"type": "bank", "score": 2000, "rail": true, "text": "One combo: flip [J]/(X) onto the rail [L]/(Y), flip off, manual [Ctrl]/(RB)"}], "finale": "party"},
 		], "outro": ["m1_done"]},
@@ -75,9 +76,9 @@ static func missions() -> Array[Dictionary]:
 			{"say": "m2_intro", "goals": [{"type": "tag", "count": 4, "text": "Tag Razorback walls: hold [C] / (L3) as you roll past"}]},
 			{"say": "m2_sign", "line_up": true, "finale": "walls", "goals": [{"type": "bank", "score": 2500, "rail": true, "text": "Sign it: one big combo turns the Plaza blue"}]},
 		], "outro": ["m2_outro"]},
-		{"id": "m3", "title": "Drainage", "blurb": "Outrun the flood down the courier route.", "reward": 1200, "fast": 30.0, "mark": "cut_south", "stakes": "s_m3", "steps": [
-			{"say": "m3_intro", "time": 35.0, "flood": true, "roll": true, "goals": [{"type": "race", "gates": 6, "points": _gates([[-125, 108], [-129.5, 90], [-122, 74], [-120.5, 56], [-122, 36], [-129, 14]]), "text": "Outrun the flood"}]},
-			{"time": 32.0, "flood": true, "roll": true, "finale": "party", "goals": [{"type": "race", "gates": 6, "points": _gates([[-130, -6], [-132.6, -32], [-121, -54], [-121, -76], [-129, -94], [-125, -112]]), "text": "Checkpoint. It is still coming"}]},
+		{"id": "m3", "title": "Drainage", "blurb": "Outrun the flood down the courier route.", "reward": 1200, "fast": 30.0, "opening": true, "mark": "cut_south", "stakes": "s_m3", "steps": [
+			{"say": "m3_intro", "time": 35.0, "flood": true, "roll": true, "goals": [{"type": "race", "gates": 6, "points": _gates([[-125, 108], [-129.5, 90], [-122, 74], [-120.5, 56], [-120.5, 36], [-129, 14]]), "text": "Outrun the flood"}]},
+			{"time": 32.0, "flood": true, "roll": true, "charges": true, "finale": "dam", "goals": [{"type": "race", "gates": 6, "points": _gates([[-130, -6], [-132.6, -32], [-121, -54], [-121, -76], [-129, -94], [-125, -112]]), "text": "Checkpoint. It is still coming"}]},
 		], "outro": ["m3_outro"]},
 		{"id": "m4", "title": "Sky Tax", "blurb": "Collect Voss's stash from The Loop.", "reward": 1500, "combo": 8000, "mark": "neon_row", "stakes": "s_m4", "steps": [
 			{"say": "m4_intro", "goals": [{"type": "collect", "count": 5, "text": "Bags on The Loop: up a blue ramp, hold [L]/(Y)"}, {"type": "grind", "metres": 150.0, "text": "Metres of grind"}], "finale": "crash"},
@@ -87,7 +88,7 @@ static func missions() -> Array[Dictionary]:
 			{"say": "m9_mid", "time": 45.0, "roll": true, "finale": "crash", "goals": [{"type": "chase", "seconds": 5.0, "text": "Stay on the courier"}]},
 		], "outro": ["m9_outro"]},
 		{"id": "m5", "title": "Repo Men", "blurb": "Wreck the Razorback Yard.", "reward": 2000, "combo": 9000, "mark": "yard", "stakes": "s_m5", "steps": [
-			{"say": "m5_intro", "spawn": {"kind": "thug", "count": 8, "at": "yard", "last": "brute"}, "goals": [
+			{"say": "m5_intro", "then": "yard_hey", "spawn": {"kind": "thug", "count": 8, "at": "yard", "last": "brute"}, "goals": [
 				{"type": "destroy", "count": 6, "text": "Wreck loot crates: ride through at speed or swing [E]"}, {"type": "defeat", "count": 8, "text": "Down gang members"}], "finale": "boom"},
 			{"say": "m5_fuse", "fuse": true, "time": 14.0, "goals": [{"type": "leave", "at": "yard", "metres_out": 48.0, "text": "The crates were full of fuel. Get out of the Yard!"}], "finale": "yard_boom"},
 		], "outro": ["m5_outro"]},
@@ -106,7 +107,7 @@ static func missions() -> Array[Dictionary]:
 			{"time": 60.0, "least": 24.0, "bail_penalty": 8.0, "trick_time": 3.0, "roll": true, "combo_bonus": 1000, "goals": [{"type": "goto", "at": "heights", "radius": 6.0, "text": "Up to Chrome Heights"}]},
 			{"say": "m7_emp", "emp": true, "finale": "party", "goals": [{"type": "survive", "seconds": 4.0, "text": "That was no data drive. Watch the sky"}]},
 		], "outro": ["m7_outro"]},
-		{"id": "m11", "title": "Bad Business", "blurb": "Spring a lieutenant's ambush, then hold the HQ shutter.", "reward": 3500, "combo": 12000, "mark": "hq", "steps": [
+		{"id": "m11", "title": "Bad Business", "blurb": "Spring a lieutenant's ambush, then hold the HQ shutter.", "reward": 3500, "combo": 10000, "mark": "hq", "steps": [
 			{"say": "m11_intro", "spawn": {"kind": "thug", "count": 4, "at": "yard"}, "goals": [{"type": "takedown", "at": "yard", "kind": "brute", "hp": 240.0, "text": "Take down Lieutenant Gristle"}]},
 			{"say": "m11_mid", "goals": [{"type": "defend", "at": "hq", "text": "Hold the HQ shutter. Combos patch it"}], "finale": "party"},
 		], "outro": ["m11_outro"]},

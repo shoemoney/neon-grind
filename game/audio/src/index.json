@@ -1,18 +1,4 @@
 {
- "33919": {
-  "offset": 0.0,
-  "title": "lid02.wav",
-  "author": "Necrosensual",
-  "url": "https://freesound.org/people/Necrosensual/sounds/33919/",
-  "license": "CC0 1.0"
- },
- "33921": {
-  "offset": 0.0,
-  "title": "lid04.wav",
-  "author": "Necrosensual",
-  "url": "https://freesound.org/people/Necrosensual/sounds/33921/",
-  "license": "CC0 1.0"
- },
  "33923": {
   "offset": 0.0,
   "title": "lid06.wav",
@@ -74,13 +60,6 @@
   "title": "Bike_Wreck.wav",
   "author": "1sticky8",
   "url": "https://freesound.org/people/1sticky8/sounds/78483/",
-  "license": "CC0 1.0"
- },
- "82027": {
-  "offset": 0,
-  "title": "Body Fall Over.wav",
-  "author": "raubana",
-  "url": "https://freesound.org/people/raubana/sounds/82027/",
   "license": "CC0 1.0"
  },
  "97167": {
@@ -237,6 +216,27 @@
   "url": "https://freesound.org/people/SoundCollectah/sounds/109359/",
   "license": "CC0 1.0"
  },
+ "128103": {
+  "offset": 4,
+  "title": "Wooden Floor Body Slams",
+  "author": "Project_Trident",
+  "url": "https://freesound.org/people/Project_Trident/sounds/128103/",
+  "license": "CC0 1.0"
+ },
+ "131304": {
+  "offset": 0,
+  "title": "air_nailer_single_shot_1.wav",
+  "author": "reg7783",
+  "url": "https://freesound.org/people/reg7783/sounds/131304/",
+  "license": "CC0 1.0"
+ },
+ "134025": {
+  "offset": 0.4,
+  "title": "Necksnap_build.wav",
+  "author": "danielrutterfilms",
+  "url": "https://freesound.org/people/danielrutterfilms/sounds/134025/",
+  "license": "CC0 1.0"
+ },
  "154855": {
   "offset": 5.7,
   "title": "skate board screech.wav",
@@ -363,6 +363,13 @@
   "url": "https://freesound.org/people/000600/sounds/187136/",
   "license": "CC0 1.0"
  },
+ "188200": {
+  "offset": 2.2,
+  "title": "Metal pole, assembling, disassembling, metal pipe hits with ring.wav",
+  "author": "SpliceSound",
+  "url": "https://freesound.org/people/SpliceSound/sounds/188200/",
+  "license": "CC0 1.0"
+ },
  "189220": {
   "offset": 2.1,
   "title": "Fence Rattle 1 Front.wav",
@@ -403,6 +410,13 @@
   "title": "EXT_RainInPuddle.wav",
   "author": "jongrubbs",
   "url": "https://freesound.org/people/jongrubbs/sounds/202898/",
+  "license": "CC0 1.0"
+ },
+ "208695": {
+  "offset": 0,
+  "title": "car door close.wav",
+  "author": "monotraum",
+  "url": "https://freesound.org/people/monotraum/sounds/208695/",
   "license": "CC0 1.0"
  },
  "209764": {
@@ -482,6 +496,13 @@
   "url": "https://freesound.org/people/Bruno_Garcez/sounds/243765/",
   "license": "CC0 1.0"
  },
+ "243766": {
+  "offset": 0.2,
+  "title": "Skateboard hitting metal rail.wav",
+  "author": "Bruno_Garcez",
+  "url": "https://freesound.org/people/Bruno_Garcez/sounds/243766/",
+  "license": "CC0 1.0"
+ },
  "243767": {
   "offset": 3.7,
   "title": "Skateboard, Handling.wav",
@@ -503,6 +524,13 @@
   "url": "https://freesound.org/people/hintringer/sounds/249930/",
   "license": "CC0 1.0"
  },
+ "259542": {
+  "offset": 0,
+  "title": "stabs.wav",
+  "author": "nicktermer",
+  "url": "https://freesound.org/people/nicktermer/sounds/259542/",
+  "license": "CC0 1.0"
+ },
  "262081": {
   "offset": 0.1,
   "title": "Skateboard Drop.1.wav",
@@ -515,6 +543,13 @@
   "title": "Aerosols Various 01",
   "author": "aglinder",
   "url": "https://freesound.org/people/aglinder/sounds/265579/",
+  "license": "CC0 1.0"
+ },
+ "266346": {
+  "offset": 7,
+  "title": "body falls.wav",
+  "author": "Ephisus",
+  "url": "https://freesound.org/people/Ephisus/sounds/266346/",
   "license": "CC0 1.0"
  },
  "267247": {
@@ -601,6 +636,13 @@
   "url": "https://freesound.org/people/jayfrosting/sounds/333412/",
   "license": "CC0 1.0"
  },
+ "340539": {
+  "offset": 0,
+  "title": "Car_Door_Hit.wav",
+  "author": "mickyman5000",
+  "url": "https://freesound.org/people/mickyman5000/sounds/340539/",
+  "license": "CC0 1.0"
+ },
  "341723": {
   "offset": 1.0,
   "title": "Face slap CsG.wav",
@@ -641,13 +683,6 @@
   "title": "Body fall_01.wav",
   "author": "Adam_N",
   "url": "https://freesound.org/people/Adam_N/sounds/346695/",
-  "license": "CC0 1.0"
- },
- "348241": {
-  "offset": 0,
-  "title": "PUNCH-BOXING-04.wav",
-  "author": "newagesoup",
-  "url": "https://freesound.org/people/newagesoup/sounds/348241/",
   "license": "CC0 1.0"
  },
  "348243": {
@@ -727,6 +762,13 @@
   "url": "https://freesound.org/people/Diramus/sounds/351422/",
   "license": "CC0 1.0"
  },
+ "364686": {
+  "offset": 1.1,
+  "title": "Metal Rail Strike",
+  "author": "alegemaate",
+  "url": "https://freesound.org/people/alegemaate/sounds/364686/",
+  "license": "CC0 1.0"
+ },
  "368621": {
   "offset": 2.29,
   "title": "Breaking Wood INT.WAV",
@@ -802,6 +844,13 @@
   "title": "VSH-20-fist-thump-metal pipe-short.wav",
   "author": "newagesoup",
   "url": "https://freesound.org/people/newagesoup/sounds/369119/",
+  "license": "CC0 1.0"
+ },
+ "371353": {
+  "offset": 0,
+  "title": "Iron Hits.wav",
+  "author": "Mrthenoronha",
+  "url": "https://freesound.org/people/Mrthenoronha/sounds/371353/",
   "license": "CC0 1.0"
  },
  "378295": {
@@ -888,11 +937,11 @@
   "url": "https://freesound.org/people/Alexbuk/sounds/391758/",
   "license": "CC0 1.0"
  },
- "392980": {
-  "offset": 0.0,
-  "title": "Short Rain Loop",
-  "author": "dmk67",
-  "url": "https://freesound.org/people/dmk67/sounds/392980/",
+ "392883": {
+  "offset": 0,
+  "title": "Hard Candy / Bone Crunch",
+  "author": "clif_creates",
+  "url": "https://freesound.org/people/clif_creates/sounds/392883/",
   "license": "CC0 1.0"
  },
  "393911": {
@@ -986,6 +1035,13 @@
   "url": "https://freesound.org/people/PHetish/sounds/398883/",
   "license": "CC0 1.0"
  },
+ "399183": {
+  "offset": 0,
+  "title": "Major punch",
+  "author": "janbezouska",
+  "url": "https://freesound.org/people/janbezouska/sounds/399183/",
+  "license": "CC0 1.0"
+ },
  "400112": {
   "offset": 0.0,
   "title": "Natural Metal Coin Sound 4.wav",
@@ -1063,13 +1119,6 @@
   "url": "https://freesound.org/people/Link-Boy/sounds/414848/",
   "license": "CC0 1.0"
  },
- "415236": {
-  "offset": 0.0,
-  "title": "rain_tin_roof.flac",
-  "author": "Cheeseness",
-  "url": "https://freesound.org/people/Cheeseness/sounds/415236/",
-  "license": "CC0 1.0"
- },
  "417994": {
   "offset": 0.1,
   "title": "Body fall.wav",
@@ -1133,6 +1182,27 @@
   "url": "https://freesound.org/people/toiletrolltube/sounds/432163/",
   "license": "CC0 1.0"
  },
+ "434147": {
+  "offset": 0,
+  "title": "Punch",
+  "author": "NeoSpica",
+  "url": "https://freesound.org/people/NeoSpica/sounds/434147/",
+  "license": "CC0 1.0"
+ },
+ "435213": {
+  "offset": 14,
+  "title": "Skateboard ramp sounds.wav",
+  "author": "mikewest",
+  "url": "https://freesound.org/people/mikewest/sounds/435213/",
+  "license": "CC0 1.0"
+ },
+ "435780": {
+  "offset": 0.2,
+  "title": "coin drop into coins",
+  "author": "kinglseyzissou",
+  "url": "https://freesound.org/people/kinglseyzissou/sounds/435780/",
+  "license": "CC0 1.0"
+ },
  "447922": {
   "offset": 0,
   "title": "Thud / Falling on wooden floor / Snapping, breaking neck",
@@ -1147,11 +1217,32 @@
   "url": "https://freesound.org/people/Kp69606/sounds/448919/",
   "license": "CC0 1.0"
  },
+ "449013": {
+  "offset": 1.8,
+  "title": "jacobs ladder from side.wav",
+  "author": "parabolix",
+  "url": "https://freesound.org/people/parabolix/sounds/449013/",
+  "license": "CC0 1.0"
+ },
  "460509": {
   "offset": 0.2,
   "title": "Hitting in a Face",
   "author": "florianreichelt",
   "url": "https://freesound.org/people/florianreichelt/sounds/460509/",
+  "license": "CC0 1.0"
+ },
+ "478164": {
+  "offset": 2.3,
+  "title": "BPS-SKATEBOARDING GRINDS-Slides-Concrete Ledge-Multiple Lands-1.wav",
+  "author": "bspiller5",
+  "url": "https://freesound.org/people/bspiller5/sounds/478164/",
+  "license": "CC0 1.0"
+ },
+ "478166": {
+  "offset": 0.2,
+  "title": "BPS-SKATEBOARDING GRINDS-Concrete Halfpipe-Truck Grinds.wav",
+  "author": "bspiller5",
+  "url": "https://freesound.org/people/bspiller5/sounds/478166/",
   "license": "CC0 1.0"
  },
  "481863": {
@@ -1189,6 +1280,20 @@
   "url": "https://freesound.org/people/nolimitkid/sounds/515231/",
   "license": "CC0 1.0"
  },
+ "533271": {
+  "offset": 2.7,
+  "title": "Railing Vs iron",
+  "author": "JuanFeB",
+  "url": "https://freesound.org/people/JuanFeB/sounds/533271/",
+  "license": "CC0 1.0"
+ },
+ "535621": {
+  "offset": 0.7,
+  "title": "Shooting brads with a nail gun",
+  "author": "leo153",
+  "url": "https://freesound.org/people/leo153/sounds/535621/",
+  "license": "CC0 1.0"
+ },
  "535762": {
   "offset": 1.6,
   "title": "Repositioning a Body on Gritty Concrete",
@@ -1201,6 +1306,13 @@
   "title": "Slap hit on the face or shoulder",
   "author": "khenshom",
   "url": "https://freesound.org/people/khenshom/sounds/539163/",
+  "license": "CC0 1.0"
+ },
+ "540777": {
+  "offset": 6.1,
+  "title": "Skateboard ride ollie then stop lift board.wav",
+  "author": "visionear",
+  "url": "https://freesound.org/people/visionear/sounds/540777/",
   "license": "CC0 1.0"
  },
  "571421": {
@@ -1217,6 +1329,20 @@
   "url": "https://freesound.org/people/Kinoton/sounds/586841/",
   "license": "CC0 1.0"
  },
+ "655371": {
+  "offset": 0.2,
+  "title": "skateboard grinding on metal rail.wav",
+  "author": "21100495",
+  "url": "https://freesound.org/people/21100495/sounds/655371/",
+  "license": "CC0 1.0"
+ },
+ "655372": {
+  "offset": 0.3,
+  "title": "skateboard grinding on concreate slab.wav",
+  "author": "21100495",
+  "url": "https://freesound.org/people/21100495/sounds/655372/",
+  "license": "CC0 1.0"
+ },
  "680156": {
   "offset": 1.5,
   "title": "Strong continious rainy atmosphere",
@@ -1224,11 +1350,32 @@
   "url": "https://freesound.org/people/florianreichelt/sounds/680156/",
   "license": "CC0 1.0"
  },
+ "703247": {
+  "offset": 0,
+  "title": "Big falling debris (crash)",
+  "author": "xkeril",
+  "url": "https://freesound.org/people/xkeril/sounds/703247/",
+  "license": "CC0 1.0"
+ },
+ "709261": {
+  "offset": 0,
+  "title": "Coin Flip",
+  "author": "EricsSoundschmiede",
+  "url": "https://freesound.org/people/EricsSoundschmiede/sounds/709261/",
+  "license": "CC0 1.0"
+ },
  "717547": {
   "offset": 0,
   "title": "SPRTSkate_Drop-skateboard-ground-concrete_01",
   "author": "nico-audio",
   "url": "https://freesound.org/people/nico-audio/sounds/717547/",
+  "license": "CC0 1.0"
+ },
+ "734237": {
+  "offset": 0,
+  "title": "Rest Stop Metal Pole",
+  "author": "yfjesse",
+  "url": "https://freesound.org/people/yfjesse/sounds/734237/",
   "license": "CC0 1.0"
  },
  "740122": {
@@ -1243,6 +1390,27 @@
   "title": "Hits & Fight - Punching",
   "author": "Vrymaa",
   "url": "https://freesound.org/people/Vrymaa/sounds/753427/",
+  "license": "CC0 1.0"
+ },
+ "772619": {
+  "offset": 0,
+  "title": "4 metal hits",
+  "author": "ChemiCatz",
+  "url": "https://freesound.org/people/ChemiCatz/sounds/772619/",
+  "license": "CC0 1.0"
+ },
+ "845524": {
+  "offset": 0,
+  "title": "Skateboarding Rail Slide",
+  "author": "C-V",
+  "url": "https://freesound.org/people/C-V/sounds/845524/",
+  "license": "CC0 1.0"
+ },
+ "871465": {
+  "offset": 2.5,
+  "title": "ELECBuzz_Neon Fluorescent Light Hum with Pops and Crackles",
+  "author": "harrisonlace",
+  "url": "https://freesound.org/people/harrisonlace/sounds/871465/",
   "license": "CC0 1.0"
  }
 }

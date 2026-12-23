@@ -74,6 +74,7 @@ static var _scenes: Dictionary = {}
 static var _heads: Dictionary = {}
 static var _facts: Dictionary = {}
 static var _there := -1
+static var asked: PackedStringArray = [] ## requests still open, Preload.drop() closes them
 
 
 ## All of them are installed. Half a cast counts as none: the crowd's bookkeeping relies on who plays whom.
@@ -141,7 +142,8 @@ static func request() -> void:
 	if ready() and DisplayServer.get_name() != "headless":
 		for who: String in WHO:
 			if not _scenes.has(who) and not ResourceLoader.has_cached(DIR + who + ".scn"):
-				ResourceLoader.load_threaded_request(DIR + who + ".scn")
+				if ResourceLoader.load_threaded_request(DIR + who + ".scn") == OK:
+					asked.append(DIR + who + ".scn")
 
 
 static func fit(who: String) -> Dictionary:

@@ -11,8 +11,19 @@ extends RefCounted
 ##
 ## It hands Humanoid a clip in the form of its own ones, so a move costs what a captured action costs today, and a blow, a
 ## fall or any play_action() ends it at once. Walking off ends it too, except the moves that own the upper body only.
+##
+## Beside them lies captured fighting that everybody has, public build included (assets/mocap_free/, made by
+## tools/moves_fight.py; swings with a pipe, punches, kicks, a shove, blows taken from five sides, falls, getting up, feints,
+## guards). It does not depend on ready():
+##   Moves.fights("bat")                               the clips of a kind: bat punch kick shove hit fall getup feint guard
+##   Moves.blow("bat_over")                            what there is to know: "at" the second it lands, "reach" in metres from
+##                                                     the middle of the man, "high", "way" the blow travels (x to his right,
+##                                                     y up, -z ahead), "two" hands; falls: "at" on the floor, "lies" degrees
+##   Moves.fight(person, "bat_over", 0.4)              strikes so that it lands 0.4 s from now
+##   Moves.struck(person, way)                         takes a blow that travels along `way` (world)
 
 const DIR := "res://assets/people_bought/moves/"
+const FREE := "res://assets/mocap_free/"
 const STEP := 1.0 / 30.0
 const STRIDE := 71 ## 17 quaternions and the hips
 const ARMS := [5, 6, 7, 11, 12, 13] ## the bones a broad body holds further out
@@ -22,16 +33,35 @@ static var _index: Dictionary = {}
 static var _clips: Dictionary = {}
 static var _read := false
 static var off := false ## tests and comparisons: as if the folder were not there
+static var _free: Dictionary = {}
+static var _free_read := false
 
 
 static func ready() -> bool:
 	if not _read:
 		_read = true
-		var text := FileAccess.get_file_as_string(DIR + "index.json") if FileAccess.file_exists(DIR + "index.json") else ""
-		var data: Variant = JSON.parse_string(text) if not text.is_empty() else null
-		if data is Dictionary:
-			_index = data
+		_index = _list(DIR)
 	return not _index.is_empty() and not off
+
+
+static func _list(folder: String) -> Dictionary:
+	var text := FileAccess.get_file_as_string(folder + "index.json") if FileAccess.file_exists(folder + "index.json") else ""
+	var data: Variant = JSON.parse_string(text) if not text.is_empty() else null
+	return data if data is Dictionary else {}
+
+
+static func _fights() -> Dictionary:
+	if not _free_read:
+		_free_read = true
+		_free = _list(FREE)
+	return _free
+
+
+## What the index says of one clip, wherever it lies. {} when there is none.
+static func _about(id: String) -> Dictionary:
+	if _fights().has(id):
+		return _free[id]
+	return _index.get(id, {}) if ready() else {}
 
 
 ## A single move, or both halves of one for two.
@@ -44,14 +74,16 @@ static func ids() -> PackedStringArray:
 
 
 static func length(id: String) -> float:
-	var info: Dictionary = _index.get(id, _index.get(id + "_a", {})) if ready() else {}
+	var info := _about(id)
+	if info.is_empty():
+		info = _about(id + "_a")
 	return float(info.get("n", 0)) * STEP
 
 
 ## Read all of it while the loading screen is up, 8 ms of every frame: 45 clips take about a tenth of a second in all.
 static func warm(parent: Node) -> void:
 	var t := Time.get_ticks_usec()
-	for id in ids():
+	for id in ids() + PackedStringArray(_fights().keys()):
 		clip(id, false)
 		if Time.get_ticks_usec() - t > 8000:
 			await parent.get_tree().process_frame
@@ -60,14 +92,14 @@ static func warm(parent: Node) -> void:
 
 ## The clip as Humanoid keeps its own (see Humanoid._baked). {} when there is none.
 static func clip(id: String, broad: bool) -> Dictionary:
-	if not ready() or not _index.has(id):
+	var info := _about(id)
+	if info.is_empty():
 		return {}
-	var info: Dictionary = _index[id]
 	broad = broad and bool(info.wide)
 	var key := id + ("+" if broad else "")
 	if _clips.has(key):
 		return _clips[key]
-	var path := DIR + id + ".res"
+	var path := (FREE if _free.has(id) else DIR) + id + ".res"
 	if not ResourceLoader.exists(path):
 		return {}
 	var frames := int(info.n)
@@ -87,7 +119,7 @@ static func clip(id: String, broad: bool) -> Dictionary:
 				q[f * 17 + int(ARMS[n])] = _quat(raw, o + STRIDE * 2 + n * 8)
 	var loop := bool(info.loop)
 	var made := {"id": id, "q": q, "hips": hips, "frames": frames, "length": frames * STEP if loop else (frames - 1) * STEP, "loop": loop,
-		"events": {}, "rate": 30.0, "speed": 0.0, "cycles": 1, "period": frames * STEP, "zero": 0.0, "ground": 0.0, "onset": 0.0,
+		"events": {}, "rate": 30.0, "speed": 0.0, "cycles": 1, "period": frames * STEP, "zero": 0.0, "ground": float(info.at) if info.get("kind", "") == "fall" else 0.0, "onset": float(info.get("onset", 0.0)),
 		"crooked": false, "strike": 0.0}
 	_clips[key] = made
 	return made
@@ -101,12 +133,12 @@ static func _quat(raw: PackedByteArray, at: int) -> Quaternion:
 ## "stay" true: walking does not end it.
 static func play(who: Node, id: String, opts: Dictionary = {}) -> bool:
 	var h := who as Humanoid
-	if h == null or not ready() or h.manual or h.kind == "hero" or h.skeleton == null or h.downed or h.ragdolling:
+	if h == null or h.manual or h.kind == "hero" or h.skeleton == null or h.downed or h.ragdolling:
 		return false
 	var made := clip(id, h.model_kind in BROAD)
 	if made.is_empty():
 		return false
-	var info: Dictionary = _index[id]
+	var info := _about(id)
 	var loop: bool = made.loop
 	var rate: float = opts.get("rate", 1.0)
 	var long := float(made.length) / rate
@@ -132,6 +164,58 @@ static func stop(who: Node, blend: float = 0.35) -> void:
 		var h := who as Humanoid
 		h.set("blend_s", blend)
 		h._end_action("")
+
+
+# ---------------------------------------------------------------- fighting
+
+static func fights(kind: String = "") -> PackedStringArray:
+	var out := PackedStringArray()
+	for id: String in _fights():
+		if kind == "" or _free[id].kind == kind:
+			out.append(id)
+	return out
+
+
+static func blow(id: String) -> Dictionary:
+	return _fights().get(id, {})
+
+
+## One of them, now. With `lands` it touches that many seconds from now: what does not fit in is left out at the front, and
+## when there is time to spare he takes it, up to a third slower. His legs walk on while he moves (not in a kick or a fall).
+static func fight(who: Node, id: String, lands: float = -1.0, opts: Dictionary = {}) -> bool:
+	var info := blow(id)
+	if info.is_empty():
+		return false
+	var at := float(info.at)
+	var rate: float = opts.get("rate", 1.0)
+	if lands >= 0.0:
+		rate = clampf(at / maxf(lands, 0.05), 0.75, 1.2)
+	var o := {"at": maxf(0.0, at - lands * rate) if lands >= 0.0 else 0.0, "rate": rate, "stay": true, "blend": 0.12 if info.kind != "guard" else 0.25}
+	o.merge(opts, true)
+	if not play(who, id, o):
+		return false
+	var h := who as Humanoid
+	if not info.kind in ["kick", "fall", "getup"]:
+		h._spec.upper = true
+		h._spec.turns = true
+	if info.kind in ["fall", "getup"]:
+		h._spec.plant = false
+		h._spec.rests = true
+	return true
+
+
+## Takes a blow that travels along `way` (world): the side it comes from decides, `low` is one into the belly.
+static func struck(who: Node, way: Vector3, low: bool = false) -> bool:
+	var h := who as Humanoid
+	if h == null or way.length_squared() < 0.0001:
+		return false
+	var local := h.global_basis.inverse() * way.normalized()
+	var id := "hit_belly" if low else "hit_front"
+	if absf(local.x) > absf(local.z):
+		id = "hit_left" if local.x > 0.0 else "hit_right"
+	elif local.z < 0.0:
+		id = "hit_back"
+	return fight(who, id, -1.0, {"blend": 0.06})
 
 
 # ---------------------------------------------------------------- two of them

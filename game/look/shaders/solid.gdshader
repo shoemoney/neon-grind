@@ -28,6 +28,27 @@ uniform sampler2D orm_tex : filter_linear_mipmap_anisotropic;
 #include "res://look/shaders/vert.gdshaderinc"
 #include "res://look/shaders/sight.gdshaderinc"
 
+// What a lens half a metre off a surface still finds: grains and pores laid out by arithmetic, so they have an edge at any
+// size, and are gone before they are smaller than a pixel. per_m: how many to the metre each way, share: how many are there.
+float grains(vec2 uv, vec2 per_m, vec2 fw, float share) {
+	vec2 w = fw * per_m;
+	float k = 1.0 - smoothstep(0.3, 1.0, max(w.x, w.y));
+	if (k <= 0.0) {
+		return 0.0;
+	}
+	vec2 g = uv * per_m;
+	g.y += hash12(vec2(floor(g.x), 3.1));
+	vec3 h = hash32(floor(g));
+	vec2 half_ = 0.14 + 0.28 * h.yz;
+	vec2 e = smoothstep(half_ + 0.06 + w * 0.5, half_ - 0.06 - w * 0.5, abs(fract(g) - 0.5));
+	return e.x * e.y * step(1.0 - share, h.x) * k;
+}
+// A hairline: where a smooth field crosses its middle. Crisp however close.
+float hairline(float field, float wide) {
+	float w = fwidth(field);
+	return (1.0 - smoothstep(wide, wide + w * 1.4 + 1e-4, abs(field - 0.5))) * clamp(0.02 / max(w, 1e-4), 0.0, 1.0);
+}
+
 void fragment() {
 	// what the engine assumes where a kind says nothing
 	SPECULAR = 0.5;
@@ -97,6 +118,14 @@ void fragment() {
 			col = mix(col, rust, c);
 			metal = mix(metal, 0.2, c);
 			rough = mix(rough, 0.75, c);
+		}
+		if (max(seams, max(brushed, chips)) > 0.0) { // sheet that is ridden, leant on and rained on: hair scratches, pits, dulled rubs
+			float hair = max(hairline(texture(noise_tex, vec2(uv.x * 0.9 + uv.y * 0.13, uv.y * 0.11)).r, 0.0015), hairline(texture(noise_tex, vec2(uv.x * 0.17, uv.y * 0.74 - uv.x * 0.2) + 0.4).b, 0.0015)) * smoothstep(0.35, 0.6, big.g);
+			float pit = grains(uv, vec2(140.0, 118.0), fw, 0.12);
+			col += col * hair * 0.7;
+			col *= 1.0 - pit * 0.45;
+			rough = mix(rough, 0.7, max(pit, hair * 0.5));
+			nx += (vec2(big.r, fine.g) - 0.5) * pit * 0.4;
 		}
 		// rain beads
 		rough = mix(rough, rough * 0.55, smoothstep(0.5, 0.7, fine.r) * step(0.3, n.y));
@@ -205,6 +234,13 @@ void fragment() {
 			rough = 0.66 + h.z * 0.14;
 		}
 		col *= 1.0 + (fine.b - 0.5) * 0.35 * near;
+		float sand = grains(uv, vec2(290.0, 260.0), fw, 0.4);
+		float chip = grains(mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * uv, vec2(74.0, 61.0), fw, 0.16);
+		float craze = hairline(texture(noise_tex, uv * 0.63 + 0.17).r, 0.001) * smoothstep(0.4, 0.62, mid.r) * (style == 0 ? 1.0 : 0.4);
+		col *= 1.0 - sand * 0.3 - craze * 0.4;
+		col = mix(col, mix(col * 0.55, col * 1.5 + 0.03, step(0.5, mid.b)), chip * 0.75);
+		rough += sand * 0.1;
+		nx += (agg.rg - 0.5) * chip * 0.5;
 		nx += (fine.rg - 0.5) * 0.12 * near;
 		Dirt dirt = street_dirt(uv);
 		col *= 1.0 - smoothstep(0.55, 0.85, texture(noise_tex, uv * 0.13 + 0.7).g) * 0.25 * wear;
@@ -218,12 +254,13 @@ void fragment() {
 		float soaked = drain * smoothstep(0.0, 0.35, n.y) * (1.0 - smoothstep(0.94, 0.985, n.y)); // the flat has its puddles
 		float film = drain * smoothstep(0.94, 0.985, n.y) * mix(0.45, 1.0, smoothstep(0.35, 0.65, big.g)); // and between them it is never dry
 		rough = mix(rough, 0.3, film * 0.8);
-		col *= 1.0 - 0.25 * film;
+		col *= 1.0 - 0.12 * film;
+		float sheet = 0.0;
 		if (soaked > 0.0) {
 			float run = texture(noise_tex, vec2(wpos.z * 0.42, wpos.y * 0.11 + TIME * 0.09)).g * 0.6 + texture(noise_tex, vec2(wpos.z * 1.7, wpos.y * 0.35 + TIME * 0.31)).r * 0.4;
-			float sheet = soaked * mix(0.5, 1.0, smoothstep(0.38, 0.58, run));
+			sheet = soaked * mix(0.5, 1.0, smoothstep(0.38, 0.58, run));
 			rough = mix(rough, 0.16, sheet * 0.85);
-			col *= 1.0 - 0.3 * sheet;
+			col *= 1.0 - 0.12 * sheet;
 			nx *= 1.0 - 0.75 * sheet;
 			nx += (texture(soft_tex, vec2(wpos.z * 0.8, wpos.y * 0.5 + TIME * 0.22)).rg - 0.5) * 0.1 * sheet;
 		}
@@ -233,12 +270,17 @@ void fragment() {
 		nx = mix(nx, swell(uv) + rain_rings(uv, dist) * 0.16, pool.x);
 		col *= 1.0 - wet * 0.3 - pool.y * 0.3;
 		float mirror = max(pool.x * 0.8, pool.y * 0.2);
-		ALBEDO = mix(col, vec3(0.34, 0.36, 0.41), mirror);
+		ALBEDO = mix(col, vec3(0.2, 0.21, 0.24), mirror);
 		METALLIC = mirror;
 		EMISSION = col * city_spill(wpos) * level * 0.4 * (1.0 - mirror);
 		ROUGHNESS = clamp(rough + joint * 0.15, 0.04, 1.0);
 		SPECULAR = 0.4;
-		NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
+		vec3 wn = bump(n, t, b, nx);
+		float shine = max(max(pool.x, pool.y * 0.22), max(sheet * 0.3, film * 0.2));
+		if (shine > 0.02 && dist < 60.0) {
+			EMISSION += sign_streaks(wpos, wn, CAMERA_POSITION_WORLD) * shine * 0.7;
+		}
+		NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	} else if (kind == 2) {
 		// Ramp birch at board height: fine straight grain, cathedral figure, sheet seams, countersunk screws and thin black wheel lines. Matte enough that lamps do not burn a hole in it.
 		if (!IN_SHADOW_PASS && abs(normalize(wnrm).y) < 0.995 && cut_away(VERTEX, FRAGCOORD.xy)) {
@@ -261,19 +303,28 @@ void fragment() {
 		float ring_k = clamp(0.35 / max(fwidth(field), 0.001), 0.0, 1.0);
 		float figure = mix(0.5, smoothstep(0.15, 0.95, ring), ring_k);
 		float fibre = texture(noise_tex, vec2(uv.x * 7.0, uv.y * 0.3) + h.yz).b;
-		float pore = texture(noise_tex, vec2(uv.x * 23.0, uv.y * 0.9) + h.zx).r;
+		float pore = texture(noise_tex, vec2(uv.x * 5.3, uv.y * 0.55) + h.zx).r * 0.55 + texture(noise_tex, vec2(uv.x * 8.7 + uv.y * 0.04, uv.y * 0.41) + h.xy).b * 0.45;
 		vec3 col = wood * (0.84 + h.x * 0.26);
 		col *= 0.84 + figure * 0.24;
 		col *= 0.86 + fibre * 0.28;
-		col *= 1.0 - smoothstep(0.56, 0.72, pore) * 0.4 * near;
+		col *= 1.0 - smoothstep(0.53, 0.68, pore) * 0.24 * near;
 		col = mix(col, col * vec3(1.06, 0.92, 0.8), h.z * 0.6);
+		// open pores run with the grain; a few splinters have lifted; the glue line shows where the face has gone through
+		float ticks = grains(uv, vec2(230.0, 21.0), fw, 0.4);
+		float lifted = grains(uv + 0.7, vec2(90.0, 5.5), fw, 0.05);
+		vec2 slant = mat2(vec2(0.86, -0.51), vec2(0.51, 0.86)) * uv; // scraped by boards that went over sideways
+		float rub = hairline(texture(noise_tex, slant * vec2(0.8, 0.035) + h.xy).g, 0.0018) * smoothstep(0.45, 0.6, texture(noise_tex, uv * 0.23 + 0.6).b);
+		col *= 1.0 - ticks * 0.34;
+		col = mix(col, col * vec3(1.5, 1.42, 1.3) + 0.02, lifted * 0.7);
+		col = mix(col, col * 1.55 + 0.015, rub * 0.7);
 		float joint = max(aa_line(d.x, 0.0035, fw.x), aa_line(d.y, 0.0035, fw.y));
 		vec2 sp = vec2((fract(uv.x / 0.305) - 0.5) * 0.305, d.y + 0.035);
 		float screw = 1.0 - smoothstep(0.006, 0.007 + fw.x, length(sp));
 		// wheel lines: narrow, mostly along the ride, only where people roll
 		float lane = smoothstep(0.42, 0.62, texture(noise_tex, uv * 0.13).r);
-		float wheel = smoothstep(0.67, 0.74, texture(noise_tex, vec2(uv.x * 4.1 + uv.y * 0.12, uv.y * 0.06)).g) * lane;
-		wheel = max(wheel, smoothstep(0.69, 0.75, texture(noise_tex, vec2(uv.y * 3.3 - uv.x * 0.2, uv.x * 0.07) + 0.3).r) * lane * 0.7);
+		float wheel = smoothstep(0.67, 0.74, texture(noise_tex, vec2(uv.x * 1.31 + uv.y * 0.12, uv.y * 0.043)).g) * lane;
+		wheel = max(wheel, smoothstep(0.69, 0.75, texture(noise_tex, vec2(uv.y * 1.17 - uv.x * 0.2, uv.x * 0.051) + 0.3).r) * lane * 0.7);
+		wheel *= 0.55 + 0.45 * step(0.45, fibre);
 		col = mix(col, vec3(0.035, 0.032, 0.034), wheel * 0.7);
 		col *= 1.0 - smoothstep(0.55, 0.85, texture(noise_tex, uv * 0.29 + 0.4).g) * 0.2;
 		col = mix(col, vec3(0.03), max(joint * 0.85, screw));

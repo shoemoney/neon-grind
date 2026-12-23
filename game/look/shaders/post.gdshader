@@ -2,6 +2,8 @@ shader_type canvas_item;
 // One full screen pass: radial speed blur, chromatic aberration, overclock, damage, vignette, grain.
 uniform sampler2D screen_tex : hint_screen_texture, filter_linear;
 uniform float speed = 0.0;
+uniform float smear = 1.0; // share of the radial blur, from speed and from blows
+uniform vec4 people[8]; // on screen: middle, half width and height; 0 = nobody
 uniform float boost = 0.0;
 uniform float punch = 0.0; // two-frame impact flash
 uniform vec3 shadow_tone = vec3(1.0); // district colour script, split between darks and lights
@@ -28,9 +30,13 @@ void fragment() {
 	float ca = boost * 0.0028 + overclock * 0.0012 + kick * 0.012 + damage * 0.012;
 	vec2 off = dir * ca * (0.3 + r2 * 3.0);
 	vec3 col = vec3(texture(screen_tex, uv - off).r, texture(screen_tex, uv).g, texture(screen_tex, uv + off).b);
-	float blur = max(speed - 0.5, 0.0) * 0.06 + kick * 0.09;
+	float blur = (max(speed - 0.5, 0.0) * 0.06 + kick * 0.09) * smear;
 	if (blur > 0.001) {
 		float mask = smoothstep(0.03, 0.3, r2);
+		for (int i = 0; i < 8; i++) { // people stay sharp, and the air round them
+			vec2 off = (uv - people[i].xy) / max(people[i].zw, vec2(0.0001));
+			mask *= people[i].z > 0.0 ? smoothstep(0.75, 1.5, length(off)) : 1.0;
+		}
 		if (mask > 0.0) {
 			vec3 acc = col;
 			float jit = fract(sin(dot(FRAGCOORD.xy, vec2(12.9898, 78.233))) * 43758.5453);

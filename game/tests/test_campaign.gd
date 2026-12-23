@@ -274,7 +274,7 @@ func _run() -> void:
 	main.call("_on_start", true)
 	await play(3.0, func() -> Dictionary: return {}, func() -> bool: return m.get("active") == "m1")
 	var only := OS.get_environment("ONLY")
-	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_boss_checkpoint, c_phones, c_leaks, c_quit_down, c_fuse_quit, c_side_markers, c_paused_start, c_abort_crew, c_secret, c_ending, c_legends, c_jobs, c_turf]:
+	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_boss_checkpoint, c_phones, c_leaks, c_quit_down, c_fuse_quit, c_side_markers, c_paused_start, c_abort_crew, c_secret, c_ending, c_legends, c_jobs, c_turf, c_ring, c_second_wall, c_drain, c_lent, c_clock, c_steer]:
 		var name := String(part.get_method()).trim_prefix("c_")
 		if only != "" and name != only:
 			continue
@@ -357,6 +357,21 @@ func c_m2() -> void:
 
 ## Skated for real, start to finish, ahead of the water.
 func c_m3() -> void:
+	# it opens on the sluice going up behind him: he rolls on by himself, and one tap of the ollie ends it
+	put(city.get("marks")["hq"])
+	m.set("flyovers", true)
+	m.call("start", "m3")
+	await wait(0.3)
+	var from := pos()
+	var pieces: Object = m.get("pieces")
+	check(pieces.call("rolling_in") and s.get("input_enabled") != true, "m3 opens with him rolling in front of the blast")
+	await play(0.6, func() -> Dictionary: return {"fwd": 1.0, "left": 1.0}, func() -> bool: return false)
+	check(pos().z < from.z - 0.5 and absf(pos().x - from.x) < 1.0 and is_equal_approx(m.get("time_left"), 35.0), "whatever he presses he rolls straight on, and the clock waits")
+	await wait(0.1)
+	s.set("virtual_input", {"ollie": 1.0})
+	await wait(0.4)
+	check(not pieces.call("rolling_in") and m.get("active") == "m3", "the ollie button ends it")
+	m.call("abort")
 	put(city.get("marks")["hq"]) # started from the map, across town
 	await begin("m3")
 	var fails_seen := [0]
@@ -415,11 +430,22 @@ func c_side_markers() -> void:
 	g.call("set_state", "play")
 	var ring: Node3D = (m.get("_rings") as Dictionary)["sa:Diamond Plaza"]
 	put(ring.position + Vector3(9, 0.3, 0))
-	await wait(0.2)
+	# a sign shows only where the picture has room for it: look past him at the ring
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.look_at_from_position(ring.position + Vector3(9, 2.4, 9), ring.position + Vector3.UP * 2.0)
+	cam.make_current()
+	var had: Variant = g.get("camera")
+	g.set("camera", cam)
+	await play(20.0, func() -> Dictionary: return {}, func() -> bool: return main.get("hud").get("calm") == 1.0) # once the last fight is over and he only rolls
+	crowd.call("clear", "") # a sign never lies over people
+	await wait(0.3)
 	check(ring.visible and (ring.get_node("logo") as Node3D).visible, "a side marker shows in play")
 	put(ring.position + Vector3(1, 0.3, 0))
 	await wait(0.2)
 	check(ring.visible and not (ring.get_node("logo") as Node3D).visible, "its token steps aside when he is there")
+	g.set("camera", had)
+	cam.queue_free()
 	for state: String in ["title", "pause", "results", "photo"]:
 		g.call("set_state", state)
 		await process_frame
@@ -956,7 +982,7 @@ func c_restart() -> void:
 
 func c_jobs() -> void:
 	var rep: int = g.get("collectibles").get("rep", 0)
-	for type: String in ["collect", "run", "rush", "hit", "heat", "bet"]:
+	for type: String in ["collect", "run", "rush", "hit", "heat", "bet", "haul"]:
 		results.erase("job_" + type)
 		put(city.get("marks")["hq"])
 		await wait(0.2)
@@ -985,6 +1011,18 @@ func c_jobs() -> void:
 						await wait(0.5)
 					else:
 						await _lose_heat(func() -> bool: return results.has(id))
+				"haul":
+					match goal_step():
+						0, 2:
+							put(targets()[0] + Vector3.UP * 0.3)
+							await wait(0.25)
+						1: # flown for real: off the top and straight on
+							s.call("teleport", (city.get("marks")["mega_top"] as Vector3) + Vector3.UP * 0.1, Vector3.LEFT)
+							await play(9.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool: return goal_step() != 1 or results.has(id))
+						3:
+							for a: Node in actors("mission"):
+								smack(a)
+							await wait(0.3)
 				"bet":
 					var want: Dictionary = (m.get("_goals") as Array)[0]
 					put(want["pos"])
@@ -996,7 +1034,7 @@ func c_jobs() -> void:
 		m.call("abort")
 		g.call("add_heat", -5.0)
 		crowd.call("clear", "police")
-	check(int(g.get("collectibles").get("rep", 0)) == rep + 6, "six jobs, six reputation levels")
+	check(int(g.get("collectibles").get("rep", 0)) == rep + 7, "seven jobs, seven reputation levels")
 
 func c_turf() -> void:
 	m.call("abort") # no raid while a mission runs
@@ -1013,3 +1051,133 @@ func c_turf() -> void:
 		if turf.get("raid") == "":
 			break
 	check(turf.get("raid") == "" and turf.call("owned", "The Cut"), "raid beaten off, district back")
+
+## Everybody who is set down stands on the pavement: beside buildings, stalls and cars too.
+func c_ring() -> void:
+	(m.get("turf") as Object).set("raid_wait", 1.0e9)
+	crowd.call("clear", "")
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 7
+	var spots: Array = (m.get("DISTRICT_MARKS") as Dictionary).values().map(func(id: String) -> Vector3: return city.get("marks")[id])
+	for i in 6:
+		spots.append(m.call("phone_pos", i))
+	var walks: Array = city.get("walks")
+	while spots.size() < 120:
+		var w: Object = walks[rng.randi() % walks.size()]
+		var at: Vector3 = w.call("sample", rng.randf() * float(w.get("length")))
+		if m.call("_room_at", at + Vector3.UP * 0.1):
+			spots.append(at + Vector3.UP * 0.1)
+	var men := 0
+	var under := 0
+	for at: Vector3 in spots:
+		var set_down: Array = []
+		for p: Vector3 in m.call("spawn_ring", at, 3):
+			set_down.append([crowd.call("spawn", "enforcer", p, {"tag": "ring"}), p.y])
+		for i in 12:
+			await physics_frame
+		for e: Array in set_down:
+			if is_instance_valid(e[0]):
+				men += 1
+				under += 1 if (e[0] as Node3D).global_position.y < float(e[1]) - 0.35 else 0
+		crowd.call("clear", "ring")
+		await physics_frame
+	check(men > 300 and under == 0, "nobody is set down inside a wall: %d of %d under the pavement" % [under, men])
+
+func tips(run: Callable) -> PackedStringArray:
+	var said: PackedStringArray = []
+	var hear := func(_who: String, text: String, _s: float) -> void: said.append(text)
+	g.connect("subtitle", hear)
+	await run.call()
+	g.disconnect("subtitle", hear)
+	return said
+
+## Rides past a pink wall too far out: told so the third time, and the ground shows how close it has to be.
+func c_second_wall() -> void:
+	await begin("m2")
+	await wait(12.0)
+	var wall := Vector3.ZERO
+	var face := Vector3.ZERO
+	for x: Dictionary in m.get("_tags"):
+		if x["mission"] and not x["done"]:
+			wall = m.call("_tag_front", x)
+			face = x["normal"]
+			break
+	var reach: Node3D = m.get("_reach")
+	var lane: Array = (m.get("_wall_coins") as Array).filter(func(c: Node3D) -> bool: return c.position.distance_to(wall) < 10.0)
+	check(lane.size() >= 3 and lane.all(func(c: Node3D) -> bool: return absf((c.position - wall).dot(face)) < 3.8), "coins lie in the lane along the paint (%d)" % lane.size())
+	var said: PackedStringArray = await tips(func() -> void:
+		for i in 3:
+			put(wall + face * 30.0 + Vector3.UP * 0.2)
+			await wait(0.2, {"interact": 1.0})
+			put(wall + face * 8.0 + Vector3.UP * 0.2)
+			await play(0.6 if i < 2 else 12.0, func() -> Dictionary: return {"interact": 1.0}, func() -> bool: return m.get("_tag_missed") == 0 and i == 2) # not into her own words
+			if i < 2:
+				check(reach.visible and reach.position.distance_to(wall) < 0.1, "the ground before the wall shows how close, pass %d" % (i + 1)))
+	check("|".join(said).contains("Closer"), "third time past the pink wall: told to come closer")
+	var before := targets().size()
+	put(wall + face * 3.2 + Vector3.UP * 0.1)
+	await wait(1.3, {"interact": 1.0})
+	check(targets().size() < before, "a lane off the wall is close enough")
+
+## A beginner in The Cut with his goal up in the street: push and steer at the marker is all he needs.
+func c_drain() -> void:
+	await begin("m2")
+	put(Vector3(-124, -4.7, 60), Vector3.LEFT)
+	var said: PackedStringArray = await tips(func() -> void: await wait(18.0))
+	check("|".join(said).contains("Way out") and m.get("waypoint_label") == "Way out", "The Cut: after a while the marker shows the way out")
+	var out := await play(40.0, func() -> Dictionary:
+		var to := ((m.get("_waypoint") as Vector3) - pos()) * Vector3(1, 0, 1)
+		var turn := (s.get("heading") as Vector3).signed_angle_to(to, Vector3.UP)
+		return {"fwd": 1.0, "left": 1.0 if turn > 0.1 else 0.0, "right": 1.0 if turn < -0.1 else 0.0}, func() -> bool: return pos().y > 0.0 and pos().x > -110.0)
+	check(out, "following it with push and steer gets him out")
+	await wait(0.5)
+	check(m.get("waypoint_label") != "Way out", "and then it shows the goal again")
+
+## Paint the Town once more and left half way: the walls are his again.
+func c_lent() -> void:
+	m.call("abort")
+	var mine := {}
+	for i in (m.get("_tags") as Array).size():
+		mine[str(i)] = true
+	g.get("collectibles")["tags"] = mine
+	for x: Dictionary in m.get("_tags"):
+		x["done"] = true
+	var open := func() -> int: return (m.get("_tags") as Array).filter(func(x: Dictionary) -> bool: return not x["done"]).size()
+	await begin("m2")
+	var lent: int = open.call()
+	m.call("abort")
+	check(lent == 4 and open.call() == 0, "Paint the Town replayed and left: %d walls lent, %d still rival" % [lent, open.call()])
+
+## Runs have two or three stops, and a banked combo never takes time away.
+func c_clock() -> void:
+	var jobs: GDScript = load("res://story/jobs.gd")
+	var stops := {}
+	for i in 400:
+		stops[(jobs.call("make", "run", m, city.get("marks")["plaza"])["steps"] as Array).size()] = true
+	check(stops.size() == 2 and stops.has(2) and stops.has(3), "400 runs with %s stops" % [stops.keys()])
+	await begin("m7")
+	put(city.get("marks")["yard"])
+	await wait(0.3)
+	m.set("time_left", 62.0)
+	m.call("_on_banked", 2000, "")
+	check(float(m.get("time_left")) >= 62.0, "a combo above the full clock costs nothing (%.1f)" % m.get("time_left"))
+	m.set("time_left", 40.0)
+	m.call("_on_banked", 2000, "")
+	check(absf(float(m.get("time_left")) - 43.0) < 0.1, "and under it brings three seconds")
+
+## Nobody has told him how to steer, and he rides straight on.
+func c_steer() -> void:
+	m.call("start", "m1")
+	put(Vector3(-30, 0.25, -60), Vector3.RIGHT)
+	var said: PackedStringArray = await tips(func() -> void:
+		for i in 12:
+			put(Vector3(-25, 0.25, -60), Vector3.RIGHT)
+			await wait(3.0, {"fwd": 1.0}))
+	var told := Array(said).filter(func(x: String) -> bool: return x.contains("Steer:"))
+	check(told.size() == 1, "steering is said once (%d)" % told.size())
+	m.call("start", "m1")
+	said = await tips(func() -> void:
+		for i in 12:
+			put(Vector3(-25, 0.25, -60), Vector3.RIGHT)
+			await wait(3.0, {"fwd": 1.0, "left": 1.0 if i == 0 else 0.0}))
+	check(not "|".join(said).contains("Steer:"), "and not to somebody who has steered")

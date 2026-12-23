@@ -4,6 +4,7 @@ extends RefCounted
 
 const LOOK := "res://look/look.gd"
 const Plain := preload("res://look/plain.gd")
+const Tags := preload("res://world/tags.gd")
 const ADS := "res://assets/tex/ads/"
 const CITY_TEX := "res://assets/tex/city/"
 const STREET := "res://assets/models/street/street_props"
@@ -406,7 +407,7 @@ void fragment() {
 ## The room is a box 4.2 m deep; counters and people sit on a card 1.35 m in, so both slide past the frame as you ride by.
 const SHADER_ROOM := """
 shader_type spatial;
-render_mode cull_back;
+render_mode cull_back, specular_disabled; // a street lamp a metre from the pane burnt a white sun into it
 uniform sampler2DArray back : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform sampler2DArray front : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 varying vec3 wp;
@@ -1170,7 +1171,7 @@ func material(id: String) -> Material:
 			m = _shaded(SHADER_LAMP, {"kind": Lamp.LCD, "tex": tex(ADS + a[1] + ".png"), "tex2": tex(ADS + a[a.size() - 1] + ".png")})
 		"decal":
 			var d := _std(Color(0.85, 0.85, 0.85))
-			d.albedo_texture = tex(ADS + a[1] + ".png")
+			d.albedo_texture = tex(ADS + String(a[1]).replace("tag_", "tags_") + ".png")
 			d.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
 			d.alpha_scissor_threshold = 0.45
 			d.roughness = 0.6
@@ -1329,7 +1330,11 @@ func panel(frame: Transform3D, size: Vector2, mat: String) -> void:
 	var x := frame.basis.x * size.x * 0.5
 	var y := frame.basis.y * size.y * 0.5
 	var o := frame.origin
-	kit.add_quad(mat, o - x - y, o + x - y, o + x + y, o - x + y)
+	var uv := Rect2(0, 0, 1, 1)
+	if mat.begins_with("decal:tag_"):
+		var crew := mat.substr(10)
+		uv = Tags.rect(crew, Tags.pick(crew, o))
+	kit.add_quad(mat, o - x - y, o + x - y, o + x + y, o - x + y, false, uv)
 
 ## Rectangle outline of glowing tube.
 func neon_frame(frame: Transform3D, size: Vector2, mat: String, thick := 0.07) -> void:

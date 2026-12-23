@@ -4,6 +4,8 @@
   make_vo.py lines ID... [--takes 6]     new takes of hero lines, into $NG_VO_WORK/lines
   make_vo.py cast ID... [--style TEXT]   new takes of the other characters, same folder (needs REPLICATE_API_TOKEN)
   make_vo.py keep ID FILE [--pause 0.2]  trim, close long pauses, match his tone, level and store one take as assets/vo/ID.mp3
+  make_vo.py memo FILE [--into-game]     one long recording of the hero's own voice, any order, any number of tries: finds
+                                         every line in it by its words, takes the last good try, cuts, cleans, levels, names
   make_vo.py efforts [NAME...]           rebuild assets/vo/hero_*.wav from the recordings in EFFORTS
   make_vo.py check [ID...] [--csv FILE]  words, clipping and silence of every clip, or of some; exit 1 on a fault
 
@@ -16,7 +18,7 @@ Set by environment, nothing here knows a machine:
   NG_VOICE_REF a clean 10 s recording of the hero's voice
   DEEP_FILTER  the DeepFilterNet command (default: deep-filter); takes the hiss of the clone away
 Needs ffmpeg, numpy; `check` also needs faster-whisper. In every script the surname is written "Shoe Maker"."""
-import argparse, concurrent.futures as cf, csv, difflib, json, os, re, subprocess, sys, tempfile, time, urllib.request, wave
+import argparse, concurrent.futures as cf, csv, difflib, json, os, re, shutil, subprocess, sys, tempfile, time, urllib.request, wave
 from pathlib import Path
 import numpy as np
 
@@ -111,8 +113,8 @@ def close_up(x, guide, longest, beat=0.0):
     return np.concatenate([*out, x[at:]])
 
 
-## How the hero sounds: share of each band in dB of the whole, the median of his 24 lines in the game. A real recording of him is within 3 dB.
-TONE = {(100, 250): -5.2, (250, 500): -3.2, (500, 1000): -9.4, (1000, 2000): -16.4, (2000, 3000): -26.2, (3000, 4000): -26.6, (4000, 6000): -29.0, (6000, 9000): -33.2}
+## How the hero sounds: share of each band in dB of the whole, the median of the lines he has read himself. The clone is brought to them, not they to the clone.
+TONE = {(100, 250): -4.4, (250, 500): -3.4, (500, 1000): -8.5, (1000, 2000): -18.8, (2000, 3000): -25.3, (3000, 4000): -28.3, (4000, 6000): -25.7, (6000, 9000): -29.2}
 LIFT, CUT, NEAR = 5.0, 3.0, 1.5 ## most it adds, most it takes, and what it leaves alone, dB
 
 
@@ -152,6 +154,11 @@ def soft_top(x, top=0.84):
 def quiet(path, limit_db=100):
     """The clip without the hiss that the clone copies from its reference."""
     WORK.mkdir(parents=True, exist_ok=True)
+    if not shutil.which(os.environ.get("DEEP_FILTER", "deep-filter")): # good enough for a phone in a quiet room
+        out = WORK / "df_out" / (Path(path).stem + ".wav")
+        out.parent.mkdir(exist_ok=True)
+        subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-ac", "1", "-ar", "48000", "-af", f"afftdn=nr={min(limit_db, 30)}:nf=-50:tn=1", str(out)], check=True)
+        return out
     src = WORK / "df_in" / (Path(path).stem + ".wav")
     src.parent.mkdir(exist_ok=True)
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(path), "-ac", "1", "-ar", "48000", str(src)], check=True)
@@ -217,7 +224,7 @@ def cast(ids, style, takes=4):
             print(p)
 
 
-def keep(name, take, denoise=True, pause=0.0, beat=0.0, alike=True):
+def keep(name, take, denoise=True, pause=0.0, beat=0.0, alike=True, dest=None):
     # 12 dB: at 24 a blind listener called the lines synthetic more often, at 0 others named the hiss
     x = pcm(quiet(take, 12) if denoise else take)
     guide = pcm(quiet(take, 100)) if denoise else x
@@ -233,7 +240,170 @@ def keep(name, take, denoise=True, pause=0.0, beat=0.0, alike=True):
     save_wav(tmp, x * 0.5 / np.abs(x).max())
     x = soft_top(x * 0.5 / np.abs(x).max() * 10 ** ((LINE_LUFS - loudness(tmp)) / 20))
     save_wav(tmp, x)
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-b:a", "128k", "-map_metadata", "-1", str(VO / f"{name}.mp3")], check=True)
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-b:a", "128k", "-map_metadata", "-1", str((dest or VO) / f"{name}.mp3")], check=True)
+
+
+# ---- his own recording
+
+## "Now the hits", said before a row of sounds in the memo -> what they become.
+HEADINGS = {"hits": "hurt", "jumps": "pop_big", "falls": "bail", "slams": "slam", "landings": "land", "wins": "win", "laughs": "laugh", "swings": "swing"}
+OWN = VO / "own.json" ## ids he has read himself, for the credits
+FEWEST = 3 ## sounds of a kind it takes to replace the old ones
+
+
+def pieces(x, still):
+    """[from, to] in seconds of everything between two silences of `still` seconds."""
+    e = levels(x)
+    top = np.percentile(e, 97)
+    out = []
+    for t in np.nonzero(e > max(np.percentile(e, 10) + 8, top - 28))[0] / 100:
+        if out and t - out[-1][1] < still:
+            out[-1][1] = t + 0.01
+        else:
+            out.append([t, t + 0.01])
+    return [p for p in out if p[1] - p[0] > 0.06]
+
+
+def room(x):
+    """One curve for a whole recording: from this microphone and room to those of his other clips. Never line by line, or every mood sounds alike."""
+    off = np.array(list(TONE.values())) - tone(x)
+    gain = np.clip(np.sign(off) * np.maximum(np.abs(off) - 1.0, 0), -6.0, 5.0)
+    gain[0] = min(gain[0], 0.0)
+    f = np.log([100, *[np.sqrt(a * b) for a, b in TONE], 14000])
+    def apply(y):
+        n = 2 * len(y)
+        hz = np.maximum(np.fft.rfftfreq(n, 1 / SR), 1.0)
+        curve = 10 ** (np.interp(np.log(hz), f, [0.0, *gain, gain[-1]]) / 20) / np.sqrt(1 + (70 / hz) ** 8) # and no rumble
+        return np.fft.irfft(np.fft.rfft(y, n) * curve, n)[: len(y)]
+    return apply
+
+
+def own_clip(y, dst, lufs=LINE_LUFS):
+    """His own voice as it is: brought to level, no filter for noise, no compressor. Only a lone peak over 0.86 is rounded."""
+    tmp = WORK / "own.wav"
+    y = y * 0.4 / np.abs(y).max()
+    save_wav(tmp, y)
+    y *= 10 ** ((lufs - loudness(tmp)) / 20)
+    a = np.abs(y)
+    save_wav(tmp, np.sign(y) * np.where(a > 0.86, 0.86 + 0.11 * np.tanh((a - 0.86) / 0.11), a))
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-i", str(tmp), "-b:a", "128k", "-map_metadata", "-1", str(dst)], check=True)
+
+
+def memo(path, install):
+    from faster_whisper import WhisperModel
+    ear = WhisperModel(os.environ.get("NG_WHISPER", "large-v3"), device="cpu", compute_type="int8", cpu_threads=8)
+    x, out = pcm(path), WORK / "memo"
+    shutil.rmtree(out, ignore_errors=True)
+    out.mkdir(parents=True)
+    lines = {i: "".join(plain(t)) for i, (who, t) in spoken().items() if who == HERO}
+    voiced = pieces(x, 0.12)
+    def snug(a, b):
+        """The sound from a to b, to the edges of its own pieces."""
+        inside = [p for p in voiced if p[1] > a + 0.05 and p[0] < b - 0.05]
+        return (inside[0][0], inside[-1][1]) if inside else (a, b)
+    # every word with its time; heard in stretches between long silences, so that a repeated line is not taken for a loop
+    words = []
+    for a, b in pieces(x, 2.5):
+        save_wav(out / "ear.wav", x[int(max(0, a - 0.2) * SR): int((b + 0.3) * SR)])
+        for part in ear.transcribe(pcm(out / "ear.wav", 16000), language="en", beam_size=5, word_timestamps=True, condition_on_previous_text=False)[0]:
+            words += [(max(0, a - 0.2) + float(w.start), max(0, a - 0.2) + float(w.end), "".join(plain(w.word))) for w in part.words]
+    words = [w for w in words if w[2]]
+    # where each line could be; the surest first, and no word belongs to two of them
+    could = []
+    for name, want in lines.items():
+        for i in range(len(words)):
+            said = ""
+            for j in range(i, min(len(words), i + 40)):
+                if j > i and words[j][0] - words[j - 1][1] > 3.0:
+                    break
+                said += words[j][2]
+                if len(said) > 1.4 * len(want):
+                    break
+                if len(said) > 0.6 * len(want):
+                    same = difflib.SequenceMatcher(None, want, said, False).ratio()
+                    if same >= 0.72:
+                        could.append((same, len(want), name, i, j))
+    taken, found = set(), {}
+    for same, _, name, i, j in sorted(could, reverse=True):
+        if not taken & set(range(i, j + 1)):
+            taken |= set(range(i, j + 1))
+            found.setdefault(name, []).append((*snug(words[i][0], words[j][1]), same))
+    # sounds: what holds no word of a line. After "Now the hits" they are hits, up to the next heading or line
+    marks = [(words[i][0], words[i + 2][1], HEADINGS[k[0]]) for i in range(len(words) - 2) if words[i][2] == "now" and words[i + 1][2] == "the" for k in [difflib.get_close_matches(words[i + 2][2], HEADINGS, 1, 0.6)] if k]
+    used = [(a, b) for tries in found.values() for a, b, _ in tries] + [(a, b) for a, b, _ in marks]
+    sounds, loose = {}, []
+    for a, b in pieces(x, 0.35):
+        if any(b > u + 0.05 and a < v - 0.05 for u, v in used):
+            continue
+        kind = ""
+        for at, what in sorted([(m[0], m[2]) for m in marks] + [(t[0], "") for tries in found.values() for t in tries]):
+            if at < a:
+                kind = what
+        (sounds.setdefault(kind, []) if kind and b - a < 3.0 else loose).append((a, b))
+    for a, b in loose:
+        print("  %6.1f s  %.1f s not used: %s" % (a, b - a, " ".join(w[2] for w in words if a - 0.2 < w[0] < b) or "(a sound)"))
+    if not found and not sounds:
+        sys.exit("no line of the game in this recording")
+    curve = room(np.concatenate([x[int(a * SR): int(b * SR)] for a, b in used]))
+    done = []
+    for name in lines:
+        tries = sorted(found.get(name, []))
+        if not tries:
+            continue
+        good = [t for t in tries if t[2] >= max(k[2] for k in tries) - 0.05] # the last one counts, unless he stumbled in it
+        a, b, same = good[-1]
+        def clip(a):
+            y = curve(x[int(max(0, a - 0.1) * SR): int((b + 0.24) * SR)])
+            y = close_up(y, y, 0.6)
+            y[:88] *= np.linspace(0, 1, 88)
+            y[-int(0.12 * SR):] *= np.linspace(1, 0, int(0.12 * SR)) ** 2
+            own_clip(y, out / f"{name}.mp3")
+            said = " ".join(s.text.strip() for s in ear.transcribe(pcm(out / f"{name}.mp3", 16000), language="en", beam_size=5)[0])
+            return said, heard_right(spoken()[name][1], said), difflib.SequenceMatcher(None, lines[name], "".join(plain(said)), False).ratio()
+        # words are timed too early after a pause: leave off what comes first for as long as the whole line is still there
+        tested = [(a, *clip(a))]
+        for start in [p[0] for p in voiced if a + 0.05 < p[0] < b][:5]:
+            tested.append((start, *clip(start)))
+            if tested[-1][3] < tested[-2][3] - 0.02:
+                break
+        whole = [t for t in tested if t[2] and t[3] >= max(k[3] for k in tested) - 0.005] # no word may go with it
+        a, heard, fine, _ = whole[-1] if whole else max(tested, key=lambda t: t[3])
+        clip(a)
+        bad, secs = faults(out / f"{name}.mp3")
+        if not fine:
+            bad.append(f'heard "{heard}"')
+        print("  %6.1f s  %-10s %.1f s, try %d of %d  %s" % (a, name, secs, tries.index(good[-1]) + 1, len(tries), "; ".join(bad) or "ok"))
+        done.append((name, bad))
+    for k, rows in sounds.items():
+        for n, (a, b) in enumerate(rows[:12], 1):
+            save_wav(out / f"hero_{k}_{n}.wav", master(k, curve(x[int(max(0, a - 0.05) * SR): int((b + 0.1) * SR)])))
+        print("  %-9s %d sounds%s" % (k, len(rows), "" if len(rows) >= FEWEST else ", %d are needed to replace the old ones" % FEWEST))
+    missing = [i for i in lines if i not in found]
+    ready = [n for n, bad in done if not bad]
+    print(f"{len(ready)} lines ready, {len(done) - len(ready)} to listen to first, {len(missing)} not in the recording: {' '.join(missing) or 'none'}")
+    if not install:
+        print(f"Listen: {out}. Nothing in the game has changed. Again with --into-game to use them.")
+        return
+    old = WORK / ("before_memo_" + time.strftime("%Y%m%d_%H%M%S"))
+    old.mkdir()
+    for n in ready:
+        if (VO / f"{n}.mp3").exists():
+            shutil.copy2(VO / f"{n}.mp3", old)
+        shutil.copy2(out / f"{n}.mp3", VO)
+    enough = [k for k, rows in sounds.items() if len(rows) >= FEWEST]
+    for k in enough:
+        for f in VO.glob(f"hero_{k}_*.wav"):
+            shutil.move(f, old)
+        for f in out.glob(f"hero_{k}_*.wav"):
+            shutil.copy2(f, VO)
+    OWN.write_text(json.dumps(sorted({i for i in own() if not any(re.match(rf"hero_{k}_\d+$", i) for k in enough)} | {*ready, *(f.stem for k in enough for f in VO.glob(f"hero_{k}_*.wav"))})) + "\n")
+    print(f"{len(ready)} lines are in the game. The old ones: {old}.")
+    if any(n.startswith("intro_") for n in ready):
+        print("The opening film is cut to these readings: run intro/retime.py, then tools/make_intro_score.py.")
+
+
+def own():
+    return json.loads(OWN.read_text()) if OWN.exists() else []
 
 
 # ---- efforts
@@ -294,6 +464,8 @@ def efforts(names):
     if new:
         convert(new)
     for (n, i, _), (_, made) in zip(todo, jobs):
+        if f"hero_{n}_{i}" in own(): # he has done that one himself
+            continue
         save_wav(VO / f"hero_{n}_{i}.wav", master(n, pcm(made)))
         print(f"hero_{n}_{i}.wav")
 
@@ -355,7 +527,7 @@ def faults(path, effort=""):
 def check(out, only=()):
     from faster_whisper import WhisperModel
     ear = WhisperModel(os.environ.get("NG_WHISPER", "small.en"), device="cpu", compute_type="int8", cpu_threads=6)
-    known, rows, wrong = spoken(), [], 0
+    known, rows, wrong, mine = spoken(), [], 0, own()
     for path in sorted([*VO.glob("*.mp3"), *VO.glob("*.wav")]):
         name = path.stem
         if only and name not in only:
@@ -363,10 +535,10 @@ def check(out, only=()):
         kind = re.match(r"hero_(\w+)_\d+$", name)
         bad, secs = faults(path, kind.group(1) if kind and path.suffix == ".wav" else "")
         if path.suffix == ".wav":
-            who, text, engine, voice = HERO, f"({kind.group(1)})", "CC0 recording + Seed-VC", "Jeremy (own voice, converted)"
+            who, text, engine, voice = HERO, f"({kind.group(1)})", *(("recorded by himself", "Jeremy") if name in mine else ("CC0 recording + Seed-VC", "Jeremy (own voice, converted)"))
         else:
             who, text = known.get(name, ("?", ""))
-            engine, voice = ("Qwen3-TTS clone (audio_make)", "Jeremy (own voice)") if who == HERO else ("gemini-3.8-flash-tts", {"DELLA": "Gacrux", "VOSS": "Orus", "NOVA": "Zephyr", "RAZORBACK": "Puck / Algieba / Zubenelgenubi"}.get(who, "?"))
+            engine, voice = ("read by himself", "Jeremy") if name in mine else ("Qwen3-TTS clone (audio_make)", "Jeremy (own voice)") if who == HERO else ("gemini-3.8-flash-tts", {"DELLA": "Gacrux", "VOSS": "Orus", "NOVA": "Zephyr", "RAZORBACK": "Puck / Algieba / Zubenelgenubi"}.get(who, "?"))
             heard = " ".join(s.text.strip() for s in ear.transcribe(pcm(path, 16000), beam_size=5)[0])
             if not heard_right(text, heard):
                 bad.append(f'heard "{heard}"')
@@ -390,11 +562,13 @@ if __name__ == "__main__":
     a = s.add_parser("lines"); a.add_argument("ids", nargs="+"); a.add_argument("--takes", type=int, default=6)
     a = s.add_parser("cast"); a.add_argument("ids", nargs="+"); a.add_argument("--style", default="")
     a = s.add_parser("keep"); a.add_argument("id"); a.add_argument("file"); a.add_argument("--raw", action="store_true", help="leave the hiss alone"); a.add_argument("--as-is", action="store_true", help="do not match the hero's tone"); a.add_argument("--pause", type=float, default=0.0, help="longest pause inside the line, s"); a.add_argument("--beat", type=float, default=0.0, help="longest last pause, s")
+    a = s.add_parser("memo"); a.add_argument("file"); a.add_argument("--into-game", action="store_true")
     a = s.add_parser("efforts"); a.add_argument("names", nargs="*")
     a = s.add_parser("check"); a.add_argument("ids", nargs="*"); a.add_argument("--csv")
     o = p.parse_args()
     if o.cmd == "lines": lines(o.ids, o.takes)
     elif o.cmd == "cast": cast(o.ids, o.style)
     elif o.cmd == "keep": keep(o.id, o.file, not o.raw, o.pause, o.beat, not o.as_is)
+    elif o.cmd == "memo": memo(o.file, o.into_game)
     elif o.cmd == "efforts": efforts(o.names)
     else: sys.exit(1 if check(o.csv, o.ids) else 0)

@@ -120,6 +120,7 @@ var _lock_w := PackedFloat32Array([0.0, 0.0])
 var _locked: Array[bool] = [false, false]
 var _swings: Array[Dictionary] = []
 var _visible_now := true
+var joints: HeroJoints ## the bones that keep his knees and elbows round; null on everybody else
 
 ## 0 everything, 1 body only, 2 body only with a coarser mesh and no shadow. Set by distance.
 var detail := 0
@@ -144,6 +145,9 @@ var _pivot_yaw := PackedFloat32Array([0.0, 0.0])
 
 var _mesh: MeshInstance3D
 var _stance_w := 0.0 ## how far he has settled into standing about
+var shows := false ## he carries something before his chest: a phone he reads as he walks, a box of popcorn
+var _shown := 0.0
+var _arms_down := 0.0 ## and how far his arms have come down beside him
 var _head: MeshInstance3D ## when it is not the one of the body
 var _dealt := false
 var _bought_face := false ## see player/people.gd
@@ -176,6 +180,7 @@ var _action := ""
 var _action_t := 0.0
 var _look := Vector3.ZERO
 var _look_weight := 0.0
+var _look_turn := Vector2.ZERO ## where a passer-by's head is on its way to that, in radians
 var _look_on := false
 var _frame := 0
 var _accum := 0.0
@@ -281,6 +286,7 @@ func _build() -> void:
 	_sb.resize(count)
 	_find_swings()
 	_find_curls()
+	joints = HeroJoints.of(skeleton)
 	if not made.is_empty() and made.head != made.body:
 		_set_head(made)
 	height = _rest_p[4].y / 0.897
@@ -959,8 +965,10 @@ func _write() -> void:
 			local = _delta[i] * _rest_q[i]
 			skeleton.set_bone_pose_position(_idx[i], _pos[i])
 		else:
-			local = _rest_q[p].inverse() * _delta[p].inverse() * _delta[i] * _rest_q[i]
+			local = _rest_q[p].inverse() * _delta[p].inverse() * (_delta[i] * face.nod if i == 4 and face else _delta[i]) * _rest_q[i]
 		skeleton.set_bone_pose_rotation(_idx[i], local.normalized())
+	if joints:
+		joints.apply(skeleton)
 	if detail > 0:
 		return
 	if not _strands.is_empty():
@@ -995,10 +1003,13 @@ func _add_accessories() -> void:
 
 ## The umbrella arm stays up whatever else he does, until he is off his feet: then it is gone.
 func _hold_brolly(delta: float) -> void:
-	var up := not (downed or ragdolling or _action in ["dive", "fall", "fall_f", "startle_shield"])
+	var up := not (_brolly.away or downed or ragdolling or _action in ["dive", "fall", "fall_f", "startle_shield"])
 	_brolly_up = move_toward(_brolly_up, 1.0 if up else 0.0, delta * 5.0)
 	_brolly.visible = _brolly_up > 0.35
-	set_ik(ARM_L, Brolly.hold(self), Vector3(-0.55, -0.7, 0.45), smoothstep(0.0, 1.0, _brolly_up))
+	if _brolly_up <= 0.0:
+		_holds[0] = false
+		return
+	set_ik(ARM_L, Brolly.hold(self), Vector3(-0.3, -1.0, 0.35), smoothstep(0.0, 1.0, _brolly_up))
 	_holds[0] = _brolly.visible
 
 
@@ -1389,16 +1400,22 @@ func _stand_about(delta: float) -> void:
 	var idle := _action == "" and not downed and not ragdolling and _pose_name == ""
 	_stance_w = move_toward(_stance_w, 1.0 if idle and _speed_s < 0.1 else 0.0, delta * (1.6 if idle else 5.0))
 	var w := smoothstep(0.0, 1.0, _stance_w)
-	if w <= 0.001 or detail > 0: # nobody sees it from 18 metres on
+	_shown = move_toward(_shown, 1.0 if shows and idle else 0.0, delta * 4.0)
+	if _shown > 0.0:
+		set_ik(ARM_L + 1, _rest_p[2] + _hips_tgt + Vector3(0.11, -0.05 + 0.006 * sin(_phase * TAU * 2.0), -0.27) * (height / 1.8), Vector3(0.45, -1.0, 0.4), smoothstep(0.0, 1.0, _shown))
+	_arms_down = move_toward(_arms_down, 1.0 if idle else 0.0, delta * 4.0)
+	if _arms_down > 0.0 and detail < 2:
+		_let_arms_hang(smoothstep(0.0, 1.0, _arms_down))
+	if w <= 0.001 or detail > 1: # nobody sees it from 34 metres on
 		return
-	var period := 9.0 + 7.0 * fposmod(_seed * 0.618, 1.0)
+	var period := 6.5 + 5.0 * fposmod(_seed * 0.618, 1.0)
 	var leg := clampf(2.6 * sin(_clock * TAU / period), -1.0, 1.0) * w
-	add_hips(Vector3(0.036 * leg, -0.010 * absf(leg), 0.0) * (height / 1.8))
+	add_hips(Vector3(0.037 * leg, -0.011 * absf(leg), 0.0) * (height / 1.8))
 	add_rotation(0, Vector3(0, leg * 4.0, leg * 4.5))
 	add_rotation(1, Vector3(0, -leg * 3.0, -leg * 5.0))
 	add_rotation(2, Vector3(0, -leg * 2.0, -leg * 3.0))
 	var glance := sin(_clock * 0.31 + _seed) * sin(_clock * 0.173 + _seed * 2.0)
-	add_rotation(4, Vector3((2.0 if _bought_face else -3.0) - 5.0 * sin(_clock * 0.21 + _seed), signf(glance) * smoothstep(0.25, 0.6, absf(glance)) * 24.0, leg * 3.0) * w)
+	add_rotation(4, Vector3((2.0 if _bought_face else -3.0) - 5.0 * sin(_clock * 0.21 + _seed), signf(glance) * smoothstep(0.2, 0.55, absf(glance)) * 34.0, leg * 3.0) * w * (1.0 - _look_weight))
 	var hands: Array = People.hands(model_kind, _seed) if People.has(model_kind) else STANCES[posmod(_seed * 5 + _seed / 8, STANCES.size())]
 	var trunk: Dictionary = Outfit.fit(model_kind).get("torso", {})
 	if trunk.is_empty():
@@ -1407,7 +1424,7 @@ func _stand_about(delta: float) -> void:
 	var mid: Dictionary = trunk.mid
 	var hip := _rest_p[0].y
 	for side in 2:
-		if side == 0 and _brolly:
+		if side == 0 and _brolly and _brolly.visible:
 			continue
 		if _holds[side]:
 			continue
@@ -1435,6 +1452,26 @@ func _stand_about(delta: float) -> void:
 		set_ik(ARM_L + side, at + _hips_tgt, pole, w)
 
 
+## The clips were captured with the arms held off a suit full of markers. In a coat they hang beside the body.
+func _let_arms_hang(w: float) -> void:
+	for n in 2:
+		var s := -1.0 if n == 0 else 1.0
+		var arm := 5 if n == 0 else 11
+		var dir := _tgt[arm] * Vector3(s * 0.13, -1.0, 0.0).normalized() # as the chest sees it
+		var most := deg_to_rad(9.0)
+		var out := asin(clampf(dir.x * s, -1.0, 1.0))
+		if out <= most:
+			continue
+		out = lerpf(out, most, w)
+		var flat := Vector2(dir.y, dir.z).normalized() * cos(out)
+		_tgt[arm] = Quaternion(dir, Vector3(s * sin(out), flat.x, flat.y)) * _tgt[arm]
+		# and the forearms do not point away from him either
+		var fore := _tgt[arm + 1] * Vector3(s * 0.05, -1.0, -0.07).normalized()
+		if fore.x * s > 0.12:
+			var in_ := Vector3(s * 0.12, fore.y, fore.z).normalized()
+			_tgt[arm + 1] = Quaternion.IDENTITY.slerp(Quaternion(fore, in_), w) * _tgt[arm + 1]
+
+
 func _apply_look(delta: float) -> void:
 	var want := 1.0 if _look_on and not downed else 0.0
 	_look_weight = move_toward(_look_weight, want, delta * 3.0)
@@ -1451,8 +1488,13 @@ func _apply_look(delta: float) -> void:
 		_tgt[4] = _tgt[4].slerp(_tgt[2], 0.8 * _look_weight)
 		var facing := _tgt[4] * Vector3.FORWARD
 		yaw -= atan2(-facing.x, -facing.z)
+		# a head has weight: it comes round after what it follows, everybody's at a speed of its own
+		var k := 1.0 - exp(-(4.5 + 1.0 * (_seed % 5)) * delta)
+		_look_turn = _look_turn.lerp(Vector2(clampf(yaw, -1.3, 1.3), clampf(pitch, -0.6, 0.75)), k)
+		yaw = _look_turn.x
+		pitch = _look_turn.y
 	yaw = rad_to_deg(clampf(yaw, -1.3, 1.3)) * _look_weight
-	pitch = rad_to_deg(clampf(pitch, -0.6, 0.6)) * _look_weight
+	pitch = rad_to_deg(clampf(pitch, -0.6, 0.75 if kind.begins_with("ped") else 0.6)) * _look_weight
 	add_rotation(2, Vector3(0, yaw * 0.15, 0))
 	add_rotation(3, Vector3(pitch * 0.4, yaw * 0.35, 0))
 	add_rotation(4, Vector3(pitch * 0.6, yaw * 0.45, 0))
@@ -1903,6 +1945,8 @@ func _gait_time(baked: Dictionary) -> float:
 ## give the legs back to locomotion as soon as he moves.
 func _apply_clip() -> void:
 	var hips := _sample(_clip, _clip_t, _sa) * (height / 1.8)
+	if _spec.get("rests", false): # the clip is made for hips 0.866 m up: longer legs, and he would lie above the floor
+		hips.y *= _rest_p[0].y / (0.866 * height / 1.8)
 	if _spec.get("fist", false):
 		# a closed, straight wrist: captured hands flop
 		_sa[7] = Quaternion.IDENTITY.slerp(_sa[7], 0.25)
@@ -1925,7 +1969,7 @@ func _apply_clip() -> void:
 		return
 	_tgt[0] = _tgt[0].slerp(_sa[0], legs)
 	_hips_tgt = _hips_tgt.lerp(hips, legs)
-	if sits.is_empty():
+	if sits.is_empty() and not _spec.get("turns", false):
 		_tgt[1] = _tgt[1].slerp(_sa[1], lerpf(0.6, 1.0, legs))
 	else: # his hips are tipped back or turned: his back makes up for it, or his arms go where his seat points
 		_tgt[1] = _tgt[1].slerp(_tgt[0].inverse() * _sa[0] * _sa[1], 0.8)

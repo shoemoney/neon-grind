@@ -274,12 +274,13 @@ const ACTIONS: Dictionary = {
 		[1.2, {"chest": Vector3(0, -10, 0), "head": Vector3(-14, -6, 0), "upper_arm.R": Vector3(55, -20, 10), "forearm.R": Vector3(40, 0, 0), "upper_arm.L": Vector3(8, 0, 20), "_hips": Vector3(-0.08, -0.24, -0.04)}],
 		[1.6, {"chest": Vector3(0, 14, 0), "head": Vector3(4, 8, 0), "upper_arm.R": Vector3(105, 20, 10), "forearm.R": Vector3(30, 0, 0), "upper_arm.L": Vector3(8, 0, 20), "_hips": Vector3(0.1, -0.06, -0.04)}]]},
 
-	# --- startled, getting out of the way ("steps": the feet really move; "hop": both at once)
-	"startle_hop": {"dur": 1.1, "plant": true, "steps": true, "hop": true, "quick": 2.2, "keys": [[0.0, {}],
+	# --- startled, getting out of the way ("steps": the feet really move, one after the other: a dodge slides him two
+	# metres, and somebody who jumps with both feet all that way hangs in the air)
+	"startle_hop": {"dur": 1.1, "plant": true, "steps": true, "quick": 2.2, "keys": [[0.0, {}],
 		[0.12, {"spine": Vector3(10, 0, 0), "chest": Vector3(8, -8, 0), "head": Vector3(6, 10, 4), "upper_arm.L": Vector3(26, -30, 6), "forearm.L": Vector3(122, -30, 0),
 			"upper_arm.R": Vector3(12, -26, 10), "forearm.R": Vector3(104, -34, 0), "_hips": Vector3(0, -0.06, 0.06)}],
 		[0.24, {"spine": Vector3(8, 0, 0), "chest": Vector3(6, -10, 0), "upper_arm.L": Vector3(30, -30, 6), "forearm.L": Vector3(126, -30, 0),
-			"upper_arm.R": Vector3(14, -26, 12), "forearm.R": Vector3(108, -34, 0), "_hips": Vector3(0, 0.05, 0.09)}],
+			"upper_arm.R": Vector3(14, -26, 12), "forearm.R": Vector3(108, -34, 0), "_hips": Vector3(0, -0.04, 0.09)}],
 		[0.42, {"spine": Vector3(-14, 0, 0), "head": Vector3(10, 16, 0), "upper_arm.L": Vector3(24, -30, 6), "forearm.L": Vector3(110, -30, 0),
 			"upper_arm.R": Vector3(8, -20, 10), "forearm.R": Vector3(90, -30, 0), "_hips": Vector3(0, -0.2, 0.04)}],
 		[1.1, {}]]},

@@ -14,7 +14,7 @@ const POSES: Dictionary = {
 	"reach": {"spine": Vector3(-16, 0, 0), "chest": Vector3(-8, 0, 0), "head": Vector3(26, 0, 0),
 		"upper_arm.L": Vector3(116, 0, 26), "forearm.L": Vector3(26, 0, 0), "upper_arm.R": Vector3(92, 0, 44), "forearm.R": Vector3(38, 0, 0),
 		"thigh.L": Vector3(30, 0, 8), "shin.L": Vector3(-52, 0, 0), "thigh.R": Vector3(-20, 0, 12), "shin.R": Vector3(-56, 0, 0)},
-	"tuck": {"spine": Vector3(-44, 0, 0), "chest": Vector3(-26, 0, 0), "neck": Vector3(-20, 0, 0), "head": Vector3(-26, 0, 0),
+	"tuck": {"spine": Vector3(-36, 0, 0), "chest": Vector3(-20, 0, 0), "neck": Vector3(-16, 0, 0), "head": Vector3(-20, 0, 0),
 		"upper_arm.L": Vector3(74, -16, 12), "forearm.L": Vector3(84, 0, 0), "upper_arm.R": Vector3(56, -10, 22), "forearm.R": Vector3(92, 0, 0),
 		"thigh.L": Vector3(112, 0, 12), "shin.L": Vector3(-122, 0, 0), "thigh.R": Vector3(92, 0, 18), "shin.R": Vector3(-102, 0, 0)},
 	"prone": {"spine": Vector3(12, 0, 6), "chest": Vector3(14, 0, 0), "neck": Vector3(8, 0, 0), "head": Vector3(24, 24, 0),
@@ -23,8 +23,12 @@ const POSES: Dictionary = {
 	"scorpion": {"spine": Vector3(20, 0, 6), "chest": Vector3(20, 0, 0), "neck": Vector3(12, 0, 0), "head": Vector3(26, 0, 0),
 		"upper_arm.L": Vector3(118, 0, 50), "forearm.L": Vector3(52, 0, 0), "upper_arm.R": Vector3(84, 0, 60), "forearm.R": Vector3(66, 0, 0),
 		"thigh.L": Vector3(-34, 0, 14), "shin.L": Vector3(-88, 0, 0), "thigh.R": Vector3(-26, 0, 20), "shin.R": Vector3(-64, 0, 0)},
-	"hip": {"spine": Vector3(-22, 0, 20), "chest": Vector3(-14, 10, 12), "head": Vector3(8, 8, -22),
+	"hip": {"spine": Vector3(-16, 0, 30), "chest": Vector3(-10, 10, 20), "neck": Vector3(0, 0, 12), "head": Vector3(8, 8, 14),
 		"upper_arm.L": Vector3(38, 0, 104), "forearm.L": Vector3(30, 0, 0), "upper_arm.R": Vector3(26, 0, 66), "forearm.R": Vector3(56, 0, 0),
+		"thigh.L": Vector3(38, 0, 20), "shin.L": Vector3(-30, 0, 0), "thigh.R": Vector3(66, 0, 4), "shin.R": Vector3(-84, 0, 0)},
+	# the same once he lies there: the arm that was thrown up has come down across him
+	"propped": {"spine": Vector3(-16, 0, 30), "chest": Vector3(-10, 10, 20), "neck": Vector3(0, 0, 12), "head": Vector3(8, 8, 14),
+		"upper_arm.L": Vector3(34, 0, 26), "forearm.L": Vector3(56, 0, 0), "upper_arm.R": Vector3(26, 0, 66), "forearm.R": Vector3(56, 0, 0),
 		"thigh.L": Vector3(38, 0, 20), "shin.L": Vector3(-30, 0, 0), "thigh.R": Vector3(66, 0, 4), "shin.R": Vector3(-84, 0, 0)},
 	"windmill": {"spine": Vector3(-26, 0, 0), "chest": Vector3(-10, 0, 0), "head": Vector3(-14, 0, 0),
 		"upper_arm.L": Vector3(20, 0, 104), "forearm.L": Vector3(20, 0, 0), "upper_arm.R": Vector3(-34, 0, 82), "forearm.R": Vector3(24, 0, 0),
@@ -39,7 +43,7 @@ const POSES: Dictionary = {
 		"upper_arm.L": Vector3(96, 0, 14), "forearm.L": Vector3(12, 0, 0), "hand.L": Vector3(60, 0, 0), "upper_arm.R": Vector3(78, 0, 18), "forearm.R": Vector3(20, 0, 0), "hand.R": Vector3(60, 0, 0),
 		"thigh.L": Vector3(90, 0, 10), "shin.L": Vector3(-96, 0, 0), "thigh.R": Vector3(62, 0, 12), "shin.R": Vector3(-88, 0, 0)},
 	# one hand on the ground, that side's knee down, the other foot under him
-	"plant": {"spine": Vector3(-42, 0, 14), "chest": Vector3(-18, -14, 8), "neck": Vector3(10, 0, 0), "head": Vector3(26, 0, -10),
+	"plant": {"spine": Vector3(-22, 0, 16), "chest": Vector3(-9, -14, 10), "neck": Vector3(18, 0, 0), "head": Vector3(26, 0, -10),
 		"upper_arm.L": Vector3(44, 0, 26), "forearm.L": Vector3(64, 0, 0), "upper_arm.R": Vector3(46, 0, 34), "forearm.R": Vector3(8, 0, 0), "hand.R": Vector3(66, 0, 0),
 		"thigh.L": Vector3(104, 0, 14), "shin.L": Vector3(-104, 0, 0), "thigh.R": Vector3(18, 0, 14), "shin.R": Vector3(-104, 0, 0), "foot.R": Vector3(-30, 0, 0)},
 	"rise": {"spine": Vector3(-34, 0, 0), "chest": Vector3(-14, 8, 0), "head": Vector3(26, 0, 0),
@@ -57,11 +61,11 @@ const PLANS: Dictionary = {
 	"dive": [[0.0, 0.0, 0.0, -6.0, 0.0, 0.0, "reach", 14.0, 8.0], [0.22, 0.16, 0.16, -64.0, 4.0, 0.0, "reach", 20.0, 15.0], [0.36, 0.0, 0.2, -92.0, 6.0, 0.0, "prone", 6.0, 24.0],
 		[0.54, 0.0, 0.16, -106.0, 10.0, 6.0, "scorpion", 9.0, 14.0], [0.76, 0.0, 0.1, -86.0, -8.0, 24.0, "prone", 5.0, 16.0], [1.0, 0.0, 0.0, -84.0, -4.0, 34.0, "prone", 9.0, 16.0]],
 	# down on hip and forearm, bounced, spun round by the slide and over on to his hands
-	"hip": [[0.0, 0.0, 0.0, 4.0, 6.0, 0.0, "windmill", 12.0, 9.0], [0.17, 0.05, 0.0, 12.0, 40.0, 8.0, "windmill", 16.0, 16.0], [0.33, 0.0, 0.0, 10.0, 78.0, 18.0, "hip", 6.0, 26.0],
-		[0.48, 0.07, 0.0, -4.0, 98.0, 46.0, "windmill", 7.0, 18.0], [0.66, 0.0, 0.0, -34.0, 70.0, 78.0, "tuck", 8.0, 20.0], [0.84, 0.0, 0.0, -66.0, 24.0, 96.0, "prone", 10.0, 20.0], [1.0, 0.0, 0.0, -58.0, 4.0, 100.0, "fours", 18.0, 18.0]],
+	"hip": [[0.0, 0.0, 0.0, 4.0, 6.0, 0.0, "windmill", 12.0, 9.0], [0.17, 0.05, 0.0, 12.0, 40.0, 8.0, "windmill", 16.0, 16.0], [0.36, 0.0, 0.0, 14.0, 64.0, 18.0, "hip", 9.0, 26.0],
+		[0.5, 0.05, 0.0, 6.0, 74.0, 46.0, "hip", 7.0, 18.0], [0.68, 0.0, 0.0, -30.0, 62.0, 78.0, "propped", 8.0, 20.0], [0.84, 0.0, 0.0, -66.0, 24.0, 96.0, "prone", 10.0, 20.0], [1.0, 0.0, 0.0, -58.0, 4.0, 100.0, "fours", 18.0, 18.0]],
 	# feet gone from under him: seat, back, legs over, rocks forward again
 	"seat": [[0.0, 0.0, 0.0, 6.0, 0.0, 0.0, "windmill", 12.0, 8.0], [0.2, 0.14, -0.06, 34.0, 6.0, 0.0, "windmill", 18.0, 15.0], [0.36, 0.0, -0.1, 34.0, 8.0, 0.0, "seat", 6.0, 24.0],
-		[0.58, 0.0, -0.16, 98.0, 14.0, 10.0, "back", 7.0, 20.0], [0.76, 0.0, -0.12, 84.0, 8.0, 16.0, "back", 6.0, 20.0], [1.0, 0.0, 0.0, 24.0, 0.0, 16.0, "seat", 14.0, 16.0]],
+		[0.56, 0.0, -0.16, 88.0, 14.0, 10.0, "back", 7.0, 20.0], [0.66, 0.0, -0.12, 78.0, 8.0, 16.0, "back", 6.0, 20.0], [0.88, 0.0, 0.0, 28.0, 0.0, 16.0, "seat", 14.0, 18.0], [1.0, 0.0, 0.0, 24.0, 0.0, 16.0, "seat", 14.0, 16.0]],
 	# too slow to be thrown: knees and hands, and the elbows give
 	"knees": [[0.0, 0.0, 0.0, -4.0, 0.0, 0.0, "reach", 14.0, 8.0], [0.28, 0.0, 0.06, -30.0, 4.0, 0.0, "fours", 15.0, 14.0], [0.46, 0.0, 0.1, -66.0, 6.0, 0.0, "fours", 6.0, 24.0],
 		[0.66, 0.0, 0.12, -86.0, 14.0, 6.0, "prone", 6.0, 16.0], [1.0, 0.0, 0.04, -64.0, 4.0, 10.0, "fours", 15.0, 15.0]],
@@ -96,6 +100,9 @@ var _up_pose: Array[Quaternion] = []
 var _bump := 0.0
 var _hit_t := 0.0
 var _flail := 0.0
+var _propped := 0.0
+var _brace := 0.0 ## 1 while his hands go out for the road
+var _carried := 1.0 ## how much further than planned he slides or rolls: the faster, the further
 
 
 ## `standing`: every joint where it is now, `moving`: how fast each one moves, both in the world. `yaw` is the way the fall goes.
@@ -118,6 +125,9 @@ func begin(man: Humanoid, how: String, on_side: float, yaw: float, standing: Pac
 	base = ground
 	_drift = drift
 	_was_up = false
+	_brace = 0.0
+	_propped = 0.0
+	_carried = lerpf(0.8, 2.4, clampf(Vector2(drift.x, drift.z).length() / 10.0, 0.0, 1.0))
 	_bump = clampf(drift.length() / 9.0 + maxf(-drift.y, 0.0) / 8.0, 0.35, 1.0)
 	hit = 0.0
 	_hit_t = 0.0
@@ -169,10 +179,12 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 	var fold := hit * hit * (0.5 if kind == "dive" else 0.75)
 	pose[1] = Quaternion(Vector3.RIGHT, -fold * 0.5) * pose[1]
 	pose[2] = Quaternion(Vector3.RIGHT, -fold * 0.35) * pose[2]
-	pose[4] = Quaternion(Vector3.RIGHT, -fold * 0.7) * pose[4]
+	pose[4] = Quaternion(Vector3.RIGHT, -fold * 0.4) * pose[4]
 	var spin := Quaternion(Vector3.UP, _yaw) * Quaternion(Vector3.RIGHT, deg_to_rad(row[3])) * Quaternion(Vector3.BACK, deg_to_rad(-float(row[4]) * side)) \
 			* Quaternion(Vector3.UP, _face * (1.0 - smoothstep(0.0, 0.3, down)) + deg_to_rad(float(row[5]) * -side))
-	var ahead := Quaternion(Vector3.UP, _yaw) * Vector3(0, 0, -float(row[2]))
+	var ahead := Quaternion(Vector3.UP, _yaw) * Vector3(0, 0, -float(row[2]) * _carried)
+	_brace = smoothstep(0.0, 0.1, down) * (1.0 - smoothstep(IMPACT, IMPACT + 0.2, down)) * float(high < 0.5) if up <= 0.0 else 0.0
+	_propped = smoothstep(0.55, 0.75, down) * float(kind == "hip") if up <= 0.0 else 0.0 # come round on to his hands, and there he stays until he gets up
 	var feet := 1.0 - smoothstep(0.05, 0.22, down)
 	if up > 0.0:
 		if not _was_up:
@@ -190,7 +202,7 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 		var lying := nose if absf(nose.y) < 0.75 else (turn * Vector3.UP) * -signf(nose.y)
 		var flat := Vector3(lying.x, 0.0, lying.z)
 		var now := Quaternion(Vector3.UP, atan2(-flat.x, -flat.z)) if flat.length() > 0.05 else home
-		var kneel := now.slerp(home, smoothstep(0.1, 0.85, up)) * Quaternion(Vector3.RIGHT, -0.88 * (1.0 - rise_at * 0.75)) * Quaternion(Vector3.BACK, -0.24 * side * (1.0 - rise_at))
+		var kneel := now.slerp(home, smoothstep(0.1, 0.85, up)) * Quaternion(Vector3.RIGHT, -1.02 * (1.0 - rise_at * 0.75)) * Quaternion(Vector3.BACK, -0.5 * side * (1.0 - rise_at))
 		spin = kneel
 		steady = lerpf(11.0, 17.0, up)
 		firm = 24.0
@@ -309,6 +321,16 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 				under -= normal * ((under - road).dot(normal) - FLESH[end])
 				to = to.lerp(under, smoothstep(0.0, 0.08, up) * (1.0 - smoothstep(0.42, 0.62, up)))
 				tone = lerpf(tone, 40.0, 1.0 - smoothstep(0.35, 0.5, up))
+			elif arm and maxf(_brace, _propped) > 0.01 and i == end:
+				# to where he is about to land, ahead of him, behind him or at his side, and flat on it before he is
+				var falling := turn * Vector3.UP
+				falling -= normal * falling.dot(normal)
+				var lower: bool = kind != "hip" or (int(chain[0]) == 11) == (side > 0.0)
+				var under := a + falling.limit_length(0.8) * 0.34
+				under -= normal * ((under - road).dot(normal) - FLESH[end])
+				var out := maxf(_brace * (1.0 if lower else 0.25), _propped) * smoothstep(0.05, 0.25, falling.length())
+				to = to.lerp(under, out)
+				tone = lerpf(tone, maxf(tone, 44.0), out)
 			var lead := _hips_v + _turn_v.cross(to - at)
 			var u := tone if i == mid else tone * 0.85
 			var speed := _vel[i] - Vector3.UP * GRAVITY * h * clampf(1.4 - firm / 16.0, 0.0, 1.0)
@@ -351,6 +373,20 @@ func _tick(h: float, road: Vector3, normal: Vector3, drift: Vector3, spin: Quate
 		if by_now > 22.0 * h:
 			swung = was.slerp(swung, 22.0 * h / by_now)
 		joints[mid] = a + swung * l1
-		joints[end] = joints[mid] + (joints[end] - joints[mid]).normalized() * l2
+		# nor does a shin or a forearm whip round when it is folded right up and has no way to choose
+		var lower := (joints[end] - joints[mid]).normalized()
+		var lower_was := (old_end - old_mid).normalized()
+		by_now = lower_was.angle_to(lower)
+		if by_now > 32.0 * h and by_now < 3.1:
+			lower = lower_was.slerp(lower, 32.0 * h / by_now)
+		elif by_now >= 3.1:
+			lower = lower_was
+		if lower.angle_to(-swung) < 0.45:
+			# calf on thigh is as far as it folds: a heel inside the hip leaves the knee nowhere to point
+			var hinge := (-swung).cross(lower)
+			hinge = hinge.normalized() if hinge.length() > 0.05 else swung.cross(bow).normalized()
+			if hinge.is_normalized():
+				lower = (-swung).rotated(hinge, 0.45)
+		joints[end] = joints[mid] + lower * l2
 		_vel[mid] = ((joints[mid] - old_mid) / h).limit_length(16.0)
 		_vel[end] = ((joints[end] - old_end) / h).limit_length(18.0)

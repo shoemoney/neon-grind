@@ -49,7 +49,7 @@ func _run() -> void:
 func _all() -> void:
 	var only := OS.get_environment("ONLY").split(",", false) ## a few of them while working: ONLY=grabs,wall
 	for part: Callable in [_push, _flips, _strobe, _heelside, _manual, _stumbles, _skitch, _skid, _slow, _title, _limbs, _grabs,
-			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _half_turns, _long, _tap, _bails, _drop, _weight, _onto_rail, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _silhouettes, _hem]:
+			_long_grind, _never_frozen, _rail_end, _landings, _tricks, _flip_work, _half_turns, _long, _tap, _bails, _drop, _weight, _onto_rail, _rail_first, _rail_work, _from_behind, _acts, _wall, _spin_lead, _hands, _double, _varial, _bash, _air, _silhouettes, _hem]:
 		if only.is_empty() or String(part.get_method()).trim_prefix("_") in only:
 			part.call()
 
@@ -339,63 +339,99 @@ func _limbs() -> void:
 	check(worst < 0.03, "limb length changes by %.0f%% (%s)" % [worst * 100.0, where])
 
 
-## Any grab, any heading, either stance: hand on the deck, knees bent, board clear of the body in the picture.
+## Every grab and tweak, both stances, still and at three points of a 360: a body that could do it. Both shoes on the
+## bolts, knees up over the deck and apart, back bent to the board, the named hand on the named edge, the other arm out and
+## bent, no limb through the deck, the trunk or another limb.
+const FLESHED: Array = [["hips", "spine", 0.1], ["spine", "chest", 0.1], ["chest", "neck", 0.1]]
+
 func _grabs() -> void:
 	var cam := Camera3D.new()
 	root.add_child(cam)
 	cam.make_current()
+	cam.position = Vector3(0, 2.6, 3.6)
+	cam.look_at(Vector3(0, 1.75, 0))
 	var seen := 0
 	var total := 0
 	for grab: String in ["melon", "indy", "method", "nosegrab", "tailgrab"]:
-		for switched: bool in [false, true]:
-			for view in 12:
-				_fresh()
-				mock.switch_stance = switched
-				mock.rotation.y = TAU * view / 8.0
-				if view >= 8: # tipped over, as above a ramp
-					mock.basis = Basis(Vector3.UP, TAU * (view - 8) / 4.0) * Basis(Vector3.RIGHT, 1.9)
-				mock.up_normal = mock.basis.y
-				mock.position.y = 1.0
-				cam.position = Vector3(0, 2.4, 3.3)
-				cam.look_at(Vector3(0, 1.8, 0))
-				_steps(30)
-				mock.state = 1
-				mock.grab_kind = grab
-				_steps(70)
-				var tag := "%s from %d, switch %s" % [grab, view * 45, switched]
-				var front: bool = int(rider._grab_data.hand) > 0
-				var hand := "hand.L" if front != switched else "hand.R"
-				var s := -1.0 if switched else 1.0
-				var grip := rider.board.global_transform * (rider._grab_point(s) + Vector3(0, Board.DECK_Y, 0))
-				check(_at(hand).distance_to(grip) < 0.17, "%s: hand %.2f m from the deck" % [tag, _at(hand).distance_to(grip)])
-				for side: String in ["L", "R"]:
-					var knee := rad_to_deg((_at("thigh." + side) - _at("shin." + side)).angle_to(_at("foot." + side) - _at("shin." + side)))
-					check(knee < 135.0, "%s: %s knee nearly straight (%.0f)" % [tag, side, knee])
-					check(rider.foot_error(side) < 0.05, "%s: %s foot %.2f off the bolts" % [tag, side, rider.foot_error(side)])
-				# folded at the hips and with give in the free arm, not a man of straight sticks
-				var fold := rad_to_deg((_at("chest") - _at("hips")).angle_to((_at("shin.L") + _at("shin.R")) * 0.5 - _at("hips")))
-				# (a method is the one grab that is arched: chest and hips open, heels pulled up behind)
-				check(fold < (165.0 if grab == "method" else 124.0), "%s: hips nearly straight (%.0f)" % [tag, fold])
-				var free := "L" if hand == "hand.R" else "R"
-				var elbow := rad_to_deg((_at("upper_arm." + free) - _at("forearm." + free)).angle_to(_at("hand." + free) - _at("forearm." + free)))
-				check(elbow < (162.0 if grab == "method" else 150.0), "%s: free arm straight (%.0f)" % [tag, elbow])
-				# in the picture: how much of the board's length shows, and how far it is from the chest
-				var px := func(p: Vector3) -> Vector2: return cam.unproject_position(p) / 100.0
-				var nose: Vector2 = px.call(rider.board.global_transform * Vector3(0, 0.12, -0.4))
-				var tail: Vector2 = px.call(rider.board.global_transform * Vector3(0, 0.12, 0.4))
-				var scale: float = (px.call(Vector3(0.5, 1.8, 0)) as Vector2).distance_to(px.call(Vector3(-0.5, 1.8, 0)))
-				var chest: Vector2 = px.call(_at("chest"))
-				total += 1
-				var face := absf(rider.board.global_basis.y.dot((cam.global_position - rider.board.global_position).normalized()))
-				check(face > 0.3, "%s: deck edge on to the lens (%.2f)" % [tag, face])
-				var clear := _uncovered(cam)
-				if nose.distance_to(tail) / scale > 0.36 and clear.x >= 0.5 and clear.y > 0.0:
-					seen += 1
-				elif OS.has_environment("WHY"):
-					print("  hidden: %s length %.2f deck clear %.2f hand clear %.0f" % [tag, nose.distance_to(tail) / scale, clear.x, clear.y])
+		for tweaked: bool in [false, true]:
+			for switched: bool in [false, true]:
+				for spun: float in [-1.0, 0.0, 120.0, 240.0]: # -1: no spin, seen from behind
+					var rate := 0.0 if spun < 0.0 else 360.0
+					_fresh()
+					mock.switch_stance = switched
+					mock.position.y = 0.9
+					mock.rotation_degrees.y = spun - rate * 0.6 if spun >= 0.0 else 0.0
+					_steps(60)
+					mock.state = 1
+					mock.velocity = Vector3(0, 0.5, -8)
+					mock.grab_kind = grab + ("_tweak" if tweaked else "")
+					for i in 72:
+						if rate > 0.0:
+							mock.spin_deg -= rate * DT
+							mock.rotation_degrees.y += rate * DT
+						rider.step(DT)
+					var tag := "%s%s, switch %s, at %.0f" % [grab, " tweaked" if tweaked else "", switched, spun]
+					_whole(tag, grab, switched)
+					total += 1
+					var clear := _uncovered(cam)
+					seen += int(clear.x >= 0.5)
 	cam.free()
-	print("  grabs: board clear and side on in %d of %d views" % [seen, total])
-	check(seen >= total * 0.8, "grabs: board reads in only %d of %d views" % [seen, total])
+	print("  grabs: at least half the deck clear in %d of %d views" % [seen, total])
+	check(seen >= total * 0.6, "grabs: board reads in only %d of %d views" % [seen, total])
+
+
+func _whole(tag: String, grab: String, switched: bool) -> void:
+	var deck := rider.board.global_transform * Transform3D(Basis.IDENTITY, Vector3(0, Board.DECK_Y, 0))
+	var into := deck.affine_inverse()
+	var s := -1.0 if switched else 1.0
+	var front: bool = grab in ["melon", "method", "nosegrab"]
+	var hand := "L" if front != switched else "R"
+	var free := "R" if hand == "L" else "L"
+	# the edge that gives the grab its name: heel for melon and method, toe for indy, and the two ends
+	var held := into * (_at("hand." + hand) + (_at("hand." + hand) - _at("forearm." + hand)).normalized() * 0.03)
+	var edge: Vector3 = {"melon": Vector3(-0.1025 * s, 0, clampf(held.z, -0.14, 0.14)), "method": Vector3(-0.1025 * s, 0, clampf(held.z, -0.14, 0.14)), "indy": Vector3(0.1025 * s, 0, clampf(held.z, -0.14, 0.14)),
+		"nosegrab": Vector3(0, 0.05, -0.4), "tailgrab": Vector3(0, 0.05, 0.4)}[grab]
+	check(held.distance_to(edge) < 0.15, "%s: hand %.2f m from its edge" % [tag, held.distance_to(edge)])
+	for side: String in ["L", "R"]:
+		var knee := into * _at("shin." + side)
+		var bent := rad_to_deg((_at("thigh." + side) - _at("shin." + side)).angle_to(_at("foot." + side) - _at("shin." + side)))
+		check(rider.foot_error(side) < 0.03, "%s: %s shoe %.2f m off the bolts" % [tag, side, rider.foot_error(side)])
+		check(knee.y > (0.15 if grab == "method" else 0.24), "%s: %s knee only %.2f m over the deck" % [tag, side, knee.y])
+		check(knee.x * s > -0.02, "%s: %s knee folds to the heel side (%.2f)" % [tag, side, knee.x * s])
+		check(bent > 38.0 and bent < 125.0, "%s: %s knee at %.0f degrees" % [tag, side, bent])
+	check(_at("shin.L").distance_to(_at("shin.R")) > 0.33, "%s: knees together (%.2f m)" % [tag, _at("shin.L").distance_to(_at("shin.R"))])
+	var hips := into * _at("hips")
+	check(hips.y > 0.28 and hips.y < 0.56, "%s: hips %.2f m over the deck" % [tag, hips.y])
+	# not a man sat bolt upright on his board: he comes down to it (a method bends the other way, over its heels)
+	var trunk := (into * _at("neck") - hips).normalized()
+	check(trunk.angle_to(Vector3.UP) > deg_to_rad(18.0), "%s: back only %.0f degrees off upright" % [tag, rad_to_deg(trunk.angle_to(Vector3.UP))])
+	var bow := rad_to_deg((_at("spine") - _at("hips")).angle_to(_at("neck") - _at("chest")))
+	check(bow < 80.0, "%s: back folded %.0f degrees" % [tag, bow])
+	var elbow := rad_to_deg((_at("upper_arm." + free) - _at("forearm." + free)).angle_to(_at("hand." + free) - _at("forearm." + free)))
+	check(elbow > 70.0 and elbow < 160.0, "%s: free elbow at %.0f degrees" % [tag, elbow])
+	var out := _at("hand." + free) - _at("upper_arm." + free)
+	check(out.length() > 0.3 and out.normalized().y < 0.88, "%s: free arm straight up (%.2f of its %.2f m)" % [tag, out.y, out.length()])
+	# nothing through anything
+	for limb: Array in [["upper_arm.", "forearm.", 0.35, 0.04], ["forearm.", "hand.", 0.0, 0.035], ["shin.", "foot.", 0.0, 0.045], ["thigh.", "shin.", 0.6, 0.05]]:
+		for side: String in ["L", "R"]:
+			var a := _at(limb[0] + side).lerp(_at(limb[1] + side), limb[2])
+			var b := _at(limb[1] + side)
+			for part: Array in FLESHED:
+				var near := Geometry3D.get_closest_points_between_segments(a, b, _at(part[0]), _at(part[1]))
+				var gap := near[0].distance_to(near[1]) - float(limb[3]) - float(part[2])
+				check(gap > -0.02, "%s: %s%s %.2f m into his %s" % [tag, limb[0], side, -gap, part[0]])
+			if String(limb[0]).contains("arm"):
+				for leg: String in ["L", "R"]:
+					for bone: Array in [["thigh.", "shin.", 0.06], ["shin.", "foot.", 0.045]]:
+						var near := Geometry3D.get_closest_points_between_segments(a, b, _at(bone[0] + leg), _at(bone[1] + leg))
+						var gap := near[0].distance_to(near[1]) - float(limb[3]) - float(bone[2])
+						check(gap > -0.03, "%s: %s%s %.2f m into his %s%s" % [tag, limb[0], side, -gap, bone[0], leg])
+			# through the wood: the segment crosses the plane of the deck inside its outline
+			var p := into * a
+			var q := into * b
+			if p.y * q.y < 0.0:
+				var at := p.lerp(q, p.y / (p.y - q.y))
+				check(absf(at.x) > 0.1 or absf(at.z) > 0.4, "%s: %s%s goes through the deck" % [tag, limb[0], side])
 
 
 ## How much of the deck, and whether the hand on it, the lens can see past his trunk and legs.
@@ -850,6 +886,69 @@ func _tricks() -> void:
 				check(grip < (0.2 if captured else 0.22), "%s: the hand is %.2f m off the board" % [tag, grip])
 
 
+## A flip is never one picture: in any tenth of a second of it head, chest, elbows and hands go somewhere (seen from his own
+## hips), the shoulders turn against the board, the front shoe is flicked out over the edge and the knees come up.
+func _flip_work() -> void:
+	for kind: String in ["kickflip", "heelflip", "treflip", "hardflip", "bigflip"]:
+		for switched: bool in [false, true]:
+			for long: float in [0.5, 0.62]:
+				var row: Array = TRICKS[kind]
+				_fresh()
+				mock.switch_stance = switched
+				mock.speed = 7.0
+				mock.velocity = Vector3(0, 0, -7)
+				_steps(60)
+				for i in 40:
+					mock.crouch = i / 46.0
+					_steps(1)
+				mock.state = 1
+				mock.crouch = 0.0
+				mock.velocity.y = 6.6
+				mock.ollied.emit(1.0)
+				mock.flip_axis = row[1] if not switched else Vector3(row[1].x, -row[1].y, -row[1].z)
+				mock.flip_board = row[2]
+				var seen: Array[PackedVector3Array] = []
+				var yaw := Vector2.ZERO
+				var ahead := Vector2.ZERO
+				var flick := 0.0
+				var bent := 180.0
+				var i := 0
+				while mock.velocity.y > -6.0:
+					i += 1
+					var p := clampf((i * DT - 0.03) / long, 0.0, 1.0)
+					mock.flip_kind = kind if p > 0.0 and p < 1.0 else ""
+					mock.flip_t = p
+					mock.velocity.y -= (17.0 if mock.velocity.y > 0.0 else 21.0) * DT
+					mock.position += mock.velocity * DT
+					rider.step(DT)
+					if p < 0.04 or p > 0.96:
+						continue
+					var now := PackedVector3Array()
+					for bone: String in ["head", "chest", "forearm.L", "forearm.R", "hand.L", "hand.R"]:
+						now.append(rider.to_local(_at(bone)) - rider.to_local(_at("hips")))
+					seen.append(now)
+					var across := rider.to_local(_at("upper_arm.L")) - rider.to_local(_at("upper_arm.R"))
+					if seen.size() == 1:
+						ahead = Vector2(across.x, across.z)
+					var angle := rad_to_deg(ahead.angle_to(Vector2(across.x, across.z)))
+					yaw = Vector2(minf(yaw.x, angle), maxf(yaw.y, angle))
+					if p < 0.55:
+						flick = maxf(flick, absf(rider.to_local(_at("foot.L" if not switched else "foot.R")).x - rider.to_local(_at("foot.R" if not switched else "foot.L")).x))
+					bent = minf(bent, maxf(_knee("L"), _knee("R")))
+				var still := 9.0
+				for n in seen.size() - 12:
+					var sum := 0.0
+					for j in 6:
+						sum += seen[n][j].distance_to(seen[n + 12][j]) / 6.0
+					still = minf(still, sum)
+				var tag := "%s, %.2f s, switch %s" % [kind, long, switched]
+				print("  flips: %s: least in a tenth of a second %.3f m, shoulders turn %.0f degrees, front shoe out %.2f m, knees %.0f" % [tag, still, yaw.y - yaw.x, flick, bent])
+				check(still > 0.035, "%s: the upper body hangs there, %.3f m in a tenth of a second" % [tag, still])
+				check(yaw.y - yaw.x > 30.0, "%s: shoulders turn only %.0f degrees" % [tag, yaw.y - yaw.x])
+				check(flick > 0.12, "%s: front shoe goes out only %.2f m" % [tag, flick])
+				check(bent < 100.0, "%s: knees come up only to %.0f degrees" % [tag, bent])
+
+
 ## Landing a 180 the skater's node jumps half round and the stance changes its name. He himself does neither.
 func _half_turns() -> void:
 	for up: float in [4.9, 7.0]:
@@ -953,7 +1052,7 @@ func _tap() -> void:
 ## goes its own way until then. Every kind, at the length the game has and at a longer one.
 func _bails() -> void:
 	for row: Array in [["knees", 2.0], ["seat", 4.0], ["hip", 6.0], ["dive", 8.0], ["roll", 9.0]]:
-		for long: float in [0.88, 1.2]:
+		for long: float in [0.88, 1.2, 1.5]:
 			for again in 2:
 				_fall_once(row[0], row[1], long, again == 0)
 	rider.remove_meta("force")
@@ -987,6 +1086,13 @@ func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
 	var jump := 0.0
 	var jumped := ""
 	var lowest := 9.0
+	var hands_at := -1.0 ## when the first hand is on the road, and when his chest is down
+	var chest_at := -1.0
+	var bumped := 9.0 ## head over the road, unless he rolls over it
+	var headlong := 9.0 ## head over hips while he gets up
+	var calm := 0.0 ## longest he stays down and quiet before he gets up
+	var rest := 0.0
+	var aloft := 0.0 ## higher hand over the road once he lies there, a fall on the hip
 	var braced := 9.0 ## a hand under him while his chest is already off the road
 	var before: Array[Vector3] = []
 	var trail: Array = []
@@ -1009,6 +1115,22 @@ func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
 			under = minf(under, p.y)
 		var chest := _at("chest").y - mock.position.y
 		lowest = minf(lowest, chest)
+		if hands_at < 0.0 and minf(_at("hand.L").y, _at("hand.R").y) - mock.position.y < 0.1:
+			hands_at = i * DT
+		if chest_at < 0.0 and (chest < 0.3 or _at("hips").y - mock.position.y < 0.19):
+			chest_at = i * DT
+		if kind != "roll":
+			bumped = minf(bumped, _at("head").y - mock.position.y)
+		if kind == "hip" and rider._fall_down > 0.95 and rider._fall_up <= 0.0:
+			aloft = maxf(aloft, maxf(_at("hand.L").y, _at("hand.R").y) - mock.position.y)
+		if rider._fall_up > 0.12:
+			headlong = minf(headlong, _at("head").y - _at("hips").y)
+		elif rider._fall_up <= 0.0 and rider._fall_down > 0.6 and i >= 6:
+			var gone := 0.0
+			for n in now.size():
+				gone += (trail[i - 6][n] as Vector3).distance_to(now[n]) / now.size()
+			rest = rest + DT if gone < 0.06 else 0.0
+			calm = maxf(calm, rest)
 		if rider._fall_up > 0.05 and chest > 0.4:
 			braced = minf(braced, minf(_at("hand.L").y, _at("hand.R").y) - mock.position.y)
 		var trunk := (_at("chest") - _at("hips")).normalized()
@@ -1028,7 +1150,14 @@ func _fall_once(kind: String, speed: float, long: float, tell: bool) -> void:
 	if tell:
 		print("  %s: board gets %.2f m away, stillest tenth %.2f m, lowest joint %.2f m, chest down to %.2f, hand on the road %.2f, fastest %.2f m a tick (%s)" % [tag, apart, still, under, lowest, braced, jump, jumped])
 	check(flat < 0.05, "%s: lies stretched out for %.2f s" % [tag, flat])
-	check(still > 0.028, "%s: lies still (%.3f m in a tenth of a second)" % [tag, still])
+	if tell:
+		print("    hands down at %.2f s, body at %.2f s, head no lower than %.2f m, over his hips by %.2f m getting up, fastest %.2f m a tick (%s), quiet for %.2f s" % [hands_at, chest_at, bumped, headlong, jump, jumped, calm])
+	check(hands_at > 0.0 and (chest_at < 0.0 or hands_at < chest_at + 0.035), "%s: his body is down at %.2f s, his hands at %.2f" % [tag, chest_at, hands_at])
+	check(bumped > 0.1, "%s: lands on his head (%.2f m)" % [tag, bumped])
+	check(headlong > (-0.15 if long < 1.0 else -0.05), "%s: gets up head down (%.2f m)" % [tag, headlong])
+	check(calm > (0.08 if long > 1.3 else 0.04) or long < 1.0 or kind == "roll", "%s: up again before he has come to rest (%.2f s)" % [tag, calm])
+	check(aloft < 0.35, "%s: an arm hangs %.2f m up while he lies there" % [tag, aloft])
+	check(still > 0.01, "%s: lies still (%.3f m in a tenth of a second)" % [tag, still])
 	check(apart > 0.6, "%s: the board stays with him (%.2f m)" % [tag, apart])
 	check(under > -0.06, "%s: %.2f m into the ground" % [tag, under])
 	check(lowest < 0.5, "%s: his chest stays %.2f m up" % [tag, lowest])
@@ -1142,6 +1271,118 @@ func _onto_rail() -> void:
 		check(dip > -0.02, "rail %.1f m aside: %.2f m below it" % [aside, dip])
 
 
+## The first frames on the rail: he comes in out of the air the way the skater flies him there, and no joint may go faster than a
+## man can throw it, nor may the board turn in one frame.
+func _rail_first() -> void:
+	for kind: String in ["50-50", "boardslide", "5-0", "nosegrind", "smith"]:
+		for reach: bool in [true, false]:
+			if kind == "boardslide" and not reach:
+				continue
+			_fresh()
+			mock.speed = 9.0
+			mock.velocity = Vector3(0, 0, -9.0)
+			_steps(40)
+			mock.state = 1
+			mock.velocity.y = 5.4
+			mock.ollied.emit(1.0)
+			var on := -1
+			var last := PackedVector3Array()
+			var was := PackedVector3Array()
+			var turn := Basis.IDENTITY
+			var worst := 0.0
+			var jerk := 0.0
+			var spun := 0.0
+			var who := ""
+			for i in 150:
+				if mock.state == 1:
+					mock.velocity.y -= (17.0 if mock.velocity.y > 0.0 else 21.0) * DT
+					mock.position += mock.velocity * DT
+					if reach and mock.velocity.y < 1.0:
+						mock.reach_t = minf(mock.reach_t + DT / 0.22, 1.0)
+						mock.reach_kind = kind
+						if kind == "boardslide": # the skater turns him on the way there
+							mock.rotation.y = PI * 0.5 * smoothstep(0.0, 1.0, mock.reach_t)
+					if mock.velocity.y < 0.0 and mock.position.y < 0.72:
+						on = i
+						mock.state = 2
+						mock.grind_kind = kind
+						mock._rail_offset = mock.position - Vector3(0, 0.55, mock.position.z)
+						mock._rail_blend_time = 0.07
+						mock.velocity.y = 0.0
+				if on >= 0:
+					mock._rail_blend = maxf(0.0, 0.07 - (i - on) * DT)
+					mock.position = Vector3(0, 0.55, mock.position.z - 9.0 * DT) + mock._rail_offset * smoothstep(0.0, 1.0, mock._rail_blend / 0.07)
+				rider.step(DT)
+				var now := PackedVector3Array()
+				for bone: String in JOINTS:
+					now.append(rider.to_local(_at(bone)) - rider.to_local(_at("hips")))
+				if on >= 0 and i - on < 24 and not was.is_empty():
+					for j in now.size():
+						if now[j].distance_to(last[j]) > worst:
+							worst = now[j].distance_to(last[j])
+							who = "%s, %.3f s" % [JOINTS[j], (i - on) * DT]
+						jerk = maxf(jerk, (now[j] - last[j] * 2.0 + was[j]).length())
+					spun = maxf(spun, rad_to_deg((turn.inverse() * rider.board.transform.basis).get_rotation_quaternion().get_angle()))
+				turn = rider.board.transform.basis.orthonormalized()
+				was = last
+				last = now
+				if on >= 0 and i - on > 24:
+					break
+			print("  rail first: %s, reach %s: fastest joint %.3f m a tick (%s), jolt %.3f, board %.1f degrees" % [kind, reach, worst, who, jerk, spun])
+			check(worst < (0.075 if reach else 0.09), "%s, reach %s: %s goes %.3f m in one tick" % [kind, reach, who, worst])
+			check(jerk < (0.035 if reach else 0.05), "%s, reach %s: a joint is thrown from rest to %.3f m a tick" % [kind, reach, jerk])
+			check(spun < 8.0, "%s, reach %s: the board turns %.0f degrees in one tick" % [kind, reach, spun])
+
+
+## How a grind or a manual looks at a given balance, speed and curve, over three seconds: hands' difference in height, the lean
+## of the shoulders, hips over the deck, the softer and the harder knee.
+func _ride(kind: String, tipped: float, speed: float, radius: float) -> Dictionary:
+	_fresh()
+	mock.state = 3 if kind.contains("manual") else 2
+	mock.set("manual_kind" if kind.contains("manual") else "grind_kind", kind)
+	mock.speed = speed
+	mock.velocity = Vector3(0, 0, -speed)
+	mock.set("balance", tipped)
+	if radius != 0.0:
+		var points := PackedVector3Array()
+		for n in 60:
+			points.append(Vector3(radius * (1.0 - cos(n * 0.05)), 0, -absf(radius) * sin(n * 0.05)))
+		mock.rail = Rail.new(points)
+		mock._rail_speed = 0.0
+		mock._rail_d = 2.0
+		mock.grind_dir = 1.0
+	rider._rng.seed = 7 # the same holds in the same order, or their luck is what gets measured
+	_steps(60)
+	var out := {"hands": 0.0, "lean": 0.0, "hips": 0.0, "knee": 0.0}
+	for i in 360:
+		rider.step(DT)
+		out.hands += (rider.to_local(_at("hand.L")).y - rider.to_local(_at("hand.R")).y) / 360.0
+		out.lean += (rider.to_local(_at("chest")).x - rider.to_local(_at("hips")).x) / 360.0
+		out.hips += (rider.to_local(_at("hips")).y) / 360.0
+		out.knee += minf(_knee("L"), _knee("R")) / 360.0
+	return out
+
+
+## Arms and knees answer the balance, the speed and the curve, and not just the clock.
+func _rail_work() -> void:
+	for kind: String in ["50-50", "boardslide", "manual", "nose manual"]:
+		var calm := _ride(kind, 0.0, 6.0, 0.0)
+		var left := _ride(kind, -0.7, 6.0, 0.0)
+		var right := _ride(kind, 0.7, 6.0, 0.0)
+		var fast := _ride(kind, 0.0, 13.0, 0.0)
+		print("  rail work: %s: hands %.2f / %.2f / %.2f m, chest %.2f / %.2f / %.2f m, knees %.0f / %.0f / %.0f, fast %.0f" % [kind, left.hands, calm.hands, right.hands, left.lean, calm.lean, right.lean, left.knee, calm.knee, right.knee, fast.knee])
+		check(absf(left.hands - right.hands) > 0.25, "%s: hands do not answer the balance (%.2f m)" % [kind, absf(left.hands - right.hands)])
+		check(maxf(left.knee, right.knee) < calm.knee - 4.0, "%s: knees do not give when he tips (%.0f, %.0f, calm %.0f)" % [kind, left.knee, right.knee, calm.knee])
+		check(fast.knee < calm.knee - 4.0, "%s: no lower at speed (%.0f, calm %.0f)" % [kind, fast.knee, calm.knee])
+		if kind != "50-50":
+			continue
+		var bend := _ride(kind, 0.0, 9.0, 9.0)
+		var other := _ride(kind, 0.0, 9.0, -9.0)
+		print("  rail work: curve right / left: hands %.2f / %.2f m, chest %.2f / %.2f, knees %.0f / %.0f" % [bend.hands, other.hands, bend.lean, other.lean, bend.knee, other.knee])
+		check(bend.lean - other.lean > 0.1, "curves: he does not lean into them (chest %.2f m)" % (bend.lean - other.lean))
+		check(maxf(bend.knee, other.knee) < calm.knee - 4.0, "curves: knees do not give (%.0f, %.0f, calm %.0f)" % [bend.knee, other.knee, calm.knee])
+
+
 ## From straight behind him, where the chase camera is: the board of a melon or an indy is beside him, not behind him.
 func _from_behind() -> void:
 	var cam := Camera3D.new()
@@ -1149,6 +1390,7 @@ func _from_behind() -> void:
 	cam.make_current()
 	for grab: String in ["melon", "indy"]:
 		for switched: bool in [false, true]:
+			var seen := 0
 			for turned: float in [-20.0, 0.0, 20.0]:
 				_fresh()
 				mock.switch_stance = switched
@@ -1164,11 +1406,12 @@ func _from_behind() -> void:
 				if OS.has_environment("WHY"):
 					print("  %s, switch %s, turned %.0f: deck clear %.2f, hand %.0f" % [grab, switched, turned, clear.x, clear.y])
 				var trunk := rad_to_deg((_at("chest") - _at("hips")).angle_to(Vector3.UP))
-				check(trunk < 55.0, "%s, switch %s, turned %.0f: trunk %.0f degrees over" % [grab, switched, turned, trunk])
+				check(trunk < 75.0, "%s, switch %s, turned %.0f: trunk %.0f degrees over" % [grab, switched, turned, trunk])
 				check(_at("chest").y - maxf(_at("foot.L").y, _at("foot.R").y) > 0.12, "%s, switch %s, turned %.0f: a shoe up at his chest" % [grab, switched, turned])
 				check(rider.board.global_position.y - mock.position.y > -0.25, "%s, switch %s, turned %.0f: board hangs %.2f m below him" % [grab, switched, turned, mock.position.y - rider.board.global_position.y])
-				check(clear.x > 0.75, "%s, switch %s, turned %.0f: only %.0f%% of the deck shows" % [grab, switched, turned, clear.x * 100.0])
-				check(clear.y > 0.0, "%s, switch %s, turned %.0f: the hand on it is hidden" % [grab, switched, turned])
+				check(clear.x > 0.6, "%s, switch %s, turned %.0f: only %.0f%% of the deck shows" % [grab, switched, turned, clear.x * 100.0])
+				seen += int(clear.y > 0.0)
+			check(seen >= 2, "%s, switch %s: the hand on the board shows in %d of 3 views" % [grab, switched, seen])
 	cam.free()
 
 

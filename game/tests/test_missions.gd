@@ -405,8 +405,43 @@ func _test_m3() -> void:
 	G.player_down.emit()
 	m.retry()
 	check(m.step_index == 1 and p.position.distance_to(here) < 1.0 and m.pieces.flood.gap(p.position) > 15.0, "failing there restarts there, with a head start")
+	# Voss flies ahead and drops charges: a circle first, then the bang
+	var lane := Vector3(-125, -4.9, -70)
+	put(lane, 0, 9.0)
+	p.velocity = Vector3(0, 0, -9.0)
+	m.pieces.flood.place(200.0)
+	var tries := 0
+	while m.pieces.dam.bombs.is_empty() and tries < 40:
+		tries += 1
+		m.pieces.flood.place(200.0)
+		tick()
+	check(m.pieces.dam.bombs.size() == 1, "a charge on its way after %.1f s" % (tries * 0.1))
+	var at: Vector3 = m.pieces.dam.bombs[0]["at"]
+	check(at.z < lane.z - 8.0 and m.targets().size() > 0 and absf(at.z - m.targets()[0].z) >= 5.9, "it lands ahead of him and never in a gate (%.0f, gate %.0f)" % [at.z, m.targets()[0].z])
+	var had: float = G.hp
+	put(at, 0, 9.0)
+	p.velocity = Vector3(0, 0, -9.0)
+	m.pieces.dam._next = 99.0
+	for i in 20:
+		m.pieces.flood.place(200.0)
+		tick()
+	check(G.hp < had and G.hp > had - 20.0 and p.velocity.length() < 6.0 and m.active == "m3", "standing in it costs health and speed, not the mission (%.0f hp)" % (had - G.hp))
+	G.heal(100.0)
+	m.pieces.dam._next = 0.0
+	p.velocity = Vector3(0, 0, -9.0)
+	tick()
+	put(m.pieces.dam.bombs[0]["at"] + Vector3(4.0, 0, 0), 0, 9.0)
+	m.pieces.dam._next = 99.0
+	for i in 20:
+		m.pieces.flood.place(200.0)
+		tick()
+	check(G.hp == G.max_hp and m.pieces.dam.bombs.is_empty(), "beside it nothing happens to him")
+	m.pieces.flood.place(200.0) # the gates he has jumped over lie behind him, in the water
 	_gates()
-	check(won("m3") and m.pieces.flood == null, "12 gates wins and the water is gone")
+	check(won("m3") and m.pieces.flood == null and m.pieces.dam.leaving(), "12 gates wins, the water is gone and Voss turns away")
+	m.start("m9")
+	check(not is_instance_valid(m.pieces.dam) or m.pieces.dam.is_queued_for_deletion(), "nothing of it comes along into the next mission")
+	m.abort()
 
 func _test_m4() -> void:
 	print("m4 Sky Tax")
@@ -572,7 +607,7 @@ func _test_map_pages() -> void:
 	for method: String in ["list_jobs", "legend_lines"]:
 		var rows: Array = m.call(method)
 		var ok := rows.all(func(r: Dictionary) -> bool: return r.has_all(shape))
-		check(ok and rows.size() == (10 if method == "list_jobs" else 18), "%s(): %d rows in the menu shape" % [method, rows.size()])
+		check(ok and rows.size() == (11 if method == "list_jobs" else 18), "%s(): %d rows in the menu shape" % [method, rows.size()])
 	G.collectibles["rep"] = 3
 	var rep: Dictionary = m.reputation()
 	check(rep["level"] == 3 and rep["progress"] > 0.0 and rep["title"] != "", "reputation(): level, title, progress")

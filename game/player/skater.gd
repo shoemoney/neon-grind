@@ -81,6 +81,9 @@ const BANK_KEEP := 0.5 ## share of his forward speed that always survives a land
 const PLAIN_OUT := 3.0 ## airs up a wall without a trick, and the next lip lets him out
 const PLAIN_STEER := 0.5 ## one he steered in counts for this much: he may be spinning on purpose, or looking for the way out
 const RIM_TIME := 0.08 ## seconds pushing against a low edge without getting anywhere
+const BEND_TIME := 1.1 ## a blow struck beside a wall: for this long his line comes away from it, towards who is left,
+const BEND_RATE := 1.0 ## this fast (rad/s)
+const BEND_MOST := 0.8 ## and no further than this in all
 const JAM_TIME := 0.25
 const LEDGE_HOP := 0.42 ## an air that clips an edge by less than this rolls up onto it
 const CORNER_LOCK := 0.25 ## steering is ignored this long after being turned out of a corner
@@ -142,7 +145,7 @@ const WALLRIDE_TIME := 1.1
 const WALLRIDE_REACH := 0.9
 const WALLRIDE_GRAVITY := 6.0
 # Misc
-const BAIL_TIME := 1.2 ## long enough for the fall to be seen; a tap on ollie gets him up sooner
+const BAIL_TIME := 1.5 ## long enough for the fall to be seen; a tap on ollie gets him up sooner
 const BAIL_MIN := 0.36
 const BAIL_CLEAR := 0.7 ## the sprawled body's radius: keep that far off walls
 const INVULN := 0.8
@@ -376,6 +379,8 @@ var _wall_age := 9.0 ## seconds since the body last met a wall
 var _hang_t := 0.0
 var _rim := Vector3.ZERO ## way off the low edge his shins are against this tick
 var _rim_t := 0.0
+var _bend_t := 0.0
+var _bend_left := 0.0
 var _jam_t := 0.0
 var _hang_touch := -9.0
 var _hang_n := Vector3.UP
@@ -436,6 +441,7 @@ func teleport(pos: Vector3, facing: Vector3) -> void:
 	if overclock:
 		_end_overclock()
 	attacking_t = 0.0
+	_bend_t = 0.0
 	_blast_t = 0.0
 	global_position = pos
 	velocity = Vector3.ZERO
@@ -715,6 +721,9 @@ func _actions(dt: float, real: float) -> void:
 		if state != State.GRIND and speed < BOOST_CAP:
 			velocity += heading.slide(up_normal).normalized() * 3.0
 		attacked.emit()
+		if state == State.GROUND and (_bend_t <= 0.0 or _bend_left <= 0.0):
+			_bend_t = BEND_TIME
+			_bend_left = BEND_MOST
 	if _held("blast") and _blast_t <= 0.0:
 		_blast_t = BLAST_REPEAT
 		blasted.emit()
@@ -746,7 +755,7 @@ func _ground(dt: float) -> void:
 	if braking:
 		turn *= 1.6
 	# The board answers the stick at once; the velocity swings round after it.
-	var rot := -turn_input * deg_to_rad(turn) * dt
+	var rot := -turn_input * deg_to_rad(turn) * dt + (_bend(dt, steer) if not braking else 0.0)
 	heading = _rot(heading, up, rot).normalized()
 	_carve_pending += rot
 	var swing := _carve_pending * (1.0 - exp(-dt / CARVE_TAU))
@@ -862,6 +871,48 @@ func _ground(dt: float) -> void:
 		_hop_out()
 		return
 	_follow_ground(dt)
+
+
+## Fighting his way along a wall he struck, missed the rest and rode on beside it with nothing to do. After a blow his
+## line leans off the wall, towards the nearest one left. Any push of the stick has the last word.
+func _bend(dt: float, steer: float) -> float:
+	if _bend_t <= 0.0:
+		return 0.0
+	_bend_t -= dt
+	if absf(steer) > 0.15 or speed < 3.0 or up_normal.y < 0.95:
+		_bend_t = 0.0
+		return 0.0
+	var chest := global_position + Vector3.UP
+	var right := heading.cross(Vector3.UP).normalized()
+	var side := 0.0
+	for way: float in [1.0, -1.0]:
+		var hit := _cast(chest, chest + right * way * 2.0)
+		if not hit.is_empty() and absf((hit.normal as Vector3).y) < 0.4:
+			side = way
+	var man := _nearest_enemy(12.0) if side != 0.0 or _bend_left < BEND_MOST else null
+	if man == null:
+		return 0.0
+	var to := _flat(man.global_position - global_position, heading)
+	var off := heading.signed_angle_to(to, Vector3.UP)
+	if side != 0.0 and signf(off) != side or absf(off) < 0.12: # never into the wall
+		return 0.0
+	var turn := minf(minf(BEND_RATE * dt, _bend_left), absf(off)) * signf(off)
+	_bend_left -= absf(turn)
+	return turn
+
+
+func _nearest_enemy(within: float) -> Node3D:
+	var crowd := get_tree().get_first_node_in_group("crowd")
+	if crowd == null:
+		return null
+	var best: Node3D = null
+	for a: Variant in crowd.get("actors"):
+		if is_instance_valid(a) and a is Node3D and a.get("alive") and a.get("hostile") and absf((a as Node3D).global_position.y - global_position.y) < 1.5:
+			var far := (a as Node3D).global_position.distance_to(global_position)
+			if far < within:
+				within = far
+				best = a
+	return best
 
 
 ## Along the face of it, to the side he steers or already goes.
@@ -2793,7 +2844,7 @@ func _bail(dt: float) -> void:
 		var n: Vector3 = hit.normal
 		global_position = hit.position
 		velocity = velocity.slide(n)
-		velocity = velocity.move_toward(Vector3.ZERO, 7.0 * dt)
+		velocity = velocity.move_toward(Vector3.ZERO, 6.0 * dt)
 		_rotate_frame(up_normal, _blend_up(up_normal, n, 1.0 - exp(-12.0 * dt)))
 	_clear_walls(dt)
 	_steer_get_up()

@@ -185,6 +185,10 @@ func explode() -> void:
 	U.sfx_at("explosion", global_position)
 	Juice.shake(0.5)
 	var crowd := get_tree().get_first_node_in_group("crowd")
+	if type.contains("van"):
+		var story := get_tree().get_first_node_in_group("missions")
+		if story:
+			story.call("bark", ["yard_block"] as Array[String], "van", 300.0)
 	if crowd:
 		crowd.call("panic", global_position, 22.0)
 	G.add_heat(1.0)

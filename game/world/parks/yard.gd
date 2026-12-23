@@ -148,7 +148,7 @@ static func _warehouse(k: Kit) -> void:
 		k.box(Vector3(x, top + 0.2, 136.2), Vector3(0.12, 0.6, 0.12), 0.0, "metal_dark", false)
 	for x: float in [106.0, 122.0]:
 		k.tag(Vector3(x, 1.6, 135.98), Vector3(0, 0, -1), "Razorback Yard")
-		k.tag(Vector3(x, 1.6, 156.02), Vector3(0, 0, 1), "Razorback Yard")
+		k.tag(Vector3(x, 1.6, 156.08), Vector3(0, 0, 1), "Razorback Yard")
 
 
 static func _sign(k: Kit, text: String, pos: Vector3, yaw: float, color: Color) -> void:

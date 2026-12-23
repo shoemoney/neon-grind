@@ -45,6 +45,9 @@ var _lain := 0.0 ## seconds on the floor
 var _fall := "" ## the captured fall he was given: fall_back, fall_front, fall_side, "_m" = mirrored
 var _fall_yaw := INF ## the way he has to face for that fall to run along the blow
 var _blow := ""
+var _whirl := 0.0 ## radians he still has to turn while he flies: somebody hit round the side goes round
+var _seen_until := 0.0 ## the blow and what it does to him are shown, however near the lens he is
+static var _last_blow := ""
 var brushed: Dictionary = {} ## who this body has already flown into
 var pins := 0 ## and how many of them went down with him
 var far := false ## beyond LOD range or behind the camera: no skeleton work
@@ -137,6 +140,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
 	hp -= damage
+	_seen_until = U.clock + 0.7
 	give(impulse, source, damage)
 	U.sfx_at("coin_hit" if source == "coin" else ("punch_heavy" if damage >= 40.0 else "punch_light"), global_position)
 	var at := aim_point() - impulse.normalized() * radius
@@ -156,7 +160,7 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		# lean in the direction the blow pushes, in the body's own frame
 		var local := global_basis.inverse() * impulse.normalized()
 		_lean = Vector2(local.z, -local.x) * 0.35
-		anim(reaction(impulse))
+		flinch(impulse, damage >= 40.0)
 		_squash()
 
 
@@ -170,7 +174,21 @@ func give(impulse: Vector3, source: String, damage: float) -> void:
 	var strength := clampf(0.55 + damage / 110.0, 0.6, 1.15)
 	if source == "coin" or source == "pin":
 		strength *= 0.7
-	r.call("strike", impulse, strength, source == "bash" and (hp <= 0.0 or damage >= 40.0))
+	var how := ""
+	var combat := get_tree().get_first_node_in_group("combat") if source == "bash" else null
+	if combat:
+		# by the way the board came: from above, straight through him, or round the side
+		how = {"air": "chop", "heavy": "", "light": "hook"}.get(combat.get("strike"), "")
+	r.call("strike", impulse, strength, source == "bash" and how != "hook" and (hp <= 0.0 or damage >= 40.0), how, _side_of(impulse))
+
+
+## Which way round a blow turns him: 1 to his left, seen from above against the clock.
+func _side_of(impulse: Vector3) -> float:
+	var combat := get_tree().get_first_node_in_group("combat")
+	var local := global_basis.inverse() * impulse
+	if absf(local.x) > absf(local.z) * 0.5:
+		return signf(local.x)
+	return 1.0 if combat and int(combat.get("_chain_n")) % 2 == 0 else -1.0
 
 
 ## The body gives for a few frames: weight you see before the flinch has even started.
@@ -195,6 +213,12 @@ func reaction(impulse: Vector3) -> String:
 	return "hit" if randf() < 0.6 else "stagger"
 
 
+## Feet and trunk of somebody who really was hit from there (Moves), or our own flinch.
+func flinch(impulse: Vector3, low: bool) -> void:
+	if kind == "boss" or not Moves.struck(vis, Vector3(impulse.x, 0, impulse.z), low):
+		anim(reaction(impulse))
+
+
 func hit_color() -> Color:
 	var c: Variant = get("color")
 	return c if c is Color else U.AMBER
@@ -215,13 +239,12 @@ func die(impulse: Vector3, source: String) -> void:
 		_freeze = 0.015
 		_fold = 0.09
 	_size = vis.scale.z if not _squashed else (vis.scale.x + vis.scale.y) * 0.505
-	var flinch := reaction(impulse)
 	_down_pose = "fall"
 	if vis.has_method("play_action"):
 		vis.set("update_rate", 1)
 		vis.process_mode = Node.PROCESS_MODE_INHERIT
 		vis.visible = true
-		anim(flinch)
+		flinch(impulse, false)
 	_on_death(source)
 	if crowd:
 		crowd.call("notify_down", self, source)
@@ -244,9 +267,26 @@ func _launch_for(impulse: Vector3, source: String) -> Vector3:
 		_freeze = 0.035
 		fling = Vector3(fling.x * 0.85, 1.6, fling.z * 0.85)
 	else:
-		_blow = "thrown"
+		# three ways to go, never the same one twice running: off his feet, round and round, or down where he stands
+		var ways: Array[String] = ["thrown", "spun"]
+		var v := U.player_vel()
+		if Vector2(v.x, v.z).length() < 5.0 and Vector2(fling.x, fling.z).length() < 11.0 and kind != "boss": # at speed he would lie under the wheels
+			ways.append("dropped")
+		ways.erase(_last_blow)
+		_blow = ways.pick_random() if kind != "boss" else "thrown"
+		_last_blow = _blow
 		_freeze = 0.04
-		fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
+		match _blow:
+			"dropped":
+				_freeze = 0.09
+				_fold = 0.42
+				fling = Vector3(fling.x * 0.32, 1.3, fling.z * 0.32)
+			"spun":
+				_whirl = _side_of(impulse) * randf_range(4.0, 5.6)
+				fling = Vector3(fling.x * 0.8, 4.0 + fling.length() * 0.1, fling.z * 0.8)
+			_:
+				fling.y = maxf(fling.y, 4.0 + fling.length() * 0.14)
+	_fold *= randf_range(0.85, 1.2) # nobody goes down in step with the next man
 	return fling
 
 
@@ -255,7 +295,10 @@ func _on_death(_source: String) -> void:
 
 
 func _physics_process(delta: float) -> void:
-	if alive:
+	if alive and kind != "boss" and global_position.y < -9.0: # through the ground: The Cut, the deepest place, is 5 m down
+		die(Vector3.ZERO, "fall")
+		visible = false
+	elif alive:
 		step(delta)
 	else:
 		_fly(delta)
@@ -272,7 +315,8 @@ func _fly(delta: float) -> void:
 		return
 	dead_t += delta
 	if _fall_yaw != INF:
-		rotation.y = lerp_angle(rotation.y, _fall_yaw, 1.0 - exp(-16.0 * delta))
+		_whirl = move_toward(_whirl, 0.0, (22.0 if _landed else 10.0) * delta)
+		rotation.y = lerp_angle(rotation.y, _fall_yaw + _whirl, 1.0 - exp(-(16.0 if _whirl == 0.0 else 30.0) * delta))
 	if _landed:
 		_lain += delta
 	if _lain < 0.3:
@@ -378,18 +422,24 @@ var _pitch_axis := Vector3.RIGHT
 
 ## Start the captured fall that matches the blow, paced so the body meets the ground when the arc does.
 func _topple() -> void:
-	var along := Vector3(knock.x, 0, knock.z)
+	_start_fall(Vector3(knock.x, 0, knock.z))
+	_pace_fall()
+
+
+func _start_fall(along: Vector3) -> void:
 	if along.length_squared() > 0.25:
 		_choose_fall(along.normalized())
 	if "_fell" in vis and _fall != "":
 		vis.set("_fell", _fall.trim_prefix("fall_").trim_suffix("_m"))
 	anim(_down_pose)
 	if _fall != "" and vis.has_method("_baked") and vis.get("_clip") is Dictionary and not (vis.get("_clip") as Dictionary).is_empty():
-		var picked: Dictionary = vis.call("_baked", _fall)
+		var free := Moves.blow(_fall)
+		var picked: Dictionary = vis.call("_baked", _fall) if free.is_empty() else Moves.clip(_fall, false)
+		if not free.is_empty():
+			vis.set("_fell", "front" if free.face_down else "back") # which way up he will have to get up from
 		if not picked.is_empty():
 			vis.set("_clip", picked)
 			vis.set("_clip_t", picked.get("onset", 0.0))
-	_pace_fall()
 
 
 ## Keep the captured fall in step with the real one. How long he has until the floor follows from where he is
@@ -420,14 +470,17 @@ func _pace_fall() -> void:
 func _choose_fall(along: Vector3) -> void:
 	var local := global_basis.inverse() * along
 	var fits: Array[String] = []
-	if local.z > 0.5 and _blow != "swept":
-		fits.assign(["fall_front", "fall_front_m"] if _blow == "driven" else ["fall_back", "fall_back_m", "fall_front", "fall_front_m"])
+	if _blow == "dropped" and local.z > 0.0: # his legs go and he folds over them, or he sits down and tips
+		fits.assign(["fall_front", "fall_front_m", "fall_slip", "fall_rug"])
+	elif local.z > 0.5 and _blow != "swept":
+		fits.assign(["fall_front", "fall_front_m"] if _blow == "driven" else ["fall_back", "fall_back_m", "fall_front", "fall_front_m", "fall_slip"])
 	elif absf(local.x) > 0.35:
 		# struck from the side he goes over that shoulder
 		fits.assign(["fall_side_m" if local.x > 0.0 else "fall_side"])
 	else:
-		# from behind (or off his feet) either shoulder will do
-		fits.assign(["fall_side", "fall_side_m"])
+		# from behind (or off his feet) either shoulder will do, or flat on his face
+		fits.assign(["fall_side", "fall_side_m"] if local.z > 0.0 else ["fall_side", "fall_side_m", "fall_face"])
+	fits = fits.filter(func(f: String) -> bool: return Moves.blow(f).size() > 0 or not f in ["fall_slip", "fall_rug", "fall_face"])
 	var fresh := fits.filter(func(f: String) -> bool: return not _last_falls.has(f))
 	if fresh.is_empty():
 		fresh = fits.filter(func(f: String) -> bool: return _last_falls.is_empty() or f != _last_falls[-1])
@@ -437,6 +490,9 @@ func _choose_fall(along: Vector3) -> void:
 		_last_falls.remove_at(0)
 	# where that fall lays his head, as a yaw from straight back
 	var head := 0.0 if not _fall.begins_with("fall_side") else (PI * 0.5 if _fall.ends_with("_m") else -PI * 0.5)
+	var free := Moves.blow(_fall)
+	if not free.is_empty():
+		head = deg_to_rad(float(free.lies)) - PI
 	_fall_yaw = atan2(along.x, along.z) - head + randf_range(-0.2, 0.2)
 
 
@@ -495,6 +551,11 @@ func _steer_off(a: Vector3, b: Vector3, room: float, near: float) -> Vector3:
 	return side * (lim - d) * 7.0
 
 
+## Is this the man to look at just now?
+func stays() -> bool:
+	return U.clock < _seen_until
+
+
 ## Fade anything crowding the lens or standing between it and the skater: quickly, and all the way.
 func _process(delta: float) -> void:
 	if _clearing():
@@ -514,7 +575,10 @@ func _process(delta: float) -> void:
 	var fade := clampf((3.4 - near) / 0.9, 0.0, 1.0)
 	if kind == "boss":
 		fade = clampf((1.6 - near) / 0.6, 0.0, 1.0)
-	if alive and kind != "boss" and is_instance_valid(G.player) and near < at.distance_to(U.player_pos()) - 1.2 and camera_steer() != Vector3.ZERO:
+	elif stays():
+		# the man who is being hit, or is about to hit: he may only go when the lens is all but in him
+		fade = clampf((1.5 - near) / 0.7, 0.0, 1.0)
+	elif alive and kind != "boss" and is_instance_valid(G.player) and near < at.distance_to(U.player_pos()) - 1.2 and camera_steer() != Vector3.ZERO:
 		fade = maxf(fade, 1.0 if near < 4.5 else 0.7)
 	elif alive and tag == "boss_wave" and crowd:
 		var voss: Node3D = crowd.call("boss")

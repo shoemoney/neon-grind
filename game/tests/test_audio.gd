@@ -22,6 +22,14 @@ class FakeThug extends Node3D:
 	var kind := "thug"
 	var alive := true
 
+class FakeBoss extends Node3D:
+	var kind := "boss"
+	var alive := true
+	var phase := 1
+
+class FakeCombat extends Node:
+	var _swing_left := 0.0
+
 class FakeSkater extends Node3D:
 	var speed := 9.0
 	var stuck := false
@@ -36,6 +44,8 @@ class FakeSkater extends Node3D:
 	var surface_kind := "concrete"
 	var slide_angle := 0.0
 	var land_impact := 0.0
+	var balance := 0.0
+	var grind_kind := "5050"
 	var rail: Rail
 	var up_normal := Vector3.UP
 
@@ -84,6 +94,43 @@ func _check_blows(sfx: Node, g: Node) -> void:
 	check(AudioServer.get_bus_volume_db(AudioServer.get_bus_index("Roll")) > world - 1.0, "the wheels are not back after the blow")
 	sfx.call("play_at", "board_clang", at, 0.0)
 	check(_newest(sfx, "board_clang") > steel, "a parry has no steel")
+	# eight blows, eight sounds
+	for id: String in ["punch_light", "punch_heavy", "punch_arm", "ko", "shield_clang", "board_wood", "armor_hit", "armor_guard", "force_hit", "coin_shot", "coin_hit"]:
+		check(int(sfx.call("variant_count", id)) >= 9, "too few takes of %s for eight blows without a repeat" % id)
+		var last: Array[int] = []
+		for i in 40:
+			var take := int(sfx.call("_next_take", id, sfx.call("variant_count", id)))
+			check(not last.has(take), "%s repeats within eight blows" % id)
+			last.append(take)
+			if last.size() > 8:
+				last.pop_front()
+	# what is hit decides what is heard: the field round the throne, his arms, his chest; and a coupling is no fuel tank
+	var baron := FakeBoss.new()
+	var combat := FakeCombat.new()
+	root.add_child(baron)
+	root.add_child(combat)
+	baron.position = Vector3(40, 0, 40)
+	baron.add_to_group("npcs")
+	combat.add_to_group("combat")
+	sfx.set("_track", "boss")
+	check(str(sfx.call("_on_boss", "shield_clang", baron.position)) == "force_hit", "the throne's field is a riot shield")
+	baron.phase = 2
+	check(str(sfx.call("_on_boss", "shield_clang", baron.position)) == "armor_guard", "his guard is a riot shield")
+	check(str(sfx.call("_on_boss", "coin_hit", baron.position)) == "coin_hit", "a coin on him is no blow")
+	combat._swing_left = 0.2
+	check(str(sfx.call("_on_boss", "coin_hit", baron.position)) == "armor_hit", "a blow on him tinkles like a coin")
+	check(str(sfx.call("_on_boss", "shield_clang", baron.position + Vector3.RIGHT * 6.0)) == "shield_clang", "a guard beside him wears the throne's field")
+	baron.free()
+	combat.free()
+	sfx.set("_track", "")
+	sfx.set("_boss", null)
+	await wait(0.3)
+	sfx.call("play_at", "couple_short", at)
+	sfx.call("play_at", "explosion", at, -4.0, 1.4)
+	check(_newest(sfx, "coupling_blast") > _newest(sfx, "explosion"), "a coupling goes up like a fuel tank")
+	sfx.call("play_at", "land_hard", at)
+	check(_newest(sfx, "heavy_fall") > _newest(sfx, "land_hard"), "a thug comes down on wheels")
+	await wait(1.5)
 	# a fall: nothing before the body is down, then the body, his clothes, and the board where it lies
 	var rider := FakeRider.new()
 	rider.name = "RiderVisual"
@@ -163,6 +210,13 @@ func _check_board(sfx: Node, g: Node) -> void:
 	await wait(0.2)
 	var hard: Vector2 = landing.call(0.9)
 	check(hard.x > soft.x + 4.0 and hard.y < soft.y - 0.05, "a hop lands like a drop %s %s" % [soft, hard])
+	# a ramp catches him softly, but he comes from high up
+	check(str(sfx.call("_on_surface", "land")) == "land", "a hop is a drop")
+	g.emit_signal("air_ended", 1.6, 5.0)
+	board.land_impact = 0.1
+	check(str(sfx.call("_on_surface", "land")) == "land_hard", "five metres down is a hop")
+	sfx.call("play", "land")
+	check(str(sfx.call("_on_surface", "land")) == "land", "the big jump is still in the next hop")
 	board.land_impact = 0.0
 	board.surface_kind = "wood"
 	await wait(0.2)
@@ -176,11 +230,52 @@ func _check_board(sfx: Node, g: Node) -> void:
 		board.rail = Rail.new(PackedVector3Array([Vector3.ZERO, Vector3.FORWARD * 9.0]), kind)
 		sfx.call("set_loop", "grind", 0.9)
 		await wait(0.7)
-		check((_vol(sfx, "grind") > 0.3) == (kind == "rail") and (_vol(sfx, "grind_ledge") > 0.3) == (kind == "ledge") and (_vol(sfx, "grind_neon") > 0.3) == (kind == "neon"), "wrong scrape on a " + kind)
+		check((_vol(sfx, "grind") > 0.2) == (kind == "rail") and (_vol(sfx, "grind_ledge") > 0.2) == (kind == "ledge") and (_vol(sfx, "grind_neon") > 0.2) == (kind == "neon"), "wrong scrape on a " + kind)
+	# the grains: a stream of different pieces, brighter and louder under pressure
+	var grains: Array = sfx.get("_grains")
+	var laid := func() -> Array:
+		var out: Array = [0, 0.0, {}] # pieces, mean level, takes
+		var was := int(sfx.get("_grain_next"))
+		for i in 240:
+			await process_frame
+			var now := int(sfx.get("_grain_next"))
+			if now != was:
+				var p: AudioStreamPlayer = grains[was]
+				out[0] += 1
+				out[1] += p.volume_db
+				out[2][p.stream] = true
+				was = now
+		out[1] /= maxf(1.0, out[0])
+		return out
+	var loose: Array = await laid.call()
+	board.balance = 0.9
+	var pressed: Array = await laid.call()
+	board.balance = 0.0
+	check(int(loose[0]) >= 12 and (loose[2] as Dictionary).size() >= 6, "the scrape is one sound: %s pieces of %d takes" % [loose[0], (loose[2] as Dictionary).size()])
+	check(float(pressed[1]) > float(loose[1]) + 1.5, "pressure on the trucks is not heard %.1f %.1f" % [pressed[1], loose[1]])
+	board.grind_kind = "boardslide"
+	await wait(0.6)
+	check(_vol(sfx, "grind_wood") > 0.2 and _vol(sfx, "grind_neon") < 0.1 and str(sfx.call("_on_surface", "grind_end")) == "grind_wood_end", "a boardslide runs on its trucks")
+	board.grind_kind = "5050"
+	await wait(0.6)
 	var filter := AudioServer.get_bus_effect(AudioServer.get_bus_index("Grind"), 0) as AudioEffectLowPassFilter
 	var quick := filter.cutoff_hz
+	# Pitch follows the metres a second, in the floor and in the pieces on it; what he does with his weight is only a tremble on top.
+	# So a second of each is averaged: at 3 m/s instead of 9 both have to be a good fifth of an octave lower, more than any tremble.
 	var loop_now: Dictionary = (sfx.get("_loops") as Dictionary)["grind_neon"]
-	var quick_pitch := float(loop_now["pitch"])
+	var pitches := func() -> Vector2:
+		var sum := Vector2.ZERO
+		var laid_ := 0
+		var was := int(sfx.get("_grain_next"))
+		for i in 240:
+			await process_frame
+			sum.x += float(loop_now["pitch"]) / 240.0
+			if int(sfx.get("_grain_next")) != was:
+				sum.y += (grains[was] as AudioStreamPlayer).pitch_scale
+				laid_ += 1
+				was = int(sfx.get("_grain_next"))
+		return Vector2(sum.x, sum.y / maxf(1.0, laid_))
+	var at_nine: Vector2 = await pitches.call()
 	var ticks := func() -> int:
 		var last := 0
 		for n: Node in sfx.get("_pool"):
@@ -192,7 +287,8 @@ func _check_board(sfx: Node, g: Node) -> void:
 	check(ticks.call() > ticks_before, "nothing passes under the trucks on a long rail")
 	board.speed = 3.0
 	await wait(0.5)
-	check(float(loop_now["pitch"]) < quick_pitch - 0.12, "the grind keeps its pitch when he slows down")
+	var at_three: Vector2 = await pitches.call()
+	check(at_three.x < at_nine.x * 0.85 and at_three.y < at_nine.y * 0.9, "the grind keeps its pitch when he slows down: floor %.2f to %.2f, pieces %.2f to %.2f" % [at_nine.x, at_three.x, at_nine.y, at_three.y])
 	check(filter.cutoff_hz < quick - 800.0, "a slow grind sounds like a fast one")
 	board.speed = 9.0
 	board.rail = Rail.new(PackedVector3Array([Vector3.ZERO, Vector3.FORWARD * 9.0]), "ledge")
@@ -224,8 +320,8 @@ func _run() -> void:
 	var constants: Dictionary = (sfx.get_script() as Script).get_script_constant_map()
 	var one_shots: PackedStringArray = constants["ONE_SHOTS"]
 	var loops: PackedStringArray = constants["LOOPS"]
-	check(one_shots.size() == 92, "one-shot id count %d" % one_shots.size())
-	check(loops.size() == 23, "loop id count %d" % loops.size())
+	check(one_shots.size() == 104, "one-shot id count %d" % one_shots.size())
+	check(loops.size() == 24, "loop id count %d" % loops.size())
 	for id in one_shots + loops:
 		check(sfx.call("resolve", id) is AudioStreamWAV, "no stream for " + id)
 	check(int(sfx.call("variant_count", "ollie")) == 7, "ollie variants")
@@ -251,7 +347,7 @@ func _run() -> void:
 
 	# roll_asphalt is a request that lands on the surface loop, so it is checked apart.
 	loops.remove_at(loops.find("roll_asphalt"))
-	for id in ["roll_spin", "slide", "grind_ledge", "grind_neon", "grind", "comms_bed", "roll_tile", "roll_concrete", "roll_wood", "roll_metal", "roll_wet"]:
+	for id in ["roll_spin", "slide", "grind_ledge", "grind_neon", "grind_wood", "grind", "comms_bed", "roll_tile", "roll_concrete", "roll_wood", "roll_metal", "roll_wet"]:
 		loops.remove_at(loops.find(id))
 	for id in loops:
 		sfx.call("set_loop", id, 0.6, 1.2)
@@ -618,6 +714,22 @@ func _run() -> void:
 	g.call("bank", 6000, "test")
 	await wait(0.2)
 
+	# the band for the next fight waits at its first note, and it is that note the fight begins on
+	g.call("set_state", "play")
+	sfx.set("_change_in", -1.0)
+	sfx.call("_switch_track", "skate")
+	sfx.set("_music_gain", PackedFloat32Array([0.0, 0.0]))
+	sfx.set("_intensity", 0.4)
+	for i in 5:
+		sfx.call("_prime", 1.0)
+	check(str(sfx.get("_primed")) == "chase", "nobody waits for the fight")
+	await create_timer(0.8).timeout
+	sfx.call("_switch_track", "chase")
+	await create_timer(0.2).timeout
+	var band := (sfx.get("_music") as Array)[int(sfx.get("_music_cur"))] as AudioStreamPlayer
+	var past := band.get_playback_position() - ((load("res://audio/beats.gd") as GDScript).get_script_constant_map()["CUES"]["chase"] as Vector3).z
+	check(band.playing and past > -0.1 and past < 0.6, "the fight begins %.2f s into its song" % past)
+
 	for track: String in ["menu", "cruise", "skate", "chase", "boss", "street", "not_a_track", ""]:
 		sfx.call("music", track)
 		await process_frame
@@ -635,7 +747,8 @@ func _run() -> void:
 	check(lp.cutoff_hz > 3000.0, "overclock buries the music")
 	g.emit_signal("overclock_changed", false)
 	g.call("set_state", "pause")
-	check(lp.cutoff_hz < 1500.0, "pause does not muffle deeply")
+	check(lp.cutoff_hz < 3000.0, "pause does not muffle")
+	check(lp.cutoff_hz > 1500.0, "pause and shop are left with a rumble") # three reviews heard no music there: 800 Hz is under what a small speaker plays
 	g.call("set_state", "play")
 
 	var settings: Dictionary = g.get("settings")

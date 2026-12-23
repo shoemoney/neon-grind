@@ -39,6 +39,7 @@ var _ground_t := 0.0
 var _grounded := false
 var _hurt: Dictionary = {}
 const PARRY_REACH := 3.6
+const CONTACT := 0.115 ## the arm needs this long from the button to the blow (rider_visual.gd): nobody is hit before it is there
 const SWING_TIME := 0.3 ## how long a bash stays live after the button
 const LUNGE := 5.5 ## a swing steers onto somebody this far ahead
 var _swing_left := 0.0
@@ -47,6 +48,9 @@ var strike := "light" ## light | heavy | air: what the live swing is, for the ri
 var _chain_n := 0 ## swings in a row; every third is heavy
 var _swing_ms := -10000
 var _swing_hit: Dictionary = {}
+var _marked: Array[Actor] = [] ## in reach when the button went down: the blow finds them although everybody is moving
+var _wait := 0.0 ## until the arm is there
+var _trailed := false
 var _hold := 0.0 ## seconds the live combo is kept open by the fight
 var _streak := 0
 var _stop_ms := -10000
@@ -178,16 +182,20 @@ func do_bash() -> void:
 	_bind()
 	if _player == null:
 		return
+	if _wait > 0.0 and _swing_left > 0.0: # his arm is on its way already: hammering the button does not call it back
+		_parries()
+		return
 	strike = _pick_strike()
 	var before := U.player_vel()
 	_swing_speed = Vector2(before.x, before.z).length() # the pull towards his man is a help, not a weapon
 	U.sfx_at("whoosh", U.player_pos(), 2.0 if strike == "heavy" else 0.0, {"light": 1.15, "heavy": 0.75, "air": 0.95}[strike])
-	Fx.swing(_player, _heading(), strike, _chain_n % 2 == 0)
 	_swing_left = SWING_TIME
 	_swing_hit.clear()
+	_wait = CONTACT * (0.75 if strike == "air" else 1.0)
+	_trailed = false
 	_parries()
 	_lunge()
-	_swing()
+	_marked.assign(_actors().filter(func(a: Actor) -> bool: return _in_reach(a)))
 
 
 ## Keep the fight inside the skater's line: hits, parries and takedowns hold the live combo open.
@@ -252,6 +260,47 @@ func _parries() -> void:
 			a.call("parried")
 
 
+## The arm is on its way: whoever he picked is drawn to the length of it, so that board and body really meet.
+func _wind(delta: float) -> void:
+	_wait -= delta
+	if not _trailed and _wait < CONTACT * 0.45 and _marked.is_empty():
+		_trailed = true
+		Fx.swing(_player, _heading(), strike, _chain_n % 2 == 0)
+	var p := U.player_pos()
+	var fwd := _heading()
+	for a: Variant in _marked:
+		if not is_instance_valid(a) or not (a as Actor).alive or a is DroneT or (a as Actor).kind == "boss" or (a as Actor).get("variant") == "brute":
+			continue
+		var man := a as Actor
+		var rel := man.global_position - p
+		rel.y = 0.0
+		var side := signf(rel.dot(fwd.cross(Vector3.UP)))
+		var spot := p + fwd * 1.15 + fwd.cross(Vector3.UP) * side * minf(0.5, absf(rel.dot(fwd.cross(Vector3.UP))))
+		var way := spot - man.global_position
+		way.y = 0.0
+		var step_ := way.limit_length(9.0 * delta)
+		if way.length() > 0.15 and not man.test_move(man.global_transform, step_):
+			man.global_position += step_
+
+
+## Could the board reach him from here?
+func _in_reach(a: Actor) -> bool:
+	if not a.alive or a.kind == "ped" or a.kind == "ped2":
+		return false
+	var airborne := U.player_state() == 1 or _swing_left > 0.0 and strike == "air"
+	var rel := a.global_position - U.player_pos()
+	var dy := rel.y
+	rel.y = 0.0
+	if a is DroneT and not airborne and dy > 1.6:
+		return false
+	var d := rel.length() - a.radius
+	# drones hang high: an air bash reaches further up
+	if d > BASH_RADIUS + (0.5 if strike == "heavy" else 0.0) + (1.0 if a.kind == "boss" and airborne else 0.0) or dy > ((4.2 if a.kind == "boss" else 3.2) if airborne else 1.8) or dy < -2.0:
+		return false
+	# front arc, widened by 25 degrees of magnetism
+	return d <= 0.6 or _heading().angle_to(rel.normalized() if rel.length() > 0.05 else _heading()) <= deg_to_rad(75.0 + 25.0)
+
+
 ## One tick of a live swing; nobody is hit twice by it.
 func _swing() -> void:
 	var p := U.player_pos()
@@ -259,25 +308,15 @@ func _swing() -> void:
 	var v := U.player_vel()
 	var speed := Vector2(v.x, v.z).length()
 	var state := U.player_state()
-	var airborne := state == 1
+	var airborne := state == 1 or strike == "air" # as he was when he swung: he may have touched down since
 	var hit := 0
 	var downed := false
 	for a: Actor in _actors().duplicate():
-		if _swing_hit.has(a.get_instance_id()) or not a.alive or a is DroneT and not airborne and a.global_position.y - p.y > 1.6:
-			continue
-		if a.kind == "ped" or a.kind == "ped2":
+		if _swing_hit.has(a.get_instance_id()) or not _in_reach(a) and not (a in _marked and a.alive and a.global_position.distance_to(p) < (3.4 if a.kind != "boss" else 5.0)):
 			continue
 		var rel := a.global_position - p
-		var dy := rel.y
 		rel.y = 0.0
-		var d := rel.length() - a.radius
-		# drones hang high: an air bash reaches further up
-		if d > BASH_RADIUS + (0.5 if strike == "heavy" else 0.0) + (1.0 if a.kind == "boss" and airborne else 0.0) or dy > ((4.2 if a.kind == "boss" else 3.2) if airborne else 1.8) or dy < -2.0:
-			continue
 		var dir := rel.normalized() if rel.length() > 0.05 else fwd
-		# front arc, widened by 25 degrees of magnetism
-		if d > 0.6 and fwd.angle_to(dir) > deg_to_rad(75.0 + 25.0):
-			continue
 		var power := maxf(7.0 + speed * 0.55, speed * 0.95 + 3.5)
 		# off to the side he already stands on, or the side the board comes from: thrown straight ahead at the
 		# skater's own speed, a body stays stuck to the front of him
@@ -353,6 +392,11 @@ func _swing() -> void:
 				_swing_hit[c.get_instance_id()] = true
 				c.take_hit(20.0, fwd * (9.0 + speed), "bash")
 				hit += 1
+	for n: Node in get_tree().get_nodes_in_group("bashable"):
+		var post := n as Node3D
+		var off := post.global_position - p
+		if absf(off.y) < 1.5 and Vector2(off.x, off.z).length() < BASH_RADIUS + 0.5 and fwd.dot(Vector3(off.x, 0, off.z).normalized()) > -0.2 and post.call("bash", p, fwd):
+			hit += 1
 	if hit > 0 and speed > 6.0 and state == 0 and "velocity" in _player:
 		# drive through them: the bodies give, the skater does not slow
 		var keep: Vector3 = _player.get("velocity")
@@ -365,6 +409,7 @@ func _swing() -> void:
 		hold_combo(2.4 if downed else 1.5)
 		if strike == "air":
 			U.burst(p + fwd * 1.2 + Vector3.DOWN * 0.3, "land")
+		Fx.no_trail()
 		_stop(0.08 if strike == "heavy" else (0.065 if downed else 0.045))
 		Juice.shake(0.5 if downed else 0.35)
 		Juice.kick_fov(3.0)
@@ -447,7 +492,10 @@ func _physics_process(delta: float) -> void:
 	_swing_left -= delta
 	if _swing_left > 0.0 and _player and not is_down():
 		_parries()
-		_swing()
+		if _wait > 0.0:
+			_wind(delta)
+		else:
+			_swing()
 	_hold_combo(delta)
 	for b: Dictionary in _coins:
 		if b.life > 0.0:

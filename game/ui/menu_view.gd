@@ -5,21 +5,26 @@ const Kit := preload("res://ui/ui_kit.gd")
 const MapView := preload("res://ui/map_view.gd")
 const HeroStage := preload("res://ui/hero_stage.gd")
 const LOGO: Texture2D = preload("res://assets/tex/ui/logo.png")
-## A page change is a sequence: the old page is gone in 50 ms, only then the new one comes up, and its rows follow one
-## after another. Two headers are never readable at once. Presses count from the first frame.
-const FADE_WAIT := 0.05
-const FADE_IN := 0.09
+## A page change is one movement: the old page leaves to one side in 50 ms, the new one slides in from the other, the bar
+## glides from the row he pressed to its place on the new page, and the picture behind moves along. Settled within 215 ms.
+## Two headers are never readable at once. Presses count from the first frame.
+const FADE_WAIT := 0.034
+const FADE_IN := 0.07
 const FADE_OUT := 0.05
+const SLIDE := 170.0
+const SLIDE_TIME := 0.18
 const PRESS_TIME := 0.07
-const ROW_TIME := 0.13
-const ROW_LAG := 0.02 ## each row starts this much after the one above
-const LAG_MAX := 0.14 ## so the last row has settled 320 ms after the page opens
+const ROW_TIME := 0.11
+const ROW_LAG := 0.012 ## each row starts this much after the one above
+const LAG_MAX := 0.07
 const BLUR := """
 shader_type canvas_item;
 uniform sampler2D screen : hint_screen_texture, filter_linear_mipmap;
 uniform float amount = 1.0;
+uniform float pan = 0.0; // the picture behind moves with the pages, slower than they do
 void fragment() {
-	vec3 c = textureLod(screen, SCREEN_UV, 3.2 * amount).rgb;
+	vec2 at = mix(SCREEN_UV, (SCREEN_UV - 0.5) * 0.93 + 0.5 + vec2(pan, 0.0), amount);
+	vec3 c = textureLod(screen, at, 3.2 * amount).rgb;
 	float shade = mix(0.9, 0.66, smoothstep(0.1, 0.9, SCREEN_UV.x));
 	COLOR = vec4(mix(c, vec3(0.008, 0.015, 0.032), shade * amount), 1.0);
 }
@@ -40,6 +45,10 @@ var _page_t := 1.0 ## since the page changed
 var _ghost_t := 1.0
 var _first := 0 ## first row in view of a list that scrolls
 var _wait := 0.0 ## the new page waits this long for the old one, if there is one
+var _slide := SLIDE
+var _ghost_way := SLIDE
+var _mark_rides := false ## the wordmark comes and goes with its page; between the two title pages it glides on its own
+var _pan := 0.0
 var _lead := 0.0 ## rows wait this long: the old ones leave first when the page itself stays
 var _dir := 1.0 ## 1 going deeper, -1 coming back
 var _blur_a := 0.0
@@ -93,7 +102,12 @@ func _ready() -> void:
 ## A new page swaps canvases: the old one keeps its last drawing and leaves while the new one arrives.
 func opened(from: String = "", back: bool = false) -> void:
 	_t = 0.0
-	_hl_set = _hl_set and from == menus.page
+	# The bar goes along to the new page, unless one of the two shows its choice in another way.
+	var barless: PackedStringArray = ["title_press", "shop", "photo", ""]
+	_hl_set = _hl_set and (from == menus.page or not from in barless and not menus.page in barless)
+	var titles: PackedStringArray = ["title_press", "title"]
+	_mark_rides = not (from in titles and menus.page in titles)
+	_slide = 0.0 if from == "" and menus.page == "title_press" else (SLIDE if _mark_rides else 60.0) * Kit.motion # the film ends on this very page: it must not move
 	_wait = 0.0 if from == "" else FADE_WAIT
 	_lead = _wait
 	if from == "" and menus.page in ["title_press", "title"]:
@@ -148,6 +162,7 @@ func _changing(from: String) -> Rect2:
 
 
 func _swap(part: Rect2 = Rect2()) -> void:
+	_ghost_way = 40.0 if part.has_area() else SLIDE * 0.7
 	var old := _ui
 	_ui = _ghost
 	_ui.visible = true
@@ -249,6 +264,7 @@ func _ease(dt: float) -> void:
 	var want := Vector4(0.3, 0.62, 0.92, 0.62) if from_title else Vector4(0.3, 0.62, 0.0, 0.0)
 	if from_title and page in ["settings", "howto", "binds", "setup"]:
 		want = Vector4(0.66, 0.88, 0.92, 0.86)
+	_pan = lerpf(_pan, 0.014 * menus.stack.size() * Kit.motion, 1.0 - exp(-15.0 * dt)) if open else 0.0
 	_shade = _shade.lerp(want, 1.0 - exp(-18.0 * dt))
 	var marked := page in ["title_press", "title"]
 	if not marked or _page_t > _wait:
@@ -269,12 +285,14 @@ func _ease(dt: float) -> void:
 	var sel: int = menus.sel
 	if sel < mini(rects.size(), menus.items.size()) and rects[sel].size.x > 0.0:
 		var deep := 1.0 if menus.items[sel].kind in ["slider", "toggle", "choice", "bind"] else 0.0
-		if not _hl_set or Kit.motion <= 0.0:
+		if _hl_set and Kit.motion > 0.0 and _page_t <= _wait:
+			pass # it waits for the new page
+		elif not _hl_set or Kit.motion <= 0.0:
 			_hl = rects[sel]
 			_hl_deep = deep
 			_hl_set = true
 		else:
-			_hl = _glide_rect(_hl, rects[sel], 32.0, dt)
+			_hl = _glide_rect(_hl, rects[sel], 32.0 if _page_t > 0.35 else 24.0, dt)
 			_hl_deep = lerpf(_hl_deep, deep, 1.0 - exp(-32.0 * dt))
 	for i: int in menus.items.size():
 		var id: String = menus.items[i].id
@@ -302,8 +320,13 @@ func _row_in(i: int) -> float:
 	return Kit.ease_out((_t - _hold() - _lead - lag) / ROW_TIME)
 
 
+## How far the page still is from its place.
+func _slide_x() -> float:
+	return _dir * _slide * (1.0 - Kit.ease_out((_page_t - _wait) / SLIDE_TIME))
+
+
 func _row_x(i: int) -> float:
-	return -_dir * 34.0 * (1.0 - _row_in(i)) * Kit.motion
+	return _dir * 34.0 * (1.0 - _row_in(i)) * Kit.motion
 
 
 func _draw_fx() -> void:
@@ -328,7 +351,7 @@ func _place_extras() -> void:
 	map.modulate.a = _map_a
 	if menus.page in ["map", "mission"]:
 		var mr := _map_rect()
-		map.position = mr.position
+		map.position = mr.position + Vector2(_slide_x(), 0)
 		map.size = mr.size
 	var at := Rect2()
 	match menus.page:
@@ -371,11 +394,12 @@ func _redraw() -> void:
 	var going: bool = menus.page == "" or menus.page == "photo"
 	(_blur.material as ShaderMaterial).set_shader_parameter("amount", pow(_blur_a, 3.0) if going else Kit.ease_out(_blur_a))
 	_ui.modulate.a = smoothstep(0.0, 1.0, (_page_t - _wait) / FADE_IN)
-	_ui.position.x = 0.0
+	(_blur.material as ShaderMaterial).set_shader_parameter("pan", _pan)
+	_ui.position.x = _slide_x()
 	var out := clampf(_ghost_t / FADE_OUT, 0.0, 1.0)
 	_ghost.visible = out < 1.0
 	_ghost.modulate.a = 1.0 - out
-	_ghost.position.x = -_dir * 40.0 * out * out * Kit.motion
+	_ghost.position.x = -_dir * _ghost_way * out * Kit.motion
 	_art.queue_redraw()
 	_ui.queue_redraw()
 	_fx.queue_redraw()
@@ -396,7 +420,8 @@ func _draw_backdrop() -> void:
 		_gradient(w * _shade.x, w * _shade.y, _shade.w, 0.0)
 		_art.draw_rect(Rect2(0, h - 90, w, 90), Color(0, 0.008, 0.025, 0.45 * _shade.z))
 	if _mark_a > 0.0:
-		_wordmark(120, lerpf(h * 0.5 - 300.0, 66.0, _mark_k), lerpf(1.0, 0.82, _mark_k), _mark_a)
+		var ride := (_ui if menus.page in ["title_press", "title"] else _ghost).position.x if _mark_rides else 0.0
+		_wordmark(120 + ride, lerpf(h * 0.5 - 300.0, 66.0, _mark_k), lerpf(1.0, 0.82, _mark_k), _mark_a)
 
 
 func _gradient(x0: float, x1: float, a0: float, a1: float) -> void:
@@ -641,7 +666,7 @@ func _page_pause() -> void:
 ## Where the game stands: money and records, what comes next, and the turf.
 func _pause_side(at: Rect2) -> void:
 	var a := _row_in(1)
-	var x := at.position.x - _row_x(1) * 0.6
+	var x := at.position.x + _row_x(1) * 0.6
 	var w := at.size.x
 	var glass := Color(Kit.GLASS, Kit.GLASS.a * a)
 	var y := at.position.y

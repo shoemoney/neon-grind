@@ -403,9 +403,11 @@ func leave() -> void:
 	G.save_game()
 	get_viewport().disable_3d = true # nothing new to compile
 	Swatches.drop()
+	Preload.drop()
+	_hush()
 	var last := WorkerThreadPool.add_task(OS.delay_usec.bind(1)) # low priority: its turn comes when the line is empty
-	var end := Time.get_ticks_msec() + 5000
-	while not WorkerThreadPool.is_task_completed(last) and Time.get_ticks_msec() < end:
+	var began := Time.get_ticks_msec()
+	while Time.get_ticks_msec() < began + (150 if WorkerThreadPool.is_task_completed(last) else 5000): # 150: the mixer lets go of the sounds
 		await get_tree().process_frame
 	if WorkerThreadPool.is_task_completed(last):
 		WorkerThreadPool.wait_for_task_completion(last)
@@ -414,6 +416,16 @@ func leave() -> void:
 			get_tree().quit()
 			return
 	OS.kill(OS.get_process_id()) # saved already; better than a window that never closes
+
+## A sound that is still in the mixer when the engine ends stays behind, and its file with it. Nothing may start another one.
+func _hush() -> void:
+	set_process(false)
+	get_tree().paused = true
+	Sfx.process_mode = Node.PROCESS_MODE_DISABLED
+	for kind: String in ["AudioStreamPlayer", "AudioStreamPlayer2D", "AudioStreamPlayer3D"]:
+		for player: Node in get_tree().root.find_children("*", kind, true, false):
+			player.call("stop")
+
 
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_CLOSE_REQUEST:

@@ -10,6 +10,7 @@ static func build(k: Kit) -> void:
 	for x: float in [90.0, 106.0]:
 		_plinth(k, Vector3(x, 6.0, -156.4))
 	_corner_rails(k)
+	_pinwheel(k)
 	for x: float in [79.6, 116.4]:
 		_beacon(k, Vector3(x, 6.0, -156.2))
 	k.commit()
@@ -45,7 +46,20 @@ static func _corner_rails(k: Kit) -> void:
 			var t := i / 12.0
 			var b := a + lerpf(-0.96, 0.96, t)
 			pts.append(C + Vector3(cos(a), 0, sin(a)) * 10.4 + Vector3(cos(b) * 5.0, 0.36 + 0.24 * sin(t * PI), sin(b) * 5.0)) # low at both ends, to step on and off
-		k.round_rail(pts, C.y, "neon_red")
+		k.round_rail(pts, C.y, "neon_blue") # his colour, like the ramps: red on this floor means get out
+
+
+## Three low rails turning about the middle like the arms of a wheel, so the duel is ridden where it is fought: in at the hub
+## and out toward a ramp, or the other way round. They start 4.4 m out, stop short of the fight's own ramps (from 8.3 m, at
+## three and nine o'clock) and leave a third of the circle open between them. No bodies: a charge goes straight through.
+static func _pinwheel(k: Kit) -> void:
+	for i in 3:
+		var pts: PackedVector3Array = []
+		for j in 13:
+			var t := j / 12.0
+			var a := 0.5 + TAU * i / 3.0 + t * 1.15
+			pts.append(C + Vector3(cos(a), 0, sin(a)) * lerpf(4.4, 7.4, t) + Vector3(0, 0.34 + 0.16 * sin(t * PI), 0))
+		k.round_rail(pts, C.y, "neon_blue") # his colour, like the ramps: red on this floor means get out
 
 
 ## A gilded mast with a caged lamp at each back corner: the terrace shows from across the district.

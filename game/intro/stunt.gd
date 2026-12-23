@@ -25,6 +25,7 @@ var grab_kind := ""
 var grind_kind := ""
 var spin_deg := 0.0
 var switch_stance := false
+var attacking_t := 0.0 ## seconds left of a blow with the chrome arm; it lands 0.145 s after it is set
 
 var visual: Performer
 
@@ -59,6 +60,8 @@ func place(at: Vector3, along: Vector3, up: Vector3 = Vector3.UP, as_state: int 
 	visual.extra = {}
 	visual.presenting = false
 	visual.fold_arms = 0.0
+	visual.hold_out = 0.0
+	attacking_t = 0.0
 	_stand(at, along, up)
 
 

@@ -943,9 +943,12 @@ func t_camera() -> void:
 	combat.add_to_group("combat")
 	root.add_child(combat)
 	var fight: Vector3 = await settle.call()
-	var yaw := atan2(fight.x, fight.z)
-	check(absf(Vector2(fight.x, fight.z).length() - 4.1) < 0.1 and absf((fight.y - calm.y) - 0.3) < 0.1, "fight pulls to 4.1 m and up 0.3 (%.2f %.2f)" % [Vector2(fight.x, fight.z).length(), fight.y - calm.y])
-	check(yaw < -0.4 and yaw > -0.63, "yaw leans toward the pack, 35 degrees at most (%.0f)" % rad_to_deg(yaw))
+	# (since wave 6 the lens looks for its own side of a fight: what counts is who is in the picture, how big he is, and that it does not swing for nothing)
+	var share := absf(cam.unproject_position(pos()).y - cam.unproject_position(pos() + Vector3.UP * 1.75).y) / cam.get_viewport().get_visible_rect().size.y
+	check(Vector2(fight.x, fight.z).length() > Vector2(calm.x, calm.z).length() + 0.5 and share > 0.18, "a fight is filmed from further off, he keeps his size (%.2f m, %.2f of the height)" % [Vector2(fight.x, fight.z).length(), share])
+	for foe: Node3D in near:
+		check(not cam.is_position_behind(foe.global_position) and cam.get_viewport().get_visible_rect().has_point(cam.unproject_position(foe.global_position + Vector3.UP)), "each of the pack is in the picture (%s)" % str((foe.global_position - pos()).snappedf(0.1)))
+	check(absf(atan2(fight.x, fight.z)) < 0.63, "and the lens turned no more than 35 degrees for it (%.0f)" % rad_to_deg(atan2(fight.x, fight.z)))
 	for foe: Node3D in near:
 		foe.global_position = pos() + Vector3(1, 0, 8)
 	await settle.call()
@@ -1115,7 +1118,7 @@ func t_bails() -> void:
 	check(pos().x <= Fixture.WALL_X - 0.68, "tumbling body kept 0.7 m off the wall (%.2f)" % (Fixture.WALL_X - pos().x))
 	check(pos().z < -1.0, "and slides along it (%.2f)" % pos().z)
 	var up := until(func() -> bool: return st() == GROUND, 2.0)
-	check(up >= 0.0 and up + 0.35 < 1.24 and up + 0.35 > 1.1, "up in 1.2 s, long enough for the fall to be seen (%.2f)" % (up + 0.35))
+	check(up >= 0.0 and up + 0.35 < 1.54 and up + 0.35 > 1.4, "up in 1.5 s, long enough for the fall to be seen (%.2f)" % (up + 0.35))
 	# a direction held while getting up is where he goes, at once
 	reset(Vector3(0, 0, 60), Vector3.FORWARD)
 	s.set("velocity", Vector3(0, 0, -6))

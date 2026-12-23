@@ -2,8 +2,9 @@ extends SceneTree
 ## The opening cinematic, in the real game.
 ## Film:    SCRIPT=res://tests/film_intro.gd RES=1920x1080 CRF=17 tools/film.sh out.mp4 x 0
 ## Stills:  tools/shot.sh res://tests/film_intro.gd out/x.png STILLS=3,12.5,38   jumps to each time and saves out/i_012.50.png
-## Which:   CUT=skate or CUT=story; without it the one the game plays.
+## Which:   CUT=skate, flare or story; without it the one the game plays.
 ## Options: SET=reduce_flash=true,... plays it with those settings.
+## Logo:    LOGO=1 with either of the two: only the studio opening, intro/studio.tscn.
 ## Scout:   tools/shot.sh res://tests/film_intro.gd out/x.png CAMS="x,y,z,x,y,z,fov;..." [MOOD=skyline]   the city from anywhere: from, to, lens
 
 const LEAD := 0.6 ## seconds played before each still, so springs, smoke and light have settled
@@ -18,6 +19,9 @@ func _initialize() -> void:
 func _run() -> void:
 	await process_frame
 	seed(2089)
+	if OS.has_environment("LOGO"):
+		await _logo()
+		return
 	var main: Node = (load("res://main.tscn") as PackedScene).instantiate()
 	root.add_child(main)
 	current_scene = main
@@ -98,6 +102,36 @@ func _real(intro: Node) -> void:
 		print("REAL %-7s %4d frames  mean %5.1f  p95 %5.1f  longest %5.1f at %.2f s  draw cpu %4.1f gpu %5.1f  calls %5d  setup %5.2f" % [names[n][1], all.size(), sum / all.size(), all[int(all.size() * 0.95)], row.top, row.at, row.cpu / all.size(), row.gpu / all.size(), row.calls / all.size(), row.setup])
 	print("REAL took %.2f s, %d frames, worst drift from the score %.3f s" % [(last - from) / 1e6, frames, drift])
 	root.get_texture().get_image().save_png(OS.get_environment("SHOT"))
+	quit()
+
+
+func _logo() -> void:
+	var logo := (load("res://intro/studio.tscn") as PackedScene).instantiate() as Control
+	logo.set("alone", false)
+	root.add_child(logo)
+	if OS.has_environment("STILLS"):
+		for s in OS.get_environment("STILLS").split(","):
+			for i in 24: # drops and sparks need the time before it
+				logo.call("pose", maxf(0.0, s.to_float() - (23 - i) / 60.0))
+				await process_frame
+			await RenderingServer.frame_post_draw
+			var picture := root.get_texture().get_image()
+			picture.save_png("%s/i_%06.2f.png" % [OS.get_environment("SHOT").get_base_dir(), s.to_float()])
+			picture.save_png(OS.get_environment("SHOT"))
+		quit()
+		return
+	for i in 20: # shaders
+		logo.call("pose", 4.1 + 0.05 * i)
+		await process_frame
+	logo.call("pose", 0.0)
+	await process_frame
+	print("FILM cut=%.3f" % (Engine.get_frames_drawn() / 60.0))
+	logo.set("alone", true)
+	logo.call("play")
+	await Signal(logo, "finished")
+	for i in 20:
+		await process_frame
+	print("FILM done")
 	quit()
 
 

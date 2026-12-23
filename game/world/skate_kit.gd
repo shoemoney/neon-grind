@@ -8,11 +8,11 @@ extends RefCounted
 const Plain := preload("res://look/plain.gd")
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
-const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "plaza_tile", "brick", "ramp_ply", "ply_dark", "graphite", "graphite_dark",
+const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "brick", "ramp_ply", "graphite", # the dark cuts of both lie on them, a few millimetres up
 		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite", "yard_concrete", "yard_dark", "yard_rail", "cut_concrete", "scrap", "prop"]
 ## Small stuff, drawn only from inside or beside its own district: metres from the camera to the district's middle.
-const FINE: Array = ["chrome", "wax", "tint_v"]
-const FINE_RANGE := 130.0
+const FINE: Array = ["chrome", "wax", "tint_v", "pool"]
+const FINE_RANGE := 100.0
 ## Flat colours merged into one material per district: alpha = self-light.
 const NEONS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": Color("ff2e88"), "neon_amber": Color("ffb020"),
 		"neon_teal": Color("19ffd0"), "neon_red": Color("ff2430"), "neon_white": Color("e6f0ff")}
@@ -25,7 +25,7 @@ const PAINTS: Dictionary = {"paint_white": Color(0.75, 0.78, 0.85, 0.25), "paint
 		"inside": Color(0.11, 0.075, 0.05, 0.05), "under": Color(0.34, 0.23, 0.14, 0.16), "inner": Color(0.3, 0.21, 0.13, 0.07), "inner_lit": Color(0.62, 0.4, 0.2, 0.42), "rubble": Color(0.33, 0.33, 0.35, 0.01), "cone": Color(0.95, 0.27, 0.05, 0.25), "star_gold": Color(1.0, 0.72, 0.24, 0.7), "ivory": Color(0.66, 0.6, 0.5, 0.03), "ivory_dark": Color(0.4, 0.33, 0.25, 0.02)}
 const WASHES: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.15), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
 		"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
-const WOOD_CHUNKS: Array = ["Mega", "Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den", "PortablePlaza", "PortableHeights", "PortableYard"]
+const WOOD_CHUNKS: Array = ["Mega", "Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den", "PortablePlaza", "PortableHeights", "PortableYard", "PatchedYard"]
 ## A material used for a handful of triangles in a district borrows a neighbour's: one draw call each.
 const BORROW: Dictionary = {
 	"Plaza": {"ply_dark": "ramp_ply", "container_blue": "graphite_dark", "container_rust": "graphite_dark"},
@@ -36,6 +36,7 @@ const BORROW: Dictionary = {
 	"Street": {"granite": "concrete"}, "Roof": {"graphite": "ramp_steel", "graphite_dark": "ramp_steel"}}
 ## The bought props, converted by tools/parks_props.py. Licensed: the folder is empty in the public repo.
 const PROPS := "res://assets/props_skate/"
+const Tags := preload("res://world/tags.gd")
 const Dress := preload("res://world/parks/dress.gd")
 const BuildUp := preload("res://world/parks/build_up.gd")
 
@@ -158,7 +159,7 @@ func flush() -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = key.replace("|", "_").replace(":", "_")
 		mi.mesh = mesh
-		if not id in SHADOW_CASTERS:
+		if not id in SHADOW_CASTERS or (key.begins_with("Roof") and not id in ["ramp_steel", "metal_dark"]):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		# bolts, screws, scuffs and stains are under a pixel from the next district over
 		if (id in FINE or id.begins_with("px:")) and id != "px:voss" and key.get_slice("|", 0) in ["Plaza", "Yard", "Heights", "HQ"]:
@@ -258,7 +259,7 @@ func _see_through(m: ShaderMaterial) -> ShaderMaterial:
 
 ## Posters are LCD screens, tags and the deck are painted surfaces. Id = "ad:file", "tag:file" or "deck".
 func _art(id: String) -> Material:
-	var file := "res://assets/tex/deck.png" if id == "deck" else "res://assets/tex/ads/%s.png" % id.get_slice(":", 1)
+	var file := "res://assets/tex/deck.png" if id == "deck" else "res://assets/tex/ads/%s.png" % id.get_slice(":", 1).replace("tag_", "tags_")
 	if not ResourceLoader.exists(file):
 		return _fallback("concrete_dark")
 	var tex: Texture2D = load(file)
@@ -1515,8 +1516,17 @@ func decal(mat: String, center: Vector3, normal: Vector3, up: Vector3, width: fl
 	var b := center + r + u
 	var c := center + r - u
 	var d := center - r - u
-	tri(mat, a, b, c, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1))
-	tri(mat, a, c, d, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 1), Vector2(0, 1))
+	var uv := piece(mat, center, absf(normal.y) < 0.5)
+	tri(mat, a, b, c, normal, normal, normal, false, uv.position, uv.position + Vector2(uv.size.x, 0), uv.end)
+	tri(mat, a, c, d, normal, normal, normal, false, uv.position, uv.end, uv.position + Vector2(0, uv.size.y))
+
+
+## The part of a picture to show: all of it, or for "tag:tag_rival" and "tag:tag_shoe" one of the crew's pieces.
+static func piece(mat: String, at: Vector3, paper: bool) -> Rect2:
+	if not mat.begins_with("tag:tag_"):
+		return Rect2(0, 0, 1, 1)
+	var crew := mat.substr(8)
+	return Tags.rect(crew, Tags.pick(crew, at, paper))
 
 
 func logo(center: Vector3, normal: Vector3, up: Vector3, size: float) -> void:

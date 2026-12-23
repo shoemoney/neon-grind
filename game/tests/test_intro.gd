@@ -1,9 +1,10 @@
 extends SceneTree
 ## The opening cinematic: plays to its end, can be left at any moment, and leaves the game as it found it.
 ##   godot --headless --fixed-fps 120 --path . --script res://tests/test_intro.gd
-## Both cuts are tested, whichever the game plays; the whole list runs on each.
+## All three cuts are tested, whichever the game plays; the whole list runs on each. CUT=flare tests one alone.
 
 const TOUCHED: PackedStringArray = ["state", "money", "heat", "hp", "max_hp", "special", "best_combo", "total_score", "missions_done", "upgrades", "turf", "collectibles", "settings"]
+const CUTS: PackedStringArray = ["res://intro/cut_story.gd", "res://intro/cut_skate.gd", "res://intro/cut_flare.gd"]
 const LOOPS: PackedStringArray = ["wind", "siren", "throne_loop", "roll_wood", "grind", "grind_neon", "roll_wet", "roll_asphalt"]
 
 var checks := 0
@@ -43,8 +44,11 @@ func _run() -> void:
 	(main.get("menus") as Node).call("close_all")
 	await _wait(0.5)
 	var plays := (load("res://intro/intro.gd") as GDScript).get_base_script().resource_path
-	ok("the game plays one of the two cuts (%s)" % plays, plays in ["res://intro/cut_story.gd", "res://intro/cut_skate.gd"])
-	for which: String in ["res://intro/cut_story.gd", "res://intro/cut_skate.gd"]:
+	ok("the game plays one of the three cuts (%s)" % plays, plays in CUTS)
+	await _asked_for()
+	for which: String in CUTS:
+		if OS.has_environment("CUT") and not which.ends_with("_%s.gd" % OS.get_environment("CUT")):
+			continue
 		cut = which
 		print("-- ", cut)
 		var film := (load(cut) as GDScript).new() as Node
@@ -60,8 +64,10 @@ func _run() -> void:
 		(main.get("menus") as Node).call("close_all")
 		await _wait(0.5)
 		await _whole()
-		if cut.ends_with("skate.gd"):
+		if not cut.ends_with("story.gd"):
 			await _staging_skate()
+			if cut.ends_with("flare.gd"):
+				await _staging_flare()
 		else:
 			await _staging()
 		await _skips()
@@ -149,8 +155,8 @@ func _script_facts() -> void:
 	ok("the last line ends before the film does", free <= length)
 	# retime.py moves all of this at once: what must hold for any recordings
 	var T: Dictionary = (tables.T as GDScript).get_script_constant_map()
-	if cut.ends_with("skate.gd"):
-		ok("the ramp and the title keep their length", is_equal_approx(T.LAP - T.DROP, 10.0) and is_equal_approx(T.FIN - T.AWAY, 7.0))
+	if not cut.ends_with("story.gd"):
+		ok("the ramp and the title keep their length", is_equal_approx(T.LAP - T.DROP, 13.0 if cut.ends_with("flare.gd") else 10.0) and (is_equal_approx(T.FIN - T.AWAY, 7.0) or cut.ends_with("flare.gd") and is_equal_approx(T.FIN - T.AWAY, 6.0)))
 	else:
 		ok("the fall and the grind keep their length", is_equal_approx(T.LAP - T.DROP, 17.0) and is_equal_approx(T.FIN - T.AWAY, 6.0))
 		ok("the drop comes on the heels of the good plan", absf(float(T.SPANS[4][1]) - float(T.DROP) * float(I.BEAT)) < 0.15)
@@ -330,7 +336,7 @@ func _staging_skate() -> void:
 	ok("he is in the picture up to Voss (%.1f s)" % on_him, on_him > float(T.THRONE) * beat - 1.2)
 	ok("and at real speed in all five shots (%s)" % str(speeds.values().map(func(v: float) -> String: return "%.1f" % v)), speeds.size() == 5 and speeds.values().all(func(v: float) -> bool: return v > 6.0 and v < 14.0))
 	# the Razorbacks stand
-	intro.call("seek", float(T.GANG) * beat + 0.1)
+	intro.call("seek", _start("crew") + 0.1)
 	var from := []
 	for g: Node3D in intro.get("gang"):
 		from.append(g.global_position)
@@ -346,7 +352,7 @@ func _staging_skate() -> void:
 	ok("nobody of the gang walks (%.2f m), and one turns his head (%.0f degrees)" % [moved, turned], moved < 0.05 and turned > 40.0)
 	ok("one has lit his weapon", ((intro.get("_blade") as MeshInstance3D).material_override as StandardMaterial3D).emission_energy_multiplier > 5.0)
 	# the rail he rides is there, under his wheels
-	var a: Vector3 = (intro.get_script() as GDScript).get_script_constant_map().RAIL[0]
+	var a: Vector3 = (load("res://intro/cut_skate.gd") as GDScript).get_script_constant_map().RAIL[0]
 	var near := INF
 	for r: Object in g.get("city").get("rails"):
 		near = minf(near, (r.call("sample", 0.0) as Vector3).distance_to(a))
@@ -387,6 +393,110 @@ func _staging_skate() -> void:
 	intro.call("skip")
 	await _wait(0.3)
 	(main.get("menus") as Node).call("close_all")
+
+
+## NG_INTRO shows another cut than the one the game plays, and gives the game back like any other.
+func _asked_for() -> void:
+	var own: String = (load("res://intro/intro.gd") as GDScript).get_base_script().resource_path # the game's own cut needs no second film
+	for which: String in ["skate", "flare", "story", "nothing"]:
+		var wanted := "res://intro/cut_%s.gd" % which
+		OS.set_environment("NG_INTRO", which)
+		(main.get("menus") as Node).call("close_all")
+		var intro: Node = (load("res://intro/intro.gd") as GDScript).new()
+		main.add_child(intro)
+		ends = 0
+		intro.connect("finished", func() -> void:
+			ends += 1)
+		intro.call("play")
+		await _wait(0.6)
+		var film := intro.get("_instead") as Node if intro.get("_instead") else intro
+		var path: String = (film.get_script() as GDScript).resource_path
+		ok("NG_INTRO=%s plays %s" % [which, path], path == ("res://intro/intro.gd" if which == "nothing" or wanted == own else wanted) and film.get("playing"))
+		intro.call("skip")
+		await _wait(0.5)
+		ok("and it can be left", ends == 1 and not is_instance_valid(intro) and not is_instance_valid(film))
+	OS.unset_environment("NG_INTRO")
+
+
+## What only the cut "flare" has.
+func _staging_flare() -> void:
+	var beat := 60.0 / 90.0
+	var settings: Dictionary = g.get("settings")
+	var had: Dictionary = settings.duplicate()
+	for calm: bool in [false, true]:
+		settings["reduce_flash"] = calm
+		settings["reduce_motion"] = calm
+		var how := " (reduced)" if calm else ""
+		var intro := _begin()
+		var all: Array = (intro.get("bursts") as Array).duplicate()
+		all.sort()
+		var most := 0
+		for a: float in all:
+			most = maxi(most, all.filter(func(b: float) -> bool: return b >= a and b < a + 1.0).size())
+		ok("never more than three bursts of light in one second (%d)%s" % [most, how], most <= 3 and all.size() > 4)
+		# the card: the three parts of the name, whole and in the right words, long enough to read, then sparks
+		var own: Dictionary = (intro.get_script() as GDScript).get_script_constant_map()
+		var lands: Array = own.LANDS
+		ok("its words come in the order they are read, a second before they go" + how, lands[0] < lands[1] and lands[1] < lands[2] and (float(own.BREAK) - float(lands[2])) * beat >= 0.99)
+		intro.call("seek", float(own.BREAK) * beat - 0.1)
+		await process_frame
+		var words := PackedStringArray()
+		var seen := true
+		for w: MeshInstance3D in intro.get("_words"):
+			words.append((w.mesh as TextMesh).text)
+			seen = seen and w.is_visible_in_tree() and (intro.get("cam") as Camera3D).is_position_in_frustum(w.global_position)
+		ok("the card says %s%s" % [" ".join(words), how], seen and " ".join(words) == "A ShoeMoney BIG AI Production")
+		intro.call("seek", float(own.BREAK) * beat + 0.05)
+		await process_frame
+		ok("and goes up in sparks" + how, not (intro.get("_name") as Node3D).visible and (intro.get("_dust") as GPUParticles3D).visible)
+		# the street: dark before him, lit behind
+		intro.call("seek", _start("push") + 0.1)
+		var lit := func() -> int: return (intro.get("_frames") as Array).filter(func(f: MeshInstance3D) -> bool: return f.material_override != (intro.get("_tubes") as Array)[-1]).size()
+		await process_frame
+		var first: int = lit.call()
+		while intro.get("shot") <= _index("ollie"):
+			await process_frame
+		ok("the street lights up as he passes (%d, then %d)%s" % [first, lit.call(), how], int(lit.call()) >= first + 3)
+		# one ring, from the board to the Baron
+		intro.call("seek", _start("throne") - 0.03)
+		await process_frame
+		var cam := intro.get("cam") as Camera3D
+		var ring := intro.get("_ring") as MultiMeshInstance3D
+		var size := func() -> Vector3:
+			var c := cam.unproject_position(ring.global_position)
+			var r := absf(cam.unproject_position(ring.global_transform * Vector3(0, 1, 0)).distance_to(c))
+			return Vector3(c.x, c.y, r) / root.get_visible_rect().size.y
+		var a: Vector3 = size.call()
+		while intro.get("shot") == _index("tre"):
+			a = size.call()
+			await process_frame
+		var b: Vector3 = size.call()
+		ok("the ring stays where it is over the cut: %.2f aside, %.2f and %.2f large%s" % [Vector2(a.x - b.x, a.y - b.y).length(), a.z, b.z, how], Vector2(a.x - b.x, a.y - b.y).length() < 0.06 and absf(a.z - b.z) < 0.08)
+		# the bat is in his hand and on the ground
+		intro.call("seek", _start("drag") + 0.6)
+		await process_frame
+		var bat := intro.get("_bat") as Node3D
+		var hand: Vector3 = intro.call("_bone", (intro.get("gang") as Array)[2], "hand.R")
+		var near := bat.global_transform * Vector3(0, 0, 0.5)
+		var far := bat.global_transform * Vector3(0, 0, -0.5)
+		ok("he holds the bat (%.2f m) and it drags (%.2f m up)%s" % [near.distance_to(hand), far.y - 0.15, how], near.distance_to(hand) < 0.12 and absf(far.y - 0.185) < 0.05)
+		# the held jump: he is up there all the time
+		intro.call("seek", _start("sky") + 0.02)
+		var low := INF
+		while intro.get("shot") == _index("sky"):
+			low = minf(low, (intro.get("hero") as Node3D).global_position.y)
+			await process_frame
+		ok("one held jump, never lower than %.1f m%s" % [low, how], low > 3.0 and _start("above_him") - _start("sky") >= 1.9)
+		# with reduced flashes the light is there, and small
+		intro.call("seek", _start("snap") + 0.36)
+		await process_frame
+		var fade: float = ((intro.get("_nova") as MeshInstance3D).material_override as ShaderMaterial).get_shader_parameter("fade")
+		ok("the burst behind him is %.2f strong%s" % [fade, how], (fade < 0.2) if calm else (fade > 0.6))
+		intro.call("skip")
+		await _wait(0.4)
+		(main.get("menus") as Node).call("close_all")
+	settings.clear()
+	settings.merge(had)
 
 
 func _index(shot: String) -> int:

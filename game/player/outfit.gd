@@ -9,7 +9,7 @@ const SHADER := "res://player/character.gdshader"
 const FIT := "res://assets/models/chars/fit.json"
 const GRAIN := "res://assets/models/chars/grain.png"
 const BOAR := "res://assets/models/chars/boar.png"
-const ON_HEAD: PackedStringArray = ["cap", "visor", "lamp", "shades", "phones", "snout", "goggles"]
+const ON_HEAD: PackedStringArray = ["cap", "visor", "lamp", "shades", "phones", "snout", "goggles", "hood"]
 const MAGENTA := Color("ff2e88")
 const AMBER := Color("ffb020")
 const GOLD := Color("d9a441")
@@ -51,7 +51,7 @@ const WARDROBE: Dictionary = {
 }
 const SKIN: PackedColorArray = [Color(1, 1, 1), Color(0.86, 0.76, 0.7), Color(0.66, 0.52, 0.44), Color(1, 0.95, 0.9), Color(0.5, 0.38, 0.32)]
 ## Crew colour on the silhouette: [colour, strength].
-const EDGE: Dictionary = {"brawler": [MAGENTA, 0.34], "thug": [MAGENTA, 0.34], "gunner": [Color("ff5a3c"), 0.34], "rider": [Color("a04dff"), 0.4],
+const EDGE: Dictionary = {"brawler": [MAGENTA, 0.26], "thug": [MAGENTA, 0.26], "gunner": [Color("ff5a3c"), 0.34], "rider": [Color("a04dff"), 0.4],
 	"brute": [Color("ff2e5e"), 0.36], "enforcer": [AMBER, 0.32]}
 ## Worn things to choose from; "" is nothing. "always" is the class shape.
 const WORN: Dictionary = {
@@ -161,6 +161,9 @@ static func apply_material(mesh: MeshInstance3D, kind: String) -> void:
 		if not Crew.facts(kind).is_empty(): # tools/crew.py marked arms, legs and head
 			var high: Dictionary = fit(kind).torso.high
 			m.set_shader_parameter("marked", 1.0)
+			var arms: Array = Crew.facts(kind).get("arms", [])
+			if arms.size() == 3:
+				m.set_shader_parameter("flesh_colour", Vector3(arms[0], arms[1], arms[2]))
 			m.set_shader_parameter("skin_mean", float(mean.get("skin", 0.15)))
 			m.set_shader_parameter("print_at", Vector4(float(high.y) - 0.055 * float(fit(kind).height), 0.105 * float(fit(kind).height), (float(high.front) + float(high.back)) * 0.5, 0.0))
 			m.set_shader_parameter("boar_tex", load(BOAR))
@@ -259,6 +262,9 @@ static func warm() -> void:
 	for who: String in (People.WHO if People.ready() else {}):
 		for person in 12:
 			worn(who, People.pick(who, person))
+	for who: String in (People.COATS if People.ready() else {}): # what somebody in a coat has round his neck, in all four cloths
+		for person in 24:
+			worn(who, Crew.wear(who, person, People.coat(who, person), person))
 	for kind: String in Crew.ROLES:
 		for person in (Crew.size(kind) if Crew.has(kind) else 0):
 			worn(kind, pick(kind, person))
@@ -615,6 +621,44 @@ static func _build(item: String, f: Dictionary, hue: int, skinned: bool, face: D
 				m.tube(CLOTH, Color("cfc4ab"), PackedVector3Array([root, root + Vector3(s * 0.014, 0.002, -0.018), root + Vector3(s * 0.023, 0.018, -0.026), root + Vector3(s * 0.021, 0.042, -0.02)]), 0.0085, 0.001, 8)
 				var side := 0 if s < 0.0 else 8
 				m.tube(METAL, Color("17181c"), PackedVector3Array([rows[3][side], Vector3(s * (minf(float(eye.w), hw) + 0.004), float(eye.y) - 0.04, hz + 0.01), Vector3(s * hw * 0.7, float(eye.y) - 0.035, float(brow.back) - 0.01)]), 0.0045, -1.0, 6)
+		"hood":
+			# drawn over the head: arches from one side of the neck over the crown to the other, one behind the other
+			var wool: Color = [Color("26272c"), Color("2b2622"), Color("222a36"), Color("35302a")][hue]
+			var chin: float = face.get("chin", float(eye.y) - 0.115)
+			var fore := float(brow.front) - 0.012
+			var deep := float(brow.back) + 0.046 - fore
+			var up := float(f.top) - float(eye.y) + 0.020
+			var down := float(eye.y) - chin + 0.062
+			var arches: Array = []
+			for i in 12:
+				var k := i / 11.0
+				var full := sqrt(maxf(0.0, 1.0 - pow(maxf(0.0, (k - 0.12) / 0.88), 2.0)))
+				var crest := sqrt(maxf(0.0, 1.0 - pow(maxf(0.0, (k - 0.22) / 0.80), 1.7))) - 0.16 * pow(maxf(0.0, 1.0 - k / 0.34), 2.0) # round like the skull in it, and it dips over the brow
+				var row := PackedVector3Array()
+				for c in 25:
+					var u := lerpf(-1.0, 1.0, c / 24.0) * 2.45
+					var side := smoothstep(0.7, 2.1, absf(u))
+					var x := signf(u) * pow(absf(sin(minf(absf(u), PI * 0.5))) if absf(u) < PI * 0.5 else 1.0 - 0.16 * smoothstep(PI * 0.5, 2.45, absf(u)), 0.86) * (hw + 0.022 + 0.004 * sin(k * 15.0 + absf(u) * 2.6)) * maxf(full, 0.02)
+					var hang := smoothstep(PI * 0.5, 2.45, absf(u))
+					x *= 1.0 - 0.22 * hang * k
+					var y := float(eye.y) + (cos(u) * up * maxf(crest, 0.1) if absf(u) < PI * 0.5 else -hang * (down + 0.02 * k)) - 0.010 * k * absf(sin(u * 2.0 + k * 4.0))
+					var z := fore + side * 0.062 * (1.0 - k) + deep * k + 0.006 * sin(absf(u) * 5.0 + k * 9.0) * k
+					row.append(Vector3(x, y, z))
+				arches.append(row)
+			m.loft(CLOTH, wool, arches)
+			m.tube(CLOTH, wool.darkened(0.25), arches[0], 0.0075, -1.0, 6)
+			# the roll it falls into round the neck, and the seam over the crown
+			var roll := PackedVector3Array()
+			var seam := PackedVector3Array()
+			for i in range(0, 12, 2):
+				roll.append(arches[i][1] + Vector3(-0.006, 0.0, 0.0))
+				seam.append(arches[i][12] + Vector3(0, 0.0015, 0))
+			for i in range(11, 0, -2):
+				roll.append(arches[i][23] + Vector3(0.006, 0.0, 0.0))
+			m.tube(CLOTH, wool.lightened(0.05), roll, 0.021, -1.0, 8)
+			m.tube(CLOTH, wool.darkened(0.5), seam, 0.0028, -1.0, 5)
+			for at: Array in [[4, 12], [4, 6], [4, 18]]:
+				m.meet(arches[at[0]][at[1]])
 		"goggles":
 			# pushed up on the forehead
 			var y: float = float(eye.y) + 0.052

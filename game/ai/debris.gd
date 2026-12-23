@@ -75,7 +75,7 @@ func _process(delta: float) -> void:
 	global_position += velocity * delta
 	if spin.length() > 0.01:
 		global_basis = (Basis(spin.normalized(), spin.length() * delta) * global_basis).orthonormalized()
-	if bounces > 1 or spin == Vector3.ZERO:
+	if bounces > 0 or spin == Vector3.ZERO: # from the first touch on it settles: thrown high it had no time left to
 		_lie_flat(delta)
 	var low := floor_y + _reach()
 	if global_position.y < low:
@@ -84,7 +84,7 @@ func _process(delta: float) -> void:
 			bounces += 1
 			U.sfx_at("board_clang", global_position, -8.0, 1.3)
 			velocity = Vector3(velocity.x * 0.6, -velocity.y * 0.4, velocity.z * 0.6)
-			spin *= 0.6
+			spin *= 0.3
 		else:
 			velocity = Vector3.ZERO
 			spin = Vector3.ZERO

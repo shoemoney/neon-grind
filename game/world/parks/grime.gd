@@ -105,7 +105,7 @@ static func _spine(k: Kit) -> void:
 		var foot := Vector3(CX, FLOOR, -32.0 + side * (run + 0.06))
 		var yaw := 0.0 if side > 0.0 else PI
 		Dress.patch(k, "px:silt", foot, yaw, p, 0.15, 0.75, -4.95, 4.95, 0.008)
-		Dress.patch(k, "tag:tag_shoe" if side > 0.0 else "tag:tag_rival", foot, yaw, p, 0.55, 1.75, -1.4 + side, 1.4 + side, 0.014)
+		Dress.patch(k, "tag:tag_rival", foot, yaw, p, 0.55, 1.75, -1.4 + side, 1.4 + side, 0.014)
 		for i in 7:
 			var lat := -4.4 + i * 1.35
 			Dress.patch(k, "wax", foot, yaw, p, 0.3, 0.8 + 0.12 * (i % 4), lat, lat + 0.025, 0.012)

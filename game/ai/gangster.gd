@@ -4,8 +4,9 @@ extends "actor.gd"
 
 const Gear := preload("gear.gd")
 const Debris := preload("debris.gd")
+const Bottle := preload("bottle.gd")
 
-enum { IDLE, ALERT, CHASE, WINDUP, RECOVER, AIM, SHOOT, STAGGER, COVER, CHARGE, POUND }
+enum { IDLE, ALERT, CHASE, WINDUP, RECOVER, AIM, SHOOT, STAGGER, COVER, CHARGE, POUND, DOWN }
 
 const CHASE_SPEED := 6.5
 const WINDUP_TIME := 0.45
@@ -41,6 +42,9 @@ const SLOTS := [[0.0, 5.0], [40.0, 4.2], [-40.0, 4.2], [80.0, 3.6], [-80.0, 3.6]
 const BARKS: PackedStringArray = ["There he is! Box him in!", "Baldy's in the yard! Cut him off!", "Get that board!", "Left side! Don't let him roll!"]
 ## strike actions and the second at which each one's clip lands the blow (Poses.CLIPS "lead")
 const COMBOS := {"punch": 0.2, "swing_a": 0.4, "swing_b": 0.34, "kick": 0.35}
+## and the captured blows for what each of them has in his hands (Moves.blow() knows when they land)
+const BLOWS := {"pipe": ["bat_right", "bat_over", "bat_left", "bat_low", "bat_over", "kick_push"], "shield": ["cross", "hook", "kick_push"], "bare": ["jab", "cross", "hook", "kick_round", "kick_push"]}
+const COMING := Color(0.62, 0.9, 1.0, 2.3) ## the line round the man whose turn it is, until his blow turns it gold or red
 
 static var _last_bark := -10000
 static var _last_block := -10000
@@ -94,6 +98,7 @@ var _can: Node3D
 var _vault_cool := 0.0
 var _swing_name := "swing_a"
 var _swung := false
+var _lead := 0.4 ## seconds from the start of the swing to its landing
 var open_t := 0.0 ## beaten: the next bash drops him whatever its speed
 var engage_t := -1.0 ## has a turn and is stepping out of the ring to use it
 var _guard: MeshInstance3D
@@ -104,6 +109,14 @@ var _lane: MeshInstance3D ## rider: the line he will ride through; brute: the li
 var _aim_ring: MeshInstance3D ## gunner: the spot he is shooting at
 var _guard_hit := 0.0
 var _splat := false ## already met a wall in this stagger
+var _up_at := 0.0 ## knocked down: when he starts getting up
+var _rise := 0 ## and how: 0 springs up, 1 rests on one knee first, 2 over the other side
+static var _last_rise := 0
+var bit := "" ## what he does while he waits (Crowd._direct): feint | shove | throw | step | circle
+var bit_t := 0.0
+var bit_at := 0.0 ## and when he last did something
+var _bit_done := false
+var _dim := 0.0
 
 
 func _init() -> void:
@@ -198,6 +211,10 @@ func _rehearse() -> void:
 		r.call("strike", Vector3.RIGHT, 0.5, true)
 	if gunner:
 		aimed_at = true # one of them wears the line, the others the flash
+	elif variant == "brute": # and one the shade of those who wait, with a bottle beside him
+		_dim = 0.99
+		var glass := Bottle.throw(self, muzzle(), muzzle(), "")
+		glass.set_physics_process(false)
 	else:
 		_mark_hit(1.0)
 	_light()
@@ -209,6 +226,7 @@ func _rehearse() -> void:
 
 static var _hull_mat: ShaderMaterial
 static var _flash_mat: ShaderMaterial
+static var _dim_mat: ShaderMaterial
 
 
 ## The line round a body, kept ready and switched on by _light() for the two men who matter.
@@ -218,6 +236,8 @@ func _outline() -> void:
 		_hull_mat.shader = preload("shaders/hull.gdshader")
 		_flash_mat = ShaderMaterial.new()
 		_flash_mat.shader = preload("shaders/flash.gdshader")
+		_dim_mat = ShaderMaterial.new()
+		_dim_mat.shader = preload("shaders/dim.gdshader")
 	var sk: Variant = vis.get("skeleton")
 	if not sk is Node:
 		return
@@ -228,19 +248,20 @@ func _outline() -> void:
 		_hulls.append(mi)
 
 
-## Whoever is attacking wears the colour of his blow, the man in reach of the board wears blue, whoever was
-## just hit flashes. Everybody else stands there as a person, lit by the yard.
+## Whoever's turn it is wears a bright line from his first step on, in the colour of his blow as soon as he winds up; the man
+## in reach of the board wears a thin blue one, whoever was just hit flashes, and the rest stand a step darker meanwhile.
 func _light() -> void:
 	var attacking := winding() or engage_t >= 0.0
 	_lit = alive and (attacking or aimed_at) and _hull_hit <= 0.0
 	if _lit:
-		_tint(REACH if not attacking else (HEAVY if variant == "brute" or gunner or charging or mode == CHARGE else PARRY))
-	var want: Material = _flash_mat if _hull_hit > 0.0 else (_hull_mat if _lit else null)
+		var blow := HEAVY if variant == "brute" or gunner or charging or mode == CHARGE else PARRY
+		_tint(REACH if not attacking else (Color(blow, 2.3) if winding() else COMING))
+	var want: Material = _flash_mat if _hull_hit > 0.0 else (_hull_mat if _lit else (_dim_mat if _dim > 0.02 else null))
 	# through a body that is being faded, by us or by look/characters.gd, the line would show as a solid figure
 	var first := _hulls[0] if not _hulls.is_empty() and is_instance_valid(_hulls[0]) else null
 	if first == null:
 		return
-	if _hulls_off or first.transparency > 0.01:
+	if _hulls_off or first.transparency > 0.01 or first.has_meta("melting"):
 		want = null
 	if first.material_overlay == want:
 		return
@@ -274,7 +295,7 @@ func _set_fade(t: float) -> void:
 		_marker.visible = false
 	for part: Node3D in [_board, _weapon]:
 		if part and is_instance_valid(part):
-			part.visible = t < UNSEEN
+			part.visible = t < 0.6 # a pipe and a board without their man look worse than nothing
 
 
 func _mark_hit(t: float) -> void:
@@ -284,8 +305,20 @@ func _mark_hit(t: float) -> void:
 			mi.set_instance_shader_parameter("hull_hit", t)
 
 
+## A step darker while somebody else has the turn, and back when it is over.
+func _shade(delta: float) -> void:
+	var on: bool = alive and mode != IDLE and not winding() and engage_t < 0.0 and not aimed_at and crowd != null and crowd.call("turn_taken")
+	var was := _dim
+	_dim = move_toward(_dim, 1.0 if on else 0.0, delta * (4.0 if on else 7.0))
+	if _dim != was:
+		for mi in _hulls:
+			if is_instance_valid(mi):
+				mi.set_instance_shader_parameter("hull_dim", _dim)
+
+
 func _process(delta: float) -> void:
 	super(delta)
+	_shade(delta)
 	if _hull_hit > 0.0:
 		# by the real clock: the stop on impact would hold him up as a white dummy for a third of a second
 		_mark_hit(maxf(0.0, _hull_hit - delta / clampf(Engine.time_scale, 0.02, 1.0) * 8.0))
@@ -294,10 +327,13 @@ func _process(delta: float) -> void:
 
 ## Knocked aside by a mate flying past: he stumbles the way he was pushed and has to start over.
 func jostle(push: Vector3) -> void:
-	if not alive or mode == STAGGER:
+	if not alive or mode == STAGGER or mode == DOWN:
 		return
 	if mode == IDLE:
 		alert(true)
+	if push.length() > 8.0 and randf() < 0.4 and variant != "brute" and not mounted:
+		knock_down(push * 0.5)
+		return
 	knock += Vector3(push.x, 0, push.z) * 0.45
 	var local := global_basis.inverse() * push.normalized()
 	_lean = Vector2(local.z, -local.x) * 0.35
@@ -382,6 +418,7 @@ func _set_mode(m: int) -> void:
 	mode = m
 	mode_t = 0.0
 	engage_t = -1.0
+	bit = ""
 	_glinted = false
 	if m != STAGGER:
 		_splat = false
@@ -390,7 +427,7 @@ func _set_mode(m: int) -> void:
 	_pound_ring.visible = false
 	if m != IDLE and _can:
 		_can.visible = false
-	if (m == CHASE or m == IDLE or m == STAGGER or m == ALERT or m == COVER) and crowd:
+	if (m == CHASE or m == IDLE or m == STAGGER or m == DOWN or m == ALERT or m == COVER) and crowd:
 		crowd.call("release_token", self)
 
 
@@ -419,6 +456,9 @@ func think(dt: float) -> void:
 	var p := U.quarry() if tag == "police" else U.player_pos()
 	var to := p - global_position
 	var d := Vector2(to.x, to.z).length()
+	if mode == DOWN:
+		_move = Vector3.ZERO
+		return
 	if tag == "police" and U.nova_lost and mode != IDLE and mode != STAGGER and mode != ALERT:
 		_search(p)
 		return
@@ -527,15 +567,24 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		var n := (seat if seat >= 0 else slot) % RING.size()
 		# he prowls: some steps left, some steps right, in and out, never planted like a shop dummy
 		var prowl := sin(U.clock * 0.85 + n * 1.7) * (20.0 if n < INNER else 16.0)
-		var out := (RING_R if n < INNER else RING_BACK) + (0.5 if variant == "brute" else 0.0) + 0.45 * sin(U.clock * 1.3 + n * 2.3)
+		var out := (RING_R if n < INNER else RING_BACK) + (0.5 if variant == "brute" else 0.0) + (0.3 if rookie else 0.6) * sin(U.clock * 1.3 + n * 2.3)
 		if _surge_t > 0.0:
 			out = maxf(2.0, out - 1.5)
+		match bit:
+			"feint":
+				out = 2.3 if bit_t < 0.45 else out + 0.4
+			"shove":
+				out = CLEAR + 0.2
+			"step":
+				out += 1.6 if n < INNER else -2.2
+			"circle":
+				prowl += 48.0 * strafe
 		var spot := p + face_.rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + prowl)) * out
 		var gap := spot - global_position
 		gap.y = 0.0
-		_move = (gap * 2.5).limit_length(top)
+		_move = (gap * (2.5 if bit == "" else 4.0)).limit_length(top)
 		# a gesture is made standing; then he makes up the ground
-		if _gesturing() and gap.length() < 1.6:
+		if _gesturing() and gap.length() < 1.6 and bit == "":
 			_move = Vector3.ZERO
 		# round him, not through him
 		if to.length() < out and gap.length() > 2.0:
@@ -601,10 +650,20 @@ func _start_combo() -> void:
 
 
 func _next_strike(first: bool) -> void:
-	_swing_name = COMBOS.keys()[randi() % COMBOS.size()]
 	var lead := RIDER_WINDUP if mounted else WINDUP_TIME
-	# the opening blow keeps the full tell; follow-ups come on the clip's own rhythm
-	strike_at = maxf(lead, float(COMBOS[_swing_name])) if first else float(COMBOS[_swing_name])
+	var set_: Array = BLOWS["shield" if variant == "brute" else ("pipe" if _weapon else "bare")]
+	var next: String = set_[randi() % set_.size()]
+	if next == _swing_name:
+		next = set_[(set_.find(next) + 1) % set_.size()]
+	if mounted or Moves.blow(next).is_empty():
+		_swing_name = COMBOS.keys()[randi() % COMBOS.size()]
+		_lead = float(COMBOS[_swing_name])
+		# the opening blow keeps the full tell; follow-ups come on the clip's own rhythm
+		strike_at = maxf(lead, _lead) if first else _lead
+	else:
+		_swing_name = next
+		_lead = float(Moves.blow(next).at) / 0.95
+		strike_at = lead if first else 0.4
 	# somebody the player cannot see owes him a longer warning
 	if first and G.camera and not G.camera.is_position_in_frustum(aim_point()):
 		strike_at += 0.2
@@ -650,6 +709,82 @@ func _back_off(to: Vector3, d: float) -> void:
 		Moves.play(vis, ["roar_a", "wow_b", "roar_b", "wow_a"][slot % 4], {"blend": 0.25})
 
 
+## Has he nothing better to do? Only then Crowd may give him something.
+func spare() -> bool:
+	return alive and mode == CHASE and engage_t < 0.0 and bit == "" and not rookie and not mounted and variant != "brute" and _wince_t <= 0.0 and not _tokened()
+
+
+func _tokened() -> bool:
+	return crowd != null and crowd.call("has_turn", self)
+
+
+func do_bit(what: String) -> void:
+	bit = what
+	bit_t = 0.0
+	bit_at = U.clock
+	_bit_done = false
+	_pace_t = U.clock + 1.6
+	match what:
+		"feint":
+			if not gunner and not Moves.fight(vis, "feint_lunge" if randf() < 0.65 else "feint_switch"):
+				anim("swing_a")
+		"throw":
+			if not Moves.fight(vis, "jab", 0.4):
+				anim("punch")
+		"circle":
+			strafe = -strafe
+
+
+func _do_bit(delta: float, to: Vector3) -> void:
+	bit_t += delta
+	var d := Vector2(to.x, to.z).length()
+	match bit:
+		"feint":
+			# no gold, no light on the pipe, and it never comes down
+			if not _bit_done and bit_t > 0.24:
+				_bit_done = true
+				if vis.has_method("current_action") and vis.call("current_action") == "swing_a":
+					vis.call("_end_action", "")
+				U.sfx_at("step", global_position, -4.0, 0.9)
+			if bit_t > 0.9:
+				bit = ""
+		"shove":
+			if not _bit_done and d < 1.75:
+				_bit_done = true
+				bit_t = 0.0
+				if not Moves.fight(vis, "shove", 0.25):
+					anim("block")
+			if _bit_done and bit_t >= 0.25 and bit_t - delta < 0.25 and d < 1.9 and absf(to.y) < 0.9:
+				_shove(to)
+			if bit_t > (0.6 if _bit_done else 1.4):
+				bit = ""
+		"throw":
+			if not _bit_done and bit_t > 0.4:
+				_bit_done = true
+				if crowd and crowd.call("may_warn", self) and crowd.is_inside_tree():
+					var v := U.player_vel()
+					var at := U.player_pos() + (Vector3(v.x, 0, v.z) * Bottle.FLIGHT * 0.9).limit_length(9.0)
+					at.y = U.ground_y(self, at)
+					Bottle.throw(crowd, global_position + global_basis * Vector3(-0.35, 1.5, -0.4), at, who())
+					U.sfx_at("whoosh", global_position, -6.0, 1.4)
+			if bit_t > 0.9:
+				bit = ""
+		_:
+			if bit_t > 1.3:
+				bit = ""
+
+
+## A hand in the chest: no harm done, but he is standing somewhere else now.
+func _shove(to: Vector3) -> void:
+	var body: Node = G.player
+	if U.player_state() != 0 or not "velocity" in body or not U.can_hurt():
+		return
+	var push := Vector3(to.x, 0, to.z).normalized() * 3.2
+	body.set("velocity", (body.get("velocity") as Vector3) + push)
+	U.sfx_at("punch_light", U.player_pos(), -5.0, 0.85)
+	Juice.shake(0.12)
+
+
 ## Waiting is not idling: he squares up, points, mouths off, weighs the pipe in his hand.
 func _menace(d: float) -> void:
 	if U.clock < _pace_t or far or d > 8.0:
@@ -672,7 +807,10 @@ func _square_up() -> void:
 	if gunner or mounted or not (vis.has_method("_baked") and "_base" in vis):
 		return
 	var base: Array = vis.get("_base")
-	var guard_: Dictionary = vis.call("_baked", "box_idle")
+	var stance: String = "guard_bat" if _weapon else ["guard", "guard_low"][slot % 2]
+	var guard_: Dictionary = Moves.clip(stance, model in Moves.BROAD)
+	if guard_.is_empty():
+		guard_ = vis.call("_baked", "box_idle")
 	if base.size() == 3 and not guard_.is_empty() and base[0] != guard_:
 		base[0] = guard_
 		vis.set("_blend_next", true)
@@ -717,6 +855,11 @@ func step(delta: float) -> void:
 		alert_in -= delta
 		if alert_in < 0.0:
 			alert(false)
+	if bit != "":
+		if mode == CHASE and engage_t < 0.0:
+			_do_bit(delta, to)
+		else:
+			bit = ""
 	match mode:
 		IDLE:
 			_loiter(delta)
@@ -734,9 +877,10 @@ func step(delta: float) -> void:
 				_over_or_around(to)
 		WINDUP:
 			# start the swing late enough that its contact frame lands on strike_at
-			if not charging and not _swung and mode_t >= strike_at - float(COMBOS[_swing_name]):
+			if not charging and not _swung and mode_t >= strike_at - _lead:
 				_swung = true
-				anim(_swing_name)
+				if COMBOS.has(_swing_name) or not Moves.fight(vis, _swing_name, strike_at - mode_t):
+					anim(_swing_name if COMBOS.has(_swing_name) else "swing_a")
 			if not mounted:
 				# brawlers step in with each blow
 				var close := Vector3(to.x, 0, to.z)
@@ -828,13 +972,19 @@ func step(delta: float) -> void:
 				_wall_splat()
 				if not alive:
 					return
+			if _whirl != 0.0: # wrung round by the blow, his feet stepping after him
+				var turn := signf(_whirl) * minf(absf(_whirl), 5.5 * delta)
+				rotation.y += turn
+				_whirl -= turn
 			if mode_t > 0.5:
 				_set_mode(CHASE)
+		DOWN:
+			_get_up(delta)
 
 	var want := _move
 	if _wince_t > 0.0 and mode == CHASE and to.length() < 8.0:
 		want = -Vector3(to.x, 0, to.z).normalized() * 2.6 + U.player_vel() * Vector3(0.7, 0, 0.7)
-	if mode != IDLE:
+	if mode != IDLE and mode != DOWN:
 		want += camera_steer()
 	var grip := 60.0 if mounted or mode == CHARGE else 30.0
 	velocity.x = move_toward(velocity.x, want.x + knock.x, grip * delta)
@@ -855,6 +1005,8 @@ func step(delta: float) -> void:
 	# stagger: the body leans away from the blow and eases back
 	var k := 1.0 - exp(-10.0 * delta)
 	if mode != IDLE and not mounted:
+		if mode == DOWN:
+			_lean = Vector2.ZERO
 		vis.rotation.x = lerpf(vis.rotation.x, _lean.x, k)
 		vis.rotation.z = lerpf(vis.rotation.z, _lean.y, k)
 	_lean = _lean.lerp(Vector2.ZERO, 1.0 - exp(-5.0 * delta))
@@ -1138,7 +1290,7 @@ func _weapon_at() -> Vector3:
 
 ## The man beside him just took one: he starts, gives a step, and the rest of what he was doing is forgotten.
 func wince(from: Vector3, push: Vector3) -> void:
-	if not alive or mode == STAGGER:
+	if not alive or mode == STAGGER or mode == DOWN:
 		return
 	if mode == IDLE:
 		alert(true)
@@ -1168,11 +1320,95 @@ func muzzle() -> Vector3:
 	return global_position + Vector3.UP * 1.35 - global_transform.basis.z * 0.55
 
 
+## A blow that leaves him alive. A light one rocks him back a step or wrings him round, one from above drives him to
+## his knees, a heavy one (or the second light one) puts him on the floor for a moment.
+func _reel(damage: float, impulse: Vector3) -> void:
+	var combat := get_tree().get_first_node_in_group("combat")
+	var how: String = combat.get("strike") if combat else "light"
+	var solid := mounted or variant == "brute"
+	if not solid and (how == "heavy" or damage >= 45.0 or hp < max_hp * 0.6 and randf() < 0.45):
+		knock_down(impulse)
+		return
+	_set_mode(STAGGER)
+	mode_t = randf_range(-0.55, -0.15)
+	if how == "light" and not solid and randf() < 0.6:
+		_whirl = _side_of(impulse) * randf_range(0.9, 1.7)
+		mode_t -= 0.2
+	if how != "light" and not far:
+		anim("stagger")
+		mode_t = minf(mode_t, -0.45)
+
+
+## Off his feet, but not out: he falls like a beaten man, lies there a moment and gets up in his own way.
+func knock_down(push: Vector3) -> void:
+	if mounted or variant == "brute":
+		return
+	var flat := Vector3(push.x, 0, push.z)
+	_set_mode(DOWN)
+	_whirl = 0.0
+	_blow = "thrown"
+	knock = flat.limit_length(9.0)
+	velocity.y = 3.0
+	_start_fall(flat)
+	var due: Variant = vis.get("_clip")
+	if due is Dictionary and (due as Dictionary).has("ground"):
+		vis.set("_rate", clampf((float(due.ground) - float(vis.get("_clip_t"))) / 0.42, 0.8, 3.0))
+	_rise = (_last_rise + randi_range(1, 2)) % 3
+	_last_rise = _rise
+	_up_at = randf_range(0.75, 1.5) + (0.3 if _rise == 1 else 0.0)
+
+
+func _get_up(delta: float) -> void:
+	_move = Vector3.ZERO
+	if _fall_yaw != INF and mode_t < 0.5:
+		rotation.y = lerp_angle(rotation.y, _fall_yaw, 1.0 - exp(-14.0 * delta))
+	var up := str(vis.call("current_action")) if vis.has_method("current_action") else ""
+	var rising := up == "getup" or up.begins_with("move_up")
+	if mode_t >= _up_at and _up_at > 0.0:
+		_up_at = -mode_t
+		# springs up; pushes himself up over one side; or takes his time
+		var how: String = ["", "up_side", "up_front" if vis.get("_fell") == "front" else "up_back"][_rise]
+		if Moves.blow(how).size() > 0 and not far:
+			vis.set("downed", false)
+			if Moves.fight(vis, how, -1.0, {"rate": randf_range(1.35, 1.8), "blend": 0.3}):
+				return
+		anim("getup")
+		var clip: Variant = vis.get("_clip")
+		if _rise == 2 and clip is Dictionary and not (clip as Dictionary).is_empty():
+			var other: Dictionary = vis.call("_baked", "getup_%s_m" % ("front" if vis.get("_fell") == "front" else "back"))
+			if not other.is_empty():
+				vis.set("_clip", other)
+		vis.set("_rate", float(vis.get("_rate")) * [1.35, 1.0, 1.05][_rise] * randf_range(0.88, 1.12))
+		return
+	if _up_at > 0.0:
+		return
+	var t := mode_t + _up_at # since he started
+	if _rise == 1 and up == "getup" and vis.get("_clip") is Dictionary and (vis.get("_clip") as Dictionary).has("length"):
+		# half way, on one knee, he needs a breath
+		var part := float(vis.get("_clip_t")) / maxf(0.1, float(vis.get("_clip").length))
+		if part > 0.5 and part < 0.56:
+			vis.set("_rate", 0.12)
+		elif part >= 0.56:
+			vis.set("_rate", 1.3)
+	if t > 0.3 and not rising or t > 3.0:
+		if vis.get("downed") == true:
+			recover()
+		cool = maxf(cool, randf_range(0.3, 0.9))
+		_square_up()
+		_set_mode(CHASE)
+
+
+## Lying on the floor he hides nobody.
+func stays() -> bool:
+	return super() or mode == DOWN
+
+
 ## The brute's shield eats anything from the front unless it comes from the air or he is recovering.
 func blocks(impulse: Vector3, source: String) -> bool:
 	if variant != "brute" or mode == RECOVER or open_t > 0.0 or (source != "bash" and source != "coin"):
 		return false
-	if source == "bash" and U.player_state() == 1:
+	var arm := get_tree().get_first_node_in_group("combat")
+	if source == "bash" and (U.player_state() == 1 or arm and arm.get("strike") == "air"):
 		return false
 	return (-global_transform.basis.z).dot(Vector3(impulse.x, 0, impulse.z).normalized()) < -0.3
 
@@ -1208,16 +1444,12 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if alive:
 		if mode == IDLE and crowd:
 			crowd.call("alert_crew", self)
-		_set_mode(STAGGER)
-		# a hard swing sometimes sends them stumbling or rolling instead of just flinching
-		if source == "bash":
-			var roll := randf()
-			if roll < 0.3:
-				anim("stagger")
-				mode_t = -0.6
-			elif roll < 0.5:
-				anim("tumble")
-				mode_t = -0.6
+		if mode == DOWN and _up_at > 0.0:
+			_up_at = maxf(_up_at, mode_t + 0.5) # kicked while he is down: he stays there a little longer
+		elif source == "bash":
+			_reel(damage, impulse)
+		else:
+			_set_mode(STAGGER)
 
 
 func _on_death(source: String) -> void:

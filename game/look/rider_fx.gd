@@ -16,6 +16,7 @@ var _tail: Node3D
 var _ribbon: Node3D
 var _shadow: Decal
 var _contact: Decal ## the tight dark line right under the board
+var _trucks: Array[Decal] = [] ## and where the wheels stand
 var _rush: GPUParticles3D
 var _mist: GPUParticles3D
 var _glints: GPUParticles3D ## speed on the ground: light drawn out along his path
@@ -37,6 +38,11 @@ func _ready() -> void:
 	_ribbon.set("active", false)
 	_shadow = _dark()
 	_contact = _dark()
+	for i in 2:
+		var d := _dark()
+		d.texture_albedo = _sole()
+		d.size = Vector3(0.34, 0.3, 0.15)
+		_trucks.append(d)
 	_rush = _streaks()
 	_glints = _make_glints()
 
@@ -132,12 +138,33 @@ func _streaks() -> GPUParticles3D:
 func _dark() -> Decal:
 	var d := Decal.new()
 	d.texture_albedo = _blob()
-	d.cull_mask = 0xFFFFF & ~HERO_LAYER
+	d.texture_orm = _dull()
+	d.cull_mask = 1
 	d.upper_fade = 0.05
 	d.lower_fade = 0.05
 	d.visible = false
 	add_child(d)
 	return d
+
+static var _made: Dictionary = {}
+
+## Darkest right at the contact, gone within a finger's breadth of the edge.
+static func _sole() -> GradientTexture2D:
+	if not _made.has("sole"):
+		var t := _blob().duplicate(true) as GradientTexture2D
+		t.gradient.offsets = PackedFloat32Array([0.0, 0.62, 1.0])
+		t.gradient.colors = PackedColorArray([Color(0, 0, 0, 1.0), Color(0, 0, 0, 0.92), Color(0, 0, 0, 0)])
+		_made["sole"] = t
+	return _made["sole"]
+
+## Occlusion, roughness, metal of ground in a contact shadow. Black metal, because a wet street shows hardly any
+## colour of its own: only this takes the mirror out of it.
+static func _dull() -> ImageTexture:
+	if not _made.has("dull"):
+		var img := Image.create_empty(16, 16, false, Image.FORMAT_RGBA8)
+		img.fill(Color(0.0, 0.9, 1.0, 1.0))
+		_made["dull"] = ImageTexture.create_from_image(img)
+	return _made["dull"]
 
 static func _blob() -> GradientTexture2D:
 	var g := Gradient.new()
@@ -244,16 +271,23 @@ func _process(_delta: float) -> void:
 			emitter.emitting = true
 		_ribbon.set("active", true)
 
+## How dark the ground is straight below him. It pales as he leaves it: the low lens behind him sees that spot far in front
+## of his feet, and a dark disc there belonged to nobody. From high up it says where he will come down, so a little stays.
+static func under_him(height: float) -> float:
+	return lerpf(0.7, 0.12, smoothstep(0.05, 0.55, height)) + 0.2 * smoothstep(2.0, 3.5, height)
+
 func _drop_shadow(at: Vector3, state: int) -> void:
 	var query := PhysicsRayQueryParameters3D.create(at + Vector3(0.0, 0.4, 0.0), at + Vector3(0.0, -18.0, 0.0), 1)
 	var hit := get_world_3d().direct_space_state.intersect_ray(query)
 	_shadow.visible = not hit.is_empty() and state != GRIND
 	_contact.visible = _shadow.visible and at.y - (hit.position as Vector3).y < 0.6
 	if hit.is_empty():
+		for d in _trucks:
+			d.visible = false
 		return
 	var ground: Vector3 = hit.position
 	var height := maxf(0.0, at.y - ground.y)
-	var size := 0.95 + minf(height, 6.0) * 0.09
+	var size := 0.95 + minf(height, 6.0) * 0.22
 	_shadow.size = Vector3(size, 0.5, size * 1.15)
 	# laid along the slope he stands on, the dark line along his board
 	var up: Vector3 = hit.normal
@@ -263,8 +297,13 @@ func _drop_shadow(at: Vector3, state: int) -> void:
 		_contact.global_transform = Transform3D(Basis(along.cross(up), up, -along), ground)
 	_contact.size = Vector3(0.36, 0.4, 1.05)
 	_contact.modulate = Color(1, 1, 1, 0.95 * (1.0 - smoothstep(0.08, 0.6, height)))
+	for i in 2:
+		_trucks[i].visible = _contact.visible
+		if _contact.visible and along.length() > 0.5:
+			_trucks[i].global_transform = Transform3D(_contact.global_basis, ground + along * (0.21 if i == 0 else -0.21))
+			_trucks[i].modulate = Color(1, 1, 1, 1.0 - smoothstep(0.04, 0.3, height))
 	_shadow.global_position = ground
-	_shadow.modulate = Color(1, 1, 1, clampf(0.55 + height * 0.3, 0.55, 0.95) - clampf((height - 3.0) * 0.05, 0.0, 0.3))
+	_shadow.modulate = Color(1, 1, 1, under_him(height))
 
 func _on_landed(impact: Variant = 0.0) -> void:
 	if float(impact) > 2.0:

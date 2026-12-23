@@ -29,6 +29,7 @@ var _blocks: Node3D
 
 func _ready() -> void:
 	G.city = self
+	(load("res://world/tags.gd") as GDScript).call("reset")
 
 func build() -> void:
 	G.city = self

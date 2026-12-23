@@ -41,6 +41,8 @@ static func normal(yaw: float, profile: PackedVector2Array, s: float) -> Vector3
 ## flip = image top at s0 (for a viewer looking back down the ramp direction).
 static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profile: PackedVector2Array, s0: float, s1: float, a0: float, a1: float, lift: float, flip: bool = false, uv: Rect2 = Rect2(0, 0, 1, 1)) -> void:
 	var rows := maxi(1, ceili((s1 - s0) / 0.45))
+	if mat.begins_with("tag:"):
+		uv = k.piece(mat, point(origin, yaw, profile, (s0 + s1) * 0.5, (a0 + a1) * 0.5, 0.0), false)
 	for i in rows:
 		var t0 := float(i) / rows
 		var t1 := float(i + 1) / rows
@@ -113,7 +115,10 @@ static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profi
 		var x := -hw + rng.randf_range(0.0, 0.7)
 		while x < hw - 0.8:
 			var w := minf(rng.randf_range(1.3, 2.0), hw - x)
-			patch(k, "px:scuff", origin, yaw, profile, 0.05, minf(total * 0.97, 6.0), x, x + w, 0.0125 + 0.0002 * fmod(absf(x) * 3.0, 5.0))
+			var from := rng.randf_range(0.0, 0.45) # another strip of the picture each time, half of them mirrored
+			var part := rng.randf_range(0.4, 0.55)
+			var strip := Rect2(from, 0, part, 1) if rng.randf() < 0.5 else Rect2(from + part, 0, -part, 1)
+			patch(k, "px:scuff", origin, yaw, profile, rng.randf_range(0.05, 0.5), minf(total * rng.randf_range(0.6, 0.97), rng.randf_range(3.2, 7.5)), x, x + w, 0.0125 + 0.0002 * fmod(absf(x) * 3.0, 5.0), rng.randf() < 0.25, strip)
 			x += w + rng.randf_range(0.2, 1.8)
 		x = -hw + rng.randf_range(0.3, 1.5)
 		while x < hw - 1.0:

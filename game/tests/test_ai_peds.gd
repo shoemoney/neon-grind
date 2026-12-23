@@ -50,10 +50,13 @@ func _run() -> void:
 				if d < 0.45:
 					var key := "%d:%d" % [peds[i].get_instance_id(), peds[j].get_instance_id()]
 					inside[key] = float(inside.get(key, 0.0)) + dt
+					if not inside.has(key + "said"):
+						inside[key + "said"] = 0.0
+						print("  %.1f s: %s and %s, modes %d %d, waiting %s %s, %.2f m apart at %s" % [t, peds[i].model, peds[j].model, peds[i].mode, peds[j].mode, peds[i].loiter, peds[j].loiter, d, peds[i].global_position.snappedf(0.1)])
 					worst = minf(worst, d)
 	var total := 0.0
 	for k: String in inside:
 		total += inside[k]
 	var ok := total < 0.3 and looked > 200.0
-	print("%s  %d pairs inside each other for %.2f s in %.0f person-seconds, closest %.2f m" % ["ok  " if ok else "FAIL", inside.size(), total, looked, worst])
+	print("%s  %d pairs inside each other for %.2f s in %.0f person-seconds, closest %.2f m" % ["ok  " if ok else "FAIL", inside.size() / 2, total, looked, worst])
 	quit(0 if ok else 1)

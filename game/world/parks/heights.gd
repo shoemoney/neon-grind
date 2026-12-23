@@ -109,6 +109,13 @@ static func _forecourt(k: Kit) -> void:
 	k.curbs([Vector3(76.5, Y, -104.5), Vector3(76.0, Y, -100.4), Vector3(76.8, Y, -96.4)], 2.6)
 	k.flat_rail(Vector3(90, Y, -76.6), Vector3(101, Y, -76.6), 0.55, "neon_red")
 	k.rollers(Vector3(112.4, Y, -76.0), PI / 2, 2.4, 2, 4.0, 0.7, "poured", "neon_red")
+	# the strip along the street, end to end: planters joined into one line, a block with a rail beside the tower, and a
+	# quarter where the pavement stops that sends you back up it
+	k.ledge(PackedVector3Array([Vector3(123.4, Y, -74.0), Vector3(130.6, Y, -74.0)]), 0.42, 0.7, "granite", "neon_red")
+	k.manual_pad(Vector3(84.0, Y, -74.0), PI / 2, 2.0, 4.6, 0.28, "neon_amber")
+	k.mesa(Rect2(141.4, -77.7, 6.6, 2.9), Y, Y + 0.9, {"w": "bank", "e": "bank", "n": "ledge", "s": "ledge"}, "terrazzo", "poured", "neon_amber")
+	k.flat_rail(Vector3(142.2, Y + 0.9, -76.25), Vector3(147.2, Y + 0.9, -76.25), 0.42, "neon_red")
+	k.quarter_pipe(Vector3(154.4, Y, -76.2), -PI / 2, 6.0, 1.8, 1.4, 0.8, "ramp_ply", "neon_red")
 
 
 ## Tower court: a white stone deck with a sweeping gold-lipped ledge, stairs to the pool, hips to the lobby.

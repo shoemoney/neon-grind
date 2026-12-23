@@ -3,7 +3,7 @@
 #   PUBLIC=1       without the bought clips, props and people (what anybody can build from the public repo)
 #   WORK=<dir>     where the build copy lives (default build/work; about 2 GB; keep it and the next build is quick)
 #   PLAIN=1        store textures as they are in the project: quicker first build, bigger download
-#   MAC_ON=<ssh host>  export the Mac package on that Mac, with its shaders baked: a first launch of 20 s instead of 100 to 165 (tools/build_mac.sh, about 7 minutes more, 236 MB more)
+#   MAC_ON=<ssh host>  export the Mac package on that Mac, with its shaders baked: a first launch of 19 to 37 s instead of 100 to 165 (tools/build_mac.sh, about 5 minutes more, some 240 MB more)
 # The version comes from config/version in project.godot and from nowhere else. Needs godot 4.7.2 with its export templates, python3, rsync, zip, xz.
 # Afterwards prove the packages: tools/smoke.sh.
 set -euo pipefail; cd "$(dirname "$(readlink -f "$0")")/.."

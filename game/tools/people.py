@@ -11,6 +11,7 @@ What happens to each: his own pictures from his own .fbm folder (every pack call
 folded into our 17 plus two per hand, fingers half relaxed one by one, the atlas packed again so that face and hands get
 two to three times the texels of a trouser leg, and four faces (blink, smile, open mouth, raised brows) as offsets."""
 import glob
+import hashlib
 import json
 import os
 import sys
@@ -405,6 +406,21 @@ def marks(co, W, at):
     return out
 
 
+def atlas(home):
+    """The maker files one picture per person under every garment, eye and tongue: up to ten copies of the same atlas. Ours is the
+    copy filed under the body, and it stops here if one of the others is a picture of its own after all."""
+    maps = {}
+    for want in ("ColorID", "RGBMask", "roughness", "metallic", "_ao"):
+        found = sorted(p for p in glob.glob(os.path.join(home, "textures", "**", "*.*"), recursive=True) if want in os.path.basename(p))
+        if not found:
+            sys.exit("%s: no %s picture" % (home, want))
+        same = {hashlib.md5(open(p, "rb").read()).hexdigest() for p in found}
+        if len(same) > 1:
+            sys.exit("%s: %d different %s pictures, say which one belongs to what" % (home, len(same), want))
+        maps[want] = next((p for p in found if "_Body" in p), found[0])
+    return maps
+
+
 def convert(kind, work):
     folder, *_rest = spec = CAST[kind]
     found = glob.glob(os.path.join(SRC, "**", "raw", "Actor", folder, folder + ".fbx"), recursive=True)
@@ -413,10 +429,7 @@ def convert(kind, work):
     home = os.path.dirname(found[0])
     fbm = os.path.join(home, folder + ".fbm")
     maps = {"diffuse": os.path.join(fbm, "Character_Diffuse.jpg"), "normal": os.path.join(fbm, "Character_Normal.jpg")}
-    for p in glob.glob(os.path.join(home, "textures", "**", "*.*"), recursive=True):
-        for want in ("ColorID", "RGBMask", "roughness", "metallic", "_ao"):
-            if want in p:
-                maps[want] = p
+    maps.update(atlas(home))
     co, tri, normals, uv, w, faces, names, parents, heads = read(found[0])
     see = bpy.data.images.load(os.path.join(fbm, "Character_Opacity.jpg"), check_existing=False)
     if see.size[0] > 128:  # lashes on see-through cards: as solid cards they are black rings round the eyes

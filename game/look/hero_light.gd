@@ -4,8 +4,9 @@ extends Node3D
 ## lighter floor. All but the pool is limited to the hero's meshes.
 
 const Cinema := preload("res://look/cinema.gd")
-const KEY := 2.3
+const KEY := 1.65 ## a soft neutral base; the rest comes from the neon beside him
 const BOUNCE := 0.35
+const NEON := 1.7
 const POOL := 1.5
 const LAYER := 1 << 10 ## render layer only the hero's meshes carry
 
@@ -17,6 +18,9 @@ var _pool: SpotLight3D
 var _scan := 0.0
 
 var _share := 1.0
+var _neon: OmniLight3D ## the strongest sign round him, brought near
+var _sign: Array = [Color.WHITE, Vector3.UP, 0.0]
+var _sign_wait := 0.0
 
 ## A film scene brings its own lamps: how much of these stays, 0..1.
 func set_share(k: float) -> void:
@@ -24,7 +28,7 @@ func set_share(k: float) -> void:
 	_key.light_energy = KEY * k
 	_bounce.light_energy = BOUNCE * k
 	_pool.light_energy = POOL * k
-	for l: Light3D in [_key, _bounce, _pool, _rim]:
+	for l: Light3D in [_key, _bounce, _pool, _rim, _neon]:
 		l.visible = k > 0.01
 	set_overclock(_over, _kick)
 
@@ -53,6 +57,8 @@ func _ready() -> void:
 	add_child(_key)
 	_bounce = _make(Color(1.0, 0.72, 0.52), BOUNCE, 3.5)
 	_rim = _make(Color(0.35, 0.72, 1.0), 2.6, 4.5)
+	_neon = _make(Color.WHITE, 0.0, 4.5)
+	_neon.light_specular = 0.3 # a sign glints on wet leather
 	_edge = Look.light("hero_edge", {"color": Color(0.45, 0.8, 1.0), "strength": 0.5, "fill": 0.012})
 	_pool = SpotLight3D.new()
 	_pool.light_color = Color(0.82, 0.9, 1.0)
@@ -125,6 +131,28 @@ func _make(color: Color, energy: float, reach: float) -> OmniLight3D:
 	add_child(l)
 	return l
 
+## The city's colour on him: a side light in the hue of the nearest signs, from where they are. As he rides past them
+## it moves round him and changes. Never straight behind the lens: there it would iron him flat.
+func _light_by_signs(real: float, base: Vector3, right: Vector3, to_cam: Vector3) -> void:
+	_sign_wait -= real
+	var look := get_tree().get_first_node_in_group("look_mirror")
+	if look and _sign_wait <= 0.0:
+		_sign_wait = 0.1
+		var now: Array = look.call("around", base + Vector3.UP)
+		var k := 0.25
+		var hue: Color = now[0]
+		hue.s = minf(hue.s, 0.8)
+		_sign = [(_sign[0] as Color).lerp(hue, k), (_sign[1] as Vector3).lerp(now[1], k), lerpf(_sign[2], now[2], k)]
+	var way := _sign[1] as Vector3
+	way.y = 0.0
+	way = way.normalized() if way.length() > 0.05 else right
+	var facing := way.dot(to_cam)
+	if facing > 0.5: # slide it round to the side it leans to
+		way = (way - to_cam * (facing - 0.5) + right * (0.4 if way.dot(right) >= 0.0 else -0.4)).normalized()
+	_neon.global_position = base + way * 1.7 + Vector3(0.0, 1.5, 0.0)
+	_neon.light_color = _sign[0]
+	_neon.light_energy = NEON * float(_sign[2]) * _share
+
 ## Meshes can arrive after this node (boards get rebuilt, models load late), so look again now and then.
 func _tag(node: Node) -> void:
 	var mesh := node as MeshInstance3D
@@ -162,6 +190,7 @@ func _process(delta: float) -> void:
 	var right := cam.global_basis.x
 	_set_apart(delta / maxf(Engine.time_scale, 0.01), cam.global_position, base + Vector3(0.0, 1.2, 0.0))
 	_key.look_at_from_position(base + to_cam * 1.5 - right * 2.5 + Vector3(0.0, 3.0, 0.0), base + Vector3(0.0, 0.95, 0.0), Vector3.UP)
+	_light_by_signs(delta / maxf(Engine.time_scale, 0.01), base, right, to_cam)
 	_bounce.global_position = base + to_cam * 1.0 + right * 0.9 + Vector3(0.0, 0.25, 0.0)
 	_pool.global_position = base - to_cam * 0.5 + Vector3(0.0, 4.6, 0.0)
 	_rim.global_position = base - to_cam * 1.3 + right * 0.8 + Vector3(0.0, 2.0, 0.0)

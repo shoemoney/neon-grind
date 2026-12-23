@@ -96,13 +96,19 @@ void fragment() {
 		col *= 1.0 - pool.y * 0.3;
 		mirror = mix(mirror * (1.0 - pool.y * 0.6), 0.8, pool.x * pool.x);
 		joint *= 1.0 - pool.x;
-		ALBEDO = mix(col, vec3(0.34, 0.36, 0.41), mirror);
+		ALBEDO = mix(col, vec3(0.2, 0.21, 0.24), mirror);
 		ALBEDO *= 1.0 - 2.4 * pool.x * (1.0 - pool.x); // half mirror, half stone is brighter than either: without this every puddle has a pale rim
 		METALLIC = mirror;
+		AO = 1.0;
 		EMISSION = col * city_spill(wpos) * floor_k * 0.45 * (1.0 - mirror);
 		ROUGHNESS = clamp(rough + joint * 0.2, 0.03, 1.0);
 		SPECULAR = 0.45;
-		NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
+		vec3 wn = bump(n, t, b, nx);
+		float shine = max(max(mirror, pool.x), pool.y * 0.25);
+		if (shine > 0.02 && dist < 60.0) {
+			EMISSION += sign_streaks(wpos, wn, CAMERA_POSITION_WORLD) * shine * 0.7;
+		}
+		NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	} else {
 		vec3 n = normalize(wnrm);
 		vec2 uv; vec3 t; vec3 b;
@@ -118,8 +124,9 @@ void fragment() {
 		col = mix(col, vec3(dot(col, vec3(0.33))) * vec3(1.15, 0.98, 1.0), floor_k * 0.55); // paving, not a red wall lying down
 		col *= 1.0 - pool.y * 0.3;
 		float mirror = max(pool.x * 0.8, pool.y * 0.25);
-		ALBEDO = mix(col, vec3(0.34, 0.36, 0.41), mirror);
+		ALBEDO = mix(col, vec3(0.2, 0.21, 0.24), mirror);
 		METALLIC = mirror;
+		AO = 1.0;
 		EMISSION = col * city_spill(wpos) * floor_k * 0.55 * (1.0 - mirror);
 		SPECULAR = 0.5;
 		ROUGHNESS = rough;

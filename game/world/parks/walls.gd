@@ -1,6 +1,7 @@
 ## Last pass: no bare slabs. Every large flat wall and quarter back, plus tags on the Cut's banks.
 const Kit := preload("res://world/skate_kit.gd")
 const Dress := preload("res://world/parks/dress.gd")
+const Patched := preload("res://world/parks/patched.gd")
 const Y := 0.15
 
 
@@ -20,8 +21,7 @@ static func build(k: Kit) -> void:
 			[-46.64, 0.9, 105.0, w, 36.0, 1.5, false], [46.64, 0.9, 105.0, e, 36.0, 1.5, false],
 			[0.0, 3.65, 158.0, s, 40.0, 7.0, false], [-20.26, 3.65, 149.0, w, 17.6, 7.0, false], [20.26, 3.65, 149.0, e, 17.6, 7.0, false]],
 		"WallsYard": [
-			[122.2, 2.15, 112.0, w, 24.0, 4.0, true], [141.8, 2.15, 112.0, e, 24.0, 4.0, true],
-			[114.0, 2.2, 156.0, s, 24.0, 4.1, true], [106.0, 2.2, 136.0, n, 7.6, 4.1, true], [122.0, 2.2, 136.0, n, 7.6, 4.1, true],
+			[106.0, 2.2, 136.0, n, 7.6, 4.1, true], [122.0, 2.2, 136.0, n, 7.6, 4.1, true],
 			[102.0, 2.2, 139.2, w, 5.4, 4.1, true], [126.0, 2.2, 153.0, e, 5.4, 4.1, true], [126.0, 2.2, 139.2, e, 5.4, 4.1, true],
 			[115.0, 0.85, 74.45, n, 14.0, 1.4, true]],
 		"WallsHeights": [
@@ -33,11 +33,19 @@ static func build(k: Kit) -> void:
 	var i := 11
 	for chunk: String in groups:
 		k.begin(chunk)
+		if chunk == "WallsYard":
+			i += 21 # its three long walls are patched.gd's; the rest keep their dressing
 		for q: Array in groups[chunk]:
 			Dress.wall(k, Vector3(q[0], q[1], q[2]), q[3], q[4], q[5], i, q[6])
 			i += 7
 		k.commit()
+	k.begin("PatchedYard") # the three long ones
+	Patched.wall(k, Vector3(122.2, 2.15, 112.0), w, 24.0, 4.0, 0)
+	Patched.wall(k, Vector3(141.8, 2.15, 112.0), e, 24.0, 4.0, 1)
+	Patched.wall(k, Vector3(114.0, 2.2, 156.0), s, 24.0, 4.1, 2)
+	k.commit()
 	_cut_graffiti(k)
+	Patched.banks(k)
 
 
 ## Throw-ups on the curved banks of the drain, facing across it.
@@ -49,7 +57,7 @@ static func _cut_graffiti(k: Kit) -> void:
 		for j in spots.size():
 			var z: float = spots[j] + (9.0 if side < 0 else 0.0)
 			var foot := Vector3(-125.0 + side * 9.0, -5.0, z)
-			var rival := (j + int(side + 1.0)) % 3 == 0
+			var rival := (j + int(side + 1.0)) % 5 != 2 # one of his to a bank, big, and the light knows where it is
 			var width := 8.5 if j % 2 == 0 else 6.5
 			Dress.patch(k, "tag:tag_rival" if rival else "tag:tag_shoe", foot, -side * PI / 2, bank, 2.2, 2.2 + width * 0.43, -width * 0.5, width * 0.5, 0.015)
 		# drain stencils and marker stripes between the pieces

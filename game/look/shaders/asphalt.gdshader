@@ -57,7 +57,7 @@ void fragment() {
 	nx += (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.15 * damp;
 
 	// standing water mirrors the neon far more than real water would: that is the look
-	ALBEDO = mix(mix(col, vec3(0.24, 0.24, 0.27), damp * 0.5), vec3(0.32, 0.33, 0.38), puddle);
+	ALBEDO = mix(mix(col, vec3(0.24, 0.24, 0.27), damp * 0.5), vec3(0.2, 0.21, 0.24), puddle);
 	EMISSION = (col * 0.7 + 0.004) * city_spill(wpos) * flatness * (1.0 - puddle * 0.7);
 	ALBEDO *= 1.0 - 2.4 * puddle * (1.0 - puddle); // no pale rim, see slab.gdshader
 	float rough = mix(0.45 - agg.b * 0.2, 0.15 + agg.b * 0.13, damp);
@@ -66,6 +66,12 @@ void fragment() {
 	// broken up by the rain: a clean mirror cut the coloured walls behind into flat tiles on the street
 	ROUGHNESS = mix(rough, 0.068, puddle); // from about 0.15 up the engine drops the reflection and the street goes grey
 	SPECULAR = mix(0.4, 0.6, damp);
+	AO = 1.0; // written so that a contact shadow (a decal) can take it down
 	METALLIC = max(puddle * 0.92, damp * 0.45);
-	NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
+	vec3 wn = bump(n, t, b, nx);
+	float shine = max(puddle, damp * 0.22);
+	if (shine > 0.02 && dist < 60.0) {
+		EMISSION += sign_streaks(wpos, wn, CAMERA_POSITION_WORLD) * shine * 0.7;
+	}
+	NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 }

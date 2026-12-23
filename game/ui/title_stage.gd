@@ -6,7 +6,7 @@ const HERO_AT := Vector3(0.0, 0.2, 14.0)
 const SWAY := 0.3 ## radians either side of front-on
 const DIST := 2.85
 const LENS := -0.85 ## the lens is shifted so he stands right of the wordmark
-const LENS_ASIDE := -1.12 ## further out while a page of settings covers the middle
+const LENS_ASIDE := -1.3 ## further out while a page of settings covers the middle
 
 var _t := 0.0
 var _key := OmniLight3D.new()
@@ -109,9 +109,9 @@ func _process(delta: float) -> void:
 	# A hand on the camera: a slow walk round him, a breath up and down, and a step in when the page opens.
 	_far *= exp(-1.6 * delta)
 	var page := str(get_parent().get("page"))
-	_aside = lerpf(_aside, 0.0 if page in ["title", "title_press", ""] else 1.0, 1.0 - exp(-7.0 * delta)) if Kit.motion > 0.0 else 0.0
+	_aside = lerpf(_aside, 0.0 if page in ["title", "title_press", ""] else 1.0, 1.0 - exp(-13.0 * delta)) if Kit.motion > 0.0 else 0.0
 	var yaw := sin(_t * 0.2) * SWAY
-	var dist := DIST + _far + 0.06 * sin(_t * 0.31) + 0.18 * _aside
+	var dist := DIST + _far + 0.06 * sin(_t * 0.31) + 0.3 * _aside
 	var at := hero + Vector3(sin(yaw) * dist, 0.95 + 0.025 * sin(_t * 0.73), cos(yaw) * dist)
 	rig.call("cinematic", at, hero + Vector3(0, 1.12, 0), 1.0)
 	if is_instance_valid(G.camera):

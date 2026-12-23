@@ -295,7 +295,37 @@ func take_boxes(from: int, frame: Transform3D) -> AABB:
 func add_collider_box(xf: Transform3D, size: Vector3) -> void:
 	_boxes.append([xf, size])
 
+## A material with little to it all over the city is one mesh, not one for every chunk that has a scrap of it.
+const FEW := 9000 ## corners
+
+func _gather() -> void:
+	var total: Dictionary = {} # material -> [corners, chunk with the most, its corners, chunks]
+	for k: Vector2i in _chunks:
+		for mat: String in _chunks[k]:
+			var n: int = (_chunks[k][mat] as Batch).v.size()
+			var t: Array = total.get_or_add(mat, [0, k, 0, 0])
+			t[0] += n
+			t[3] += 1
+			if n > int(t[2]):
+				t[1] = k
+				t[2] = n
+	for mat: String in total:
+		var t: Array = total[mat]
+		if int(t[3]) < 2 or int(t[0]) > FEW or mat in ["glass", "puddle"]: # those two are sorted by where their mesh stands
+			continue
+		var into: Batch = _chunks[t[1]][mat]
+		for k: Vector2i in _chunks:
+			if k == t[1] or not (_chunks[k] as Dictionary).has(mat):
+				continue
+			var from: Batch = _chunks[k][mat]
+			into.v.append_array(from.v)
+			into.n.append_array(from.n)
+			into.t.append_array(from.t)
+			into.c.append_array(from.c)
+			(_chunks[k] as Dictionary).erase(mat)
+
 func commit(parent: Node3D, collide := true) -> void:
+	_gather()
 	for k: Vector2i in _chunks:
 		var meshes: Array[ArrayMesh] = [ArrayMesh.new(), ArrayMesh.new()]
 		var c: Dictionary = _chunks[k]

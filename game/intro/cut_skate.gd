@@ -1,5 +1,5 @@
 extends "res://intro/film.gd"
-## The cut that skates first: he is on the board from the first frame, and the camera and the board do the moving. 32 seconds.
+## The cut that skates first: he is on the board from the first frame, and the camera and the board do the moving. 35 seconds.
 ## Voss sits, the Razorbacks stand; whoever cannot act does not have to.
 
 const STREET := Vector3(0.0, 0.0, -60.0) ## the wet avenue south of Neon Row; he rides it westward

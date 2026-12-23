@@ -7,6 +7,8 @@ const Plain := preload("res://look/plain.gd")
 const U := preload("ai_util.gd")
 const LEASH := 16.5
 const KICK_AT := 10.0
+const Mast := preload("lamp_mast.gd")
+const Fx := preload("fx.gd")
 
 var center := Vector3.ZERO
 var kickers: PackedVector3Array = []
@@ -15,6 +17,7 @@ var couplings: PackedVector3Array = [] ## where to grind to cut Voss's shield
 var coupling_dir: PackedVector3Array = [] ## the way the grindable runs there
 var live: Array[bool] = []
 var pillar: Node3D
+var masts: Array[Mast] = []
 var _wall: Array[MeshInstance3D] = []
 var _nodes: Array[Node3D] = []
 var _tethers: Array[MeshInstance3D] = []
@@ -27,7 +30,7 @@ var _shade: MeshInstance3D
 var _shade_a := 0.0
 
 const PROPS := "res://assets/models/arena_props.glb"
-const SHADE := 0.62
+const SHADE := 0.74
 static var plain := false ## tests/shot_phases.gd: build everything from boxes, to weigh the models against
 
 
@@ -61,6 +64,13 @@ func build(at: Vector3) -> void:
 		_wall.append(ring)
 	_throne_room()
 	_couplings()
+	for deg: float in [40.0, 140.0, 220.0, 320.0]: # between ramp and rail: four things to bring down on him
+		var mast := Mast.new()
+		add_child(mast)
+		mast.center = center
+		mast.global_position = center + Vector3(cos(deg_to_rad(deg)), 0, sin(deg_to_rad(deg))) * 12.6
+		mast.rotation.y = atan2(cos(deg_to_rad(deg)), sin(deg_to_rad(deg)))
+		masts.append(mast)
 	_dim_floor()
 	# a cool light that stays with the skater, so he keeps an edge whatever is burning behind him
 	_follow = OmniLight3D.new()
@@ -315,7 +325,9 @@ func break_coupling(i: int) -> void:
 	live[i] = false
 	_nodes[i].visible = false
 	_tethers[i].visible = false
-	U.burst(couplings[i] + Vector3.UP * 1.1, "explosion")
+	# sparks and a blue burst: a fireball washed the floor orange, and the red lane with it
+	U.burst(couplings[i] + Vector3.UP * 1.1, "ricochet")
+	Fx.impact(couplings[i] + Vector3.UP * 1.1, Vector3.UP, U.BLUE, 1.6)
 	U.sfx_at("couple_short", couplings[i], 3.0)
 	U.sfx_at("break_glass", couplings[i])
 	U.sfx_at("explosion", couplings[i], -4.0, 1.4)
@@ -343,7 +355,7 @@ func feed(to: Vector3, delta: float) -> void:
 
 ## Inlaid rings and a circle of low braziers: a throne room, without anything tall enough to hide him.
 func _throne_room() -> void:
-	for r: Array in [[6.0, Color("5a4418")], [13.4, Color("5a4418")]]:
+	for r: Array in [[6.0, Color("34384c")], [13.4, Color("34384c")]]: # steel, not gold: on this floor gold is a fist on its way
 		var ring := U.ring(self, r[1], r[0], 0.07, 0.6)
 		ring.scale = Vector3(1, 0.1, 1)
 		ring.global_position = center + Vector3.UP * 0.04

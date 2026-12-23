@@ -5,6 +5,7 @@ extends Node3D
 const Kit := preload("res://world/mesh_kit.gd")
 const Plain := preload("res://look/plain.gd")
 const SignKit := preload("res://world/signs.gd")
+const Tags := preload("res://world/tags.gd")
 const PROPS := "res://assets/models/props/"
 const WALK := 0.15
 const BEVEL := 0.15
@@ -748,6 +749,8 @@ func _neon_row() -> void:
 	var gate := _face(0, -73.1, Vector3(0, 0, 1))
 	signs.board(_at(gate, 0, 6.35, 0.0), "NEON ROW NIGHT MARKET", Vector2(19.0, 1.3), "neon_magenta", SignKit.FONT_BIG)
 	signs.text(_at(gate, 0, 5.45, 0.0), "OPEN 25 HOURS  //  NO COPS  //  CASH $ ONLY", 0.3, "neon_teal", 17.0)
+	var back := _face(0, -73.32, Vector3(0, 0, -1)) # what you read on the way out
+	signs.board(_at(back, 0, 6.35, 0.0), "Y'ALL COME BACK HUNGRY", Vector2(15.0, 1.1), "neon_amber", SignKit.FONT_BIG)
 	if not SignKit.mute:
 		_tube_art(gate, 0, 7.75, 0.0, 1.9, BOWL, 0.1, "neon_amber")
 		_tube_art(gate, 0, 7.75, 0.0, 1.9, BOWL_STEAM, 0.08, "neon_white")
@@ -1298,15 +1301,12 @@ func _tag_walls() -> void:
 		_tag_quad(pos, n)
 
 func _tag_quad(pos: Vector3, n: Vector3) -> void:
-	var q := QuadMesh.new()
-	q.size = Vector2(3.2, 1.38)
 	var mi := MeshInstance3D.new()
-	mi.mesh = q
 	var up := Vector3.UP if absf(n.y) < 0.95 else Vector3.FORWARD
 	var right := up.cross(n).normalized()
 	mi.transform = Transform3D(Basis(right, n.cross(right), n), pos + n * 0.02)
 	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	mi.visibility_range_end = 75.0
+	mi.visibility_range_end = 55.0
 	add_child(mi)
 	_tag_nodes.append(mi)
 	set_tag(_tag_nodes.size() - 1, "rival")
@@ -1324,6 +1324,8 @@ func _fade_statue() -> void:
 		var mi := node as MeshInstance3D
 		if mi.mesh == null or not mi.mesh.resource_path.contains("statue"):
 			continue
+		if String(mi.name).begins_with("inlay") or String(mi.name).begins_with("rim"): # inside the outline of the rest
+			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		for i in mi.mesh.get_surface_count():
 			var m := mi.get_active_material(i) as BaseMaterial3D
 			if m != null: # a copy: every change to the imported one would be translated on its own
@@ -1336,7 +1338,7 @@ func _fade_statue() -> void:
 func _tag_material(owner: String) -> StandardMaterial3D:
 	if not _tag_mats.has(owner):
 		var m := StandardMaterial3D.new()
-		var tex := signs.tex(SignKit.ADS + ("tag_shoe.png" if owner == "shoe" else "tag_rival.png"))
+		var tex := signs.tex(SignKit.ADS + "tags_%s.png" % ("shoe" if owner == "shoe" else "rival"))
 		m.albedo_texture = tex
 		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_DEPTH_PRE_PASS
 		m.roughness = 0.55
@@ -1351,7 +1353,12 @@ func _tag_material(owner: String) -> StandardMaterial3D:
 
 func set_tag(index: int, owner: String) -> void:
 	if index >= 0 and index < _tag_nodes.size():
-		_tag_nodes[index].material_override = _tag_material(owner)
+		var crew := "shoe" if owner == "shoe" else "rival"
+		var quad := _tag_nodes[index]
+		if not quad.has_meta(crew): # each spot keeps its two pieces, however often it changes hands
+			quad.set_meta(crew, Tags.pick(crew, quad.position))
+		quad.mesh = Tags.quad(crew, quad.get_meta(crew))
+		quad.material_override = _tag_material(owner)
 
 # ------------------------------------------------------------------ perimeter and sky
 
@@ -1706,6 +1713,7 @@ func _plume(p: Vector3, scale_: float, tone: Color) -> void:
 	ramp.gradient = fade
 	pm.color_ramp = ramp
 	var gp := GPUParticles3D.new()
+	gp.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	gp.position = p
 	gp.amount = 22
 	gp.lifetime = 6.0

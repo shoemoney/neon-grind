@@ -245,6 +245,18 @@ func _fifth_line() -> void:
 			s.set("_fwd_tap", 0.0)
 			await wait(0.04, {"flip": 1.0, "fwd": fwd} if fwd > 0.0 else {"flip": 1.0})
 			await wait(1.1)
+	if all or "grab" in asked:
+		for row: Array in [["indy", "right"], ["tailgrab", "back"], ["melon", ""]]:
+			put(Vector3(X, -4.9, 18.0), Vector3.BACK)
+			s.set("velocity", Vector3(0, 0, 8.5))
+			await wait(0.3, {"ollie": 1.0})
+			s.set("velocity", Vector3(0, 9.5, 8.5))
+			s.call("_start_air")
+			_mark("grab " + row[0])
+			await wait(0.06)
+			await wait(0.06, {"grab": 1.0, row[1]: 1.0} if row[1] != "" else {"grab": 1.0})
+			await wait(0.72, {"grab": 1.0, "left": 1.0})
+			await wait(0.9)
 	if all or "rail" in asked:
 		for aside: float in [0.7, 0.0]:
 			put(Vector3(X + aside, -4.9, 70.0), Vector3.BACK)

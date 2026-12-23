@@ -451,7 +451,7 @@ func _run() -> void:
 	var look: Node3D = look_script.new()
 	root.add_child(look)
 	# a script that fails to load inside _ready would otherwise only print an error
-	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd", "characters.gd", "line_glow.gd", "street_light.gd", "ghosts.gd", "floods.gd"]:
+	for file in ["look.gd", "vfx.gd", "rain.gd", "rider_fx.gd", "police.gd", "hero_light.gd", "city_pass.gd", "characters.gd", "line_glow.gd", "street_light.gd", "ghosts.gd", "floods.gd", "mirror.gd"]:
 		_check((load("res://look/" + file) as GDScript).can_instantiate(), "script compiles: " + file)
 	for mood: String in look_script.MOODS:
 		look.set_mood(mood, 0.01)
@@ -480,6 +480,8 @@ func _run() -> void:
 	_behaviours(look_script, vfx, look)
 	_lamps(look)
 	await _sight(look_script)
+	await _contact()
+	_reflections()
 	await _behaviours_live(vfx, look)
 	print("test_look: %d failure(s) in %d checks" % [_fails, _checks])
 	quit(1 if _fails > 0 else 0)
@@ -516,6 +518,78 @@ func _sight(look_script: GDScript) -> void:
 	people._outline(body, true)
 	_check(body.material_overlay == skin, "and comes back")
 	body.free()
+
+## Whoever stands near the lens has the street dark under each sole, and it is off his shins and gone when he jumps.
+func _contact() -> void:
+	var people: Node = null
+	for c in root.find_children("*", "", true, false):
+		if c.get_script() and (c.get_script() as Script).resource_path == "res://look/characters.gd":
+			people = c
+	var far := Vector3(400, 0, 400)
+	var ground := StaticBody3D.new()
+	var shape := CollisionShape3D.new()
+	shape.shape = BoxShape3D.new()
+	(shape.shape as BoxShape3D).size = Vector3(20, 1, 20)
+	shape.position.y = -0.5
+	ground.add_child(shape)
+	root.add_child(ground)
+	ground.global_position = far
+	var person: Node3D = (load("res://player/humanoid.gd") as GDScript).create("thug")
+	root.add_child(person)
+	person.global_position = far
+	var before := root.get_viewport().get_camera_3d()
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.look_at_from_position(far + Vector3(0, 1.6, 5), far + Vector3.UP)
+	cam.current = true
+	for i in 6:
+		await physics_frame
+	people._wait = 0.0
+	await process_frame
+	await process_frame
+	var bodies: Array = person.find_children("*", "MeshInstance3D", true, false).filter(func(m: MeshInstance3D) -> bool: return m.mesh != null)
+	_check(not bodies.is_empty() and bodies.all(func(m: MeshInstance3D) -> bool: return m.layers & 1 == 0 and m.layers & people.PEOPLE != 0), "a shadow on the ground cannot lie on somebody's shins")
+	var soles: Array = [people._feet[0], people._feet[1]]
+	_check(soles.all(func(d: Decal) -> bool: return d.visible and d.cull_mask == 1 and d.modulate.a > 0.9), "dark under both soles: %.2f %.2f" % [soles[0].modulate.a, soles[1].modulate.a])
+	_check(soles.all(func(d: Decal) -> bool: return absf(d.global_position.y) < 0.02) and soles[0].global_position.distance_to(soles[1].global_position) > 0.08, "one print each, on the ground")
+	_check(soles[0].texture_orm != null and people._blobs[0].texture_orm != null, "and it takes the mirror out of a wet street")
+	person.global_position.y = 1.0
+	await process_frame
+	await process_frame
+	_check(soles.all(func(d: Decal) -> bool: return d.modulate.a < 0.05 and absf(d.global_position.y) < 0.02), "in the air the prints are gone")
+	person.global_position = far + Vector3(0, 0, -30)
+	await process_frame
+	await process_frame
+	_check(not soles[0].visible and not people._blobs[0].visible, "nobody near, no shadows")
+	var seen: PackedVector4Array = people.boxes(cam, [person, null], root.get_visible_rect().size)
+	_check(seen.size() == 8 and absf(seen[0].x - 0.5) < 0.02 and seen[0].w > seen[0].z and seen[1] == Vector4.ZERO, "the smear leaves out the place where he stands: %s" % seen[0])
+	cam.free()
+	if before:
+		before.current = true
+	person.free()
+	ground.free()
+
+## Which signs a wet street shows, and how they are handed to it.
+func _reflections() -> void:
+	var fx: GDScript = load("res://look/rider_fx.gd")
+	_check(fx.under_him(0.0) > 0.6 and fx.under_him(0.6) < 0.2 and fx.under_him(1.5) < 0.2 and fx.under_him(4.0) > 0.25, "his own shadow pales as he jumps: no dark disc between him and the lens")
+	var mirror: GDScript = load("res://look/mirror.gd")
+	var list: Array = [[Vector3(0, 4, -20), Color.RED, 1.0], [Vector3(0, 4, 30), Color.GREEN, 3.0], [Vector3(0, 4, -8), Color.BLUE, 1.0], [Vector3(0, 40, -900), Color.WHITE, 3.0]]
+	var got: PackedInt32Array = mirror.pick(list, Vector3(0, 2, 0), Vector3.FORWARD, 8)
+	_check(got == PackedInt32Array([2, 0]), "nearest first, none behind the lens or out of reach: %s" % got)
+	list.append([Vector3(0.5, 4, -8.5), Color.BLUE, 0.9])
+	list.append([Vector3(9, 1, -60), Color.CYAN, 1.8])
+	list.append([Vector3(-9, 20, -60), Color.RED, 1.8])
+	_check(mirror.pick(list, Vector3(0, 2, 0), Vector3.FORWARD, 3) == PackedInt32Array([2, 0, 6]), "one sign counts once, and a high one before a low one as far off: %s" % mirror.pick(list, Vector3(0, 2, 0), Vector3.FORWARD, 9))
+	var m: Node = mirror.new()
+	root.add_child(m)
+	m.adopt(list)
+	_check(m.around(Vector3.ZERO)[2] == 0.0, "no sign on, no light from signs")
+	m._on[0] = 0
+	m._level[0] = 1.0
+	var by: Array = m.around(Vector3(0, 1, -16))
+	_check(by[2] > 0.5 and (by[0] as Color).r > 0.9 and (by[0] as Color).b < 0.1 and (by[1] as Vector3).z < 0.0, "beside a red sign the light is red and comes from there")
+	m.free()
 
 ## Spots go to the nearest lamps, stay within the tier's number, and leaves get their own light.
 func _lamps(look: Node3D) -> void:

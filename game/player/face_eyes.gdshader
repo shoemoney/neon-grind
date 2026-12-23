@@ -9,6 +9,7 @@ uniform sampler2D skin_tex : hint_default_white, filter_linear_mipmap_anisotropi
 uniform float specular = 0.45;
 uniform float rim = 0.06;
 uniform float rim_tint = 0.7;
+uniform float hollows = 0.0; // the red of orm_tex is baked shade: how much of it counts under direct light
 uniform float tone = 1.0; // exposure of the skin, set by look/characters.gd
 
 void fragment() {
@@ -20,6 +21,10 @@ void fragment() {
 	ALBEDO = base * mix(tone, 1.0, wet);
 	ROUGHNESS = mix(mix(orm.g, 0.55, drawn), 0.08, wet);
 	METALLIC = orm.b * (1.0 - wet);
+	if (hollows > 0.0) {
+		AO = mix(orm.r, 1.0, wet);
+		AO_LIGHT_AFFECT = hollows;
+	}
 	SPECULAR = mix(specular, 0.5, wet);
 	NORMAL_MAP = mix(texture(normal_tex, UV).rgb, vec3(0.5, 0.5, 1.0), max(drawn, wet));
 	if (wet > 0.0 && dot(head_turn, head_turn) > 0.5) {

@@ -166,8 +166,8 @@ static var _swing_i := 0
 static var _swing_mat: ShaderMaterial
 
 
-## The skater's own strike, drawn where it travels: a flat sweep for light and heavy blows, an overhead
-## chop for air ones. `flip` alternates the side it comes from.
+## A blow at the air: a hairline where the board went, gone in a tenth of a second. A blow that lands has none: there the
+## burst and the body say it. `flip` alternates the side it comes from.
 static func swing(owner: Node3D, facing: Vector3, kind: String, flip: bool) -> void:
 	var host := (Engine.get_main_loop() as SceneTree).root
 	if _swings.size() > 0 and not is_instance_valid(_swings[0]):
@@ -187,7 +187,7 @@ static func swing(owner: Node3D, facing: Vector3, kind: String, flip: bool) -> v
 		_swings.append(mi)
 	_swing_i = (_swing_i + 1) % _swings.size()
 	var n: MeshInstance3D = _swings[_swing_i]
-	var reach := 2.1 if kind == "heavy" else (1.9 if kind == "air" else 1.6)
+	var reach := 1.45 if kind == "heavy" else 1.25
 	var basis := Basis.looking_at(facing, Vector3.UP)
 	if kind == "air":
 		basis = basis * Basis(Vector3.BACK, PI * 0.5)
@@ -195,7 +195,7 @@ static func swing(owner: Node3D, facing: Vector3, kind: String, flip: bool) -> v
 		basis = basis * Basis(Vector3.BACK, 0.22 if flip else -0.22)
 	basis = basis.scaled_local(Vector3((-reach if flip else reach), 1.0, reach))
 	n.set_instance_shader_parameter("tint", Color(0.1, 0.71, 1.0) if kind != "heavy" else Color(0.75, 0.93, 1.0))
-	n.set_instance_shader_parameter("thick", 0.11 if kind == "heavy" else (0.13 if kind == "air" else 0.09))
+	n.set_instance_shader_parameter("thick", 0.045 if kind == "heavy" else 0.032)
 	n.visible = true
 	var old: Variant = n.get_meta("tween") if n.has_meta("tween") else null
 	if old is Tween:
@@ -207,9 +207,16 @@ static func swing(owner: Node3D, facing: Vector3, kind: String, flip: bool) -> v
 		n.set_instance_shader_parameter("age", v)
 		var by := instance_from_id(who) as Node3D
 		if by and by.is_inside_tree():
-			n.global_transform = Transform3D(basis, by.get_global_transform_interpolated().origin + Vector3.UP * 1.05), 0.0, 1.0, 0.28 if kind == "heavy" else 0.2)
+			n.global_transform = Transform3D(basis, by.get_global_transform_interpolated().origin + Vector3.UP * 1.05), 0.0, 1.0, 0.15)
 	t.tween_callback(n.hide)
 	n.set_meta("tween", t)
+
+
+## The blow has landed: whatever hairline is still in the air goes.
+static func no_trail() -> void:
+	for n: Variant in _swings:
+		if is_instance_valid(n):
+			(n as Node3D).hide()
 
 
 const NUMS := 4 ## most damage figures up at once
@@ -268,6 +275,13 @@ static func number(pos: Vector3, amount: float, color: Color, size: float = 1.0,
 	n.modulate = color
 	var lens := (Engine.get_main_loop() as SceneTree).root.get_camera_3d()
 	n.scale = Vector3.ONE * size * (clampf(lens.global_position.distance_to(pos) / 5.0, 0.25, 1.0) if lens else 1.0)
+	if lens and is_instance_valid(G.player):
+		# beside whoever took it, away from the skater: seen from here it may not lie over his back
+		var right := lens.global_basis.x
+		var hero := (G.player.global_position + Vector3.UP - lens.global_position)
+		var at := pos - lens.global_position
+		if absf(at.dot(right) / maxf(1.0, at.length()) - hero.dot(right) / maxf(1.0, hero.length())) < 0.16:
+			pos += right * (0.8 if at.dot(right) >= hero.dot(right) else -0.8) * clampf(at.length() / 5.0, 0.4, 1.6)
 	for tries in 3:
 		for l: Label3D in _nums + ([_ko] if is_instance_valid(_ko) else []):
 			if l != n and l.visible and _seen_gap(l.global_position, pos) < APART:

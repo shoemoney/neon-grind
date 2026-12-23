@@ -1,6 +1,6 @@
 extends Node
 ## An opening film: the machine and every shot it can show. What is shown, when, and what is said, are tables in a cut:
-## intro/cut_story.gd and intro/cut_skate.gd extend this. intro/intro.gd says which of them the game plays.
+## intro/cut_story.gd, cut_skate.gd and cut_flare.gd (on top of cut_skate.gd) extend this. intro/intro.gd says which of them the game plays.
 ##   var intro := Intro.new(); add_child(intro); await intro.play()        then show the title in the same frame
 ## Every shot is an entry in SHOTS and a function of its own time. Cuts sit on the beat, 90 BPM; the beats come from a timing file.
 ## It writes nothing to G, the save or the settings, and hands back everything it hides.
@@ -27,7 +27,7 @@ const RAMP: Array = [[160.0, 16.0], [146.0, 16.0], [143.5, 15.7], [140.7, 14.6],
 const LANDING: Array = [[99.84, 2.4], [95.6, 0.78], [93.2, 0.27], [91.2, 0.15], [80.0, 0.15]]
 const RAMP_Z := -84.0
 const TRUCK := 0.21 ## metres from the middle of the board to a truck
-const LOOPS: PackedStringArray = ["wind", "siren", "throne_loop", "roll_wood", "grind", "grind_neon", "roll_wet", "roll_asphalt"] ## what the picture may ask for
+const LOOPS: PackedStringArray = ["wind", "siren", "throne_loop", "roll_wood", "grind", "grind_neon", "roll_wet", "roll_asphalt", "engine", "drone_hum"] ## what the picture may ask for
 const VOICE_DB := 6.0 ## the hero goes straight to the Voice bus: no room around him, and the level a room would have added
 const LEAD := 2.0 * BEAT ## seconds the gang walks before we see it: as long as the shot of the jaw
 const TAKE_RAIL := 2.60 ## in the captured 50-50: just off the ground, arms looking for the rail

@@ -11,39 +11,34 @@ enum { GROUND, AIR, GRIND, MANUAL, WALLRIDE, SKITCH, BAIL } ## mirrors Skater.St
 const BODY_YAW := 50.0 ## degrees the chest is turned off the travel line: open enough to show the back art
 const FOOT_Z := 0.215
 const TAIL_PIVOT := Vector3(0, 0.02, 0.3)
-## "level" replaces those numbers while he rides upright: there the chase camera is straight behind him.
-## Grabs are posed for the lens, not for the body: whichever way he is spun or tipped, the board comes out
-## from under him to one side of the picture and turns its length and a face to it.
-##   hand: +1 front, -1 back. point: x +toe/-heel edge, z -nose/+tail.
-##   yaw: board swung across the view (+ brings the nose to the heel side). out, lift: metres to the side
-##   of the picture and up toward the body. roll: outer edge raised, degrees. face: + shows the art.
-##   depth: how far the hips fold down. bend: torso toward the hand. free: other arm, degrees over level.
+## Every grab as a whole body, solved in the frame of the deck (origin its middle, +x the toe edge, -z the nose, regular
+## stance) under joint limits and with no limb through another: both shoes on the bolts, the named hand round the named
+## edge, knees up and out, back bent to it. The "tilt" (degrees) then turns rider and board together, in one piece.
+##   hand: +1 front, -1 back. point: where it holds. hips: metres. turn, spine, chest: degrees (pitch, yaw, roll).
+##   knee_f, knee_b, elbow, free_elbow: which way that joint points. free: the other wrist, metres from its shoulder.
 const GRABS: Dictionary = {
-	"melon": {"hand": 1, "point": Vector3(-0.105, 0, -0.03), "yaw": 40.0, "out": 0.36, "lift": 0.24, "roll": 30.0, "face": 30.0,
-		"depth": 0.48, "bend": 34.0, "arch": -14.0, "free": 40.0,
-		"level": {"yaw": 64.0, "out": 0.54, "lift": -0.5, "roll": -14.0, "face": 12.0, "depth": 0.18, "bend": 95.0, "arch": 5.0}},
-	"indy": {"hand": -1, "point": Vector3(0.105, 0, 0.03), "yaw": -40.0, "out": 0.36, "lift": 0.26, "roll": 24.0, "face": 34.0,
-		"depth": 0.45, "bend": 30.0, "arch": -9.0, "free": 26.0,
-		"level": {"yaw": 59.0, "out": 0.32, "lift": -0.57, "roll": 87.0, "face": 1.0, "depth": 0.2, "bend": 58.0, "arch": -26.0}},
-	"method": {"hand": 1, "point": Vector3(-0.105, 0, -0.06), "yaw": 34.0, "out": 0.42, "lift": 0.38, "roll": 66.0, "face": 34.0,
-		"depth": 0.32, "bend": 18.0, "arch": 26.0, "free": 34.0, "knee_drop": 1.3},
-	"nose": {"hand": 1, "point": Vector3(0.0, 0, -0.38), "yaw": 66.0, "out": 0.22, "lift": 0.4, "roll": 46.0, "face": 30.0,
-		"depth": 0.38, "bend": 30.0, "arch": -14.0, "free": 12.0},
-	"tail": {"hand": -1, "point": Vector3(0.0, 0, 0.38), "yaw": 66.0, "out": 0.26, "lift": 0.26, "roll": 52.0, "face": 30.0,
-		"depth": 0.4, "bend": 26.0, "arch": -12.0, "free": 52.0},
-	"mute": {"hand": 1, "point": Vector3(0.105, 0, -0.08), "yaw": -34.0, "out": 0.34, "lift": 0.22, "roll": 24.0, "face": 30.0,
-		"depth": 0.42, "bend": 40.0, "arch": -18.0, "free": 46.0},
-	"stale": {"hand": -1, "point": Vector3(-0.105, 0, 0.08), "yaw": 34.0, "out": 0.36, "lift": 0.22, "roll": 28.0, "face": 30.0,
-		"depth": 0.42, "bend": 36.0, "arch": -16.0, "free": 30.0},
-	"japan": {"hand": 1, "point": Vector3(0.105, 0, -0.06), "yaw": -30.0, "out": 0.4, "lift": 0.4, "roll": 60.0, "face": 30.0,
-		"depth": 0.34, "bend": 18.0, "arch": 20.0, "free": 48.0, "knee_drop": 1.0},
+	"indy": {"hand": -1, "point": Vector3(0.1025, 0, 0.03), "tilt": Vector3(10, -14, 14), "hips": Vector3(-0.207, 0.432, -0.038), "turn": Vector3(-57, -54, -34), "spine": Vector3(-7, 7, -14), "chest": Vector3(-4, 13, 12),
+		"knee_f": Vector3(0.72, 0.55, -0.43), "knee_b": Vector3(0.73, 0.55, 0.4), "elbow": Vector3(0.31, 0.21, 0.93), "free": Vector3(-0.162, 0.055, -0.416), "free_elbow": Vector3(-0.18, -0.88, 0.44)},
+	"indy_tweak": {"hand": -1, "point": Vector3(0.1025, 0, 0.05), "tilt": Vector3(16, -40, 30), "hips": Vector3(-0.214, 0.496, 0.096), "turn": Vector3(-60, -20, -76), "spine": Vector3(-6, 14, 10), "chest": Vector3(-3, 6, 14),
+		"knee_f": Vector3(0.78, 0.58, -0.23), "knee_b": Vector3(0.68, 0.58, 0.45), "elbow": Vector3(0.92, -0.02, 0.38), "free": Vector3(-0.25, 0.091, -0.363), "free_elbow": Vector3(0.02, -0.86, 0.51)},
+	"melon": {"hand": 1, "point": Vector3(-0.1025, 0, -0.03), "tilt": Vector3(8, 14, -12), "hips": Vector3(-0.087, 0.394, 0.268), "turn": Vector3(13, -69, 63), "spine": Vector3(-18, 14, -14), "chest": Vector3(-30, 14, 1),
+		"knee_f": Vector3(0.72, 0.6, -0.37), "knee_b": Vector3(0.67, 0.58, 0.47), "elbow": Vector3(-0.34, 0.42, -0.84), "free": Vector3(0.162, 0.055, 0.416), "free_elbow": Vector3(-0.49, -0.87, -0.06)},
+	"melon_tweak": {"hand": 1, "point": Vector3(-0.1025, 0, -0.05), "tilt": Vector3(14, 40, -30), "hips": Vector3(-0.129, 0.37, 0.346), "turn": Vector3(12, -69, 56), "spine": Vector3(-17, 14, -14), "chest": Vector3(-30, 14, 0),
+		"knee_f": Vector3(0.63, 0.72, -0.31), "knee_b": Vector3(0.67, 0.5, 0.55), "elbow": Vector3(0.36, 0.22, -0.91), "free": Vector3(0.275, 0.092, 0.344), "free_elbow": Vector3(-0.5, -0.87, 0.02)},
+	"method": {"hand": 1, "point": Vector3(-0.1025, 0, -0.06), "tilt": Vector3(6, 10, -46), "hips": Vector3(0.189, 0.358, 0.157), "turn": Vector3(-19, -58, 66), "spine": Vector3(24, -14, -14), "chest": Vector3(24, -14, -14),
+		"knee_f": Vector3(0.8, 0.52, -0.28), "knee_b": Vector3(0.78, 0.53, 0.34), "elbow": Vector3(-0.34, 0.42, -0.84), "free": Vector3(0.253, 0.138, 0.345), "free_elbow": Vector3(0.25, -0.97, -0.08)},
+	"method_tweak": {"hand": 1, "point": Vector3(-0.1025, 0, -0.05), "tilt": Vector3(12, 28, -66), "hips": Vector3(0.193, 0.36, 0.126), "turn": Vector3(-13, -47, 67), "spine": Vector3(18, -14, -14), "chest": Vector3(18, -14, -14),
+		"knee_f": Vector3(0.8, 0.52, -0.28), "knee_b": Vector3(0.8, 0.52, 0.28), "elbow": Vector3(-0.34, 0.43, -0.84), "free": Vector3(0.272, 0.141, 0.295), "free_elbow": Vector3(0.23, -0.97, -0.1)},
+	"nosegrab": {"hand": 1, "point": Vector3(0, 0, -0.4), "tilt": Vector3(24, 8, 0), "hips": Vector3(-0.07, 0.462, 0.007), "turn": Vector3(-23, -64, 67), "spine": Vector3(-22, 3, -14), "chest": Vector3(-5, 14, -14),
+		"knee_f": Vector3(0.8, 0.59, 0.11), "knee_b": Vector3(0.7, 0.57, 0.43), "elbow": Vector3(0.84, 0.33, 0.44), "free": Vector3(-0.141, 0.056, 0.424), "free_elbow": Vector3(-0.46, -0.89, 0)},
+	"nosegrab_tweak": {"hand": 1, "point": Vector3(0, 0, -0.4), "tilt": Vector3(42, 22, -10), "hips": Vector3(0.015, 0.482, -0.088), "turn": Vector3(-38, -39, 61), "spine": Vector3(-30, -14, -14), "chest": Vector3(-11, 10, -14),
+		"knee_f": Vector3(0.78, 0.61, 0.12), "knee_b": Vector3(0.73, 0.61, 0.31), "elbow": Vector3(-0.34, 0.42, -0.84), "free": Vector3(-0.234, 0.108, 0.376), "free_elbow": Vector3(-0.76, -0.63, -0.15)},
+	"tailgrab": {"hand": -1, "point": Vector3(0, 0, 0.4), "tilt": Vector3(-22, -8, 0), "hips": Vector3(-0.126, 0.457, -0.013), "turn": Vector3(8, -74, -73), "spine": Vector3(-8, -14, 14), "chest": Vector3(-5, -14, 14),
+		"knee_f": Vector3(0.68, 0.57, -0.46), "knee_b": Vector3(0.78, 0.62, -0.08), "elbow": Vector3(0.38, -0.13, 0.92), "free": Vector3(-0.07, 0.056, -0.441), "free_elbow": Vector3(-0.48, -0.87, 0.14)},
+	"tailgrab_tweak": {"hand": -1, "point": Vector3(0, 0, 0.4), "tilt": Vector3(-40, -24, 10), "hips": Vector3(-0.131, 0.494, 0.091), "turn": Vector3(27, -94, -87), "spine": Vector3(-30, -2, 14), "chest": Vector3(-9, -14, 14),
+		"knee_f": Vector3(0.65, 0.67, -0.36), "knee_b": Vector3(0.78, 0.62, -0.09), "elbow": Vector3(0.84, 0.54, 0.08), "free": Vector3(-0.185, 0.116, -0.393), "free_elbow": Vector3(-0.5, -0.87, 0)},
 }
-
-const TOWARD := 0.35 ## metres a grabbed board comes toward the lens: in front of his legs, not behind them
-const HIPS_BACK := 0.22 ## and his hips the other way
-const BEND := 0.9 ## share of the torso bend listed in GRABS
-const GIVE := 0.38 ## metres the board may come back in to a short arm or leg
-const LEG := 0.51 ## longest hip to ankle in a grab, metres: both knees stay bent
+const GRAB_LIFT := 0.3 ## metres the deck comes up to him: knees to the chest, not chest to the knees
 
 ## Wheels meeting water, for whoever wants to make the splash.
 signal splash(position: Vector3, impact: float)
@@ -211,7 +206,11 @@ var _push_p := 0.0
 var _travel := 0.0 ## travel direction relative to the board nose, radians, + = left
 var _grind_pitch := 0.0
 var _manual_dir := 1.0
-var _grab_data: Dictionary = GRABS.indy
+var _grab_data: Dictionary = GRABS.indy ## the pose in use: a plain grab on its way to its tweak, mirrored in switch
+var _grab_name := ""
+var _tweak_w := 0.0
+var _grab_deck := Transform3D.IDENTITY ## where the pose has the deck, stance axes
+var _show_off := Vector2.ZERO ## degrees the lot is turned further to show itself: about the upright, and toward the lens
 var _grab_time := 0.0
 var _raw_lean := 0.0
 var _fast := 0.0 ## 0..1 high speed: lower and more committed
@@ -316,6 +315,9 @@ var _bash_hand := Vector3.ZERO ## fist, metres from the chest in stance axes
 var _flip_shape: Dictionary = FLIP_SHAPES.kickflip
 var _flip_p := 0.0 ## 0..1 over the whole flip as shown, doubles included
 var _flip_on := false
+var _flip_goal: Dictionary = FLIP_SHAPES.kickflip
+var _flip_before: Dictionary = FLIP_SHAPES.kickflip
+var _flip_mix := 1.0
 var _flip_rate := 2.0
 var _flip_axis := Vector3.BACK
 var _flip_angle := 0.0 ## turns shown last frame
@@ -331,16 +333,6 @@ var _foot_roll := 0.0 ## heel lifting off the ground, radians
 var _show_t := 0.0
 var _eye := Vector3.BACK ## toward the lens, stance axes
 var _across := Vector3.RIGHT ## right across the picture, stance axes
-var _grab_side := 1.0 ## which side of the picture the board is out on, eased
-var _grab_side_to := 1.0
-var _grab_swing := 1.0 ## which end of the deck is to the right of the picture
-var _grab_yaw := 0.0 ## how far the board has been swung, for the hips to follow
-var _grab_sign := -1.0 ## +1 grip to the lens, -1 the art
-var _grab_face := 0.6
-var _tipped := 0.0 ## 1 when the lens looks at him from above his head or below his board
-var _board_give := Vector3.ZERO ## how far the deck has come in to meet a short arm
-var _lean_in := 0.0 ## extra bend toward the board while the arm is short
-var _reach_shift := Vector3.ZERO ## hips moved so the grabbing hand gets there
 var _save_t := 9.0 ## seconds since the last balance correction
 var _save_wait := 0.8
 var _save_dir := 1.0
@@ -699,7 +691,7 @@ func _drive_skate(state: int, velocity: Vector3, delta: float) -> void:
 	if clip and state == GROUND and _push > 0.05 and _land_t > 0.5 and _crouch < 0.02:
 		soft = 0.13 * _push
 	elif clip and state == AIR:
-		soft = 0.24 * maxf(smoothstep(0.1, -0.6, rise), smoothstep(0.2, 0.8, _sk_stick)) + 0.17 * _window(_flip_p, 0.08, 0.3, 0.55, 0.85) * float(_flip_on and not _flip_plant) # he was filmed coming down on straight legs; ours are ready for it
+		soft = 0.24 * maxf(smoothstep(0.1, -0.6, rise), smoothstep(0.2, 0.8, _sk_stick)) + 0.23 * _window(_flip_p, 0.08, 0.36, 0.5, 0.85) * float(_flip_on and not _flip_plant) # he was filmed coming down on straight legs; ours are ready for it
 	elif clip and state == GROUND and _land_t < 0.25:
 		soft = 0.2 * (1.0 - smoothstep(0.06, 0.25, _land_t)) # nor may he pop up again as the wheels touch
 	elif clip and state == MANUAL:
@@ -900,8 +892,8 @@ func _offset_skate() -> void:
 
 
 ## 1 just after a hand-over, 0 once it has faded.
-func _carry() -> float:
-	return 1.0 - smoothstep(0.0, 0.16, _sk_age) if _sk_off.size() == 17 and _sk_from.size() == 4 else 0.0
+func _carry(over: float = 0.16) -> float:
+	return 1.0 - smoothstep(0.0, over, _sk_age) if _sk_off.size() == 17 and _sk_from.size() == 4 else 0.0
 
 
 ## Hips, soles and deck ease from clip to clip as well, in stance space: what was shown, fading into what is asked.
@@ -971,7 +963,7 @@ func _skate_deck() -> Transform3D:
 func _wear_skate(from: Transform3D) -> Transform3D:
 	var hips := _sk.body.sample(_sk_t, _raw) + Vector3(0, _sk_rise, 0)
 	var size := hero.height / 1.8
-	var carry := _carry()
+	var carry := _carry(0.26 if int(_num("state", GROUND)) == GRIND else 0.16) # onto a rail his arms come round, they do not jump
 	var facing := _sk_whole.basis.get_rotation_quaternion()
 	_sk_pose.resize(17)
 	for i in 17:
@@ -1000,6 +992,10 @@ func _wear_skate(from: Transform3D) -> Transform3D:
 	for i in 17:
 		var by := _sk_whole * _sk_tilt if i == 10 or i == 16 else _sk_whole
 		at[i] = by * at[i] + (_flip_reach if i == 10 or i == 16 else Vector3.ZERO)
+		if _flip_on and not _flip_plant and i == (10 if _side >= 0.0 else 16):
+			# the flick, larger than life: off the edge the way the board is sent, then the knee comes up out of its way
+			var kick: Vector3 = _flip_shape.kick * Vector3(_side, 1.0, 1.0)
+			at[i] += (kick * 0.34 * _window(_flip_p, 0.08, 0.22, 0.26, 0.5) + Vector3.UP * 0.07 * _window(_flip_p, 0.2, 0.42, 0.48, 0.8)) * (1.0 - _sk_stick)
 		turn[i] = by.basis.get_rotation_quaternion() * turn[i]
 	if _sk_stick > 0.001:
 		var deck := _skate_deck()
@@ -1046,7 +1042,7 @@ func _wear_skate(from: Transform3D) -> Transform3D:
 			give += to.basis * away.normalized() * maxf(away.length() - hero.leg_length() * lerpf(0.9, 0.85, minf(_sk_soft / 0.2, 1.0)), 0.0)
 	# the ground hits our man harder than it hit him
 	give.y -= 0.165 * _land_amp * _window(_land_t, 0.0, 0.08, 0.13, 0.4) * float(_air < 0.5) if _land_t < 0.4 else 0.0
-	give += (Vector3(_sway.x * 0.045 - _bend * 0.07, minf(_bob, 0.0), 0.0) + Vector3.UP * _n(86.0, 9.0) * 0.008 * clampf(_num("speed", 0.0) / 12.0, 0.0, 1.0)) * _grind
+	give += (Vector3(_sway.x * 0.045, minf(_bob, 0.0), 0.0) + Vector3.UP * _n(86.0, 9.0) * 0.008 * clampf(_num("speed", 0.0) / 12.0, 0.0, 1.0)) * _grind
 	hero._hips_tgt += inv.basis * give * _sk_w
 	for limb: int in [Humanoid.ARM_L, Humanoid.ARM_R]:
 		hero._ik_weight[limb] *= 1.0 - _sk_w
@@ -1474,7 +1470,15 @@ func step(delta: float) -> void:
 			_flip_rate = clampf((p - _flip_p) / delta, 1.0, 3.0)
 		_flip_on = true
 		_flip_p = p
-		_flip_shape = FLIP_SHAPES.get(flip_kind, FLIP_SHAPES.kickflip)
+		var shape: Dictionary = FLIP_SHAPES.get(flip_kind, FLIP_SHAPES.kickflip)
+		if not _was_flipping or p < 0.12: # a new flip starts as itself
+			_flip_mix = 1.0
+		elif shape != _flip_goal:
+			_flip_before = _flip_shape # one flip has become another: his arms go over to it, they do not jump
+			_flip_mix = 0.0
+		_flip_goal = shape
+		_flip_mix = move_toward(_flip_mix, 1.0, delta / 0.15)
+		_flip_shape = shape if _flip_mix >= 1.0 else _between(_flip_before, shape, smoothstep(0.0, 1.0, _flip_mix))
 		_flip_plant = SKATE_PLANTS.has(flip_kind)
 		var axis := _vec("flip_axis", Vector3.BACK)
 		_flip_axis = axis.normalized() if axis.length_squared() > 0.01 else Vector3.BACK
@@ -1505,8 +1509,6 @@ func step(delta: float) -> void:
 	var pop := _window(_pop_t, 0.0, 0.08, 0.09, 0.36) if _pop_t < 0.4 else 0.0
 
 	_grab_time = _grab_time + delta if _grab > 0.05 else 0.0
-	# tweak: the board keeps being pushed out for a beat after the hand arrives
-	var bone := _grab * (0.55 + 0.45 * smoothstep(0.04, 0.2, _grab_time) + 0.06 * sin(_grab_time * 7.0) + (0.4 if _str("grab_kind").contains("tweak") else 0.0))
 	# the rail line is the top of the tube: trucks sit on it, and a slide rests on the deck itself
 	var on := _str("grind_kind")
 	var on_deck := on.contains("slide") or on == "payday" or on == "rock" or on == "disaster" or on.contains("natas")
@@ -1516,18 +1518,19 @@ func step(delta: float) -> void:
 	var style: Dictionary = STYLES[_style]
 	var tweak: Vector3 = (style.board as Vector3) * (_air * (1.0 - _grab) * (0.0 if flipping else 1.0) * (1.0 - clampf(absf(_spin_rate) / 300.0, 0.0, 1.0)))
 	tweak *= smoothstep(-0.8, -0.4, velocity.y / _takeoff_vy) if state == AIR else 0.0 # straight again to land on
+	tweak *= 1.0 - smoothstep(0.0, 0.8, _num("reach_t", 0.0))
+	_tweak_now = tweak if state == AIR or state == BAIL else _tweak_now * exp(-22.0 * delta) # what is left of it goes on the way down, not in one frame
+	tweak = _tweak_now
 	pitch += deg_to_rad(tweak.x)
 	# chatter from the road
 	var buzz := clampf(speed / 14.0, 0.0, 1.0) * (1.0 - _air) * (1.0 - _grind * 0.5)
 	pitch += _n(11.0, 9.0) * 0.022 * buzz
-	var pivot := Vector3(0, 0.02, TAIL_PIVOT.z)
+	# about the truck that is down; in the air about its middle, or a turned board would hop sideways as the tilt changes
+	var truck := Vector3(0, Board.WHEEL_RADIUS, Board.TRUCK_Z * clampf(pitch / 0.06, -1.0, 1.0) * (1.0 - _air))
+	var pivot := truck.lerp(Vector3(0, 0.02, TAIL_PIVOT.z), smoothstep(0.0, 0.3, pop))
 	if on == "smith" or on == "feeble":
 		# only the back truck is on the rail: the nose hangs off the side of it
-		pivot = Vector3(0, Board.WHEEL_RADIUS, Board.TRUCK_Z)
-	else:
-		# about the truck that is down; in the air about its middle, or a turned board would hop sideways as the tilt changes
-		var truck := Vector3(0, Board.WHEEL_RADIUS, Board.TRUCK_Z * clampf(pitch / 0.06, -1.0, 1.0) * (1.0 - _air))
-		pivot = truck.lerp(pivot, smoothstep(0.0, 0.3, pop))
+		pivot = pivot.lerp(Vector3(0, Board.WHEEL_RADIUS, Board.TRUCK_Z), _grind)
 	# the wheels stay planted while the rig banks over them; only the deck tilts on its trucks
 	var bank := _bank_angle()
 	var wobble_yaw := sin(_time * 19.0) * 0.14 * _window(_wobble_t, 0.0, 0.08, 0.4, 0.75)
@@ -1563,8 +1566,7 @@ func step(delta: float) -> void:
 			board_tf = Transform3D(tip, edge - tip * edge) * board_tf
 	_find_lens()
 	if _grab > 0.005:
-		board_tf = _grab_board(board_tf, bone, s, delta)
-		_grab_yaw = atan2(board_tf.basis.z.x, board_tf.basis.z.z) * (1.0 - _tipped)
+		board_tf = _grab_board(board_tf, delta)
 	var spin := Basis.IDENTITY
 	var flown := board_tf
 	if flipping:
@@ -1775,14 +1777,7 @@ func _read_weights(state: int, velocity: Vector3, delta: float) -> void:
 	_skitch = _ease(_skitch, 1.0 if state == SKITCH else 0.0, 8.0, delta)
 	_push = _ease(_push, 1.0 if pushing else 0.0, 12.0, delta)
 
-	if grab_kind != "":
-		for key: String in GRABS:
-			if grab_kind.contains(key):
-				_grab_data = GRABS[key]
-				if _grab_data.has("level"):
-					_grab_data = _grab_data.duplicate()
-					_grab_data.merge(_between(_grab_data.level, _grab_data, maxf(_tipped, 1.0 - smoothstep(0.6, 0.92, global_basis.y.y)), true), true)
-				break
+	_pick_grab(grab_kind, delta)
 	var speed := _num("speed", 0.0)
 	var grounded := state == GROUND or state == MANUAL
 	_flow = _ease(_flow, _num("flow", 0.0), 3.0, delta)
@@ -2021,8 +2016,13 @@ func _update_bail(state: int, velocity: Vector3, delta: float) -> void:
 	_bail_t += delta
 	_bail = 1.0 # the fall begins from where every joint is: nothing to blend
 	var left := _num("bail_t", 0.0)
-	var getting := clampf(_fall_long * 0.5, 0.36, 0.62)
-	var down := 1.0 - (left - getting) / maxf(_fall_long - getting, 0.05)
+	# down fast, then the slide or the roll for as long as there is, a breath on the ground, and up
+	var getting := clampf(_fall_long * 0.4, 0.34, 0.6)
+	var falling := maxf(_fall_long - getting, 0.05)
+	var lands := minf(0.22, falling * Fall.IMPACT)
+	var rests := falling - (0.0 if falling < 0.55 else 0.05 if _fall == "roll" else falling * 0.3) # a roll ends on his feet
+	var gone := _fall_long - left
+	var down := Fall.IMPACT * gone / lands if gone < lands else lerpf(Fall.IMPACT, 1.0, (gone - lands) / maxf(rests - lands, 0.05))
 	_fall_high = _height()
 	if _fall_high > 0.2:
 		down = minf(down, 0.13) # thrown off in mid air: arms and legs go, but he only hits when there is something to hit
@@ -2073,6 +2073,7 @@ func _arm(left: bool, flex: float, yaw: float, lift: float, bend: float = 0.0) -
 
 
 func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free: float, pop: float, flip_t: float) -> void:
+	_dt = delta
 	var cap := 1.0 if _captured else 0.0
 	var velocity_now := _vec("velocity", Vector3.ZERO)
 	var balancing_now := maxf(_grind, _manual)
@@ -2100,11 +2101,11 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	open = lerpf(open, 30.0, _push)
 	open = lerpf(open, 46.0, _skitch)
 	open = lerpf(open, 46.0, _idle)
-	var yaw := -deg_to_rad(open) * _side + clampf(_grab_yaw, -1.5, 1.5) * 0.55 * _grab # hips go with the board
+	var yaw := -deg_to_rad(open) * _side
 	var hero_tf := Transform3D(Basis(Vector3.UP, yaw), Vector3(0, Board.DECK_Y + _air * 0.03 + pop * 0.06, 0))
 
 	var depth := 0.13 + 0.54 * sqrt(_crouch) + 0.09 * _fast * (1.0 - _idle) * (1.0 - clampf(-_lean * s, 0.0, 1.0)) + 0.05 * _air + 0.12 * _tuck - 0.07 * _reach \
-		+ (0.08 - float(_grab_data.get("rise", 0.0))) * _grab + 0.24 * _grind * (1.0 - _lip * 0.5) + 0.22 * _skitch + 0.1 * _wall + 0.09 * _push + 0.03 * _manual \
+		+ 0.24 * _grind * (1.0 - _lip * 0.5) + 0.22 * _skitch + 0.1 * _wall + 0.09 * _push + 0.03 * _manual \
 		+ 0.06 * absf(_lean) - 0.09 * _idle - 0.1 * throw - _bob * (1.0 if _bob < 0.0 else 1.7) \
 		+ 0.24 * sin(clampf(_push_p / 0.85, 0.0, 1.0) * PI) * _push + 0.22 * _speed_tuck + 0.16 * _lip
 	# landing: down fast, back up inside 0.35 s, a small overshoot after
@@ -2141,7 +2142,6 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	# a manual is stood up in, over the back truck, or it looks like sitting down too
 	depth *= (1.0 - 0.52 * back_lean) * (1.0 - 0.3 * _manual)
 	depth += (0.3 if _stumble_kind == "yaw" else 0.22) * off + 0.14 * _skid * (1.0 - 0.7 * _blow())
-	depth = lerpf(depth, float(_grab_data.depth), _grab)
 	depth += (_sway.y * 0.07 + 0.1 * _saving()) * balancing_now * (1.0 - 0.45 * _manual)
 	depth += float(_hold_now.sink) * _hold_w * balancing_now * (1.0 - 0.8 * _manual)
 	# along a wall the knees take the hit, give him back a little and fold again for the way off
@@ -2170,8 +2170,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	var facing_up := clampf(climb.x * s, -1.0, 1.0) # 1 with his toes up the wall, -1 with his back to the sky
 	shift.x -= (0.11 if facing_up < 0.0 else 0.05) * climb.x * _wall
 	shift.x += 0.08 * s * _skitch # out of the way of his own arm
-	shift.y += _grab_up() * _grab
-	shift += _tow_shift * _skitch + (_reach_shift - _across * _grab_side * (0.17 + 0.12 * _tipped) - _eye * HIPS_BACK) * _grab
+	shift += _tow_shift * _skitch
 	# hips never lower than a squat: past that he bends at the waist (see _tow_fold)
 	shift.y = lerpf(shift.y, maxf(shift.y, 0.33 - hero.rest_position(0).y - Board.DECK_Y), _skitch)
 	shift += Vector3(_n(2.0, 0.9) * 0.045, 0.0, _n(3.0, 0.7) * 0.055) * life * (1.0 - cap)
@@ -2186,7 +2185,6 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		hero.add_pose(poses.push, _push)
 		hero.add_pose(poses.air, _air)
 	_posed_state = state
-	hero.add_pose(poses.grab, _grab)
 	hero.add_pose(poses.grind, _grind)
 	hero.add_pose(poses.manual, _manual)
 	hero.add_pose(poses.wallride, _wall)
@@ -2282,7 +2280,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	_arm(true, 0, 10.0 * s * _flow * held, 6.0 * _flow * held)
 	_arm(false, 0, -10.0 * s * _flow * held, 6.0 * _flow * held)
 	_life(life * (1.7 + 0.2 * _flow) * (1.0 - 0.5 * cap) * (1.0 - 0.6 * _skitch), speed_now)
-	_beats(styled * (1.0 - tall * 0.5) * (1.0 - vert) * (1.0 - acid) * (1.0 - 0.35 * cap), s, front_left)
+	_beats(styled * (1.0 - _flip_arms * 0.85) * (1.0 - tall * 0.5) * (1.0 - vert) * (1.0 - acid) * (1.0 - 0.35 * cap), s, front_left)
 	_air_styles(style, styled * (1.0 - 0.45 * cap), tall, falling, gap, vert, acid, s, front_left)
 	if _captured:
 		_float_arms(styled * (1.0 - vert) * (1.0 - acid) * (1.0 - falling * 0.6), s, front_left)
@@ -2307,14 +2305,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		_work_balance(steady, s, front_left)
 	if _flip_arms > 0.01:
 		_hold(_flip_shape, _flip_arms, s, front_left)
-		# shoulders load against the flick, then unwind past it
-		var load := _window(flip_t, 0.0, 0.08, 0.1, 0.26) * _flip_arms
-		var unwind := _window(flip_t, 0.16, 0.45, 0.6, 0.95) * _flip_arms * -signf(_flip_axis.z + _flip_axis.y * 0.5 + 0.01) # the axis is already mirrored in switch
-		hero.add_rotation(1, Vector3(-8.0 * absf(unwind), 16.0 * unwind, 0))
-		hero.add_rotation(2, Vector3(0, 20.0 * unwind, 0))
-		hero.add_rotation(4, Vector3(-16.0 * absf(unwind), -22.0 * unwind, 0)) # eyes down on the board
-		hero.add_rotation(2, Vector3(-10.0 * load, -24.0 * load * s, 0))
-		_arm(front_left, -20.0 * load, 0, -40.0 * load, 20.0 * load)
+		_work_flip(_flip_arms * (1.0 - _sk_w), s, front_left)
 	if _hand_w > 0.01:
 		hero.add_rotation(1, Vector3(-22.0 * _hand_w, 0, 0))
 		hero.add_rotation(2, Vector3(-14.0 * _hand_w, 0, 0))
@@ -2344,16 +2335,6 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	if off > 0.01:
 		_flail(off, s, front_left)
 	_trail_arms(yaw)
-
-	if _grab > 0.01:
-		var arch: float = _grab_data.arch
-		hero.add_rotation(0, Vector3(arch * 0.3 * _grab, 0, 0))
-		hero.add_rotation(1, Vector3(arch * 0.55 * _grab, 0, 0))
-		hero.add_rotation(2, Vector3(arch * 0.45 * _grab, 0, 0))
-		# bend across the picture, never toward or away from it: that only hides one half behind the other
-		var hinge := -(hero_tf.basis.inverse() * _eye) * _grab_side
-		for i: int in [1, 2]:
-			_put(i, Quaternion(hinge.normalized(), deg_to_rad(float(_grab_data.bend) * BEND + 16.0 * _lean_in) * (0.55 if i == 1 else 0.45) * _grab))
 
 	if _idle > 0.01 and not _captured:
 		# breathe, shift the weight, have a look around
@@ -2440,7 +2421,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 	# --- feet on the bolts
 	var tilt := board_tf.basis
 	var up := tilt.y
-	var sole_tilt := Basis(tilt.get_rotation_quaternion().slerp(Quaternion(), 0.5 * _grab))
+	var sole_tilt := Basis(tilt.get_rotation_quaternion().slerp(Quaternion(), 0.0))
 	var spinning := _num("body_varial_t", 0.0)
 	if spinning > 0.0:
 		_varial = clampf(spinning, 0.0, 1.0) * TAU * (-1.0 if _str("_flip_name").begins_with("backside") else 1.0)
@@ -2519,7 +2500,7 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		var toe := inv.basis * (foot_basis * Vector3.FORWARD)
 		var splay := Vector3(-1.0 if limb == Humanoid.LEG_L else 1.0, 0, 0)
 		var weight := 1.0
-		var knee := toe + splay * 0.3 + Vector3.UP * (0.1 - float(_grab_data.get("knee_drop", 0.0)) * _grab)
+		var knee := toe + splay * 0.3 + Vector3.UP * (0.1)
 		if front and _plant_w > 0.0:
 			knee = knee.normalized().lerp(inv.basis * Vector3(-0.8 * s, 0.2, -1.0).normalized(), _plant_w) # past the board, not across it
 		if _grab < 0.01 and _bail < 0.01:
@@ -2534,12 +2515,6 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		_foot_goal[limb] = goal
 
 	# --- hands
-	if _grab > 0.01:
-		_take_board(inv, board_tf, s, front_left, delta)
-	else:
-		_reach_shift = Vector3.ZERO
-		_board_give = Vector3.ZERO
-		_lean_in = 0.0
 	if off > 0.01 and _stumble_kind == "yaw":
 		# the back hand catches him on the ground before he pushes himself up again
 		var down := _window(_stumble_t, 0.03, 0.12, 0.26, 0.46) * off
@@ -2571,6 +2546,8 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 		hero_tf = _wear_skate(hero_tf)
 		if _sk_own > 0.01:
 			_hold(_flip_shape, _sk_own * _sk_w, s, front_left)
+		if _flip_arms > 0.01:
+			_work_flip(_flip_arms * _sk_w, s, front_left)
 		if _air > 0.05 and _sk and _sk.event("flip_start") < 0.0 and not _sk.body.loop and not _sk_trick:
 			# he throws one arm straight up on a plain ollie; from behind that is a flagpole. Lower and bent
 			var ease_arm := _air * _sk_w * 0.5
@@ -2585,10 +2562,17 @@ func _pose_hero(delta: float, state: int, s: float, board_tf: Transform3D, free:
 				_hold(_shape, working * own, s, front_left)
 			_play_hold(working * (1.0 - 0.15 * own - 0.4 * smoothstep(0.6, 0.95, own)), s, front_left)
 			_work_balance(working * (0.76 + 0.84 * absf(_balance)), s, front_left)
+	_ride_out(hero_tf, maxf(_grind * (1.0 - _lip), _manual) * (1.0 - _bail))
 	# the skater is on his way to a rail: he opens up for it before he is there
-	var coming := _num("reach_t", 0.0) * _air if state == AIR else 0.0
-	if coming > 0.01 and BALANCE_SHAPES.has(_str("reach_kind")):
-		_hold(BALANCE_SHAPES[_str("reach_kind")], smoothstep(0.0, 1.0, coming) * 0.6, s, front_left)
+	if state == AIR:
+		_coming = _num("reach_t", 0.0) * _air
+		_coming_kind = _str("reach_kind")
+	else:
+		_coming = move_toward(_coming, 0.0, delta * 7.0) # and hands it over to the grind once he is on it
+	if _coming > 0.01 and BALANCE_SHAPES.has(_coming_kind):
+		_hold(BALANCE_SHAPES[_coming_kind], smoothstep(0.0, 1.0, _coming) * 0.6 * (1.0 - _bail), s, front_left)
+	if _grab > 0.005 and _bail < 0.01:
+		hero_tf = _wear_grab(hero_tf, front_left, s)
 	if _joints_kept:
 		_keep_joints(_joints_from, hero_tf)
 		_joints_kept = false
@@ -2926,102 +2910,117 @@ func _find_lens() -> void:
 	_across = (_across - _eye * _across.dot(_eye)).normalized()
 
 
-func _grab_point(s: float) -> Vector3:
-	var at: Vector3 = _grab_data.point
-	var p := Vector3(at.x * s, 0.0, at.z)
+## The pose for this grab: its own, going over into its tweak, and the other way round in switch.
+func _pick_grab(kind: String, delta: float) -> void:
+	if kind != "":
+		for key: String in GRABS:
+			if not key.ends_with("_tweak") and kind.begins_with(key):
+				_grab_name = key
+	if _grab_name == "" or kind == "" and _grab < 0.005:
+		_tweak_w = 0.0
+		return
+	if _grab < 0.02:
+		_tweak_w = 1.0 if kind.ends_with("tweak") else 0.0
+	_tweak_w = move_toward(_tweak_w, 1.0 if kind.ends_with("tweak") else (_tweak_w if kind == "" else 0.0), delta * 5.0)
+	var pose := _between(GRABS[_grab_name], GRABS[_grab_name + "_tweak"], smoothstep(0.0, 1.0, _tweak_w))
+	if _side < 0.0:
+		for key: String in pose:
+			if pose[key] is Vector3:
+				var v: Vector3 = pose[key]
+				pose[key] = Vector3(v.x, -v.y, -v.z) if key in ["tilt", "turn", "spine", "chest"] else Vector3(-v.x, v.y, v.z)
+	_grab_data = pose
+
+
+## Where the hand holds, from the middle of the deck.
+func _grab_point() -> Vector3:
+	var p: Vector3 = _grab_data.point
 	p.y = Board.top_y(p.x, p.z) - Board.DECK_Y
 	return p
 
 
-## The deck for this grab: out to the side of the picture its grabbed edge is nearer to, turned so the
-## camera sees the length of it and not the end.
-func _grab_board(from: Transform3D, k: float, s: float, delta: float) -> Transform3D:
-	var flat := Vector2(_eye.x, _eye.z)
-	var end_on := _eye.z / maxf(flat.length(), 0.35) # 1 when the tail points at the lens, -1 the nose
-	var turned := Basis(Vector3.UP, deg_to_rad(float(_grab_data.yaw)) * s * end_on * minf(k, 1.0)) * from.basis
-	var at: Vector3 = _grab_data.point
-	var edge := (turned * Vector3(at.x * s, 0.0, at.z)).normalized()
-	var lie := edge.dot(_across)
-	if absf(lie) > 0.12:
-		_grab_side_to = signf(lie)
-	_grab_side = _grab_side_to if _grab_time <= delta * 2.0 else _ease(_grab_side, _grab_side_to, 9.0, delta)
-	turned = Basis(_eye, _grab_side * deg_to_rad(float(_grab_data.roll)) * k) * Basis(_across, deg_to_rad(float(_grab_data.face)) * k) * turned
-	turned = turned.orthonormalized()
-	turned = _show_deck(turned, k)
-	# tipped over, "up" is toward the lens or away from it and brings the board across his body: go wider instead
-	_tipped = smoothstep(0.4, 0.8, absf(_eye.y))
-	return Transform3D(turned, from.origin + (_across * _grab_side * (float(_grab_data.out) + 0.1 * _tipped) + Vector3.UP * (float(_grab_data.lift) * (1.0 - 0.5 * _tipped) + _grab_up()) + _eye * TOWARD) * k + _board_give * minf(k, 1.0))
+## Deck and rider are one piece now: lifted, tilted as the grab asks, and turned a little further when the lens would see
+## the deck end on or edge on. Never more than a rider turns himself, and not while he spins: then every side comes by.
+func _grab_board(from: Transform3D, delta: float) -> Transform3D:
+	var tilt: Vector3 = _grab_data.tilt * (PI / 180.0)
+	var turned := Basis(Vector3.UP, tilt.y) * Basis(Vector3.RIGHT, tilt.x) * Basis(Vector3.BACK, tilt.z)
+	var want := Vector2.ZERO
+	var flat := Vector2(turned.z.x, turned.z.z).normalized()
+	var toward := Vector2(_eye.x, _eye.z)
+	if toward.length() > 0.5:
+		toward = toward.normalized()
+		var end_on := flat.dot(toward) # 1 or -1: the deck points at the lens
+		var way := signf(flat.x * toward.y - flat.y * toward.x)
+		if absf(_show_off.x) > 4.0:
+			way = signf(_show_off.x) * signf(end_on)
+		want.x = SHOW_TURN * smoothstep(0.5, 0.95, absf(end_on)) * (way if way != 0.0 else 1.0) * signf(end_on)
+	want.y = SHOW_TIP * (1.0 - smoothstep(0.15, 0.5, absf((Basis(Vector3.UP, deg_to_rad(want.x)) * turned).y.dot(_eye))))
+	want *= 1.0 - clampf(absf(_spin_rate) / 160.0, 0.0, 1.0)
+	_show_off = want if _grab_time <= delta * 2.0 else _show_off.lerp(want, 1.0 - exp(-7.0 * delta))
+	turned = Basis(_across, deg_to_rad(_show_off.y)) * Basis(Vector3.UP, deg_to_rad(_show_off.x)) * turned
+	# nobody holds quite still
+	turned = turned * Basis.from_euler(Vector3(_n(90.0, 1.1), _n(91.0, 0.9), _n(92.0, 1.3)) * 0.045)
+	_grab_deck = Transform3D(turned.orthonormalized(), Vector3(0, Board.DECK_Y + GRAB_LIFT + 0.02 * sin(_grab_time * 6.0), 0))
+	return from.orthonormalized().interpolate_with(_grab_deck, _grab)
 
 
-## A board held low hangs below where the skater really is: rider and board go up together, or it would meet the ground.
-func _grab_up() -> float:
-	return maxf(-0.12 - float(_grab_data.lift), 0.0)
+const SHOW_TURN := 34.0 ## degrees
+const SHOW_TIP := 15.0
 
 
-## The turn that puts the deck's length across the picture and one of its faces toward the lens,
-## however he is tipped. Edge on and end on it is a line or a dot, and the grab is lost with it.
-func _show_deck(deck: Basis, k: float) -> Basis:
-	var w := minf(k, 1.0)
-	# swung round the picture's upright, never tipped: a deck standing on its nose hides behind his legs
-	var high := _eye.cross(_across)
-	var lie := Vector2(deck.z.dot(_across), deck.z.dot(_eye))
-	if _grab_time < 0.05 or absf(lie.x) > 0.35:
-		_grab_swing = 1.0 if lie.x >= 0.0 else -1.0
-	var short := deg_to_rad(68.0) - atan2(lie.x * _grab_swing, absf(lie.y))
-	if short > 0.0:
-		deck = Basis(high, short * _grab_swing * (1.0 if lie.y >= 0.0 else -1.0) * w) * deck
-	var slant := asin(clampf(deck.z.dot(high), -1.0, 1.0))
-	if absf(slant) > 0.5:
-		deck = Basis(_eye, -(slant - 0.5 * signf(slant)) * (1.0 if deck.z.dot(_across) >= 0.0 else -1.0) * w) * deck
-	var facing := deck.y.dot(_eye)
-	var reach := sqrt(maxf(1.0 - pow(deck.z.dot(_eye), 2.0), 0.01))
-	if absf(facing) < _grab_face * reach or signf(facing) != _grab_sign:
-		if _grab_time < 0.05 or absf(facing) > 0.4 * reach:
-			_grab_sign = 1.0 if facing > -0.1 else -1.0 # the grip, unless he clearly shows the art: that face costs him reach
-		var now := asin(clampf(facing / reach, -1.0, 1.0))
-		var turn := clampf(asin(_grab_face) * _grab_sign - now, -1.1, 1.1) * w
-		var there := Basis(deck.z, turn) * deck
-		deck = there if there.y.dot(_eye) * _grab_sign > facing * _grab_sign else Basis(deck.z, -turn) * deck
-	return deck.orthonormalized()
-
-
-## Fingers round the edge of the deck; the hips give whatever the arm is short of. The other arm goes
-## out on the far side of the picture, so both read.
-func _take_board(inv: Transform3D, board_tf: Transform3D, s: float, front_left: bool, delta: float) -> void:
+## Put the grab on him. Hips, back and both arms as the pose has them, shoes by the bolts, fingers round the edge.
+func _wear_grab(from: Transform3D, front_left: bool, s: float) -> Transform3D:
+	var w := _grab
+	var deck := _grab_deck
+	var turn: Vector3 = _grab_data.turn * (PI / 180.0)
+	var body := deck.basis * Basis(Vector3.UP, turn.y)
+	var to := from.interpolate_with(Transform3D(body, deck * (_grab_data.hips as Vector3) - body * hero.rest_position(0)), w)
+	var inv := to.affine_inverse()
+	hero._tgt[0] = hero._tgt[0].slerp((Basis(Vector3.RIGHT, turn.x) * Basis(Vector3.BACK, turn.z)).get_rotation_quaternion(), w).normalized()
+	hero._tgt[1] = hero._tgt[1].slerp(Quaternion.from_euler(_grab_data.spine * (PI / 180.0)), w).normalized()
+	hero._tgt[2] = hero._tgt[2].slerp(Quaternion.from_euler(_grab_data.chest * (PI / 180.0)), w).normalized()
+	hero._hips_tgt = hero._hips_tgt.lerp(Vector3.ZERO, w)
+	# eyes on where he is going to land, as far as a neck turns
+	var chest := (to.basis * Basis(hero._tgt[0] * hero._tgt[1] * hero._tgt[2])).orthonormalized()
+	var gaze := chest.inverse() * (Basis(Vector3.UP, _travel) * Vector3(0, -0.35, -1.0)).normalized()
+	var look := Vector2(clampf(asin(clampf(gaze.y, -1.0, 1.0)), -0.6, 0.75), clampf(atan2(-gaze.x, -gaze.z), -1.1, 1.1))
+	if gaze.z > 0.6:
+		look.y *= 0.4 # behind him: he does not wring his neck for it
+	for i: int in [3, 4]:
+		var share := 0.4 if i == 3 else 0.6
+		hero._tgt[i] = hero._tgt[i].slerp(Quaternion.from_euler(Vector3(look.x, look.y, 0.0) * share), w).normalized()
+	# legs: the shoes are on the deck already, the knees go up and out
+	var front_leg := Humanoid.LEG_L if front_left else Humanoid.LEG_R
+	for limb: int in [Humanoid.LEG_L, Humanoid.LEG_R]:
+		var at := from * hero._ik_target[limb]
+		var way: Vector3 = deck.basis * (_grab_data.knee_f if limb == front_leg else _grab_data.knee_b)
+		var pole := (from.basis * hero._ik_pole[limb].normalized()).lerp(way, w)
+		var sole := from.basis.get_rotation_quaternion() * hero._ik_end[limb]
+		hero.set_ik(limb, inv * at, inv.basis * pole, 1.0)
+		hero.set_ik_end(limb, inv.basis.get_rotation_quaternion() * sole)
+		_knee_way[limb] = (inv.basis * pole).normalized()
+		_foot_goal[limb] = inv * at
+	# the hand: fingers round the edge and under it
 	var left := (int(_grab_data.hand) > 0) == front_left
 	var hand := Humanoid.ARM_L if left else Humanoid.ARM_R
-	var at: Vector3 = _grab_data.point
-	var p := _grab_point(s)
-	var out := (board_tf.basis * (Vector3(signf(at.x) * s, 0, 0) if at.x != 0.0 else Vector3(0, 0, signf(at.z)))).normalized()
-	var up := board_tf.basis.y
-	var edge := inv * (board_tf * p + out * 0.012)
-	var along := (inv.basis * (-up * 0.9 - out * 0.3)).normalized()
-	var palm := (inv.basis * (-out * 0.9 + up * 0.3)).normalized()
-	var wrist := edge - along * KNUCKLE - palm * 0.03
-	var shoulder := hero.bone_position("upper_arm.L" if left else "upper_arm.R")
-	var short := (wrist - shoulder).length() - 0.47
-	var pull := hero.transform.basis * (wrist - shoulder).normalized() * maxf(short, -0.05)
-	_lean_in = clampf(_lean_in + (short - 0.01) * delta * 40.0, 0.0, 1.0)
-	# nor may a leg run out: both knees stay bent, so the hips go to whichever limb needs them more
-	var come := (wrist - shoulder).normalized() * maxf(short, 0.0)
-	for limb in 2:
-		var hip := hero.bone_position("thigh.L" if limb == Humanoid.LEG_L else "thigh.R")
-		var leg := _foot_goal[limb] - hip
-		pull += hero.transform.basis * leg.normalized() * maxf(leg.length() - LEG, 0.0) * 1.6
-		come += leg.normalized() * maxf(leg.length() - LEG - 0.05, 0.0) * 1.5
-	# what the hips cannot give, the board does: it comes in to the hand and the legs, feet and all
-	_board_give = (_board_give.lerp(Vector3.ZERO, 1.0 - exp(-0.6 * delta)) - hero.transform.basis * come * minf(1.0, delta * 16.0)).limit_length(GIVE)
-	_reach_shift = (_reach_shift.lerp(Vector3.ZERO, 1.0 - exp(-1.0 * delta)) + pull * minf(1.0, delta * 16.0)).limit_length(0.62)
-	hero.set_ik(hand, wrist, Vector3(-1.0 if left else 1.0, 0.1, 0.5), minf(_grab * 1.15, 1.0))
+	var point := _grab_point()
+	var out := deck.basis * (Vector3(signf(point.x), 0, 0) if absf(point.x) > 0.01 else Vector3(0, 0, signf(point.z)))
+	var along := (inv.basis * (-deck.basis.y * 0.9 - out * 0.3)).normalized()
+	var palm := inv.basis * (-out * 0.9 + deck.basis.y * 0.3)
+	palm = (palm - along * palm.dot(along)).normalized()
+	var wrist := inv * (deck * point + out * 0.012) - along * KNUCKLE - palm * 0.03
+	hero.set_ik(hand, wrist, inv.basis * deck.basis * (_grab_data.elbow as Vector3), minf(w * 1.15, 1.0))
 	var x := palm if left else -palm
 	var rest := hero.skeleton.get_bone_global_rest(hero.skeleton.find_bone("hand.L" if left else "hand.R")).basis.orthonormalized()
 	hero.set_ik_end(hand, (Basis(x, along, x.cross(along)) * rest.inverse()).get_rotation_quaternion())
-	var free := deg_to_rad(float(_grab_data.free) + 7.0 * sin(_grab_time * 5.0))
-	var high := _eye.cross(_across)
-	var to := (-_across * _grab_side * cos(free) + high * sin(free) - _eye * 0.12).normalized()
-	var other := hero.bone_position("upper_arm.R" if left else "upper_arm.L")
-	# never a straight pole: the elbow gives, and works a little for the balance
-	hero.set_ik(Humanoid.ARM_R if left else Humanoid.ARM_L, other + inv.basis * to * ((0.47 if float(_grab_data.arch) > 10.0 else 0.43) + 0.02 * sin(_grab_time * 6.3 + 1.0)), inv.basis * (-high + _eye * 0.4), _grab)
+	# the other arm out for balance, giving a little
+	var other := Humanoid.ARM_R if left else Humanoid.ARM_L
+	var root := hero.bone_position("upper_arm.R" if left else "upper_arm.L")
+	var away: Vector3 = _grab_data.free + Vector3(0.03 * _n(93.0, 1.4), 0.045 * _n(94.0, 1.7), 0.03 * _n(95.0, 1.2))
+	hero.set_ik(other, root + inv.basis * deck.basis * away, inv.basis * deck.basis * (_grab_data.free_elbow as Vector3), w)
+	hero._ik_has_end[other] = false
+	hero.quickness = lerpf(hero.quickness, 3.2, w)
+	hero.damping = lerpf(hero.damping, 1.0, w)
+	return to
 
 
 # ---------------------------------------------------------------- balance
@@ -3144,11 +3143,59 @@ func _play_hold(w: float, s: float, front_left: bool) -> void:
 		hero.add_pose_bone(Humanoid.BONES[bone + 1], Vector3(float(_hold_now.fb if front else _hold_now.bb), 0, 0), w * 0.72)
 
 
+## All of him over the shoes: hung into the curve, tipped the way the meter goes, and lower the faster, the tighter and the
+## shakier it gets. The shoes stay where they are, so the knees have to give.
+func _ride_out(from: Transform3D, w: float) -> void:
+	_low_ride = _ease(_low_ride, 0.055 * smoothstep(4.0, 12.0, speed_of(_vec("velocity", Vector3.ZERO))) + 0.08 * absf(_balance) + 0.07 * absf(_bend), 9.0, _dt)
+	if w < 0.01:
+		return
+	var go := _vec("velocity", Vector3.ZERO) * global_basis
+	go.y = 0.0
+	go = go.normalized() if go.length() > 0.5 else Vector3.FORWARD
+	var axis := -go * (_bend * 0.3 - _balance * 0.17 * _grind) + go.cross(Vector3.UP) * -_balance * 0.17 * _manual
+	axis = from.basis.inverse() * axis
+	var angle := axis.length() * w
+	var hips := hero.rest_position(0) + hero._hips_tgt
+	if angle > 0.001:
+		var tip := Quaternion(axis.normalized(), angle)
+		hero._tgt[0] = (tip * hero._tgt[0]).normalized()
+		hero._hips_tgt += (tip * hips - hips) * 0.6
+	hero._hips_tgt.y -= _low_ride * w * lerpf(0.25, 1.0, _sk_w)
+
+
+var _low_ride := 0.0
+var _coming := 0.0 ## 0..1 opened up for the rail he is on his way to
+var _coming_kind := ""
+var _tweak_now := Vector3.ZERO ## degrees the air style tips the board
+var _dt := 0.0
+
+
+## A flip is work from end to end: shoulders wound up against the flick, let go past it and brought back for the catch, the
+## front arm thrown up with the foot and the back one after it, chest down over the knees while the board turns, open again
+## to meet it. Everything keeps moving on the clock of the flip, so there is no moment he hangs there in one pose.
+func _work_flip(w: float, s: float, front_left: bool) -> void:
+	var p := _flip_p
+	if _flip_plant:
+		w *= 0.2 # a hand or a foot is still busy with the ground
+	var way := -signf(_flip_axis.z + _flip_axis.y * 0.5 + 0.01) # the axis is already mirrored in switch
+	var wound := _window(p, 0.0, 0.1, 0.11, 0.3)
+	var turned := (smoothstep(0.1, 0.54, p) * (1.0 - smoothstep(0.54, 0.98, p)) * 1.25 - wound) * way * w * lerpf(1.62, 1.0, _sk_w) # the hand-made stance turns him some of the way back
+	var over := _window(p, 0.1, 0.42, 0.46, 0.84) * w
+	var caught := _window(p, 0.7, 0.86, 0.9, 1.0) * w
+	hero.add_rotation(1, Vector3(-13.0 * over + 5.0 * caught, 15.0 * turned, 0))
+	hero.add_rotation(2, Vector3(-8.0 * over - 6.0 * wound * w + 4.0 * caught, 21.0 * turned, 7.0 * s * (over - caught)))
+	hero.add_rotation(4, Vector3(-9.0 * over, -26.0 * turned, 0)) # eyes stay on the board
+	var first := _window(p, 0.1, 0.38, 0.42, 0.8) * w
+	var second := _window(p, 0.22, 0.52, 0.58, 0.94) * w
+	_arm(front_left, -20.0 * wound * w + 26.0 * first, 0, -34.0 * wound * w + 30.0 * first - 22.0 * caught, 22.0 * wound * w + 26.0 * second)
+	_arm(not front_left, 16.0 * wound * w - 30.0 * second, 0, -16.0 * first + 34.0 * second - 14.0 * caught, 30.0 * first - 12.0 * second)
+
+
 ## Hips go one way, shoulders the other, the high arm trades with the low one and the head stays level.
 func _work_balance(w: float, s: float, front_left: bool) -> void:
 	var save := _saving() * _save_dir
 	# into the curve like a rider in a bend, outside arm up; and the rail's buzz goes through all of him with speed
-	var lean := (_sway.x * 11.0 + _balance * 16.0 - save * 17.0 - _bend * 20.0) * w
+	var lean := (_sway.x * 11.0 + _balance * 16.0 - save * 17.0) * w
 	var buzz := clampf(speed_of(_vec("velocity", Vector3.ZERO)) / 14.0, 0.0, 1.0) * w * _grind
 	hero.add_rotation(1, Vector3(_n(80.0, 11.0) * 2.6 * buzz, _bend * 10.0 * w, 0))
 	hero.add_rotation(2, Vector3(0, _bend * 12.0 * w, _n(81.0, 10.0) * 2.4 * buzz))

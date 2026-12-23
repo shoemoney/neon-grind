@@ -52,6 +52,21 @@ var _mood_w := 0.0
 var _loud := 0.0
 var _line_left := 0.0 ## seconds of his own line still to come
 var _near := true
+# the hero left alone: he looks about, the head goes a part of the way, and something crosses his face
+const IDLE_SPEED := 1.6 ## metres a second above which he watches the ground instead
+const HEAD_PART := 0.42
+var nod := Quaternion.IDENTITY ## what the head adds to his pose, in his own directions; Humanoid writes it
+var _head := Vector2.ZERO ## degrees, to his left and up
+var _head_v := Vector2.ZERO
+var _look := Vector2.ZERO ## where he looks from his own shoulders
+var _lens := false
+var _target := Vector2.ZERO ## the same, with the lens worked out
+var _look_in := 1.2
+var _idle_w := 0.0
+var _quirk := Vector4.ZERO ## brow left, brow right, corners, lids
+var _quirk_now := Vector4.ZERO
+var _quirk_left := 0.0
+var _quirk_in := 2.0
 var _wired := false
 var _grin_in := -1.0
 var _hp := 0.0
@@ -122,6 +137,10 @@ func _dress() -> void:
 				own.set_shader_parameter("normal_tex", source.normal_texture)
 				own.set_shader_parameter("orm_tex", source.roughness_texture)
 				own.set_shader_parameter("skin_tex", load("res://assets/models/chars/%s_skin.png" % ("hero_head" if kind == "hero" else kind)))
+				if kind == "hero" and ResourceLoader.exists(HeroBody.THIN): # the maps of the head beside it, or the seam shows
+					own.set_shader_parameter("normal_tex", load("res://assets/models/hero/head_normal.webp"))
+					own.set_shader_parameter("orm_tex", load("res://assets/models/hero/head_orm.webp"))
+					own.set_shader_parameter("hollows", HeroBody.AO_LIGHT)
 				if kind != "hero": # as look/characters.gd does it for the rest of him
 					own.set_shader_parameter("rim", 0.16)
 					own.set_shader_parameter("rim_tint", 0.45)
@@ -249,6 +268,8 @@ func step(dt: float) -> void:
 	if _held[JAW] <= 0.0:
 		_jaw = maxf(0.75 * _loud, feels * float(_mood.get("jaw", 0.0)))
 	var talk := maxf(_loud, _jaw * 0.8 if _held[JAW] > 0.0 else 0.0)
+	if kind == "hero":
+		_idle(dt)
 	# eyes
 	_dart_in -= dt
 	if _dart_in <= 0.0:
@@ -273,19 +294,52 @@ func step(dt: float) -> void:
 			_blink_t = -1.0
 	if _held[LIDS] <= 0.0:
 		_low = feels * float(_mood.get("low", 0.0))
-		_lids = lerpf(feels * float(_mood.get("lids", 0.0)) - 0.1 * talk, 1.0, closing)
+		_lids = lerpf(feels * float(_mood.get("lids", 0.0)) - 0.1 * talk + _quirk_now.w, 1.0, closing)
 	if _held[BROWS] <= 0.0:
 		# whoever speaks lifts a brow on the loud words, one a little more than the other
 		var up := feels * float(_mood.get("brows", 0.0)) + 0.42 * talk
-		_brows = _brows.lerp(Vector2(up * 0.8, up), 1.0 - exp(-dt * 14.0))
+		_brows = _brows.lerp(Vector2(up * 0.8 + _quirk_now.x, up + _quirk_now.y), 1.0 - exp(-dt * 14.0))
 	if _held[MOUTH] <= 0.0:
-		_mouth = lerpf(_mouth, feels * float(_mood.get("mouth", 0.0)), 1.0 - exp(-dt * 18.0))
+		_mouth = lerpf(_mouth, feels * float(_mood.get("mouth", 0.0)) + _quirk_now.z, 1.0 - exp(-dt * 18.0))
 	if not _near:
 		return
 	_show_jaw()
 	_show_brows()
 	_show_mouth()
 	_show_eyes()
+
+
+## Standing or rolling slowly with nobody driving him: a new thing to look at every few seconds, now and then the lens if
+## it is close and in front of him; a brow, a corner of the mouth, eyes a little narrower. Small, and never on a clock.
+func _idle(dt: float) -> void:
+	var free := _held[GAZE] <= 0.0 and _aim_left <= 0.0 and _going.length() < IDLE_SPEED
+	_idle_w = move_toward(_idle_w, 1.0 if free else 0.0, dt * (0.8 if free else 4.0))
+	_look_in -= dt
+	if _look_in <= 0.0:
+		_look_in = _rng.randf_range(1.6, 5.2)
+		_lens = _rng.randf() < 0.4
+		_look = Vector2(_rng.randf_range(12.0, 34.0) * (1.0 if _look.x < 0.0 else -1.0), _rng.randf_range(-9.0, 9.0)) if _rng.randf() < 0.7 else Vector2(_rng.randf_range(-5.0, 5.0), _rng.randf_range(-14.0, 2.0))
+	var target := _look
+	if _lens:
+		var cam := who.get_viewport().get_camera_3d() if who.is_inside_tree() else null
+		if cam and cam.global_position.distance_to(_at.origin) < 7.0:
+			var to := (_at.basis * Basis(nod).inverse()).inverse() * (cam.global_position - _at.origin)
+			var at := Vector2(rad_to_deg(atan2(-to.x, -to.z)), rad_to_deg(atan2(to.y, Vector2(to.x, to.z).length())))
+			if absf(at.x) < 48.0 and absf(at.y) < 20.0:
+				target = at
+	_target = target
+	# the head is heavy: it sets off after the eyes and arrives without overshoot
+	var aim := target * HEAD_PART * _idle_w
+	_head_v += ((aim - _head) * 30.0 - _head_v * 11.0) * minf(dt, 0.05)
+	_head += _head_v * minf(dt, 0.05)
+	nod = Quaternion(Vector3.UP, deg_to_rad(_head.x)) * Quaternion(Vector3.RIGHT, deg_to_rad(_head.y)) * Quaternion(Vector3.BACK, deg_to_rad(_head.x * -0.12))
+	_quirk_in -= dt
+	_quirk_left -= dt
+	if _quirk_in <= 0.0:
+		_quirk_in = _rng.randf_range(2.2, 6.5)
+		_quirk_left = _rng.randf_range(0.5, 1.7)
+		_quirk = [Vector4(0.12, 0.62, 0.0, -0.05), Vector4(0.4, 0.46, 0.0, -0.08), Vector4(-0.3, -0.34, -0.12, 0.2), Vector4(0.06, 0.1, 0.42, 0.08), Vector4(-0.1, 0.22, 0.24, 0.14), Vector4(0.0, 0.0, -0.3, 0.05)][_rng.randi() % 6]
+	_quirk_now = _quirk_now.lerp(_quirk * _idle_w if _quirk_left > 0.0 else Vector4.ZERO, 1.0 - exp(-dt * 7.0))
 
 
 func _voice() -> float:
@@ -305,6 +359,9 @@ func _wanted() -> Vector2:
 	elif kind == "hero":
 		if _going.length() > 1.2:
 			at = _at.origin + _going.normalized() * 9.0 + Vector3.DOWN * 0.9 # the ground he is about to reach
+		if _idle_w > 0.5 or not at.is_finite():
+			var eye := _target - _head
+			return Vector2(clampf(eye.x, -26.0, 26.0), clampf(eye.y, -14.0, 14.0)) * _idle_w
 	elif star.is_finite() and star.distance_squared_to(_at.origin) < 3600.0:
 		at = star
 	if not at.is_finite():

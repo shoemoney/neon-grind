@@ -12,6 +12,7 @@ var bars := 0.0
 var hint := 0.0
 var big := 1.0 ## how much larger than the player's own size the words are set
 var flare := 0.0 ## 0..1: the light of the diamond over the whole picture; with reduced flashes it dips to dark instead
+var slam := 0.0 ## how much larger each word of the title comes in, 0: it is simply there
 var _who := ""
 var _words := ""
 var _say_t := 0.0
@@ -146,14 +147,24 @@ func _wordmark(w: float, h: float) -> void:
 	var one := _strike(_mark_t - _first)
 	var two := _strike(_mark_t - _second)
 	if one > 0.0:
+		_blow(_mark_t - _first, Vector2(x + 90.0, y + 190.0))
 		draw_texture_rect(LOGO, Rect2(x, y, 190, 190), false, Color(one, one, one, minf(1.0, one * 2.0)))
 		Kit.text(self, Vector2(x, y + 190 + fs), "SHOEMONEY", fs, Color(Kit.WHITE, one), Kit.WORDMARK)
+		draw_set_transform(Vector2.ZERO)
 	if two > 0.0:
 		var by := y + 190 + fs * 1.98
 		var tw := Kit.text_size("SHOEMONEY", fs, Kit.WORDMARK).x
 		var small := int(fs * tw / Kit.text_size("NEON GRIND", fs, Kit.WORDMARK).x)
+		_blow(_mark_t - _second, Vector2(x + 90.0, by - 40.0))
 		Kit.text(self, Vector2(x, by), "NEON GRIND", small, Color(Kit.BLUE, two), Kit.WORDMARK)
 		draw_colored_polygon(Kit.bar_points(Rect2(x + 2, by + 22, tw * clampf((_mark_t - _second) / 0.35, 0.02, 1.0), 6)), Color(Kit.BLUE, two))
+		draw_set_transform(Vector2.ZERO)
+
+
+## `since` seconds ago a word hit the picture at `middle`: it comes from nearer by.
+func _blow(since: float, middle: Vector2) -> void:
+	var k := 1.0 + slam * exp(-since * 14.0) if slam > 0.0 and since < 0.6 else 1.0
+	draw_set_transform(middle * (1.0 - k), 0.0, Vector2(k, k))
 
 
 ## What is left to darken while the title page brings the same shade in over this one, so the two always add up to `a`.

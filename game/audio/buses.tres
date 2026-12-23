@@ -1,61 +1,15 @@
-[gd_resource type="AudioBusLayout" format=3]
+[gd_resource type="AudioBusLayout" format=3 uid="uid://13gg7dl3nfp"]
+
+[sub_resource type="AudioEffectHardLimiter" id="limiter"]
+pre_gain_db = -2.5
+ceiling_db = -2.0
+release = 0.12
 
 [sub_resource type="AudioEffectLowPassFilter" id="lowpass"]
 cutoff_hz = 800.0
 resonance = 0.6
 
 [sub_resource type="AudioEffectEQ6" id="talk"]
-
-[sub_resource type="AudioEffectEQ6" id="baron"]
-band_db/32_hz = -4.0
-band_db/100_hz = -7.0
-band_db/320_hz = -8.0
-band_db/1000_hz = -1.0
-band_db/3200_hz = 3.5
-band_db/10000_hz = 0.0
-
-[sub_resource type="AudioEffectLowPassFilter" id="indoors"]
-cutoff_hz = 1300.0
-
-[sub_resource type="AudioEffectLowPassFilter" id="wall"]
-cutoff_hz = 900.0
-
-[sub_resource type="AudioEffectReverb" id="reverb"]
-predelay_feedback = 0.0
-room_size = 0.35
-damping = 0.6
-spread = 0.8
-hipass = 0.2
-dry = 1.0
-wet = 0.07
-
-[sub_resource type="AudioEffectLowPassFilter" id="roll_speed"]
-cutoff_hz = 9000.0
-resonance = 0.4
-
-[sub_resource type="AudioEffectEQ6" id="lead_cues"]
-band_db/1000_hz = -3.0
-band_db/3200_hz = -6.0
-
-[sub_resource type="AudioEffectEQ6" id="lead_combat"]
-band_db/1000_hz = -3.0
-band_db/3200_hz = -5.0
-
-[sub_resource type="AudioEffectCompressor" id="combat_glue"]
-threshold = -16.0
-ratio = 3.0
-attack_us = 4000.0
-release_ms = 160.0
-
-[sub_resource type="AudioEffectHighPassFilter" id="voice_low"]
-cutoff_hz = 95.0
-
-[sub_resource type="AudioEffectCompressor" id="voice_level"]
-threshold = -14.0
-ratio = 2.0
-gain = 3.5
-attack_us = 6000.0
-release_ms = 180.0
 
 [sub_resource type="AudioEffectHighPassFilter" id="voice_off_mic"]
 cutoff_hz = 190.0
@@ -70,9 +24,7 @@ band_db/10000_hz = -3.0
 tap1_delay_ms = 105.0
 tap1_level_db = -8.0
 tap1_pan = -0.4
-tap2_active = true
 tap2_delay_ms = 190.0
-tap2_level_db = -12.0
 tap2_pan = 0.5
 
 [sub_resource type="AudioEffectReverb" id="voice_room"]
@@ -80,32 +32,13 @@ predelay_msec = 40.0
 predelay_feedback = 0.0
 room_size = 0.55
 damping = 0.4
-spread = 1.0
 hipass = 0.3
 dry = 0.85
 wet = 0.4
 
-[sub_resource type="AudioEffectReverb" id="world_room"]
-predelay_msec = 45.0
-predelay_feedback = 0.15
-room_size = 0.65
-damping = 0.4
-spread = 1.0
-hipass = 0.25
-dry = 0.7
-wet = 0.6
-
-[sub_resource type="AudioEffectLowPassFilter" id="world_air"]
-cutoff_hz = 6500.0
-
 [sub_resource type="AudioEffectHighPassFilter" id="radio_low"]
 cutoff_hz = 420.0
 resonance = 0.8
-db = 2
-
-[sub_resource type="AudioEffectLowPassFilter" id="radio_high"]
-cutoff_hz = 4000.0
-resonance = 0.9
 db = 2
 
 [sub_resource type="AudioEffectEQ6" id="radio_nose"]
@@ -119,6 +52,11 @@ keep_hf_hz = 6000.0
 drive = 0.16
 post_gain = -1.5
 
+[sub_resource type="AudioEffectLowPassFilter" id="radio_high"]
+cutoff_hz = 4000.0
+resonance = 0.9
+db = 2
+
 [sub_resource type="AudioEffectReverb" id="radio_room"]
 predelay_msec = 8.0
 predelay_feedback = 0.0
@@ -126,6 +64,18 @@ room_size = 0.12
 damping = 0.7
 hipass = 0.4
 wet = 0.07
+
+[sub_resource type="AudioEffectLowPassFilter" id="world_air"]
+cutoff_hz = 6500.0
+
+[sub_resource type="AudioEffectReverb" id="world_room"]
+predelay_msec = 45.0
+predelay_feedback = 0.15
+room_size = 0.65
+damping = 0.4
+hipass = 0.25
+dry = 0.7
+wet = 0.6
 
 [sub_resource type="AudioEffectLowPassFilter" id="grind_speed"]
 cutoff_hz = 6000.0
@@ -135,15 +85,57 @@ resonance = 0.4
 predelay_msec = 30.0
 room_size = 0.85
 damping = 0.45
-spread = 1.0
 hipass = 0.2
 dry = 0.8
-wet = 0.5
 
-[sub_resource type="AudioEffectHardLimiter" id="limiter"]
-ceiling_db = -0.8
-pre_gain_db = -2.5
-release = 0.12
+[sub_resource type="AudioEffectReverb" id="reverb"]
+predelay_feedback = 0.0
+room_size = 0.35
+damping = 0.6
+spread = 0.8
+hipass = 0.2
+wet = 0.07
+
+[sub_resource type="AudioEffectHighPassFilter" id="voice_low"]
+cutoff_hz = 95.0
+
+[sub_resource type="AudioEffectCompressor" id="voice_level"]
+threshold = -14.0
+ratio = 2.0
+gain = 3.5
+attack_us = 6000.0
+release_ms = 180.0
+
+[sub_resource type="AudioEffectEQ6" id="baron"]
+band_db/32_hz = -4.0
+band_db/100_hz = -7.0
+band_db/320_hz = -8.0
+band_db/1000_hz = -1.0
+band_db/3200_hz = 3.5
+
+[sub_resource type="AudioEffectLowPassFilter" id="indoors"]
+cutoff_hz = 1300.0
+
+[sub_resource type="AudioEffectLowPassFilter" id="wall"]
+cutoff_hz = 900.0
+
+[sub_resource type="AudioEffectLowPassFilter" id="roll_speed"]
+cutoff_hz = 9000.0
+resonance = 0.4
+
+[sub_resource type="AudioEffectEQ6" id="lead_cues"]
+band_db/1000_hz = -3.0
+band_db/3200_hz = -6.0
+
+[sub_resource type="AudioEffectCompressor" id="combat_glue"]
+threshold = -12.0
+ratio = 2.5
+attack_us = 20000.0
+release_ms = 160.0
+
+[sub_resource type="AudioEffectEQ6" id="lead_combat"]
+band_db/1000_hz = -3.0
+band_db/3200_hz = -5.0
 
 [resource]
 bus/0/effect/0/effect = SubResource("limiter")

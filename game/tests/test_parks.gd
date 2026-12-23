@@ -158,20 +158,41 @@ func _run() -> void:
 	# nine o'clock where his couplings go, and let a rider go toward the middle from either end, never over the edge
 	var middle: Vector3 = city.marks["boss_arena"]
 	var bowed := 0
+	var hub := 0
 	for r: Rail in city.rails:
 		var far := 0.0
 		for p: Vector3 in r.points:
 			far = maxf(far, Vector2(p.x - middle.x, p.z - middle.z).length())
 		if r.kind != "rail" or far > 16.5:
 			continue
-		bowed += 1
 		var n := r.points.size()
+		if far < 9.0: # the wheel at the hub: clear of the fight's own ramps, and there is floor enough left to turn in
+			hub += 1
+			for e: Array in [[r.points[0], r.points[1]], [r.points[n - 1], r.points[n - 2]]]:
+				var end: Vector3 = e[0]
+				var way := Vector2(end.x - (e[1] as Vector3).x, end.z - (e[1] as Vector3).z).normalized()
+				var at := Vector2(end.x - middle.x, end.z - middle.z)
+				var along := at.dot(way)
+				var room := -along + sqrt(along * along + 16.5 * 16.5 - at.length_squared())
+				var ramp := minf(absf(at.angle()), PI - absf(at.angle()))
+				check(room > 11.0 and (at.length() < 7.0 or ramp > 0.3), "hub rail lets go with %.1f m of terrace ahead, %.2f rad from a ramp" % [room, ramp])
+			continue
+		bowed += 1
 		for e: Array in [[r.points[0], r.points[1]], [r.points[n - 1], r.points[n - 2]]]:
 			var end: Vector3 = e[0]
 			var out := Vector2(end.x - middle.x, end.z - middle.z)
 			var leave := Vector2(end.x - (e[1] as Vector3).x, end.z - (e[1] as Vector3).z).normalized()
 			check(out.length() > 13.5 and leave.dot(out.normalized()) < -0.3 and absf(end.z - middle.z) > 5.0, "arena rail ends %.1f m out, leaving inward (%.2f), %.1f m from the coupling line" % [out.length(), leave.dot(out.normalized()), absf(end.z - middle.z)])
-	check(bowed == 4, "a rail in each corner of the arena (%d)" % bowed)
+	check(bowed == 4 and hub == 3, "a rail in each corner of the arena and three round its hub (%d, %d)" % [bowed, hub])
+	# no two pieces of graffiti alike in one view: the same one is never up twice within thirty steps
+	var tags: GDScript = load("res://world/tags.gd")
+	var up: Array = (tags.get("_used") as Dictionary).get("rival", [])
+	var closest := INF
+	for i in up.size():
+		for j in i:
+			if up[i][1] == up[j][1]:
+				closest = minf(closest, (up[i][0] as Vector3).distance_to(up[j][0]))
+	check(up.size() > 40 and closest > 12.0, "%d rival pieces up, the nearest two alike %.1f m apart" % [up.size(), closest])
 	_same_without_props(parks, city)
 	_density(city)
 	_no_floating_floor()

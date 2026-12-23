@@ -31,6 +31,8 @@ class MockSkater extends Node3D:
 	var push_phase := 0.0
 	var bail_t := 0.0
 	var bail_reason := ""
+	var reach_t := 0.0
+	var reach_kind := ""
 	var _rail_offset := Vector3.ZERO
 	var _rail_blend := 0.0
 	var _rail_blend_time := 0.07
@@ -72,6 +74,8 @@ class MockSkater extends Node3D:
 		push_phase = 0.0
 		attacking_t = 0.0
 		bail_reason = ""
+		reach_t = 0.0
+		reach_kind = ""
 		_rail_offset = Vector3.ZERO
 		_rail_blend = 0.0
 		body_varial_t = 0.0
@@ -345,35 +349,45 @@ const POSES: Array = [
 ]
 
 
-## GRABSHEET: every grab at eight headings from the real chase distance, plus tipped over as on a ramp.
+## GRABSHEET: every grab and tweak at three points of a 360 (0, 120, 240 degrees), each from the chase camera and from the
+## other side at the same instant. SWITCH=1 for the other stance, STILL=1 without the spin.
 func _grab_sheet() -> Image:
 	var mock := MockSkater.new()
 	mock.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	root.add_child(mock)
 	var images: Array[Image] = []
-	_camera.fov = 36.0
-	for grab: String in ["melon", "indy", "method", "nosegrab", "tailgrab"]:
-		for view in 10:
+	_camera.fov = 30.0
+	for grab: String in ["melon", "melon_tweak", "indy", "indy_tweak", "method", "method_tweak", "nosegrab", "nosegrab_tweak", "tailgrab", "tailgrab_tweak"]:
+		for angle: float in [0.0, 120.0, 240.0]:
 			var rider := RiderVisual.new()
 			root.add_child(rider)
 			rider.setup(mock)
 			rider.set_process(false)
-			_camera.position = Vector3(0, 2.5, 3.2)
-			_camera.look_at(Vector3(0, 1.75 if view < 6 else 0.9, 0))
+			rider._rng.seed = 7
+			_camera.position = Vector3(0, 2.6, 3.6)
+			_camera.look_at(Vector3(0, 1.75, 0))
 			mock.reset()
+			mock.switch_stance = OS.has_environment("SWITCH")
 			mock.position = Vector3(0, 0.9, 0)
-			mock.basis = Basis(Vector3.UP, TAU * view / 6.0) if view < 6 else Basis(Vector3.UP, TAU * (view - 6) / 4.0) * Basis(Vector3.RIGHT, 1.9)
-			mock.up_normal = mock.basis.y
-			for n in 20:
-				rider.step(1.0 / 60.0)
-			mock.state = 1
-			mock.grab_kind = grab
+			var rate := 0.0 if OS.has_environment("STILL") else 360.0
+			var from := angle - rate * 0.6
+			mock.rotation_degrees.y = from
 			for n in 40:
 				rider.step(1.0 / 60.0)
-			_label.text = "%s %d" % [grab, view * 60 if view < 6 else view]
-			images.append(await _capture(300))
+			mock.state = 1
+			mock.velocity = Vector3(0, 0.5, -8)
+			mock.grab_kind = grab
+			for n in 36:
+				mock.spin_deg += -rate / 60.0
+				mock.rotation_degrees.y = from + rate * (n + 1) / 60.0
+				rider.step(1.0 / 60.0)
+			for side in 2:
+				_camera.position = Vector3(0, 2.6, 3.6) if side == 0 else Vector3(0.6, 2.2, -3.6)
+				_camera.look_at(Vector3(0, 1.75, 0))
+				_label.text = "%s %d %s" % [grab, int(angle), "chase" if side == 0 else "front"]
+				images.append(await _capture(300))
 			rider.free()
-	return _grid(images, 10)
+	return _grid(images, 12)
 
 
 func _strips() -> Image:

@@ -132,9 +132,11 @@ static func side_ring(kind := "line") -> Node3D:
 	plate.name = "logo"
 	plate.position.y = SIGN_HEIGHT
 	n.add_child(plate)
-	var icon := _part(plate, _icon(kind), holo(QUIET, 2.2), Vector3(0, 0.68, 0))
+	var icon := _part(plate, _icon(kind), _faint(), Vector3(0, 0.68, 0))
+	icon.name = "icon"
 	icon.visibility_range_end = 45.0
 	var word := Label3D.new()
+	word.name = "word"
 	word.text = SIGN_WORDS[kind]
 	word.font_size = 64
 	word.pixel_size = 0.0058
@@ -144,6 +146,45 @@ static func side_ring(kind := "line") -> Node3D:
 	word.visibility_range_end = 32.0
 	plate.add_child(word)
 	return n
+
+## How much of a sign at `spot` may show, 0..1: soft at the rim of the picture, gone behind the lens and wherever it would lie
+## over one of `taken` (people and the skater, in screen pixels, feet to head). `reach` is what it covers in metres: half its width, up, down.
+static func room_for(cam: Camera3D, spot: Vector3, reach: Vector3, taken: Array[Rect2]) -> float:
+	if cam.is_position_behind(spot):
+		return 0.0
+	var p := cam.unproject_position(spot)
+	var px := absf(cam.unproject_position(spot + cam.global_basis.y).y - p.y)
+	var r := Rect2(p.x - reach.x * px, p.y - reach.y * px, reach.x * 2.0 * px, (reach.y + reach.z) * px)
+	var view := cam.get_viewport().get_visible_rect().size
+	var a := smoothstep(0.0, view.x * 0.05, minf(minf(r.position.x, view.x - r.end.x), minf(r.position.y, view.y - r.end.y)))
+	for b in taken:
+		if a <= 0.0:
+			break
+		if b.size.y < 1.2 * px:
+			continue # far behind the sign and small: in a busy square there would never be a sign otherwise
+		a *= smoothstep(0.0, 24.0, maxf(maxf(b.position.x - r.end.x, r.position.x - b.end.x), maxf(b.position.y - r.end.y, r.position.y - b.end.y)))
+	return a
+
+const SIGN_REACH := Vector3(1.2, 1.1, 0.25)
+const WORD_REACH := Vector3(1.05, 0.2, 0.2)
+
+## Eases a sign, or the bare word over a phone, towards `a`. Hidden at 0.
+static func fade_sign(sign_: Node3D, a: float, dt: float) -> void:
+	var now := move_toward(float(sign_.get_meta(&"a", 0.0)), a, dt * 5.0)
+	sign_.set_meta(&"a", now)
+	sign_.visible = now > 0.01 and (sign_ is Label3D or sign_.visible)
+	var word := (sign_ if sign_ is Label3D else sign_.get_node(^"word")) as Label3D
+	word.modulate.a = now
+	word.outline_modulate.a = 0.92 * now
+	if sign_ != word:
+		((sign_.get_node(^"icon") as MeshInstance3D).material_override as StandardMaterial3D).albedo_color.a = 0.85 * now
+
+## The beam's own shader, so nothing is compiled for it; one each, because each sign fades alone.
+static func _faint() -> Material:
+	var m: StandardMaterial3D = _beam_mat(Color(0.8, 0.95, 1.0)).duplicate()
+	m.distance_fade_min_distance = 0.0
+	m.distance_fade_max_distance = 0.01
+	return m
 
 ## Keeps a sign over its ring whatever the ring's scale, turned to the camera. Gone within two metres of him, and before it fills the lens.
 static func turn_sign(ring_: Node3D, eye: Vector3, him: Vector3) -> void:
@@ -191,7 +232,7 @@ static func _icon(kind: String) -> Mesh:
 			var a := line[i] - along * 0.5
 			var b := line[i + 1] + along * 0.5
 			var side := along.orthogonal()
-			for p: Vector2 in [a - side, a + side, b + side, a - side, b + side, b - side]:
+			for p: Vector2 in [a - side, b + side, a + side, a - side, b - side, b + side]:
 				st.add_vertex(Vector3(p.x, p.y, 0))
 	_meshes[key] = st.commit()
 	return _meshes[key]
@@ -297,6 +338,13 @@ static func edge(coin_: Node3D) -> void:
 static func beam(c: Color) -> Node3D:
 	var n := Node3D.new()
 	_part(n, _cyl(0.22, 40.0, 10, false), _beam_mat(c), Vector3(0, 22, 0))
+	return n
+
+## On the ground before a wall: ride through this and the paint takes. Unlike the beam it stays when he is close.
+static func reach(c: Color, radius: float) -> Node3D:
+	var n := Node3D.new()
+	_part(n, _dashes(radius, 0.09, 22, 0.6), holo(c), Vector3(0, 0.07, 0))
+	_part(n, _dashes(radius * 0.55, 0.05, 14, 0.5), holo(c), Vector3(0, 0.07, 0))
 	return n
 
 ## Neon checkpoint arch, 7 m wide, opening faces local Z.

@@ -1,4 +1,4 @@
-// The path of a swing: a crescent that sweeps round the skater and is gone. Solid, hard edged, tapered.
+// The path of a swing: a hairline that runs along where the board went and is gone.
 shader_type spatial;
 render_mode unshaded, blend_mix, depth_draw_never, cull_disabled, shadows_disabled;
 instance uniform vec4 tint : source_color = vec4(0.1, 0.7, 1.0, 1.0);
@@ -10,7 +10,7 @@ void fragment() {
 	// 0 at the start of the sweep (behind one shoulder), 1 at its end; straight ahead is 0.5
 	float a = (atan(p.x, -p.y) / 2.2) * 0.5 + 0.5;
 	float head = min(1.0, age * 2.2);
-	float tail = max(0.0, age * 2.2 - 0.9);
+	float tail = max(0.12, age * 2.2 - 0.45); // short: a third of the way round at any moment
 	float along = (a - tail) / max(0.001, head - tail);
 	float in_arc = step(0.0, along) * step(along, 1.0);
 	float w = thick * pow(along, 0.7) * (1.0 - smoothstep(0.92, 1.0, along));

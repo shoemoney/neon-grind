@@ -2,8 +2,8 @@ VOICES
 
 Every clip in this folder is listed below by kind. Tool: tools/make_vo.py.
 
-SHOEMONEY: his lines are a clone of Jeremy Schoemaker's own voice (Qwen3-TTS), made by and for him.
-His effort sounds (hero_*.wav) are the recordings below, all CC0 1.0, carried into his voice with Seed-VC (GPL-3.0 tool, run locally).
+SHOEMONEY: Jeremy Schoemaker himself for every clip listed in own.json. His other lines are a clone of his own voice (Qwen3-TTS), made by and for him.
+His other effort sounds (hero_*.wav) are recordings from the list below, all CC0 1.0, carried into his voice with Seed-VC (GPL-3.0 tool, run locally).
 DELLA, VOSS, NOVA, RAZORBACK: machine made with google/gemini-3.8-flash-tts, voices Gacrux, Orus, Zephyr, Puck, Algieba and Zubenelgenubi. No actor, no real person imitated.
 
 Recordings behind hero_*.wav: id | title | author | link | licence

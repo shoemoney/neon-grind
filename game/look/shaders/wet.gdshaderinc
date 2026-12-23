@@ -22,9 +22,31 @@ vec2 rain_rings(vec2 uv, float dist) {
 vec2 pooling(vec2 uv, float amount) {
 	float level = texture(noise_tex, uv * 0.027 + 0.41).r * 0.66 + texture(noise_tex, uv * 0.11 + 0.17).g * 0.34;
 	float edge = 0.76 - amount * 0.3;
-	return vec2(smoothstep(0.0, 0.045, level - edge), smoothstep(-0.13, 0.015, level - edge));
+	return vec2(smoothstep(-0.025, 0.055, level - edge), smoothstep(-0.13, 0.015, level - edge));
 }
 // Slow swell that smears a mirror into the long vertical streaks of a wet street.
 vec2 swell(vec2 uv) {
 	return (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.12 + (texture(soft_tex, uv * 0.13).rg - 0.5) * 0.03;
+}
+
+// Mirror images of the nearest signs (look/mirror.gd): where the ray thrown back by the water passes one. Rain pulls
+// them out along the line of sight. Row 0: middle and size, row 1: light.
+uniform sampler2D signs_tex : hint_default_black, filter_nearest, repeat_disable;
+vec3 sign_streaks(vec3 p, vec3 nrm, vec3 eye) {
+	vec3 v = normalize(p - eye);
+	vec3 r = reflect(v, nrm);
+	vec3 sum = vec3(0.0);
+	for (int i = 0; i < 8; i++) {
+		vec4 s = texelFetch(signs_tex, ivec2(i, 0), 0);
+		vec3 l = s.xyz - p;
+		float along = dot(l, r);
+		if (s.w <= 0.0 || along <= 0.0) {
+			continue;
+		}
+		vec3 off = l - r * along;
+		off.y *= 0.3;
+		sum += texelFetch(signs_tex, ivec2(i, 1), 0).rgb * exp(-dot(off, off) / (s.w * s.w));
+	}
+	float skim = 1.0 - clamp(-dot(v, nrm), 0.0, 1.0);
+	return sum * (0.32 + 0.68 * skim * skim * skim);
 }

@@ -8,6 +8,10 @@ var take := "" ## clip id; "" leaves him to the game's own logic
 var take_t := 0.0 ## seconds into it
 var soft := 0.0 ## metres the hips hang lower than captured
 var fold_arms := 0.0 ## 0..1: an arm thrown straight up comes down to the shoulder: a flagpole from the side
+var hold_out := 0.0 ## 0..1: his chrome hand goes to `hand_at`, whatever the take has it do
+var hand_at := Vector3.ZERO ## there, in the world
+var hand_way := Vector3.FORWARD ## its fingers point that way
+var hand_palm := Vector3.UP ## and its palm faces that way
 var extra: Dictionary = {} ## bone index -> degrees, on top of everything
 
 
@@ -49,6 +53,13 @@ func _wear_skate(from: Transform3D) -> Transform3D:
 		_lower(11, fold_arms)
 	for bone: int in extra:
 		hero.add_rotation(bone, extra[bone])
+	if hold_out > 0.0:
+		var inv := (_stance.global_transform.orthonormalized() * to).affine_inverse()
+		hero.set_ik(Humanoid.ARM_L, inv * hand_at, inv.basis * Vector3(0, -1.0, 0) + Vector3(-0.6, 0, 0.3), hold_out)
+		var up := (inv.basis * hand_palm).normalized() # at rest it hangs, palm to the thigh
+		var down := (inv.basis * -hand_way).normalized()
+		var side := up.cross(down).normalized()
+		hero.set_ik_end(Humanoid.ARM_L, Basis(up, side.cross(up), side).get_rotation_quaternion())
 	return to
 
 

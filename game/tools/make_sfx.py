@@ -33,9 +33,9 @@ CEILING = 10 ** (-1.0 / 20)
 
 # id -> (class, variants)
 ONE_SHOTS = {
-    "ollie": ("action", 7), "land": ("action", 7), "land_wood": ("action", 4), "land_metal": ("action", 4), "land_hard": ("impact", 4),
-    "flip": ("foley", 5), "catch": ("action", 6), "grind_start": ("impact", 4), "grind_ledge_start": ("impact", 4), "grind_end": ("action", 4),
-    "bail": ("big", 4), "bash": ("impact", 4), "hit": ("impact", 5), "coin_shot": ("action", 4), "coin_hit": ("cue", 4),
+    "ollie": ("action", 7), "land": ("action", 7), "land_wood": ("action", 4), "land_metal": ("action", 4), "land_hard": ("big", 8),
+    "flip": ("foley", 5), "catch": ("action", 6), "grind_start": ("impact", 7), "grind_ledge_start": ("impact", 6), "grind_end": ("action", 6),
+    "bail": ("big", 4), "bash": ("impact", 4), "hit": ("impact", 5), "coin_shot": ("impact", 9), "coin_hit": ("action", 9),
     "money": ("cue", 1), "combo_tick": ("ui", 1), "combo_bank": ("cue", 1), "combo_big": ("stinger", 1),
     "special_ready": ("cue", 1), "overclock_on": ("big", 1), "overclock_off": ("stinger", 1),
     "ui_move": ("ui", 1), "ui_ok": ("ui", 1), "ui_back": ("ui", 1), "mission_start": ("stinger", 1),
@@ -43,23 +43,23 @@ ONE_SHOTS = {
     "gunshot": ("impact", 4), "laser": ("action", 4), "explosion": ("big", 4), "drone_down": ("impact", 2),
     "glass": ("impact", 5), "spray": ("foley", 4), "pickup": ("ui", 1), "push": ("foley", 6), "powerslide": ("action", 4),
     "wallride": ("impact", 4), "heat_up": ("cue", 1), "boost": ("action", 2), "horn": ("action", 3),
-    "joint_click": ("foley", 8), "whoosh": ("foley", 7), "punch_light": ("impact", 6), "punch_heavy": ("big", 6),
-    "punch_arm": ("big", 4), "body_wall": ("big", 4), "body_container": ("big", 4), "ko": ("big", 5),
-    "shield_clang": ("impact", 6), "board_clang": ("impact", 4), "rampage_1": ("cue", 1), "rampage_2": ("cue", 1),
-    "rampage_3": ("stinger", 1), "rampage_4": ("impact", 1), "couple_short": ("impact", 2), "gauntlet_slam": ("big", 2),
+    "joint_click": ("foley", 8), "whoosh": ("foley", 7), "punch_light": ("impact", 10), "punch_heavy": ("big", 10),
+    "punch_arm": ("big", 9), "body_wall": ("big", 4), "body_container": ("big", 4), "ko": ("big", 9),
+    "shield_clang": ("impact", 9), "board_clang": ("impact", 9), "rampage_1": ("cue", 1), "rampage_2": ("cue", 1),
+    "rampage_3": ("stinger", 1), "rampage_4": ("impact", 1), "couple_short": ("impact", 2), "gauntlet_slam": ("big", 5), "armor_hit": ("big", 9), "armor_guard": ("impact", 9), "force_hit": ("impact", 9), "coupling_blast": ("big", 5), "heavy_fall": ("big", 6),
     "crowd_gasp": ("crowd", 3), "crowd_cheer": ("crowd", 3), "crowd_whoa": ("crowd", 3), "crowd_boo": ("crowd", 3),
     "thunder": ("impact", 4), "car_pass": ("action", 5), "sting_bank": ("stinger", 1), "sting_ko": ("impact", 1),
     "sting_win": ("stinger", 1), "grunt": ("action", 5), "combo_lost": ("cue", 1), "lock_on": ("cue", 1), "turn_hit": ("impact", 1), "turn_rise": ("action", 1),
-    "comms_open": ("ui", 2), "comms_close": ("ui", 2), "grind_neon_start": ("impact", 3), "splash": ("action", 6),
-    "land_hard_wood": ("impact", 4), "land_hard_metal": ("impact", 4), "grind_ledge_end": ("action", 4), "grind_tick": ("foley", 6), "grind_tick_ledge": ("foley", 6), "step": ("foley", 6),
-    "board_wood": ("impact", 6), "fall_body": ("big", 6), "fall_hands": ("action", 6), "fall_drag": ("action", 5), "fall_knees": ("impact", 5), "board_drop": ("impact", 6),
+    "comms_open": ("ui", 2), "comms_close": ("ui", 2), "grind_neon_start": ("impact", 4), "grind_wood_start": ("impact", 5), "grind_neon_end": ("action", 4), "grind_wood_end": ("action", 4), "grain_rail": ("foley", 10), "grain_ledge": ("foley", 10), "grain_wood": ("foley", 8), "grain_neon": ("foley", 8), "splash": ("action", 6),
+    "land_hard_wood": ("big", 6), "land_hard_metal": ("big", 6), "grind_ledge_end": ("action", 4), "grind_tick": ("foley", 6), "grind_tick_ledge": ("foley", 6), "step": ("foley", 6),
+    "board_wood": ("impact", 10), "fall_body": ("big", 6), "fall_hands": ("action", 6), "fall_drag": ("action", 5), "fall_knees": ("impact", 5), "board_drop": ("impact", 6),
     "break_wood": ("impact", 6), "break_metal": ("impact", 5), "break_plastic": ("impact", 5), "break_glass": ("impact", 5),
 }
 LOOPS = {
     "roll_asphalt": "loop", "grind": "scrape", "wind": "ambient", "boost_loop": "loop", "rain": "ambient",
     "city": "ambient", "siren": "ambient", "drone_hum": "loop", "spray_loop": "loop", "engine": "loop",
     "roll_tile": "loop", "roll_concrete": "loop", "roll_wood": "loop", "roll_metal": "loop", "roll_wet": "loop",
-    "throne_loop": "loop", "roll_spin": "loop", "slide": "scrape", "grind_ledge": "scrape", "grind_neon": "scrape", "comms_bed": "ambient", "beam": "scrape", "rain_drops": "ambient",
+    "throne_loop": "loop", "roll_spin": "loop", "slide": "scrape", "grind_ledge": "scrape", "grind_neon": "scrape", "grind_wood": "scrape", "comms_bed": "ambient", "beam": "scrape", "rain_drops": "ambient",
 }
 STEREO = ("rain", "city", "rain_drops")
 
@@ -462,14 +462,11 @@ def s_couple_short(v):
 
 
 def s_gauntlet_slam(v):
-    parts = [(servo(0.3, 180, 1100 + 100 * v), 0, 0.3), (whoosh(0.25, 120, 1800), 0.08, 0.35),
-             (thump(90, 24, 0.28), 0.32, 1.4), (sample("scifi", "explosionCrunch_%03d" % (v + 3)), 0.32, 0.45),
-             (clank(0.4 + 0.05 * v, 1.2), 0.32, 0.55), (kimpact("impactPlate_heavy", v, 0.55), 0.32, 0.8),
-             (burst(0.8, 60, 1100, 0.2, 0.002), 0.32, 0.9), (burst(0.04, 800, 9000, 0.008), 0.32, 0.9)]
-    for _ in range(18):
-        at = rng.exponential(0.16)
-        parts.append((kimpact("impactMining", int(rng.integers(5)), rng.uniform(0.8, 1.5)), 0.36 + min(at, 0.7), 0.25 * np.exp(-at * 3)))
-    return mix(*parts)
+    """A steel fist the size of an engine block into the floor: slab first, then the plate, then what it broke."""
+    slab = unit(tilt(cut(128103, [9.98, 21.19, 4.37, 12.79, 18.82][v % 5], 0.4, False, 0.62, 60, 4500), 160, -7, 0))
+    plate_ = unit(cut(*PLATES[(v * 2 + 1) % 9], 0.45, False, 0.5, 60, 4500))
+    grit = unit(cut(703247, [0.3, 0.8, 1.3, 0.5, 1.0][v % 5], 0.9, False, 0.9, 200, 8000))
+    return mix((slab, 0, [1.0, 0.6, 0.8, 1.0, 0.5][v]), (plate_, 0.003 + 0.004 * v, [0.8, 1.1, 1.0, 0.5, 1.2][v]), (sub_drop(0.8, 110 - 4 * v, 34), 0, [0.5, 0.2, 0.4, 0.1, 0.35][v]), (unit(cut(717547, 0.04, 0.4, False, 0.6, 90, 6000)), 0, 0.7), (grit, 0.05, 0.5))
 
 
 # ---------------------------------------------------------------- crowd, weather, stingers
@@ -734,9 +731,20 @@ def s_land(v):
                (run_on(v), 0.035, 0.6), (jacket(v + 2, 0.25), 0.02, 0.2))
 
 
+HEFT = [(128103, 4.37), (266346, 21.07), (128103, 12.79), (266346, 7.32), (128103, 18.82), (266346, 15.24), (128103, 9.98), (266346, 27.74)]
+SLAMS = [(540777, 10.93), (540777, 12.94), (717547, 0.04), (540777, 6.34), (435213, 14.11), (515231, 0.50), (540777, 9.21), (243767, 3.92)]
+
+
+def heavy(v, floor=1.0):
+    """What a drop has over a hop: seventy kilos arrive (low), the deck bends and gives them back (a short boom), trucks and wheels rattle in their seats, and it rolls on."""
+    k, t = SLAMS[v % 8]
+    j, u = HEFT[v % 8]
+    return mix((tilt(unit(cut(k, t, 0.28, False, 0.86 + 0.02 * (v % 4), 60, 9000)), 1500, 2, -5), 0, 1.0), (unit(tilt(cut(j, u, 0.4, False, 0.8, 55, 1800), 160, -5, 0)), 0.002, 0.95 * floor), (sub_drop(0.24, 135 - 3 * v, 58), 0, 0.4 * floor),
+               (tilt(unit(cut(262081, [0.33, 0.75, 1.17][v % 3], 0.3, False, 1.05, 300, 9000)), 1500, 0, -2), 0.045 + 0.006 * (v % 4), 0.4), (run_on(v + 3, 0.9, 0.32), 0.05, 0.55), (jacket(v, 0.4), 0.03, 0.25))
+
+
 def s_land_hard(v):
-    return mix((touchdown(v + 1, 0.34, 0.9), 0, 1.0), (touchdown(v + 4, 0.3, 0.8), 0.014, 0.6), (thud(v, 0.95), 0, 0.7),
-               (fall(v, 0.35, 0.95), 0.03, 0.4), (run_on(v + 3, 0.7, 0.25), 0.05, 0.4), (jacket(v, 0.4), 0.03, 0.25))
+    return heavy(v)
 
 
 def panel(ir_v, x):
@@ -762,15 +770,14 @@ def s_land_metal(v):
 
 
 def s_land_hard_wood(v):
-    """A drop onto a ramp: the hollow deck booms like a box and its boards knock."""
-    hit = knock(touchdown(v + 1, 0.3, 0.9))
-    box = modes([118, 187, 262, 395, 560], [0.07, 0.065, 0.05, 0.035, 0.025], [1.0, 0.9, 0.7, 0.5, 0.35], secs(0.4))
-    return mix((panel(v, tilt(hit, 600, 0, -6)), 0, 1.0), (unit(box), 0, 0.55), (hit, 0, 0.25), (panel(v + 2, tilt(pop(v, 0.15, 0.7), 700, 2, -8)), 0.055, 0.5), (panel(v + 1, run_on(v + 3, 0.7, 0.25)), 0.05, 0.45))
+    """A drop onto a ramp: the same weight, and the hollow deck booms like a box under it."""
+    box = modes([98, 156, 231, 342, 505], [0.11, 0.1, 0.07, 0.05, 0.03], [1.0, 0.9, 0.7, 0.5, 0.35], secs(0.5))
+    return mix((heavy(v + 1, 0.8), 0, 0.75), (panel(v, tilt(cut(*SLAMS[v % 8], 0.3, False, 0.8, 60, 5000), 600, 0, -5)), 0, 0.9), (unit(box), 0, 0.6), (panel(v + 1, run_on(v + 3, 0.8, 0.3)), 0.05, 0.4))
 
 
 def s_land_hard_metal(v):
-    """A drop onto plate: the whole sheet takes it with a clang and goes on ringing."""
-    return mix((plate(v, 0.72), 0, 1.0), (touchdown(v + 1, 0.3, 0.88), 0, 0.45), (thud(v, 0.95), 0, 0.3), (plate(v + 2, 0.85), 0.05, 0.45), (run_on(v + 3, 0.7, 0.25), 0.05, 0.15))
+    """A drop onto plate: weight, and the whole sheet clangs and goes on ringing."""
+    return mix((heavy(v + 2, 0.7), 0, 0.7), (plate(v, 0.72), 0, 0.9), (plate(v + 2, 0.85), 0.05, 0.35))
 
 
 def s_flip(v):
@@ -811,27 +818,38 @@ def s_joint_click(v):
     return cut(k, t, 0.075, True, 1.0, 120, 9000)
 
 
+def scrape(k, t, length, pitch=1.0, lo=120.0, hi=12000.0):
+    """A stretch of a real grind, unit level, soft at both ends."""
+    x = band(src(k, t, t + length * pitch), lo, hi, 2)
+    return unit(np.interp(np.arange(0, len(x) - 1, pitch), np.arange(len(x)), x)) * np.minimum(1.0, np.minimum(np.arange(int(np.ceil((len(x) - 1) / pitch))) / secs(0.012), np.arange(int(np.ceil((len(x) - 1) / pitch)))[::-1] / secs(length * 0.45)))
+
+
+LOCKS = [0.37, 0.94, 2.14, 2.82, 3.90, 4.54, 6.23]  # a skateboard thrown onto a steel rail, seven times
+BITES = [0.42, 4.08, 7.20, 10.60, 0.62, 4.30, 7.42]
+
+
 def s_grind_start(v):
-    """Lock: two axles clank onto steel and the rail rings; the first bite of the scrape follows. Metal first, wood last."""
-    bite = swell(391752, [0.75, 2.95, 5.26, 0.14][v % 4], [1.15, 3.4, 5.65, 0.5][v % 4], 0.005, 0.25, True, 500, 8000)
-    return mix((anvil(v, 0.45, 0.72 + 0.03 * v), 0, 1.0), (anvil(v + 1, 0.4, 0.8), 0.028, 0.6), (tilt(pipe(v, 0.6, 1.5 + 0.08 * v), 400, -6, 2), 0, 0.7),
-               (touchdown(v + 2, 0.16, 1.05), 0, 0.4), (dip(bite, 3500, 2, -5), 0.03, 0.5))
+    """Lock: the trucks hit the rail, it answers, and the first bite of the scrape follows at once."""
+    return mix((unit(cut(243766, LOCKS[v % 7], 0.5, False, 0.92, 90, 12000)), 0, 1.0), (tilt(pipe(v, 0.7, 1.2 + 0.06 * v), 400, -4, 0), 0, 0.5), (thud(v, 1.2), 0, 0.3),
+               (scrape(655371, BITES[v % 7], 0.45, 0.95), 0.03, 0.75))
 
 
 def s_grind_ledge_start(v):
-    bite = swell(391752, [0.75, 2.95, 5.26, 0.14][v % 4], [1.15, 3.4, 5.65, 0.5][v % 4], 0.005, 0.25, True, 250, 6500)
-    return mix((touchdown(v, 0.2, 0.95), 0, 1.0), (bite, 0.015, 0.5), (thud(v, 1.1), 0, 0.6))
+    """Trucks drop on to concrete and bite: a dull knock, grit straight after."""
+    t = [0.50, 3.25, 6.25, 11.75, 12.28, 15.0][v % 6]
+    return mix((unit(cut(655372, t, 0.3, False, 0.95, 60, 9000)), 0, 1.0), (thud(v, 1.0), 0, 0.5), (scrape(655372, [3.35, 6.35, 12.0, 11.9, 6.8, 3.7][v % 6], 0.45, 0.9, 150, 9000), 0.02, 0.8))
 
 
 def s_grind_end(v):
-    return mix((pop(v + 2, 0.14, 1.1), 0, 0.8), (pipe(v + 1, 0.4, 1.5 + 0.07 * v), 0, 0.3),
-               (swell(391752, [3.1, 0.8, 5.3, 0.2][v % 4], [3.35, 1.05, 5.55, 0.45][v % 4], 0.004, 0.18, True, 400, 7000), 0, 0.3))
+    """Off the rail: the tail kicks free and the rail is left ringing."""
+    k, t = [(188200, 8.23), (188200, 2.40), (734237, 0.01), (188200, 3.01), (188200, 9.02), (734237, 0.01)][v % 6]
+    ring = tilt(cut(k, t, 1.1, False, 0.62 + 0.05 * v, 180, 9000), 1500, 2, -3)
+    return mix((pop(v + 2, 0.14, 1.05), 0, 0.7), (unit(ring), 0.004, 0.9), (pipe(v + 1, 0.9, 1.35 + 0.06 * v), 0, 0.5), (scrape(655371, BITES[(v + 3) % 7], 0.18, 1.1), 0, 0.3))
 
 
 def s_grind_ledge_end(v):
     """Off the stone: the pop and a last drag of grit. Nothing rings."""
-    grit = swell(391752, [3.1, 0.8, 5.3, 0.2][v % 4], [3.35, 1.05, 5.55, 0.45][v % 4], 0.004, 0.18, True, 250, 5000)
-    return mix((pop(v + 2, 0.14, 1.0), 0, 0.9), (touchdown(v + 1, 0.12, 1.1), 0, 0.4), (grit, 0, 0.4))
+    return mix((pop(v + 2, 0.14, 1.0), 0, 0.9), (scrape(655372, [12.3, 6.6, 14.6, 3.9][v % 4], 0.25, 0.95, 150, 8000), 0, 0.5), (touchdown(v + 1, 0.12, 1.1), 0, 0.3))
 
 
 def s_grind_tick(v):
@@ -870,7 +888,9 @@ def s_whoosh(v):
 
 
 KICKS = [2.56, 4.56, 6.56, 8.54, 10.58, 12.55]  # seven real kicks into a body, recorded for a film
-FISTS = [(753427, 0.96), (460509, 0.38), (753427, 5.79), (753427, 3.93), (460509, 2.96), (753427, 4.79), (753427, 0.50), (348241, 0.0)]
+FISTS = [(753427, 0.96), (460509, 0.38), (753427, 5.79), (259542, 0.17), (753427, 3.93), (460509, 2.96), (259542, 2.74), (753427, 4.79), (259542, 3.99), (753427, 0.50), (259542, 7.38), (259542, 8.40)]
+DEEP = [(586841, 2.56), (259542, 5.17), (586841, 4.56), (586841, 6.56), (259542, 0.17), (586841, 8.54), (259542, 8.40), (586841, 10.58), (259542, 3.99), (586841, 12.55), (259542, 7.38)]
+BONES = [(434147, 0.02), (392883, 0.16), (399183, 0.10), (134025, 0.59), (392883, 0.0)]
 SLAPS = [(341723, 1.27), (209764, 0.21), (341723, 4.08), (539163, 0.17), (341723, 3.45), (341723, 7.74)]
 CLOTH = [(481921, 0.83), (481921, 1.09), (481921, 0.35), (481921, 1.38), (481921, 1.57), (481921, 0.19)]
 
@@ -880,14 +900,25 @@ def skin(v, length=0.09, pitch=0.8):
     return unit(tilt(even_out(cut(*SLAPS[v % len(SLAPS)], length, False, pitch, 180, 6000), 4.0), 1100, 2, -9))
 
 
+# What a blow is made of, take by take: fist, skin, deep, bone, cloth, falling sub, pitch, milliseconds until the chest answers.
+MAKES = [(1.0, 0.1, 0.5, 0.0, 0.2, 0.7, 1.0, 2), (0.5, 0.8, 0.8, 0.0, 0.5, 0.0, 0.9, 6), (0.9, 0.2, 0.3, 1.0, 0.1, 0.4, 1.15, 0), (0.4, 0.2, 1.3, 0.0, 0.3, 0.3, 0.82, 0), (1.0, 0.4, 0.7, 0.5, 0.9, 0.0, 0.95, 14),
+         (0.8, 0.9, 0.2, 0.2, 0.2, 0.8, 1.05, 0), (0.6, 0.1, 1.0, 0.8, 0.6, 0.0, 1.1, 9), (1.0, 0.0, 0.9, 0.0, 0.0, 0.5, 0.78, 3), (0.5, 0.5, 0.4, 0.9, 0.8, 0.5, 0.88, 18), (0.9, 0.6, 1.1, 0.0, 0.4, 0.0, 1.22, 0)]
+
+
 def body_blow(v, weight):
-    """Three things meet: cloth and skin on top, the fist or boot in the middle, the body underneath. `weight` 0 a jab, 1 the last blow."""
-    k, t = FISTS[v % len(FISTS)]
+    """Four things meet: cloth and skin on top, the fist or the edge in the middle, bone in the hard ones, the body underneath. `weight` 0 a jab, 1 the last blow.
+    Weight lives at 100 to 300 Hz: put lower, a small speaker leaves it out and the heavy blow is the light one."""
+    k, t = FISTS[(v + int(4 * weight)) % len(FISTS)]
     c, w = CLOTH[v % len(CLOTH)]
-    mid = tilt(cut(k, t, 0.16 + 0.16 * weight, False, 1.1 - 0.3 * weight, 45, 7000), 700, 2 + 3 * weight, -5 - 3 * weight)
-    deep = cut(586841, KICKS[(v + int(3 * weight)) % 6], 0.2 + 0.3 * weight, False, 1.2 - 0.5 * weight, 32, 2200)
-    return mix((unit(mid), 0, 0.9), (skin(v * 5 + 2, 0.07 + 0.05 * weight, 0.9 - 0.25 * weight), 0.001, 0.4), (unit(deep), 0.002, 0.35 + 0.95 * weight),
-               (unit(swell(c, w, w + 0.25 + 0.2 * weight, 0.01, 0.18, True, 200, 7000)), 0.015, 0.25))
+    j, u = DEEP[(v * 3 + int(5 * weight)) % len(DEEP)]
+    b, o = BONES[v % len(BONES)]
+    fist, slap_, deep, bone, cloth, sub, pitch, late = MAKES[(v + int(3 * weight)) % 10]
+    mid = tilt(cut(k, t, 0.16 + 0.16 * weight, False, (1.12 - 0.28 * weight) * pitch, 45, 7000), 700, 2 + 3 * weight, -4 - 3 * weight)
+    low = tilt(cut(j, u, 0.2 + 0.3 * weight, False, (1.2 - 0.35 * weight) * pitch, 60, 2600), 180, -6 * weight, 0)
+    y = mix((unit(mid), 0, 0.4 + 0.6 * fist), (skin(v * 5 + 2, 0.07 + 0.05 * weight, (0.9 - 0.25 * weight) * pitch), 0.001, 0.6 * slap_), (unit(low), late / 1000, deep * (0.45 + 0.65 * weight)),
+               (sub_drop(0.14 + 0.1 * weight, (190 - 30 * weight) * pitch, 70 * pitch), late / 1000, sub * (0.4 + 0.6 * weight)), (unit(cut(b, o, 0.09, False, 0.95 * pitch, 300, 6000)), 0.003, bone * (0.12 + 0.45 * weight)),
+               (unit(swell(c, w, w + 0.25 + 0.2 * weight, 0.01, 0.18, True, 200, 7000)), 0.015, 0.45 * cloth))
+    return np.tanh((0.9 + 0.8 * weight) * unit(band(y, 50 + 10 * weight, 16000, 2)))  # driven a little: the overtones carry the weight to small speakers
 
 
 def s_punch_light(v):
@@ -901,8 +932,9 @@ def s_punch_heavy(v):
 
 
 def s_punch_arm(v):
-    return mix((servo(0.16, 320 + 40 * v, 1300 + 100 * v), 0, 0.25), (air(v, 0.8), 0.02, 0.2), (cut(348243, 0.02, 0.24, False, 0.85, 45, 5000), 0.15, 0.9),
-               (pipe(v, 0.45, 0.95 + 0.06 * v), 0.15, 0.6), (thud(v, 0.8), 0.15, 1.1), (slap(v, 0.7), 0.15, 0.4), (servo(0.09, 800, 420), 0.26, 0.09))
+    """The chrome arm: motor winds, a metal fist lands, the man takes it."""
+    return mix((servo(0.16, 320 + 25 * v, 1300 + 60 * v), 0, 0.22), (air(v, 0.8), 0.02, 0.2), (body_blow(v + 1, 0.6), 0.15, 1.0),
+               (unit(cut(*PLATES[(v * 2 + 3) % 9], 0.2, False, 1.0 + 0.03 * (v % 4), 200, 6000)), 0.15, 0.45), (pipe(v, 0.4, 0.95 + 0.04 * v), 0.15, 0.3), (servo(0.09, 800, 420), 0.26, 0.09))
 
 
 def s_hit(v):
@@ -915,7 +947,9 @@ def s_bash(v):
 
 
 def s_board_clang(v):
-    return mix((pop(v + 1, 0.2, 0.85), 0, 1.0), (cut(414848, 0.03, 0.5, False, 1.0 + 0.05 * v, 120, 6500), 0, 0.45), (pipe(v, 0.4, 1.2), 0, 0.35), (thud(v, 1.1), 0, 0.6))
+    """Trucks on steel, the parry: the hanger rings short, the deck knocks behind it."""
+    k, t = [(243766, 0.37), (243766, 2.14), (772619, 1.93), (243766, 0.94), (533271, 2.92), (243766, 3.90), (371353, 0.2), (243766, 4.54), (243766, 6.23)][v % 9]
+    return mix((unit(cut(k, t, 0.35, False, 0.95 + 0.02 * (v % 5), 150, 9000)), 0, 1.0), (pop(v + 1, 0.16, 0.85), 0, 0.7), (thud(v, 1.1), 0, 0.5))
 
 
 MESH = [(189220, 2.37), (571421, 1.04), (189220, 6.23), (189224, 2.51), (571421, 2.19), (189220, 7.79)]
@@ -924,11 +958,12 @@ FRAME = [(494823, 0.45, 0.8), (345070, 3.17, 0.6), (494823, 0.45, 0.68), (448919
 
 def s_shield_clang(v):
     """A riot shield of wire mesh in a steel frame: the frame knocks once, the mesh shivers on. No thud in it: that is what a body sounds like."""
-    k, t = MESH[v % 6]
-    j, u, slow = FRAME[v % 6]
-    mesh = unit(swell(k, t, t + 0.55, 0.003, 0.35, False, 400, 9000))
+    k, t = MESH[[0, 1, 2, 3, 4, 5, 1, 0, 3][v]]
+    j, u, slow = FRAME[[0, 1, 2, 3, 4, 5, 3, 5, 0][v]]
+    slow *= [1, 1, 1, 1, 1, 1, 1.35, 0.8, 1.3][v]
+    mesh = unit(swell(k, t, t + 0.55, 0.003, [0.35, 0.2, 0.45, 0.12, 0.3, 0.5, 0.15, 0.25, 0.4][v], False, 400, 9000))
     return mix((tilt(unit(cut(j, u, 0.35, False, slow, 250, 8000)), 1500, 3, -3), 0, 1.0), (anvil(v, 0.25, 0.6), 0, 0.35),
-               (np.interp(np.arange(0, len(mesh) - 1, 0.8), np.arange(len(mesh)), mesh), 0.004, 0.9), (tilt(mesh, 2500, 2, -8), 0.11, 0.4))
+               (np.interp(np.arange(0, len(mesh) - 1, 0.8), np.arange(len(mesh)), mesh), 0.004, [0.9, 0.6, 1.0, 0.3, 0.8, 0.5, 1.0, 0.4, 0.7][v]), (tilt(mesh, 2500, 2, -8), 0.09 + 0.012 * v, [0.4, 0, 0.5, 0.2, 0, 0.6, 0.3, 0.5, 0][v]))
 
 
 def s_body_wall(v):
@@ -948,17 +983,17 @@ def s_body_container(v):
 
 def s_ko(v):
     """The blow that ends it: the deepest one, something gives, and he drops half a second later."""
-    crack = unit(cut(504626, [0.41, 0.57][v % 2], 0.14, False, 0.8 + 0.04 * v, 150, 7000))
-    down = unit(cut(*[(417994, 0.42), (172413, 1.59), (82027, 0.02), (504626, 0.90), (417994, 0.70)][v % 5], 0.4, False, 0.9, 35, 6000))
-    return mix((body_blow(v + 3, 1.0), 0, 1.0), (crack, 0.004, 0.35), (sub_drop(0.6, 90 - 5 * v, 30), 0, 0.8), (down, 0.4 + 0.02 * v, 0.4))
+    crack = unit(cut(*BONES[v % 5], 0.14, False, 0.75, 200, 7000))
+    down = unit(cut(*[(417994, 0.42), (266346, 21.07), (172413, 1.59), (128103, 4.37), (266346, 7.32), (417994, 0.70), (128103, 18.82), (266346, 27.74), (504626, 0.90)][v % 9], 0.4, False, 0.92, 35, 6000))
+    return mix((body_blow(v + 3, 1.0), 0, 1.0), (crack, 0.004 + 0.003 * (v % 4), [0.5, 0.15, 0.7, 0.3][v % 4]), (sub_drop(0.6, 140 - 6 * v, 44), 0, 0.3), (down, 0.34 + 0.03 * ((v * 4) % 9), 0.6))
 
 
 # ---- city, weapons, weather, crowd
 
 def s_board_wood(v):
     """The deck across somebody: seven plies of maple on cloth. Its steel is not in it."""
-    k, t = [(243767, 3.92), (740122, 0.23), (243767, 12.21), (243767, 6.57), (740122, 0.67), (243767, 10.86)][v % 6]
-    return mix((tilt(unit(cut(k, t, 0.13, False, 0.95 + 0.03 * v, 120, 5000)), 1800, 1, -7), 0, 1.0), (unit(cut(586841, KICKS[v % 6], 0.15, False, 1.2, 60, 2500)), 0.002, 0.3))
+    k, t = [(243767, 3.92), (740122, 0.23), (243767, 12.21), (540777, 12.94), (243767, 6.57), (740122, 0.67), (540777, 10.93), (243767, 10.86), (540777, 13.10), (740122, 0.50)][v % 10]
+    return mix((tilt(unit(cut(k, t, 0.13, False, 0.95 + 0.03 * v, 120, 5000)), 1800, 1, -7), 0, 1.0), (unit(cut(*DEEP[(v * 4 + 1) % 11], 0.18, False, 1.1, 50, 2500)), 0.002, 0.45))
 
 
 def s_fall_body(v):
@@ -994,6 +1029,47 @@ def s_board_drop(v):
     """A loose board comes down on concrete: deck, then trucks and wheels."""
     k, t, length = [(717547, 0.04, 0.5), (515231, 0.50, 0.6), (262081, 0.33, 0.4), (740122, 0.23, 0.55), (717547, 1.19, 0.4), (262081, 1.17, 0.45)][v % 6]
     return unit(cut(k, t, length, False, 0.96 + 0.02 * v, 90, 11000))
+
+
+PLATES = [(364686, 1.34), (208695, 0.14), (772619, 0.03), (340539, 0.09), (364686, 2.66), (772619, 3.67), (533271, 2.92), (371353, 0.20), (772619, 5.75)]
+
+
+def s_armor_hit(v):
+    """A blow on a man in plate: the steel takes it short and hard, the chest behind it goes on. Low, damped, no shimmer: that belongs to the shields."""
+    k, t = PLATES[v % 9]
+    steel = tilt(cut(k, t, 0.24, False, 0.75 + 0.03 * (v % 4), 140, 6000), 900, 2, -3)
+    return mix((body_blow(v + 2, 0.9), 0, 1.0), (sub_drop(0.32, 150 - 3 * v, 50), 0, 0.5), (tilt(unit(steel), 900, 0, -5), 0.012 + 0.004 * (v % 4), 0.45))
+
+
+def s_armor_guard(v):
+    """He has his arms up: the blow slides off forged steel. High, short, choked by the arm behind it."""
+    k, t = PLATES[(v * 4 + 2) % 9]
+    return mix((tilt(unit(cut(k, t, 0.12, False, 1.0 + 0.04 * (v % 5), 300, 9000)), 2500, 2, -4), 0, 1.0), (unit(cut(*PLATES[(v + 5) % 9], 0.3, False, 0.8, 200, 5000)), 0.006, 0.45),
+               (scrape(655371, BITES[v % 7], 0.14, 1.2, 900), 0.02, 0.45))
+
+
+def s_force_hit(v):
+    """The throne's shield is no steel: the blow sinks into it, the air spits, and it throws the blow back."""
+    n = secs(0.45)
+    return mix((unit(cut(*DEEP[v % 11], 0.22, False, 0.85, 70, 1800)), 0, 0.9), (sub_drop(0.22, 170, 65), 0, 0.5), (unit(zap(v, 0.3, 0.7)), 0.004, 0.65), (unit(zap(v + 3, 0.2, 1.1)), 0.05 + 0.01 * (v % 4), 0.35),
+               (np.tanh(4 * tone(glide(95 + 6 * v, 60, n), n) * (0.6 + 0.4 * np.sign(np.sin(2 * np.pi * (43 + 3 * v) * tline(n)))) * env(n, 0.01, 0.13)), 0.01, 0.55))
+
+
+def s_coupling_blast(v):
+    """A power coupling goes up: the arc snaps, glass bursts, and then the charge itself, low, with a different tail each time."""
+    k, t = [(212678, 0.01), (198351, 4.52), (186929, 0.02), (198351, 5.97), (212678, 0.01)][v % 5]
+    n = secs(0.9)
+    chest = np.tanh(tone(glide(150 - 9 * v, 48, n, 0.6), n) * env(n, 0.003, 0.22) * 2.5)
+    fizz = np.concatenate([zap(v + i, 0.16 + 0.05 * ((v + i) % 3), 0.8 + 0.12 * i) for i in range(3)])
+    return mix((unit(zap(v, 0.1, 0.6)), 0, 0.8), (unit(cut(k, t, 0.9, False, 0.62 + 0.07 * v, 60, 6000)), 0.02, 1.0), (chest, 0.02, 0.7), (unit(cut(*PLATES[(v * 2) % 9], 0.5, False, 0.55, 120, 4000)), 0.03, 0.5),
+               (unit(fizz) * np.linspace(1, 0, len(fizz)), 0.16, 0.4))
+
+
+def s_heavy_fall(v):
+    """Somebody big comes down on the street: a body and what he wears, no board anywhere near it."""
+    k, t = HEFT[(v + 2) % 8]
+    return mix((unit(tilt(cut(k, t, 0.45, False, 0.85, 50, 5000), 150, -4, 0)), 0, 1.0), (unit(cut(*PLATES[(v * 2 + 1) % 9], 0.2, False, 0.8, 200, 5000)), 0.02, 0.25), (jacket(v, 0.4), 0.02, 0.4), (skin(v, 0.1, 0.7), 0.001, 0.4),
+               (unit(cut(*HEFT[(v + 5) % 8], 0.3, False, 1.0, 60, 4000)), 0.17 + 0.02 * (v % 3), 0.35))
 
 
 def s_gunshot(v):
@@ -1137,14 +1213,16 @@ def coins(v):
 
 
 def s_coin_shot(v):
-    n = secs(0.14)
-    zap = tone(glide(1500 + 120 * v, 320, n, 0.6), n) * env(n, 0.001, 0.03)
-    return mix((zap, 0, 0.45), (pop(v, 0.08, 1.4), 0, 0.5), (thump(200, 90, 0.02), 0, 0.6), (coins(v), 0.008, 0.4))
+    """The blaster: a slug of air, a mechanism, a coin that leaves singing. Air gives it the punch it lacked."""
+    k, t = [(131304, 0.22), (535621, 1.0), (535621, 4.18), (131304, 0.53), (535621, 7.18), (535621, 17.43), (535621, 11.62), (535621, 14.55), (535621, 19.39)][v]
+    air_, sub, thump_, ring_, pitch = [(1.0, 0.6, 0.4, 0.4, 0.8), (0.8, 0.0, 0.9, 0.7, 0.7), (1.0, 0.7, 0.0, 0.3, 0.95), (0.7, 0.3, 0.8, 0.6, 1.0), (1.0, 0.0, 0.5, 0.35, 0.62), (0.6, 0.7, 0.5, 0.8, 0.88), (1.0, 0.4, 0.8, 0.25, 0.75), (0.9, 0.0, 0.3, 0.9, 1.05), (0.7, 0.6, 1.0, 0.5, 0.68)][v]
+    ring = unit(cut(709261, 0.07, 0.35, False, 0.78 + 0.05 * v, 1500, 12000))
+    return mix((unit(cut(k, t, 0.2, False, pitch, 90, 8000)), 0, air_), (sub_drop(0.16, 230 * pitch, 80 * pitch), 0, sub), (unit(cut(259542, [0.17, 2.74, 3.99, 5.17][v % 4], 0.12, False, 1.5 * pitch, 80, 3000)), 0, thump_), (ring, 0.012 + 0.006 * (v % 3), 0.3 * ring_), (unit(cut(*DEEP[(v * 4 + 2) % 11], 0.16, False, 1.05 * pitch, 60, 1800)), 0, 0.7))
 
 
 def s_coin_hit(v):
-    return mix((coin(3900 + 280 * v), 0, 0.7), (coin(4600 + 200 * v), 0.045, 0.3), (coins(v + 1), 0, 0.4), (kimpact("impactMetal_light", v, 1.5), 0, 0.4),
-               (burst(0.02, 3000, 12000, 0.003), 0, 0.4))
+    """A coin at speed: it slaps into cloth, and only then it sings."""
+    return mix((body_blow(v, 0.35), 0, 1.0), (unit(cut(435780, [0.4, 1.1, 1.9, 2.6, 3.3, 4.1, 4.8, 0.8][v % 8], 0.16, False, 0.85 + 0.06 * (v % 5), 1200, 12000)), 0.006, [0.3, 0.45, 0.15][v % 3]), (coin(3600.0 + 160 * v)[:secs(0.25)], 0.01, [0.12, 0.0, 0.08][v % 3]))
 
 
 def s_money(_v):
@@ -1214,10 +1292,50 @@ def s_comms_close(v):
     return mix((unit(band(noise(n), 500, 3300, 2)) * env(n, 0.002, 0.035), 0, 0.7), (burst(0.012, 600, 3800, 0.002, 0.0002), 0.1 + 0.01 * v, 0.7))
 
 
+def zap(v, length=0.16, pitch=1.0):
+    return cut(449013, [2.0, 6.5, 11.0, 15.5, 20.0, 24.5, 29.0, 33.5][v % 8], length, False, pitch, 250, 9000)
+
+
 def s_grind_neon_start(v):
-    n = secs(0.4)
-    arc = band(np.sign(np.sin(2 * np.pi * 120 * tline(n))) * (0.4 + 0.6 * (noise(n) > 0.3)), 200, 2600) * env(n, 0.002, 0.09)
-    return mix((s_grind_start(v), 0, 1.0), (unit(arc), 0.005, 0.35), (tone(glide(330, 220, n), n) * env(n, 0.004, 0.12), 0, 0.2))
+    """A tube of light takes the trucks: the lock of a rail, thinner, and a spit of current."""
+    return mix((unit(cut(243766, LOCKS[(v + 2) % 7], 0.35, False, 1.1, 200, 12000)), 0, 0.8), (unit(zap(v, 0.3)), 0.01, 0.6), (scrape(655371, BITES[v % 7], 0.35, 1.15, 400), 0.03, 0.5))
+
+
+def s_grind_neon_end(v):
+    """The tube lets go: pop, a short glassy ring, the hum drops."""
+    n = secs(0.5)
+    return mix((pop(v + 2, 0.14, 1.1), 0, 0.7), (unit(cut(188200, [8.23, 2.40, 3.55, 9.88][v % 4], 0.6, False, 1.1, 600, 11000)), 0, 0.5), (tone(glide(240, 90, n), n) * env(n, 0.004, 0.12), 0, 0.3), (unit(zap(v + 3, 0.12)), 0.02, 0.3))
+
+
+def s_grind_wood_start(v):
+    """The deck itself comes down across the edge: a hollow slap, then wax and maple."""
+    return mix((unit(cut(478164, [2.51, 3.01, 7.85, 8.31, 2.51][v % 5], 0.12, False, 0.75, 120, 7000)), 0, 0.5), (unit(cut(243767, [3.92, 12.21, 6.57, 10.86, 8.31][v % 5], 0.2, False, 0.85, 80, 5000)), 0, 1.0), (scrape(845524, 1.8 + 0.7 * v, 0.4, 0.95, 120, 8000), 0.03, 0.6))
+
+
+def s_grind_wood_end(v):
+    """The deck lets go of the edge."""
+    return mix((pop(v, 0.15, 0.95), 0, 1.0), (scrape(845524, 5.0 + 0.4 * v, 0.2, 1.0, 150, 8000), 0, 0.45))
+
+
+def s_grain_rail(v):
+    """A quarter of a second of trucks on steel. sfx.gd lays them end to end, a different one every time, as the metres go by."""
+    k, t = [(655371, 0.70), (655371, 4.20), (655371, 7.10), (655371, 1.05), (655371, 7.55), (655371, 10.60), (655371, 5.45), (655371, 4.50), (655371, 12.15), (655371, 0.85)][v % 10]
+    return dip(scrape(k, t, 0.3, 0.92 + 0.02 * v, 200, 11000), 3400, 1.2, -4)
+
+
+def s_grain_ledge(v):
+    k, t = [(655372, 3.75), (655372, 4.05), (655372, 6.75), (655372, 11.8), (655372, 12.05), (478166, 1.0), (478166, 3.2), (478166, 5.0), (655372, 14.7), (478166, 6.2)][v % 10]
+    return dip(dip(scrape(k, t, 0.28, 0.9 + 0.02 * v, 130, 8000), 660, 1.3, -8), 3200, 1.2, -3)
+
+
+def s_grain_wood(v):
+    """From a real slide on the belly of the board: the scrape, and the deck it goes through."""
+    x = scrape(845524, [1.6, 2.0, 2.45, 2.9, 3.3, 3.8, 4.6, 5.3][v % 8], 0.3, 0.95 + 0.02 * v, 150, 9000)
+    return tilt(mix((x, 0, 1.0), (panel(v, x)[:len(x)], 0, 0.35)), 1200, 1, -3)
+
+
+def s_grain_neon(v):
+    return mix((scrape(655371, [0.70, 4.20, 7.10, 1.05, 7.55, 4.50, 0.85, 7.3][v % 8], 0.24, 1.2, 500, 11000), 0, 0.7), (unit(zap(v, 0.1 + 0.02 * (v % 3), 1.1)), 0.02 * (v % 4), 0.8))
 
 
 def s_turn_rise(_v):
@@ -1329,26 +1447,28 @@ def drag(grain=0.5):
 
 
 def l_grind():
-    """Steel rail: slowed steel friction, a real board slide, and a pipe answering underneath."""
-    ring = unit(convolve(steel(0.62), pipe(0, 0.6, 1.25), True)) * 0.6 + unit(convolve(steel(0.5), anvil(1, 0.35, 0.8), True)) * 0.3
-    y = unit(steel(0.45)) * 0.55 + drag() * 0.3 + ring
-    return dip(tilt(y, 300, -1, -1), 3600, 2.0, -7)
+    """Steel rail, the ground under the grains: eight seconds of a board on a real rail, and the pipe that answers."""
+    slide = seamless(band(src(845524, 0.1, 7.7), 90, 9000, 2), 6.0, 1.4)
+    ring = unit(convolve(even_out(slide, 2.5), pipe(0, 0.6, 1.25), True))
+    return dip(tilt(unit(even_out(slide, 2.5)) * 0.8 + ring * 0.45, 900, 0, -3), 3400, 1.6, -5)
 
 
 def l_grind_neon():
-    """Hologram rail: the steel scrape under a 120 Hz tube hum that spits now and then."""
-    dur = 8.0
-    n = secs(dur)
-    t = tline(n)
-    tube = sum(np.sin(2 * np.pi * periodic(120 * h, dur) * t + h) / h for h in (1, 2, 3, 4, 6, 8))
-    spit = band(noise(n), 700, 2600, 2) * np.clip(lfo(n, 14) - 0.35, 0, None) ** 1.5
-    return unit(l_grind()) * 0.8 + unit(tube) * (0.6 + 0.4 * lfo(n, 6)) * 0.16 + unit(spit) * 0.4
+    """Hologram rail: a thin scrape over the hum of a tube."""
+    slide = seamless(band(src(845524, 0.1, 7.7), 300, 9000, 2), 6.0, 1.4)
+    tube = np.resize(seamless(band(src(871465, 3.0, 11.0), 80, 5000, 2), 6.0, 1.5), len(slide))
+    return dip(unit(even_out(slide, 2.0)) * 0.5 + unit(even_out(tube, 3.0)) * 0.6, 3400, 1.6, -4)
 
 
 def l_grind_ledge():
-    """Concrete ledge: drier and coarser, no pipe."""
-    grit = unit(texture(scrape_take(), 8.0, 0.6, 0.1))
-    return dip(tilt(unit(steel(0.36)) * 0.45 + drag() * 0.6 + grit * 0.45, 260, 1, -3), 3000, 1.8, -5)
+    """Concrete: trucks round a real halfpipe's edge, dry and grainy, nothing that rings."""
+    x = seamless(band(src(478166, 0.4, 7.1), 80, 8000, 2), 5.0, 1.5)
+    return dip(dip(tilt(even_out(x, 3.0), 500, 2, -2), 660, 1.3, -6), 3200, 1.6, -4)
+
+
+def l_grind_wood():
+    """Boardslide: seven plies of maple dragged over the edge, eight seconds of the real thing."""
+    return tilt(even_out(seamless(band(src(845524, 0.1, 7.7), 120, 8000, 2), 6.0, 1.4), 3.0), 1200, 1, -4)
 
 
 def stereo(left, right):

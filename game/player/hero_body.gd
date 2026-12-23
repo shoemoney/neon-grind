@@ -9,6 +9,8 @@ const FINGERS: PackedStringArray = ["index", "middle", "ring", "pinky", "thumb"]
 ## board: the fingers hang a little more curled toward the little one.
 const OPEN: Array[Vector2] = [Vector2(4, 8), Vector2(8, 12), Vector2(12, 15), Vector2(15, 18), Vector2(3, 6)]
 const CLOSED: Array[Vector2] = [Vector2(66, 88), Vector2(70, 92), Vector2(72, 94), Vector2(74, 92), Vector2(30, 46)]
+const THIN := "res://assets/models/hero/head_thin.webp"
+const AO_LIGHT := 0.3
 const SKIN := "res://assets/models/chars/%s_skin.png"
 
 static var _bones: Dictionary = {} ## skeleton instance id -> 20 bone indices, left hand then right
@@ -29,6 +31,14 @@ static func dress(hero: Node3D) -> void:
 			m.subsurf_scatter_texture = load(SKIN % ("hero_head" if head else "hero"))
 			m.normal_scale = 1.0
 			m.metallic_specular = 0.45 if head else 0.5
+			if head and ResourceLoader.exists(THIN):
+				m.ao_enabled = true # the hollows of the face, baked by tools/hero_skin.py beside the shine
+				m.ao_texture = m.roughness_texture
+				m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+				m.ao_light_affect = AO_LIGHT
+				m.backlight_enabled = true # ears and nostrils with a lamp behind them
+				m.backlight = Color.BLACK
+				m.backlight_texture = load(THIN)
 			m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 
 

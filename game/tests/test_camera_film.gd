@@ -8,6 +8,10 @@ const Lens := preload("res://tests/lens_check.gd")
 const JURY: PackedStringArray = ["yard", "plaza", "mega", "cut", "boss"]
 const NEAR := 4.0 ## as in test_camera
 const NEAR_SHARE := 0.35
+const FIGHT := 12.0 ## metres: an enemy this near that he could see makes it a fight
+const WALL_SEEN := 12.0 ## how far off one steep face still counts as filling a fight picture, and how much of it
+const WALL_SHARE := 1.0 / 3.0
+const HERO_SHARE := 0.18 ## of the picture's height, standing
 const LOOM := 1.5 ## metres: closer than this a body in the picture is all anyone sees
 
 var made := 0
@@ -15,6 +19,9 @@ var wrong := 0
 var cam: Camera3D
 var off := "" ## the part of him that was cut
 var body: Node3D ## the hero as drawn
+var brawl := {} ## what the pictures of a fight show
+var turns: Array[float] = [] ## rad/s the view turns in a fight
+var looked := Vector3.ZERO
 var nearest := 99.0 ## how close anybody came to the lens: proof that they are looked at
 
 
@@ -52,6 +59,9 @@ func _want(ok: bool, what: String) -> void:
 
 func _watch(name: String, seconds: float, _finish: float = 0.0) -> void:
 	nearest = 99.0
+	brawl = {"n": 0, "both": 0, "next": 0, "nexts": 0, "wall": 0, "small": 0}
+	turns.clear()
+	looked = Vector3.ZERO
 	var sum := {"n": 0, "inside": 0, "near": 0, "lost": 0, "cropped": 0, "loom": 0, "blocked": 0, "air": 0, "throne": 0, "behind": 0}
 	var notes: PackedStringArray = []
 	var left := int(seconds * 60.0)
@@ -62,12 +72,14 @@ func _watch(name: String, seconds: float, _finish: float = 0.0) -> void:
 		if (main.get("rig") as Node).get("mode") != 0 or paused:
 			continue
 		var why := _judge()
+		_judge_fight(why)
 		sum.n += 1
 		for k: String in why:
 			sum[k] += 1
 		if not why.is_empty():
 			notes.append("%.1f %s | st %d hero %s lens %s" % [clock, ", ".join(PackedStringArray(why)) + (" (%s)" % off if why.has("cropped") or why.has("air") else ""), st(), str(pos().snappedf(0.1)), str((cam.global_position - pos()).snappedf(0.1))])
 	print("%-6s %s nearest body %.1f m" % [name, str(sum), nearest])
+	_fight_verdict(name)
 	if OS.has_environment("TRACE"):
 		print("    ", "\n    ".join(notes))
 	var n := maxf(1.0, sum.n)
@@ -83,6 +95,69 @@ func _watch(name: String, seconds: float, _finish: float = 0.0) -> void:
 	_want(sum.throne <= n * 0.01, "%s: Voss's throne covers him in %.1f%%" % [name, 100.0 * sum.throne / n])
 	_want(sum.loom <= n * 0.03, "%s: somebody stands right in front of the lens in %.1f%%" % [name, 100.0 * sum.loom / n])
 	_want(sum.blocked <= n * 0.06, "%s: he is hidden by somebody in %.1f%%" % [name, 100.0 * sum.blocked / n])
+
+
+## In a fight the picture has to show it: him, big enough, and at least one of them; and not mostly a wall.
+func _judge_fight(why: Array[String]) -> void:
+	var look := -cam.global_basis.z
+	var turned := looked.angle_to(look) * 60.0 if looked != Vector3.ZERO else 0.0
+	looked = Vector3.ZERO
+	if st() == DOWN or bossing or s.get("vert"):
+		return
+	var eye := cam.global_position
+	var view := cam.get_viewport().get_visible_rect().size
+	var near := 0
+	var shown := 0
+	var next: Node3D = null
+	var next_shown := false
+	for a: Node3D in crowd.get("actors"):
+		if not is_instance_valid(a) or not a.is_visible_in_tree() or not a.get("alive") or not a.get("hostile") or a.global_position.distance_to(pos()) > FIGHT or absf(a.global_position.y - pos().y) > 3.0:
+			continue # (high over the ramp the picture is the air, not the men below)
+		var at := a.global_position + Vector3.UP * 1.3
+		if not _ray(pos() + Vector3.UP * 1.3, at).is_empty():
+			continue
+		near += 1
+		var here := cam.is_position_in_frustum(at) and _ray(eye, at).is_empty()
+		shown += 1 if here else 0
+		if a.has_method("winding") and a.call("winding") and (next == null or float(a.call("urgency")) > float(next.call("urgency"))):
+			next = a
+			next_shown = here
+	if near == 0:
+		return
+	looked = look
+	if turned > 0.0:
+		turns.append(turned)
+	brawl.n += 1
+	brawl.both += 1 if shown > 0 and not why.has("lost") and not why.has("cropped") else 0
+	if next != null:
+		brawl.nexts += 1
+		brawl.next += 1 if next_shown else 0
+	var tall := absf(cam.unproject_position(pos()).y - cam.unproject_position(pos() + Vector3.UP * 1.75).y) / view.y
+	brawl.small += 1 if tall < HERO_SHARE else 0
+	var faces := {}
+	var most := 0
+	for i in 144:
+		var hit := _ray(eye, eye + cam.project_ray_normal(Vector2((i % 16 + 0.5) / 16.0, (i / 16 + 0.5) / 9.0) * view) * WALL_SEEN)
+		if not hit.is_empty() and absf((hit.normal as Vector3).y) < 0.5:
+			var id := hash([hit.collider_id, hit.shape])
+			faces[id] = int(faces.get(id, 0)) + 1
+			most = maxi(most, faces[id])
+	brawl.wall += 1 if most > 144 * WALL_SHARE else 0
+	if OS.has_environment("TRACE") and (shown == 0 or most > 144 * WALL_SHARE or tall < HERO_SHARE or turned > 4.0):
+		print("FIGHT %.2f hero %s v %.1f lens %s look %s shown %d of %d wall %.0f%% tall %.2f turn %.1f" % [clock, pos().snappedf(0.1), s.get("speed"), (eye - pos()).snappedf(0.1), look.snappedf(0.01), shown, near, most / 1.44, tall, turned])
+
+
+func _fight_verdict(name: String) -> void:
+	if brawl.n < 60:
+		return
+	var n := float(brawl.n)
+	turns.sort()
+	print("%-6s FIGHT %d pictures: him and an enemy %.1f%%, the next attacker %.1f%% of %d, a wall over a third %.1f%%, him under %.0f%% of the height %.1f%%, the view turns %.1f rad/s (95 of 100), %.1f at most" % [name, brawl.n, 100.0 * brawl.both / n,
+			100.0 * brawl.next / maxf(1.0, brawl.nexts), brawl.nexts, 100.0 * brawl.wall / n, 100.0 * HERO_SHARE, 100.0 * brawl.small / n, turns[int(turns.size() * 0.95)], turns[-1]])
+	_want(brawl.both >= n * 0.7, "%s: in a fight he and an enemy are in the picture in %.1f%%" % [name, 100.0 * brawl.both / n])
+	_want(brawl.wall <= n * 0.15, "%s: in a fight a wall takes over a third of %.1f%%" % [name, 100.0 * brawl.wall / n])
+	_want(brawl.small <= n * 0.15, "%s: in a fight he is under %.0f%% of the height in %.1f%%" % [name, 100.0 * HERO_SHARE, 100.0 * brawl.small / n])
+	_want(turns[int(turns.size() * 0.95)] < 6.0, "%s: in a fight the view turns slower than 6 rad/s in 95 of 100 (%.1f)" % [name, turns[int(turns.size() * 0.95)]])
 
 
 func _ray(from: Vector3, to: Vector3) -> Dictionary:

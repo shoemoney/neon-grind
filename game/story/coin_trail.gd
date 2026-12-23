@@ -14,6 +14,7 @@ const REACH := 2.1
 const ROUTES: Dictionary = {
 	"m3": [Vector3(-14, 0.4, 34), Vector3(-26, 0.4, 47), Vector3(-42, 0.4, 59), Vector3(-60, 0.4, 64), Vector3(-84, 0.4, 65), Vector3(-104, 0.4, 68),
 		Vector3(-111, 0.4, 80), Vector3(-113, 0.4, 92), Vector3(-119, -1.5, 98), Vector3(-125, -4.0, 106), Vector3(-125, -4.4, 124)],
+	"shop": [Vector3(3, 0.4, 118), Vector3(12, 0.4, 131)], # his first money, on the way to spend it
 }
 
 var id := ""

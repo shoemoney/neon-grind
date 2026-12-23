@@ -441,6 +441,26 @@ func r_stick() -> void:
 				turned.append(held[1])
 			var by := rad_to_deg(angle_difference(turned[0], turned[1]))
 			check(absf(by) > 25.0 and signf(by) == (1.0 if way == "cam_left" else -1.0), "stick: a third of a second of %s turns the lens %.0f degrees (%s)" % [way, by, where])
+	# in a fight too: the lens finds its own side of him, but not against the stick, and it lets it stand for a while
+	for way: String in ["cam_left", "cam_right"]:
+		var foe: Node3D = crowd.call("spawn", "thug", Vector3(-60, 0.05, 146), {"tag": "cam"})
+		foe.set_physics_process(false)
+		begin(Vector3(-60, 0.05, 150), Vector3.FORWARD, 0.0)
+		await _stand(60)
+		var seen: Array[float] = []
+		for part: Array in [[1, 0.0], [20, 1.0], [40, 0.0]]:
+			if part[1] > 0.0:
+				Input.action_press(way, part[1])
+			await _stand(part[0])
+			Input.action_release(way)
+			var look := -cam.global_basis.z
+			seen.append(atan2(-look.x, -look.z))
+		var by := rad_to_deg(angle_difference(seen[0], seen[1]))
+		var back := rad_to_deg(angle_difference(seen[1], seen[2]))
+		check(absf(by) > 25.0 and signf(by) == (1.0 if way == "cam_left" else -1.0), "stick: and %.0f degrees in a fight (%s)" % [by, way])
+		check(absf(back) < 15.0, "stick: where it stays for a while (%.0f degrees back)" % back)
+		crowd.call("clear", "cam")
+		await physics_frame
 	by_hand = false
 
 

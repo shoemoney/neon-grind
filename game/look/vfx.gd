@@ -93,7 +93,7 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_flash(n, Color(0.2, 0.72, 1.0), 3.0, 8.0, 0.35)
 		"bail_dust":
 			_splash_crown(n, 40, 0.55, 3.0)
-			_puffs(n, 20, 1.1, Color(0.3, 0.3, 0.36, 0.6), 3.0, 80.0, 0.7, 0.2)
+			_smoke(n, 14, 1.0, 2.8, 0.62, Color(0.3, 0.29, 0.29, 0.55), 0.25, 0.5)
 		"coin":
 			life = 1.0
 			_tumble(n, 4, 0, 2.6)
@@ -111,8 +111,9 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_streaks(n, 24, 0.4, Color(1.0, 0.65, 0.2, 1.0), 16.0, 180.0, 0.03, 0.6, 3.0)
 			_quads(n, 24, 1.6, 0.16, 10.0, 80.0, _debris_mesh())
 			_ring(n, Color(1.0, 0.7, 0.4, 1.0), 12.0, 0.35)
-			_flash(n, Color(1.0, 0.62, 0.3), 7.0, 14.0, 0.35)
-			_flash(n, Color(1.0, 0.52, 0.24), 3.0, 9.0, 1.5) # the fire inside lights the smoke from below while it climbs
+			var near := 1.0 - 0.5 * Look.fight # with enemies about the floor carries their warnings: no orange wash over them
+			_flash(n, Color(1.0, 0.62, 0.3), 7.0 * near, 14.0 * near, 0.35)
+			_flash(n, Color(1.0, 0.52, 0.24), 3.0 * near, 9.0 * near, 1.5) # the fire inside lights the smoke from below while it climbs
 		"hit":
 			Look.impact(0.3)
 			life = 0.7
@@ -227,6 +228,9 @@ static func _base(speed: float, spread: float, gravity: float) -> ParticleProces
 	return pm
 
 static func _fire(n: Node3D, amount: int, life: float, speed: float, size: float, fire: float, color: Color, radius: float, rise: float) -> void:
+	if fire <= 0.0: # smoke alone is the lit kind, for everybody who asks
+		_smoke(n, amount, life, speed, size, Color(color.r * 1.3, color.g * 1.25, color.b * 1.1, color.a), radius, rise)
+		return
 	var pm := _base(speed, 180.0, rise)
 	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_SPHERE
 	pm.emission_sphere_radius = radius
@@ -334,6 +338,7 @@ static func _flash(n: Node3D, color: Color, energy: float, reach: float, seconds
 	l.light_energy = energy * (0.2 if calm else 1.0)
 	l.omni_range = reach
 	l.position.y = 0.4
+	l.light_specular = 0.5 if seconds < 1.4 else 0.0 # a glow inside smoke leaves no lamp in the puddle
 	n.add_child(l)
 	l.create_tween().set_ignore_time_scale(true).tween_property(l, "light_energy", 0.0, seconds * (2.5 if calm else 1.0)).set_ease(Tween.EASE_OUT).set_trans(Tween.TRANS_QUAD)
 

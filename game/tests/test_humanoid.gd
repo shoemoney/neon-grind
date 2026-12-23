@@ -157,6 +157,7 @@ func _run() -> void:
 	_test_variety()
 	_test_crew()
 	_test_motion()
+	_test_joints()
 	_test_fit()
 	_test_braid()
 	_test_brolly()
@@ -482,6 +483,8 @@ func _test_crew() -> void:
 	for kind: String in Crew.ROLES:
 		var seen := {}
 		var strong := 0
+		var jackets := 0
+		var shapes := {}
 		var covered := 0
 		for i in Crew.size(kind):
 			var l := Crew.look(kind, i)
@@ -493,12 +496,17 @@ func _test_crew() -> void:
 				var pink := func(c: Color) -> bool: return c.a > 0.0 and c.s > 0.55 and c.h > 0.85 and c.h < 0.97
 				var half: bool = pink.call(l.paint[0]) or (int(l.cloth) in [Crew.PANELS, Crew.HALVES, Crew.YOKE, Crew.VEST, Crew.SASH] and pink.call(l.second)) or int(l.marks) & (Crew.PRINT_FRONT | Crew.BIG) == Crew.PRINT_FRONT | Crew.BIG
 				strong += int(half)
+				jackets += int(pink.call(l.paint[0]))
+				shapes["%s %s %s %.1f" % [l.body, l.wears.has("hood"), int(l.marks) & Crew.SHORTS != 0, snappedf(l.get("tall", 1.0), 0.1)]] = true
 				check(half or l.wears.has("scarf") or int(l.marks) & Crew.SLEEVE != 0, "%s %d: no pink one could see at eight metres" % [kind, i])
 				check(not int(l.cloth) in [Crew.STRIPES, Crew.PLAID, Crew.PLAIN] or l.wears.has("scarf"), "%s %d: dressed like a passer-by" % [kind, i])
 				check(not l.wears.has("spikes") or l.body in ["thug", "brute"], "%s %d: arm plates over a jacket stand off it" % [kind, i])
 				covered += int(l.head == "ped2" or l.wears.has("snout"))
 		if not kind.begins_with("ped"):
-			check(strong * 3 >= Crew.size(kind) * 2, "%s: only %d of %d in the crew's pink" % [kind, strong, Crew.size(kind)])
+			# wave 6: one gang, but not in one jacket. Pink is on everybody (above), as a real part of the top on half of them, and as the jacket itself on one
+			check(strong * 2 >= Crew.size(kind), "%s: only %d of %d in the crew's pink" % [kind, strong, Crew.size(kind)])
+			check(jackets <= 1, "%s: %d pink jackets" % [kind, jackets])
+			check(shapes.size() >= (6 if kind != "brute" else 4), "%s: only %d outlines" % [kind, shapes.size()])
 			check(covered * 4 <= Crew.size(kind), "%s: %d covered faces" % [kind, covered])
 		check(seen.size() >= (8 if not kind.begins_with("ped") else 3), "%s: only %d looks" % [kind, seen.size()])
 	# a fight of the game's own making: nobody has a twin, also not among those who come for the fallen
@@ -577,7 +585,7 @@ func _surface(h: Humanoid) -> Array:
 	return body
 
 
-func _skinned(h: Humanoid, mi: MeshInstance3D, headless: bool) -> Array:
+func _skinned(h: Humanoid, mi: MeshInstance3D, headless: bool, from: float = 0.52) -> Array:
 	var arrays := mi.mesh.surface_get_arrays(0)
 	var gone: PackedColorArray = arrays[Mesh.ARRAY_COLOR] if headless else PackedColorArray()
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -599,7 +607,7 @@ func _skinned(h: Humanoid, mi: MeshInstance3D, headless: bool) -> Array:
 		var bone := String(mi.skin.get_bind_name(i))
 		locks.append(bone == "head" or (bone.begins_with("swing_") and not bone.contains("coat")))
 	for v in verts.size():
-		if verts[v].y < h.height * 0.52 or (headless and gone[v].g > 0.5):
+		if verts[v].y < h.height * from or (headless and gone[v].g > 0.5):
 			continue
 		var p := Vector3.ZERO
 		var n := Vector3.ZERO
@@ -638,6 +646,52 @@ func _posed(h: Humanoid, worn: MeshInstance3D, touch: PackedVector3Array) -> Pac
 
 ## Nothing worn may float off the body or sink into it: every kind, every item, the biggest and the
 ## smallest wearer, standing, in the middle of a punch, running and lying down.
+## A closed joint keeps its flesh: how thick the leg is through the kneecap and the arm through the elbow, bent and straight.
+func _test_joints() -> void:
+	var h := _person("hero", 7)
+	check(h.joints != null, "hero: no bend bones, run tools/hero_joints.py")
+	if h.joints == null:
+		h.free()
+		return
+	var sk := h.skeleton
+	for row: Array in [["thigh.L", "shin.L", -130.0, 0.72], ["thigh.R", "shin.R", -130.0, 0.72], ["upper_arm.R", "forearm.R", 110.0, 0.72]]:
+		var thick: Array[float] = []
+		var joint := sk.find_bone(row[1])
+		for deg: float in [0.0, row[2]]:
+			for bone in Humanoid.BONES:
+				var i := sk.find_bone(bone)
+				sk.set_bone_pose_rotation(i, sk.get_bone_rest(i).basis.get_rotation_quaternion())
+			var whole := sk.get_bone_global_rest(joint).basis.orthonormalized()
+			sk.set_bone_pose_rotation(joint, sk.get_bone_rest(joint).basis.get_rotation_quaternion() * (whole.inverse() * Basis(Vector3.RIGHT, deg_to_rad(deg)) * whole).get_rotation_quaternion())
+			h.joints.apply(sk)
+			var at := sk.get_bone_global_pose(joint).origin
+			var up := (sk.get_bone_global_pose(sk.find_bone(row[0])).origin - at).normalized()
+			var down := sk.get_bone_global_pose(joint).basis.y.normalized()
+			var half := (up + down).normalized() if deg != 0.0 else Vector3(0, 0, 1.0 if deg_to_rad(row[2]) < 0.0 else -1.0)
+			var across := up.cross(half).normalized()
+			# from the joint outward, away from the fold: that is what used to go flat
+			var most := 0.0
+			for p: Vector3 in _skinned(h, h._mesh, false, 0.0)[0]:
+				var d := p - at
+				if absf(d.dot(across)) < 0.02 and absf(d.dot(half.cross(across))) < 0.02 and d.length() < 0.2:
+					most = maxf(most, -d.dot(half))
+			thick.append(most)
+		check(thick[1] > thick[0] * float(row[3]), "%s: %.0f mm outside the joint when straight, %.0f when closed" % [row[1], thick[0] * 1000.0, thick[1] * 1000.0])
+	# left alone he looks about, and his head goes with it, a little; whoever drives his eyes has them for himself
+	var most_turn := 0.0
+	var looks := {}
+	for n in 1200:
+		h.face.step(1.0 / 60.0)
+		most_turn = maxf(most_turn, h.face.nod.get_angle())
+		looks[snappedf(h.face._look.x, 1.0)] = true
+	check(most_turn > deg_to_rad(4.0) and most_turn < deg_to_rad(20.0) and looks.size() >= 4, "hero: idle head %.0f degrees, %d looks in 20 s" % [rad_to_deg(most_turn), looks.size()])
+	for n in 120:
+		h.face.gaze(5.0, 0.0)
+		h.face.step(1.0 / 60.0)
+	check(h.face.nod.get_angle() < deg_to_rad(1.0), "hero: looks about while somebody else has his eyes")
+	h.free()
+
+
 func _test_fit() -> void:
 	var report := OS.get_environment("FIT") != ""
 	for kind: String in Outfit.WORN:
@@ -756,7 +810,7 @@ func _test_brolly() -> void:
 ## Everyone in the street cast has a sculpt of their own, and no two share it.
 func _test_street() -> void:
 	# his forearm carries the exposure in its picture (tools/hero_skin.py TONE), head and hand get it from look
-	check(is_equal_approx((load("res://look/characters.gd") as GDScript).get_script_constant_map().get("SKIN_TONE", 0.0), 0.76), "the hero's arm no longer matches his face: run tools/hero_skin.py with the new SKIN_TONE")
+	check(is_equal_approx((load("res://look/characters.gd") as GDScript).get_script_constant_map().get("SKIN_TONE", 0.0), 0.76), "the hero's arm no longer matches his face: run tools/hero_detail.py with the new SKIN_TONE")
 	check(Humanoid.STREET.size() >= 12, "only %d people on the street" % Humanoid.STREET.size())
 	var bodies := {}
 	for kind in Humanoid.STREET:

@@ -4,7 +4,7 @@
 
 # 🎮 How to Play
 
-🕹️ [Controls](#-controls) · 🩹 [Known issues](#-known-issues-in-10) · 🛹 [Tricks](#-tricks) · 🔁 [Combos](#-combos-and-money) · 👊 [Fighting](#-fighting) · 🚓 [Heat](#-heat) · 🌃 [Districts](#-districts) · 📖 [Missions](#-missions) · 💰 [Side hustles](#-side-hustles) · 🔧 [Upgrades](#-upgrades)
+🕹️ [Controls](#-controls) · 🩹 [Known issues](#-known-issues-in-11) · 🛹 [Tricks](#-tricks) · 🔁 [Combos](#-combos-and-money) · 👊 [Fighting](#-fighting) · 🚓 [Heat](#-heat) · 🌃 [Districts](#-districts) · 📖 [Missions](#-missions) · 💰 [Side hustles](#-side-hustles) · 🤫 [Secrets](#-secrets) · 📅 [Dailies](#-dailies) · 🛒 [Shop](#-the-shop) · 🔤 [Settings](#-settings-worth-knowing)
 
 ## 🎮 Controls
 
@@ -13,38 +13,53 @@
 
 | Action | Keyboard and mouse | Gamepad |
 |---|---|---|
-| Push, steer, brake | WASD or arrows | Left stick |
+| Push, steer, brake | WASD or arrows | Left stick or D-pad |
+| Look around | Mouse | Right stick |
 | Ollie: hold to load, let go to pop | Space | A |
 | Flip | J | X |
-| Grab | K | B |
+| Grab, in the air | K | B |
 | Grind, wallride, lip stall | L | Y |
 | Manual, revert | Ctrl | RB |
 | Boost | Shift | RT |
 | Overclock | Q | LB |
-| Bash | E or left click | none in 1.0 |
+| Bash | E or left click | B, a quick tap on the ground |
 | Coin blaster | F or right click | LT |
 | Skitch, tag a wall, interact (hold) | C | L3 |
 | Respawn | R | R3 |
-| Map and missions | Tab | Back |
+| Map and missions | Tab or M | Back |
 | Pause | Esc | Start |
 
 </details>
 
+**Hate my buttons?** Pause > **Settings** > **Controls** > **Change Keys and Buttons**. Pick a move, press the key you want. If two moves want the same key, they trade places, so nothing ends up without one. On the same page you can swap the sticks and turn boost, grab and skitch into press-once buttons.
 
-## 🩹 Known issues in 1.0
+## 🩹 Known issues in 1.1
 
+- 🧑 **No person has play-tested it by hand from start to finish yet.** Bots and tests have, and bots have very low standards.
+- 🖥️ An ordinary gaming PC has not been measured. If it stutters: Pause > Settings > Display > Quality > **Medium**.
+- 🪟 It has not been tried on a real Windows PC, or on a Mac with an Intel chip.
+- ⏳ The very first launch takes about half a minute, longer on a slower computer. It is preparing the graphics, once.
 
-**No person has play-tested it by hand yet.** Bots and tests have.
+The three from 1.0 are fixed: the mouse turns the camera, Bash is on the gamepad, and enemies show on the minimap.
 
-These three are being fixed for the next version:
-
-- 🖱️ The mouse does not turn the camera while you skate. The camera follows you by itself. (Photo mode works: hold the left button and drag.)
-- 🎮 Bash has no gamepad button.
-- 🗺️ Enemies do not show on the minimap.
+<!-- SLOT 1.1 known issues: compare this list with the last test runs of the published build. -->
 
 ## 🛹 Tricks
 
 **Hold a direction while you press the button** to choose the trick.
+
+<!-- SLOT 1.1 pictures, tricks: kickflip.jpg, boneless.jpg, indy.jpg, grind.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
+<table>
+  <tr>
+    <td width="50%"><img src="images/v11/kickflip.jpg" alt="A kickflip, board turning under his shoes"><br><b>Kickflip.</b> Tap flip up there.</td>
+    <td width="50%"><img src="images/v11/boneless.jpg" alt="A Boneless: one foot on the ground, board in his hand"><br><b>Boneless.</b> One foot down, board in hand, up you go.</td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="images/v11/indy.jpg" alt="An Indy grab high over a ramp"><br><b>Indy.</b> Hold right and grab.</td>
+    <td width="50%"><img src="images/v11/grind.jpg" alt="A 50-50 grind with sparks under both trucks"><br><b>50-50.</b> Steer against the tilt.</td>
+  </tr>
+</table>
+-->
 
 | Direction | Flip | Grab | Grind |
 |---|---|---|---|
@@ -54,29 +69,51 @@ These three are being fixed for the next version:
 | Left | Heelflip | Method | Smith |
 | Right | Hardflip | Indy | Feeble |
 
-Hit the rail from the side and you get a **Boardslide**, whatever you were holding.
+For a Nosegrind, tap forward just before you catch the rail. Hit the rail from the side and you get a **Boardslide**, whatever you were holding.
 
 ### 🌶️ The good stuff
 
 <details>
-<summary><b>12 more moves</b> (spins, late flips, spine transfers, skitching and friends)</summary>
+<summary><b>21 more moves</b> (eight of them new in 1.1)</summary>
+
+**New in 1.1**
+
+| Trick | How |
+|---|---|
+| FS Pop Shove-It | Roll from left to back, then flip |
+| Bigspin | Back + flip, then turn right |
+| FS Bigspin | Already turning left: back + flip |
+| Big Flip | Forward + flip, then turn right |
+| No Comply | On the ground: hold ollie, tap flip, let go |
+| Boneless | The same, holding back |
+| Fakie Flip, Fakie Tre Flip | Riding switch: flip, or forward + flip |
+| Halfcab Flip | Riding switch: flip, then turn. All the way round: Full Cab Flip |
+
+Riding switch, left and right swap for the FS Pop Shove-It and the Bigspins. You ride switch after you land a half turn.
+
+**The old gang**
 
 | Trick | How |
 |---|---|
 | Spin | Hold left or right in the air. Every 180 raises the multiplier |
 | Double flip | Tap flip twice |
-| Late flip | Flip on the way down. Worth 40% more |
+| Late flip | Flip on the way down, after half a second or so in the air. Worth 40% more |
 | Tweaked grab | Press flip during a grab |
 | Body varial | Boost + flip in the air |
+| Wallride | Hold grind as you jump at a wall |
 | Lip trick | Hold grind as you reach the top of a ramp, going straight up |
 | Nose manual | Tap forward, then manual |
 | Rail switch | On a rail beside another one: left or right + ollie |
 | Spine transfer | Tap forward at the lip, over a spine |
-| Acid drop | Ollie off a ledge into a ramp |
+| Acid drop | Ollie off something flat, down into a ramp |
 | Natas spin | Grind on top of a post |
 | Skitch | Hold interact behind a moving car |
 
 </details>
+
+🧾 Forgot one? Pause > **Trick List** shows them all with your own buttons.
+
+🤕 **Falling** takes about a second. Tap ollie to get up sooner.
 
 ### 💎 Specials
 
@@ -96,24 +133,46 @@ The loop in one picture is on the [front page](../README.md#-the-combo-loop).
 - Score is points times multiplier. Each trick raises the multiplier the first two times you use it, and every 180 of spin adds one more.
 - Repeats pay 100%, then 60%, 35% and 15%. The city has seen your kickflip.
 - Touch the ground and you have 0.7 seconds of grace before the combo banks.
-- Every 100 points you bank is **$1**.
+- The first 10,000 points of a combo pay **$3** per 100. After that it is $0.50 per 100, so a monster combo is mostly for the glory.
 - Bail and the whole combo is gone. The camera will not look away.
+- A slightly bad landing is a **stumble**: you stay up, lose speed and keep half the points of that jump.
 
-**Flow** builds as you land clean tricks: one level for every three, up to three levels, each adding 5% to your top speed. Bailing empties it.
+**Flow** builds as you land clean tricks: one level for every three, up to three levels, each adding 5% to your top speed. Ten seconds without a trick costs you a level. Bailing costs you all of them.
 
-**Overclock** slows the world while you stay fast, and doubles your points. It needs 35% of the special meter. Boost drinks from the same meter, so choose your vice.
+**Overclock** slows the world while you stay fast, and doubles your points. It needs 35% of the special meter to start, and a full meter lasts about five seconds. Tricks you land while it runs give some back, so a good run gets seven and a half. Boost drinks from the same meter, so choose your vice.
 
-<p align="center"><img src="images/grind.gif" width="75%" alt="A long grind on the curved plaza rail"></p>
+<!-- SLOT 1.1 clip: film docs/images/grind.gif again in 1.1 (560x315), then delete "Filmed in 1.0" below. -->
+<p align="center"><img src="images/grind.gif" width="75%" alt="A long grind on the curved plaza rail"><br><sub>Filmed in 1.0</sub></p>
 
 ## 👊 Fighting
 
-You have a chrome arm and a gun that fires coins. The Razorbacks have poor judgement.
+You have a skateboard, a chrome arm and a gun that fires coins. The Razorbacks have poor judgement, but they do take turns: two of them swing at a time, sometimes with a shooter on top.
 
+<!-- SLOT 1.1 pictures, fighting: parry.jpg, dodge.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
+<table>
+  <tr>
+    <td width="50%"><img src="images/v11/parry.jpg" alt="A gold ring round a Razorback as ShoeMoney swings his board: a parry"><br>🟡 <b>Gold:</b> swing now.</td>
+    <td width="50%"><img src="images/v11/dodge.jpg" alt="A red lane on the ground as a brute charges past"><br>🔴 <b>Red:</b> leave.</td>
+  </tr>
+</table>
+-->
 
-- **Bash** with the arm. It counts as a trick, so fights fit inside combos.
-- See **BLOCKED**? Hit him from behind or from the air.
-- **Coin blaster:** 12 shots, for people who keep their distance.
+| You see | It means | Do this |
+|---|---|---|
+| ⚪ **A cold white outline** | He is next | Get ready |
+| 🟡 **Gold** | A swing you can stop | Bash as it lands. That is a **parry** |
+| 🔴 **Red ring or lane** | A blow, a shot or a charge you cannot stop | Leave. Any direction is fine |
+| 🛡️ **BLOCKED** | A big one closed his front | Hit him from the air, from behind or right after he has swung. Your third bash in a row breaks the guard |
+| 💫 **He is off balance** | You parried or dodged him | Bash now. That is a **Counter** |
+
+- **Bash** counts as a trick, so fights fit inside combos. Hitting people also keeps the combo open for a moment.
+- **Matador:** ollie or start a manual just before he swings. He misses. You look wonderful.
+- **Lights Out:** the last man of a crew goes up, in slow motion. No button needed. It is a gift.
+- **Coin blaster:** 12 shots, for people who keep their distance. It refills by itself, four times faster while you grind.
+- **Bottles** come from the back row. The small red ring shows where one lands. Keep rolling and it is not your problem.
+- **Standing still is the mistake.** While you roll fast, an ordinary swing only costs health. When you are slow, it takes you off the board.
 - **Big ones** are brutes. Treat them like traffic.
+- **Health** comes back by itself once nobody has hit you for four seconds and you have no stars.
 
 ## 🚓 Heat
 
@@ -124,32 +183,42 @@ This is what they send at each level. Units already on you stay when the heat dr
 
 | Heat | Enforcers | Drones | Cars | Heavy |
 |---|---|---|---|---|
-| ⭐ 1 | 2 | 0 | 0 | 0 |
-| ⭐ 2 | 2 | 1 | 0 | 0 |
-| ⭐ 3 | 2 | 1 | 2 | 0 |
-| ⭐ 4 | 4, with shields | 2 | 2 | 0 |
-| ⭐ 5 | 4, with shields | 2 | 2 | 1 |
+| ⭐ 1 | 2 | 0 | 0 | 0 |
+| ⭐ 2 | 2 | 1 | 0 | 0 |
+| ⭐ 3 | 2 | 1 | 2 | 0 |
+| ⭐ 4 | 4 🛡️ | 2 | 2 | 0 |
+| ⭐ 5 | 4 🛡️ | 2 | 2 | 1 |
 
-Cars are Nova patrol cars, and Heavy is a heavy drone. To lose them, stay out of sight for eight seconds. Heat then starts to drain.
+🛡️ means they bring shields, which stop coins from the front. Bash those men instead. Cars are Nova patrol cars, and Heavy is a heavy drone. To lose them, get out of sight and stay there. After three seconds the stars start to go. Three stars are gone in about twelve seconds more.
+
+🙈 **Good places to hide:** down in **The Cut**, and up on the roofs of **Neon Row**. Cars cannot follow, and a drone has to be right on top of you to see you.
+
+💸 **Hot money:** while they are after you, every combo of 500 points or more also fills a pot. More stars, faster pot. Lose them and it is yours. Get knocked out and it is theirs. Getting knocked out also costs you 5% of your cash, unless you are on a mission. Nova calls it a service.
 
 ## 🌃 Districts
 
-<p align="center"><img src="images/map.jpg" width="85%" alt="The in-game map and mission list"></p>
+<!-- SLOT 1.1 picture: map.jpg in docs/images/v11. When it is there, point the picture below at it and delete "Taken in 1.0". -->
+<p align="center"><img src="images/map.jpg" width="85%" alt="The in-game map and mission list"><br><sub>Taken in 1.0</sub></p>
 
 
 | District | What to do there |
 |---|---|
-| **Diamond Plaza** | Start here. Bowl, stairs, and a curved rail around a giant logo |
+| **Diamond Plaza** | Start here. Bowls, stairs, and **The Crown**, a rail that climbs round a giant logo |
 | **The Cut** | Follow the storm drain from end to end and pump the walls |
-| **Neon Row** | Skate the rooftops and jump the alley between them |
-| **Chrome Heights** | Drop the Mega Ramp. Voss lives up here |
-| **Razorback Yard** | Containers, a full pipe and people who dislike you |
+| **Neon Row** | A night market below, rooftops above, and an alley to jump between them |
+| **Chrome Heights** | Drop the Mega Ramp, fly through **The Halo**. Voss lives up here |
+| **Razorback Yard** | Rust, orange rails, containers, a half pipe, **The Hog's Throat** and people who dislike you |
+| **Shoe HQ** | Yours, so nobody has to win it. The shop is here, and **The Shoe**, which you can grind |
 
-**The Loop** is the glowing rail above the streets, 480 metres all the way round. Yes, you can ride the lot.
+**The Loop** is the glowing rail above the streets, 460 metres all the way round. Yes, you can ride the lot. The 1.0 page said 480. We got a longer tape measure.
 
 ## 📖 Missions
 
-Start missions from the map or from their markers in the street.
+1. Follow the marker to a mission, or press **Tab** (Back on a gamepad) and pick one on the map. The next one is already selected (recommended).
+2. Click **Start Mission**.
+3. If you fail, you go back to the last checkpoint and keep the steps you finished. After three misses in a row you get a page with a way out. Miss a big-combo goal and the target comes down a step.
+
+🏅 Each mission has **three medals**: finish it, never get slammed (that is: never run out of health), and one of its own. The table has them. Your second and third medal pay $250 each. Doing a finished mission again pays 15% of the first time (5% for Voss), because Della reads the books.
 
 ```mermaid
 flowchart LR
@@ -159,11 +228,11 @@ flowchart LR
     end
     subgraph B["Missions 5 to 8"]
         direction TB
-        M5["5 Rush Hour"] --> M6["6 Repo Men"] --> M7["7 Hot Wheels"] --> M8["8 Blackout"]
+        M5["5 Rush Hour"] --> M6["6 Repo Men"] --> M7["7 Blackout"] --> M8["8 Tailgating"]
     end
     subgraph C["Missions 9 to 12"]
         direction TB
-        M9["9 Special Delivery"] --> M10["10 Bad Company"] --> M11["11 The Long<br/>Way Down"] --> M12["12 Hostile Takeover"]
+        M9["9 Special Delivery"] --> M10["10 Bad Business"] --> M11["11 The Long<br/>Way Down"] --> M12["12 Hostile Takeover"]
     end
     A --> B --> C
     classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
@@ -176,41 +245,89 @@ flowchart LR
 
 
 <details>
-<summary><b>All 12 missions: jobs, pay and tips</b></summary>
+<summary><b>All 12 missions: jobs, pay, medals and tips</b></summary>
 
-| # | Mission | The job | Pays | Tip |
-|---|---|---|---|---|
-| 1 | Fresh Grip | Learn the basics | $600 | Finish with flip, grind, manual |
-| 2 | Paint the Town | Cover four Razorback tags | $1,000 | Hold interact at the wall |
-| 3 | Drainage | 12 gates in 45 seconds | $1,200 | Save the meter for boosting |
-| 4 | Sky Tax | Five money bags and 150 m of grinding | $1,500 | Do both on The Loop |
-| 5 | Rush Hour | Hop three convoy cars, chase the courier | $1,800 | Landing on the roof counts |
-| 6 | Repo Men | Smash six crates, drop eight Razorbacks | $2,000 | Keep moving and hit from the air |
-| 7 | Tailgating | Skitch a limo, then lose Nova | $2,500 | Break line of sight, then wait |
-| 8 | Blackout | Cut three power rails, sneak to HQ | $2,800 | Stay out of the drone lights |
-| 9 | Special Delivery | Yard to Heights in 90 seconds | $3,000 | Each bail costs eight seconds |
-| 10 | Bad Business | Beat Lieutenant Gristle, defend HQ | $3,500 | Buy Ballistic Techwear first |
-| 11 | The Long Way Down | Top of the Mega Ramp to The Cut in one combo | $4,500 | Manual across town. Breathe |
-| 12 | Hostile Takeover | Survive the bodyguards, beat Baron Voss | $8,000 | Bring everything |
+| # | Mission | The job | Pays | Third medal | Tip |
+|---|---|---|---|---|---|
+| 1 | Fresh Grip | Learn the basics, bank 2,000 | $1,000 | Combo of 4,000 | Flip onto a rail, flip off, manual |
+| 2 | Paint the Town | Paint four walls, then bank 2,500 to sign it | $1,000 | Combo of 6,000 | Hold interact as you roll past |
+| 3 | Drainage | 12 gates with a flood behind you | $1,200 | Under 30 seconds | It has two halves. The water does not rest |
+| 4 | Sky Tax | Five money bags and 150 m of grinding | $1,500 | Combo of 8,000 | Do both on The Loop |
+| 5 | Rush Hour | Ride three convoy cars, stay on the courier | $1,800 | Under 35 seconds | Landing on the roof counts |
+| 6 | Repo Men | Smash six crates, drop eight Razorbacks, then run | $2,000 | Combo of 9,000 | The crates are full of fuel. You have 14 seconds |
+| 7 | Blackout | Grind three power rails, sneak to HQ | $2,800 | Under 55 seconds | Stay out of the drone lights |
+| 8 | Tailgating | Hang on to a limo for 150 m, then lose Nova | $2,500 | Combo of 5,000 | Break line of sight, then wait |
+| 9 | Special Delivery | Yard to Heights, the long way, with Nova about | $3,000 | Under 45 seconds | Combos buy time. A bail costs eight seconds |
+| 10 | Bad Business | Beat Lieutenant Gristle, hold the HQ shutter | $3,500 | Combo of 12,000 | Combos patch the shutter |
+| 11 | The Long Way Down | Top of the Mega Ramp to The Cut in one combo, worth 5,000 at the end | $4,500 | Combo of 10,000 | Manual across town. Breathe |
+| 12 | Hostile Takeover | Survive the bodyguards, beat Baron Voss | $8,000 | Combo of 15,000 | Bring everything |
 
 </details>
 
-👑 Baron Voss has three phases and starts on a flying throne.
+👑 **Baron Voss** has three phases, and you restart at the one that beat you.
 
-<p align="center"><img src="images/boss.jpg" width="75%" alt="The fight with Baron Voss"></p>
+1. **The Throne.** Grind the three power couplings to cut his shield. Then come off a ramp and hit him in his chair.
+2. **The Duel.** Watch the floor, it shows where he will hit. Ollie the shockwave, sidestep the charge, then hit him while he is stuck.
+3. **Everything Burns.** Red beam, jump. Gold beam, duck. Save Overclock for the end.
+
+He reads your shopping list: the more upgrades you own, the harder he hits. There is an ending. Stay for it.
+
+<!-- SLOT 1.1 pictures, story: flood.jpg, boss.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
+<table>
+  <tr>
+    <td width="50%"><img src="images/v11/flood.jpg" alt="Skating down The Cut with a wall of water right behind"><br><b>Drainage.</b> Do not look back.</td>
+    <td width="50%"><img src="images/v11/boss.jpg" alt="Baron Voss on his flying throne over the arena"><br><b>Baron Voss.</b> He had that jaw polished.</td>
+  </tr>
+</table>
+-->
+
+<!-- SLOT 1.1: when boss.jpg above is shown, delete the 1.0 picture below. -->
+<p align="center"><img src="images/boss.jpg" width="75%" alt="The fight with Baron Voss"><br><sub>Taken in 1.0</sub></p>
 
 ## 💰 Side hustles
 
-- **Street jobs:** answer a ringing fixer phone. There are six kinds: Collect, Run, Rush, Hit, Heat and Trick Bet. Your reputation climbs from Nobody to Legend, pay goes up and your glow changes colour.
-- **Legend Lines:** 12 marked routes, each with a target and a clock.
-- **Gaps:** seven named jumps. The Mega Gap pays best, at $750.
-- **Hidden logos:** find all 30 for $5,000.
-- **Turf:** tags, jobs and big combos in a district make it yours. Each one you own pays $50 every 30 seconds, until the Razorbacks come to take it back.
+- **Street jobs:** answer a ringing fixer phone. There are six kinds: Collect, Run, Rush, Hit, Heat and Trick Bet. Your reputation climbs from Nobody to Legend, and your glow changes colour. Each level adds 2% to the pay, each district you own adds 4%.
+- **Hot and cold phones:** one phone is hot and pays half as much again. One you have just used is cold and pays half for seven minutes. So go round the city.
+- **Your run:** jobs, lines, raids and score attacks in a row, without getting slammed. Each one adds 5% to the pay, up to 50%, and makes the next job harder. There are prizes at 5, 10, 15 and 20.
+- **Legend Lines:** 12 marked routes with a clock. Roll over the start and press interact, or pick one on the map. The first time pays $500. Silver adds $250, gold adds $500.
+- **Score attacks:** two minutes in one district. Only combos banked inside it count. First medals pay $200, $500 and $1,000.
+- **Gaps:** eight named jumps. The Mega Gap pays best, at $750. Each one pays once.
+- **Hidden logos:** 30 of them, $100 each, and $5,000 more for the set.
 
+### 🚩 Turf
 
-## 🔧 Upgrades
+Paint walls, do jobs, win medals and bank big combos in a district until it is yours. Then it pays rent.
 
-Buy them at Shoe HQ or from the pause menu. Each has five levels, and each level costs more than the last.
+- 💵 **Rent** goes into the till at Shoe HQ: up to $200 for each district, full after eight minutes. Ride up to the door to collect it. The pile by the door is real. Well, real money in a fake city.
+- 🐗 **Raids:** every 8 to 12 minutes the Razorbacks want a district back. They send a crew, paint your walls, wire your rails or send a collector in a car. Win, and you get $300 for each district you hold. Lose, and they empty the till.
+
+## 🤫 Secrets
+
+There are **16**, three in each district and three at Shoe HQ, but only one in Neon Row. Each is a hidden line or a high perch marked with a small brass star. The map gives you one clue at a time. A line only counts if you ride it with a combo running, so rolling up and staring at it does nothing.
+
+Each one pays **$250**. All 16 pay **$5,000** and the Brass Star look.
+
+## 📅 Dailies
+
+Three small challenges a day, on the Jobs page of the map. They pay $400 to $700 each, and doing all three adds **$1,000**. Miss a day and nothing bad happens, except to your streak. Do all three, three days running, and you get a look called The Regular.
+
+## 🛒 The shop
+
+1. Ride to the door of **Shoe HQ** and press interact, or press Esc and click **Shop**.
+2. Pick a page: **Upgrades** make you better. **Style** makes you prettier.
+3. Click what you want. The one marked as recommended is a good first buy.
+
+<!-- SLOT 1.1 pictures, shop: shop.jpg in docs/images/v11. When all of them are there, delete this line and the closing mark below.
+<table>
+  <tr>
+    <td width="50%"><img src="images/v11/shop.jpg" alt="The Style page of the shop with ShoeMoney holding up a board"><br><b>Style.</b> It does nothing. You need it.</td>
+  </tr>
+</table>
+-->
+
+### 🔧 Upgrades
+
+Each has five levels, and each level costs more than the last.
 
 | Upgrade | Does | First level |
 |---|---|---|
@@ -218,10 +335,33 @@ Buy them at Shoe HQ or from the pause menu. Each has five levels, and each level
 | Hot Bearings | Higher top speed | $1,000 |
 | Gyro Trucks | Easier balance | $800 |
 | Ballistic Techwear | Less damage | $1,300 |
-| Coin Blaster | Harder-hitting coins | $1,100 |
-| Overclock Core | Longer Overclock | $1,500 |
+| Coin Blaster | 15% harder coins and 3 more shots a level, and three coins a shot from level 2 | $1,100 |
+| Overclock Core | Longer Overclock, up to twice as long at level 5 | $1,500 |
 
 **Buy first:** Gyro Trucks. Longer grinds pay for everything else. 🛹
+
+🧥 The same page has **28 looks**, colour sets for the board and jacket. 21 come with reputation and seven are earned: for example, own all five districts, or beat Baron Voss.
+
+### 😎 Style
+
+| What | How many | Price |
+|---|---|---|
+| Boards | Eight, up to Solid Gold | $3,000 to $15,000 |
+| Jacket prints | Five, on your back, for whoever is behind you | $5,000 to $9,000 |
+| Shoe HQ | Three stages: lights, two rails off the roof, a wall for your medals | $15,000, $40,000, $80,000 |
+
+## 🔤 Settings worth knowing
+
+| If | Settings page | Try |
+|---|---|---|
+| The words are small | Accessibility | Text Size, Subtitle Size, Subtitle Background |
+| Red and green look alike to you, or blue and yellow | Accessibility | Colour Cues. Each cue also has its own shape |
+| Flashes bother you | Accessibility | Reduce Flashes |
+| Menus slide too much | Accessibility | Reduce Menu Motion |
+| Holding a button hurts | Controls | Set Boost, Grab and Skitch to Toggle |
+| You keep getting lost | Display | Minimap: North Up |
+
+📸 **Photo mode:** press Esc and click **Photo Mode**. Hold the left mouse button and drag to turn the camera, or use the keys or a stick. Zoom with the wheel, Q and E, or the triggers, then press Enter or A to save. Your pictures are in the [photos folder](INSTALL.md#-your-save-and-photos).
 
 <p align="center"><img src="images/rail.svg" width="100%" alt="Divider: a skateboard grinding a neon rail"></p>
 

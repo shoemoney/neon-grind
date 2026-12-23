@@ -30,6 +30,11 @@ const WAY_INSET := 60.0 ## a target this close to the rim of the screen counts a
 const WAY_ARROW := 60.0
 const BOARD_LINE := "Legend Line: "
 const THREAT_MAX := 2
+const PRAISE_H := 84.0
+const PEOPLE_NEAR := 30.0 ## metres; farther off a person is smaller than the marker
+## Said by the trick list or plain to see: once is enough.
+const OBVIOUS: PackedStringArray = ["Knocked down"]
+const CALM_AFTER := 0.6 ## seconds of plain rolling before anything is offered again
 const BANNER_WAIT := 4.0 ## seconds a word of praise may wait for a free place before it is old news
 
 var root := Control.new()
@@ -70,6 +75,10 @@ var waypoint_name := ""
 var banner_max := 2 ## announcements on screen at once; bad news, fight cues and offers do not wait
 var _praise: Dictionary = {} ## waiting: {text, step, t}
 var _district_on := false
+## 1 while he only rolls or stands: no fight, no line, no trick and none being loaded. Signs over the street, the way marker
+## and offers show then. Read by Missions for the signs.
+var calm := 0.0
+var _rest_t := 0.0
 var _tier := 0
 var _peak := 0 ## highest step said lately
 var _peak_t := 0.0 ## seconds until it may be said again
@@ -308,8 +317,7 @@ func reset() -> void:
 	_miss_t = 0.0
 	_split_objective()
 	hints.current = ""
-	combo.mode = "idle"
-	combo.tricks = PackedStringArray()
+	combo._reset()
 	for c: Control in [combo, mission, boss, feed]:
 		c.queue_redraw()
 
@@ -328,6 +336,8 @@ func push_toast(t: String, kind: String) -> void:
 	if t.begins_with(BOARD_LINE) and t.contains("  best "):
 		card_note = _best_note(t.get_slice("  best ", 1))
 		_fresh = FRESH_TIME
+		return
+	if in_combat() and (OBVIOUS.has(t) or combo.mode == "live" and Array(combo.tricks).any(func(s: String) -> bool: return s.to_upper() == t.to_upper())):
 		return
 	var key := _toast_key(t)
 	if not toast.is_empty() and toast.key == key:
@@ -356,8 +366,8 @@ func _hold_toast(entry: Dictionary) -> bool:
 	if entry.kind == "bad":
 		return false
 	if in_combat():
-		# Fight cues are written in capitals; the daily list and turf income can wait.
-		return entry.text != str(entry.text).to_upper() and not str(entry.text).begins_with("BLOCKED")
+		# Fight cues are written in capitals; the daily list, turf income and turf won can wait.
+		return entry.text != str(entry.text).to_upper() and not str(entry.text).begins_with("BLOCKED") or str(entry.text).ends_with("% YOURS")
 	return combo.mode == "live" or banners("toast") >= banner_max
 
 
@@ -485,7 +495,7 @@ func _milestone(total: int) -> void:
 
 
 func _say_praise() -> void:
-	if _praise.is_empty() or banners("callout") >= banner_max:
+	if _praise.is_empty() or in_combat() or banners("callout") >= banner_max:
 		return
 	callout = _praise.text
 	callout_step = _praise.step
@@ -567,7 +577,7 @@ func _process(delta: float) -> void:
 		# The label may be set just after the marker moves.
 		_name_t = 0.3
 		waypoint_name = _place_name(minimap.waypoint)
-	combo.fight = in_combat()
+	_tick_calm(dt)
 	hints.tick(dt, in_combat(), banners("tip") >= banner_max)
 	var quiet: bool = combo.mode == "idle" and not in_combat()
 	var free := banners("district") < banner_max
@@ -735,6 +745,15 @@ func in_combat() -> bool:
 	return boss_frac >= 0.0 or not threats.is_empty() or _fight_t > 0.0
 
 
+func _tick_calm(dt: float) -> void:
+	var p: Node3D = G.player if is_instance_valid(G.player) else null
+	var state: Variant = p.get("state") if p else null
+	var load_: Variant = p.get("crouch") if p else null
+	var plain := (state == null or int(state) == 0) and (load_ == null or float(load_) < 0.02)
+	_rest_t = _rest_t + dt if plain and combo.mode != "live" and not in_combat() else 0.0
+	calm = move_toward(calm, float(_rest_t > CALM_AFTER), dt * (4.0 if _rest_t > CALM_AFTER else 9.0))
+
+
 ## Fades what the moment does not need: money in a fight unless it moved, full HP and zero heat when free.
 func _context(dt: float) -> void:
 	_fight_t = maxf(0.0, _fight_t - dt)
@@ -758,10 +777,11 @@ func _context(dt: float) -> void:
 	if ammo_a != _ammo_a:
 		_ammo_a = ammo_a
 		vitals.queue_redraw()
-	# In a fight the arrows do the pointing, so the map steps back.
-	_map_a = move_toward(_map_a, 0.45 if fight else (0.7 if combo.mode == "live" else 1.0), dt * 3.0)
+	# In a fight the arrows do the pointing and the map goes.
+	_map_a = move_toward(_map_a, 0.0 if fight else (0.7 if combo.mode == "live" else 1.0), dt * 3.0)
 	minimap.modulate.a = _map_a
-	minimap.scale = Vector2.ONE * lerpf(0.78, 1.0, clampf((_map_a - 0.45) / 0.25, 0.0, 1.0))
+	minimap.visible = _map_a > 0.01
+	minimap.scale = Vector2.ONE * lerpf(0.9, 1.0, clampf(_map_a / 0.7, 0.0, 1.0))
 	_way_a = move_toward(_way_a, _way_goal(fight), dt * 5.0)
 	if hp_a != _hp_a:
 		_hp_a = hp_a
@@ -781,15 +801,16 @@ func _toast_y() -> float:
 	return TOAST_TOP + 86.0 * smoothstep(0.0, 1.0, _cash_slot) + 62.0 * smoothstep(0.0, 1.0, _heat_slot)
 
 
-## A fight is no reason to lose the way: the man the goal is about stays marked, a place on a mission only steps back.
+## In a fight only the man the goal is about is marked. In a line or a trick nothing is, unless a clock runs: then he has
+## to know where while he skates.
 func _way_goal(fight: bool) -> float:
 	if boss_frac >= 0.0:
 		return 0.0
-	if foe:
+	if foe and (fight or _rest_t > CALM_AFTER):
 		return 1.0
 	if fight or boxes.has("reticle"):
-		return 0.0 if mission_title.is_empty() else 0.6
-	return 0.85 if combo.mode == "live" else 1.0
+		return 0.0
+	return 1.0 if _rest_t > CALM_AFTER else (0.6 if timer >= 0.0 else 0.0)
 
 
 func _follow_foe() -> void:
@@ -875,7 +896,7 @@ func _draw_vitals() -> void:
 		_box("hp", vitals, Rect2(x, 54 - Kit.fs(22) * 0.42, 250 + 22 + tw, Kit.fs(22) * 0.84))
 	var cy := lerpf(54.0, 90.0, _hp_a)
 	var fx := x
-	if flow > 0 or _flow_pulse > 0.0:
+	if (flow > 0 or _flow_pulse > 0.0) and not in_combat():
 		fx += Kit.text(ci, Vector2(fx, cy + Kit.fs(20) * 0.36), "FLOW", 20, Kit.WHITE, Kit.NUM) + 14.0
 		for i in 3:
 			var at := Vector2(fx + i * 21.0, cy)
@@ -968,6 +989,8 @@ func _draw_mission() -> void:
 	var blocks: Array[Dictionary] = []
 	for i in card_rows.size():
 		var row := card_rows[i]
+		if row.done and in_combat() and _card_k < 0.5 and not _row_flash.has(i):
+			continue # in a fight only what is left to do
 		var bank: bool = not goal.is_empty() and goal.row == i and not row.done
 		var cw := Kit.text_size(row.count, 24, Kit.NUM).x
 		var lines := Kit.wrap(Kit.rich_text(row.text), w - 74.0 - (cw + 16.0 if cw > 0.0 else 0.0), 24, Kit.BOLD)
@@ -1088,22 +1111,27 @@ func _draw_feed() -> void:
 	if callout_t > 0.0:
 		var age := CALLOUT_TIME - callout_t
 		var a := clampf(minf(age / 0.08, callout_t / 0.25), 0.0, 1.0)
-		var x := M - (1.0 - Kit.ease_out(age / 0.18)) * 110.0 * Kit.motion
-		# Under the objective card, however tall it is.
-		var y := maxf(feed.size.y * 0.4, (boxes["card"] as Rect2).end.y + 82.0 if boxes.has("card") else 0.0)
+		# On glass over the score it is about, clear of the signs in the street.
 		var record := callout == "NEW BEST"
-		var fs := 50 + callout_step * 5
-		var tw := maxf(Kit.text_size(callout, fs, Kit.NUM).x, 4.0 * 34.0)
-		_box("callout", feed, Rect2(M, y - 58, tw, 94))
-		Kit.text(feed, Vector2(x, y), callout, fs, Color(Color("ffe9a8") if record else Kit.WHITE.lerp(Kit.SKY, 0.0 if callout_step < 3 else 0.6), a), Kit.NUM)
+		var fs := 50
+		var tw := Kit.text_size(callout, fs, Kit.NUM).x
+		var plate := Rect2(w - M - tw - 206.0, feed.size.y - combo.band() - PRAISE_H, tw + 206.0, PRAISE_H - 8.0)
+		_box("callout", feed, plate)
+		plate.position.x += (1.0 - Kit.ease_out(age / 0.18)) * 70.0 * Kit.motion
+		Kit.panel(feed, plate, Color(Kit.GLASS, 0.86 * a), Color(Color("ffe9a8") if record else Kit.BLUE, a), 14)
+		var x := plate.position.x + 26.0
+		var y := plate.get_center().y + Kit.fs(fs) * 0.35
+		Kit.text(feed, Vector2(x + 152.0, y), callout, fs, Color(Color("ffe9a8") if record else Kit.WHITE.lerp(Kit.SKY, 0.0 if callout_step < 3 else 0.6), a), Kit.NUM)
 		# Four marks: how far up the ladder this one is. The newest lands last.
 		for i in 4:
 			var lit := i < callout_step
 			var pop := Kit.ease_out((age - 0.06 * i) / 0.14) if lit else 1.0
-			var mark := Rect2(x + i * 34.0, y + 12, 27, 23).grow((1.0 - pop) * 8.0 * Kit.motion)
+			var mark := Rect2(x + i * 34.0, plate.get_center().y - 11.5, 27, 23).grow((1.0 - pop) * 8.0 * Kit.motion)
 			feed.draw_colored_polygon(Kit.diamond_points(mark), Color(Kit.BLUE if lit else Color(0.05, 0.08, 0.14), a * (pop if lit else 0.7)))
 			if lit:
 				Kit.outline(feed, Kit.diamond_points(mark), Color(Kit.WHITE, a * pop), 1.5)
+			else:
+				Kit.outline(feed, Kit.diamond_points(mark), Color(Kit.WHITE, a * 0.3), 1.5)
 	if _district_on:
 		var t: float = minimap.district_t
 		var a := clampf(minf((3.5 - t) / 0.18, t / 0.4), 0.0, 1.0)
@@ -1198,7 +1226,9 @@ func _screen(world: Vector3) -> Vector2:
 
 
 func _draw_overlay() -> void:
-	boxes["map"] = Rect2(minimap.position + Vector2(0, MAP_SIZE * (1.0 - minimap.scale.y)), minimap.size * minimap.scale)
+	boxes.erase("map")
+	if minimap.visible:
+		boxes["map"] = Rect2(minimap.position + Vector2(0, MAP_SIZE * (1.0 - minimap.scale.y)), minimap.size * minimap.scale)
 	boxes["combo"] = combo.bounds
 	for id: String in ["balance", "waypoint", "tip", "reticle", "threat1", "threat2", "threat3"]:
 		boxes.erase(id)
@@ -1309,7 +1339,27 @@ func _way_plate(lines: PackedStringArray, dir: Vector2) -> Rect2:
 	return Rect2(Vector2(WAY_ARROW * 0.5 + 10.0 if dir.x < 0.0 else -WAY_ARROW * 0.5 - 10.0 - s.x, -s.y * 0.5), s)
 
 
-## Where the marker may not go: on him, on another widget, or into the corner that belongs to the score, up or not.
+## Where he and the people near enough to matter stand in the picture.
+func people_in_view() -> Array[Rect2]:
+	var out: Array[Rect2] = []
+	if not is_instance_valid(G.camera) or not G.camera.is_inside_tree():
+		return out
+	var eye := G.camera.global_position
+	var all: Array = Kit.npcs(get_tree())
+	all.append(G.player if is_instance_valid(G.player) else null)
+	for n in all:
+		if n == foe or not n is Node3D or not (n as Node3D).is_inside_tree():
+			continue
+		var at := (n as Node3D).global_position
+		if at.distance_squared_to(eye) > PEOPLE_NEAR * PEOPLE_NEAR or G.camera.is_position_behind(at):
+			continue
+		var feet := _screen(at)
+		var h := absf(feet.y - _screen(at + Vector3.UP * 1.95).y)
+		out.append(Rect2(feet.x - h * 0.3, feet.y - h, h * 0.6, h))
+	return out
+
+
+## Where the marker may not go: on him, on anybody else, on another widget, or into the corner that belongs to the score, up or not.
 func _taken() -> Array[Rect2]:
 	var taken: Array[Rect2] = [_hero_rect(), combo.zone()]
 	for id: String in boxes:
@@ -1348,7 +1398,7 @@ func _draw_waypoint() -> void:
 	if not minimap.waypoint_active or not is_instance_valid(G.player):
 		return
 	var dist := G.player.global_position.distance_to(minimap.waypoint)
-	var a := (1.0 if foe else clampf((dist - 6.0) / 14.0, 0.0, 1.0)) * _way_a
+	var a := (1.0 if foe else clampf((dist - 2.0) / 6.0, 0.0, 1.0)) * _way_a
 	if a <= 0.0:
 		return
 	var m := aim_marker(minimap.waypoint)
@@ -1375,8 +1425,9 @@ func _draw_waypoint() -> void:
 		inward = Vector2.UP # over his head when he rides straight at it
 	var whole := head.merge(plate)
 	var taken := _taken()
-	var want := _free_place(m.at, whole, along, inward, taken)
+	var want := _free_place(m.at, whole, along, inward, taken + people_in_view())
 	if want == Vector2.INF:
+		_way_in = 0.0
 		_way_want = want
 		return
 	# It stays on its target without lag; only a change of place is eased.
@@ -1438,8 +1489,8 @@ func _draw_reticle() -> void:
 
 ## [action, text, lead word] of what to offer now: a prompt set by the game, else a first-time tip.
 func _context_prompt() -> Array:
-	# An offer to start something else can wait until the line is banked.
-	if not _manual_prompt.is_empty() and combo.mode != "live":
+	# An offer to start something else can wait until he rolls again.
+	if not _manual_prompt.is_empty() and _rest_t > CALM_AFTER:
 		return [_manual_prompt[0], _manual_prompt[1], "PRESS"]
 	if hints.current != "":
 		var tip: Array = hints.TIPS[hints.current]
@@ -1452,7 +1503,7 @@ func _draw_prompt() -> void:
 	prompt_action = "" if p.is_empty() else str(p[0])
 	prompt_text = "" if p.is_empty() else str(p[1])
 	# Slides in, then keeps the old words while it slides out.
-	_prompt_a = move_toward(_prompt_a, 0.0 if p.is_empty() else 1.0, _dt * 7.0)
+	_prompt_a = move_toward(_prompt_a, 0.0 if p.is_empty() else 1.0, _dt * (14.0 if p.is_empty() else 7.0))
 	if not p.is_empty():
 		_prompt_show = p
 	if _prompt_a <= 0.0 or _prompt_show.is_empty():
@@ -1469,7 +1520,7 @@ func _draw_prompt() -> void:
 	var step := Kit.fs(26) + 8.0
 	var h := maxf(68.0, lines.size() * step + 26.0)
 	var w := lw + gw + tw + 52.0
-	var r := Rect2(overlay.size.x - M - w + (1.0 - Kit.ease_out(a)) * 60.0 * Kit.motion, overlay.size.y - combo.band() - h, w, h)
+	var r := Rect2(overlay.size.x - M - w + (1.0 - Kit.ease_out(a)) * 60.0 * Kit.motion, overlay.size.y - combo.band() - (PRAISE_H if callout_t > 0.0 else 0.0) - h, w, h)
 	_box("tip", overlay, r)
 	Kit.panel(overlay, r, Color(Kit.GLASS, 0.88 * a), Color(Kit.BLUE, a), 14)
 	var x := r.position.x + 24

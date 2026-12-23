@@ -22,6 +22,7 @@ const STRIPE := 64 ## pink down the trousers, and wherever the sculpt has white 
 const KNEE := 128 ## a pink bandana tied over one knee
 const BIG := 256 ## the boar fills the chest or the back
 const BONE := 512 ## the boar in bone, for pink cloth
+const SHORTS := 1024 ## the trousers end under the knee
 ## Heads of which a fight shows one at the most: mohawk, cowboy hat, balaclava.
 const ONE_ONLY: PackedStringArray = ["thug", "ped5", "ped2"]
 
@@ -29,53 +30,54 @@ const ONE_ONLY: PackedStringArray = ["thug", "ped5", "ped2"]
 const ROLES := {"brawler": "fists", "thug": "fists", "gunner": "guns", "rider": "wheels", "brute": "walls",
 	"ped13": "big", "ped3": "slim", "ped4": "jacket", "ped2": "parka"}
 
-## body, head, top, legs, hair (alpha 0: as sculpted), second colour, cloth, sleeve 0..1 of the arm, marks, worn things, girth.
-## One crew, one wardrobe: worn black leather, dark denim, rust and bone, and the pink of the Razorbacks as a real part of it, a
-## third to a half of the upper body on two of three; the others wear a pink scarf or sleeve. Nothing a passer-by would wear.
+## body, head, top, legs, hair (alpha 0: as sculpted), second colour, cloth, sleeve 0..1 of the arm, marks, worn things, girth, war paint, height.
+## One crew, one wardrobe: worn black leather, dark denim, rust and bone, and the pink of the Razorbacks on everybody, but as what
+## each made of it: one jacket in it to a role, for the rest panels, a sleeve, a scarf, a painted boar. Nobody is told from the next
+## by a colour alone: bare arms, hood, long coat, shorts, vest, parka, bulk and height (0.90 to 1.10) differ from look to look.
 static var LOOKS: Dictionary = {
 	"fists": [
-		_l("brawler", "brawler", "9e2052", "28374c", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | PRINT_FRONT | BIG | BONE, ["chain"], 1.0),
+		_l("brawler", "brawler", "9e2052", "28374c", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | PRINT_FRONT | BIG | BONE, ["chain"], 1.03, 0, 1.04),
 		_l("thug", "thug", "1d1c20", "28374c", "", "1d1c20", PLAIN, 0.0, INK | STRIPE | KNEE, ["spikes", "scarf"], 0.97),
-		_l("ped13", "brute", "1d1c20", "1d1c20", "", "9e2052", PANELS, 0.0, STRIPE | PRINT_BACK | BIG, ["chain"], 1.02),
-		_l("brawler", "ped5", "64331d", "28374c", "", "9e2052", VEST, 0.78, PRINT_BACK | BIG | BONE, [], 0.96),
-		_l("ped2", "thug", "1d1c20", "28374c", "35d0c0", "9e2052", HALVES, 0.0, PRINT_BACK | BIG | BONE, [], 1.04),
-		_l("brawler", "ped2", "1d1c20", "28374c", "9e2052", "1d1c20", LEATHER, 0.8, GLOVES | PRINT_BACK | PRINT_FRONT | BIG, ["chain"], 0.94),
-		_l("ped2", "rider", "1d1c20", "28374c", "4a2c1e", "9e2052", YOKE, 0.0, PRINT_BACK | BIG | BONE, [], 1.06),
-		_l("thug", "ped3", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, INK | GLOVES, ["spikes"], 0.95),
-		_l("ped5", "ped13", "1d1c20", "", "", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["chain"], 1.0),
-		_l("brawler", "ped13", "74203f", "1d1c20", "", "1d1c20", LEATHER, 0.8, GLOVES | PRINT_BACK | PRINT_FRONT | BIG | BONE, [], 1.03),
-		_l("thug", "gunner", "64331d", "1d1c20", "7a2a1c", "1d1c20", LEATHER, 0.62, SLEEVE | GLOVES | STRIPE, ["spikes", "goggles", "scarf"], 0.9),
-		_l("ped13", "brawler", "64331d", "28374c", "", "9e2052", SASH, 0.0, STRIPE | SLEEVE, ["scarf"], 0.96),
+		_l("ped13", "brute", "1d1c20", "1d1c20", "", "9e2052", PANELS, 0.0, STRIPE | PRINT_BACK | BIG, ["chain"], 1.06, 0, 0.98),
+		_l("ped5", "ped13", "1d1c20", "28374c", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | BIG, ["scarf"], 0.97, 0, 1.07),
+		_l("ped2", "gunner", "2a2b30", "4a4334", "", "2a2b30", LEATHER, 0.0, PRINT_BACK | PRINT_FRONT | BIG, ["hood"], 1.02, 0, 0.95),
+		_l("brawler", "ped2", "1d1c20", "3b3a35", "9e2052", "1d1c20", LEATHER, 0.8, GLOVES | PRINT_BACK | PRINT_FRONT | BIG | SHORTS, ["chain"], 0.9, 0, 0.93),
+		_l("ped2", "rider", "1d1c20", "28374c", "4a2c1e", "9e2052", YOKE, 0.0, PRINT_BACK | BIG | BONE | SHORTS, [], 1.0, 0, 0.94),
+		_l("thug", "ped3", "64331d", "28374c", "", "1d1c20", LEATHER, 0.0, INK | GLOVES | SHORTS, ["spikes", "scarf"], 0.95, 0, 0.97),
+		_l("ped5", "ped5", "64331d", "28374c", "", "64331d", LEATHER, 0.0, SLEEVE | PRINT_BACK | BIG, [], 0.98, 0, 1.03),
+		_l("brawler", "ped13", "8d8270", "1d1c20", "", "1d1c20", LEATHER, 0.0, INK | GLOVES | PRINT_BACK | PRINT_FRONT | BIG, [], 1.08, 0, 1.02),
+		_l("thug", "gunner", "64331d", "1d1c20", "7a2a1c", "1d1c20", LEATHER, 0.62, SLEEVE | GLOVES | STRIPE, ["spikes", "goggles", "scarf"], 0.9, 0, 0.95),
+		_l("ped13", "ped3", "2a2b30", "3b3a35", "", "9e2052", SASH, 0.0, STRIPE | SLEEVE | SHORTS, ["hood"], 0.96, 0, 1.0),
 	],
 	"guns": [
-		_l("gunner", "gunner", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | BONE, ["rifle"], 1.0),
-		_l("ped4", "ped8", "1d1c20", "28374c", "", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["rifle", "goggles"], 1.03),
-		_l("ped2", "ped2", "1d1c20", "28374c", "15171b", "9e2052", VEST, 0.0, STRIPE, ["rifle"], 0.98),
-		_l("ped4", "ped4", "1d1c20", "1d1c20", "8a6a42", "9e2052", SASH, 0.0, SLEEVE, ["rifle", "goggles"], 0.96),
-		_l("ped", "rider", "28374c", "1d1c20", "1c1a1e", "9e2052", YOKE, 0.0, STRIPE, ["rifle"], 1.0),
-		_l("ped4", "ped", "64331d", "1d1c20", "2b2124", "1d1c20", LEATHER, 0.0, SLEEVE, ["rifle", "scarf"], 0.96),
-		_l("ped2", "ped5", "8d8270", "28374c", "", "9e2052", PANELS, 0.0, KNEE, ["rifle"], 1.0),
-		_l("ped", "ped7", "1d1c20", "28374c", "", "9e2052", HALVES, 0.0, STRIPE, ["rifle"], 0.96),
+		_l("gunner", "gunner", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, PRINT_BACK | BONE, ["rifle"], 1.0, 0, 0.98),
+		_l("ped4", "ped8", "1d1c20", "28374c", "", "1d1c20", LEATHER, 0.0, SLEEVE | PRINT_BACK | BIG, ["rifle", "scarf"], 1.05, 0, 1.03),
+		_l("ped2", "ped2", "2a2b30", "4a4334", "", "9e2052", VEST, 0.0, STRIPE, ["rifle"], 0.98, 0, 0.94),
+		_l("ped5", "ped4", "28374c", "1d1c20", "8a6a42", "28374c", LEATHER, 0.0, SLEEVE | PRINT_BACK | BIG, ["rifle", "goggles"], 0.94, 0, 0.96),
+		_l("ped", "rider", "28374c", "1d1c20", "1c1a1e", "9e2052", YOKE, 0.0, STRIPE, ["rifle", "hood"], 1.0),
+		_l("ped4", "ped", "64331d", "1d1c20", "2b2124", "1d1c20", LEATHER, 0.0, SLEEVE, ["rifle", "scarf"], 0.96, 0, 0.97),
+		_l("ped5", "ped5", "8d8270", "28374c", "", "8d8270", LEATHER, 0.0, KNEE | PRINT_BACK | BIG, ["rifle", "scarf"], 1.0, 0, 1.06),
+		_l("ped13", "ped7", "1d1c20", "3b3a35", "", "9e2052", SASH, 0.0, STRIPE | SHORTS, ["rifle"], 0.9, 0, 0.95),
 	],
 	"wheels": [
 		_l("rider", "rider", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, KNEE | PRINT_BACK | BIG | BONE, ["batons", "lamp"], 1.0),
-		_l("ped7", "thug", "1d1c20", "", "2f8f9a", "9e2052", YOKE, 0.0, STRIPE, ["batons"], 1.02),
-		_l("rider", "ped7", "64331d", "28374c", "", "9e2052", VEST, 0.0, KNEE, ["batons", "goggles"], 0.97),
-		_l("rider", "ped2", "1d1c20", "28374c", "202226", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["batons"], 1.03),
-		_l("ped", "gunner", "1d1c20", "1d1c20", "6a4a2c", "9e2052", SASH, 0.0, STRIPE | SLEEVE, ["batons", "goggles"], 0.98),
-		_l("ped7", "ped7", "74203f", "", "", "1d1c20", LEATHER, 0.0, STRIPE | PRINT_BACK | BONE, ["batons"], 1.0),
-		_l("rider", "ped13", "8d8270", "28374c", "", "1d1c20", LEATHER, 0.0, SLEEVE, ["batons", "scarf"], 1.05),
-		_l("ped2", "ped", "28374c", "1d1c20", "d8b23a", "9e2052", HALVES, 0.0, PRINT_BACK | BIG | BONE, ["batons", "goggles"], 0.96),
+		_l("ped7", "thug", "1d1c20", "", "2f8f9a", "9e2052", YOKE, 0.0, STRIPE, ["batons"], 1.02, 0, 1.04),
+		_l("rider", "ped7", "64331d", "28374c", "", "9e2052", VEST, 0.0, KNEE, ["batons", "goggles"], 0.97, 0, 0.95),
+		_l("ped2", "ped2", "2a2b30", "28374c", "202226", "2a2b30", LEATHER, 0.0, SLEEVE | PRINT_BACK | PRINT_FRONT | BIG, ["batons", "hood"], 1.03, 0, 1.0),
+		_l("ped", "gunner", "1d1c20", "1d1c20", "6a4a2c", "9e2052", SASH, 0.0, STRIPE | SLEEVE, ["batons", "goggles"], 0.98, 0, 0.97),
+		_l("thug", "ped7", "1d1c20", "3b3a35", "", "1d1c20", LEATHER, 0.0, INK | GLOVES | STRIPE | PRINT_FRONT | BIG | SHORTS, ["batons", "scarf"], 0.92, 0, 0.94),
+		_l("rider", "ped13", "8d8270", "28374c", "", "1d1c20", LEATHER, 0.0, SLEEVE, ["batons", "scarf"], 1.05, 0, 1.05),
+		_l("ped2", "ped", "28374c", "1d1c20", "d8b23a", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["batons", "goggles"], 0.96, 0, 0.96),
 	],
 	"walls": [
-		_l("brute", "brute", "1d1c20", "28374c", "", "9e2052", PANELS, 0.0, KNEE, ["stacks", "spikes"], 1.0),
+		_l("brute", "brute", "1d1c20", "28374c", "", "9e2052", PANELS, 0.0, KNEE, ["stacks", "spikes"], 1.04, 0, 1.04),
 		_l("brute", "ped13", "9e2052", "1d1c20", "", "1d1c20", LEATHER, 0.0, INK | PRINT_FRONT | BIG | BONE, ["stacks"], 1.02),
-		_l("brute", "ped5", "64331d", "28374c", "", "9e2052", VEST, 0.0, KNEE | PRINT_FRONT | BIG | BONE, ["stacks", "spikes"], 0.98),
-		_l("brute", "thug", "8d8270", "1d1c20", "b5522a", "1d1c20", LEATHER, 0.0, SLEEVE, ["stacks", "scarf"], 1.0),
-		_l("brute", "ped2", "1d1c20", "28374c", "17181c", "9e2052", YOKE, 0.85, GLOVES | PRINT_FRONT | BIG | BONE, ["stacks", "spikes"], 1.04),
-		_l("brute", "brawler", "1d1c20", "28374c", "", "9e2052", SASH, 0.0, INK, ["stacks", "goggles"], 1.0),
-		_l("brute", "ped3", "28374c", "1d1c20", "", "9e2052", HALVES, 0.0, INK | KNEE, ["stacks"], 0.96),
-		_l("brute", "ped7", "1d1c20", "64331d", "", "1d1c20", LEATHER, 0.8, SLEEVE | GLOVES | PRINT_FRONT | BIG, ["stacks", "scarf"], 0.98),
+		_l("brute", "ped5", "64331d", "28374c", "", "9e2052", VEST, 0.0, KNEE | PRINT_FRONT | BIG | BONE, ["stacks", "spikes"], 0.98, 0, 1.06),
+		_l("brute", "thug", "8d8270", "1d1c20", "b5522a", "1d1c20", LEATHER, 0.0, SLEEVE, ["stacks", "scarf"], 1.0, 0, 0.95),
+		_l("brute", "ped2", "1d1c20", "28374c", "17181c", "9e2052", YOKE, 0.85, GLOVES | PRINT_FRONT | BIG | BONE, ["stacks", "spikes"], 1.08, 0, 0.97),
+		_l("brute", "brawler", "1d1c20", "3b3a35", "", "9e2052", SASH, 0.0, INK | SHORTS, ["stacks", "goggles"], 1.0),
+		_l("brute", "ped3", "2a2b30", "1d1c20", "", "2a2b30", LEATHER, 0.0, INK | KNEE | PRINT_FRONT | BIG, ["stacks", "hood"], 0.95, 0, 1.02),
+		_l("brute", "ped7", "1d1c20", "64331d", "", "1d1c20", LEATHER, 0.8, SLEEVE | GLOVES | PRINT_FRONT | BIG, ["stacks", "scarf"], 0.94, 0, 0.93),
 	],
 	# Pavement: some of a kind are the sculpt as it is, dressed by Outfit ({}), the others are somebody else. No crew colours.
 	"big": [
@@ -115,19 +117,18 @@ static var LOOKS: Dictionary = {
 ## and hands, the gang's clothes, and pink paint across the eyes of most: they are too well groomed for the job. Nobody big enough for the brutes is among them.
 static var BOUGHT: Dictionary = {
 	"fists": {
-		3: _l("ped21", "ped21", "9e2052", "1d1c20", "17130f", "1d1c20", LEATHER, 0.0, PRINT_BACK | BIG | BONE, ["chain"], 1.05, 1),
-		6: _l("ped32", "ped32", "1d1c20", "1d1c20", "9e2052", "9e2052", HALVES, 0.0, INK | PRINT_FRONT, ["chain"], 1.02, 1),
-		7: _l("ped22", "ped22", "1d1c20", "28374c", "", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["goggles"], 1.05),
-		10: _l("ped25", "ped25", "64331d", "1d1c20", "17130f", "9e2052", YOKE, 0.0, PRINT_BACK | BIG | BONE, ["scarf"], 1.06, 1),
+		2: _l("ped21", "ped21", "1d1c20", "1d1c20", "17130f", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["chain"], 1.08, 1, 1.02),
+		6: _l("ped22", "ped22", "1d1c20", "28374c", "", "9e2052", YOKE, 0.0, PRINT_BACK | BIG, ["goggles"], 1.05, 0, 0.95),
+		10: _l("ped25", "ped25", "64331d", "1d1c20", "17130f", "9e2052", VEST, 0.0, PRINT_BACK | BIG | BONE, ["scarf"], 1.06, 1, 0.98),
 	},
 	"guns": {
+		1: _l("ped23", "ped23", "28374c", "1d1c20", "", "9e2052", YOKE, 0.0, PRINT_BACK | BIG | BONE, ["rifle"], 1.03, 1, 1.02),
 		4: _l("ped31", "ped31", "1d1c20", "1d1c20", "9e2052", "9e2052", VEST, 0.0, PRINT_BACK | BIG | BONE, ["rifle", "goggles"], 1.0, 1),
-		6: _l("ped20", "ped20", "1d1c20", "28374c", "", "9e2052", SASH, 0.0, 0, ["rifle", "scarf"], 1.04, 1),
-		7: _l("ped23", "ped23", "28374c", "1d1c20", "", "9e2052", YOKE, 0.0, SLEEVE, ["rifle"], 1.03, 1),
+		5: _l("ped20", "ped20", "1d1c20", "28374c", "", "9e2052", SASH, 0.0, 0, ["rifle", "scarf"], 1.04, 1, 1.04),
 	},
 	"wheels": {
-		2: _l("ped31", "ped31", "9e2052", "1d1c20", "2f8f9a", "1d1c20", LEATHER, 0.0, PRINT_BACK | BIG | BONE, ["batons", "goggles"], 1.02, 1),
-		5: _l("ped24", "ped24", "1d1c20", "1d1c20", "", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["batons", "scarf"], 1.04, 1),
+		2: _l("ped31", "ped31", "64331d", "1d1c20", "2f8f9a", "9e2052", VEST, 0.0, PRINT_BACK | BIG | BONE, ["batons", "goggles"], 1.02, 1, 0.96),
+		6: _l("ped24", "ped24", "1d1c20", "1d1c20", "", "9e2052", PANELS, 0.0, PRINT_BACK | BIG, ["batons", "scarf"], 1.04, 1, 1.05),
 	},
 }
 
@@ -138,9 +139,9 @@ static var _binds: Dictionary = {}
 static var _facts: Dictionary = {}
 
 
-static func _l(body: String, head: String, top: String, legs: String, hair: String, second: String, cloth: int, sleeve: float, marks: int, worn: Array, wide: float, war_paint: int = 0) -> Dictionary:
+static func _l(body: String, head: String, top: String, legs: String, hair: String, second: String, cloth: int, sleeve: float, marks: int, worn: Array, wide: float, war_paint: int = 0, tall: float = 1.0) -> Dictionary:
 	return {"body": body, "head": head, "paint": [_c(top), _c(legs), _c(hair)], "second": Color(second), "cloth": cloth, "sleeve": sleeve,
-		"marks": marks, "wears": worn, "girth": wide, "paint_face": war_paint}
+		"marks": marks, "wears": worn, "girth": wide, "paint_face": war_paint, "tall": tall}
 
 
 static func _c(hex: String) -> Color:
@@ -223,7 +224,7 @@ static func pick(kind: String, person: int) -> Dictionary:
 static func wear(kind: String, person: int, l: Dictionary, i: int) -> Dictionary:
 	var n := absi(person)
 	return {"top": i, "legs": i, "hair": i, "skin": 0, "worn": "umbrella" if l.wears.has("umbrella") else "", "crew": l, "kind": kind, "beat": 3.0 + 61.0 * fposmod(n * 0.618034, 1.0),
-		"tall": 0.965 + 0.075 * fposmod(n * 0.618034 + 0.2, 1.0), "wide": l.girth}
+		"tall": float(l.get("tall", 1.0)) * (0.98 + 0.04 * fposmod(n * 0.618034 + 0.2, 1.0) if ROLES.get(kind, "") in ["fists", "guns", "wheels", "walls"] else 0.965 + 0.075 * fposmod(n * 0.618034 + 0.2, 1.0)), "wide": l.girth}
 
 
 ## Stronger than a passer-by's: the sculpt's own colour must not show through, or two bodies of a kind look alike.
@@ -300,6 +301,11 @@ static func colour(mesh: MeshInstance3D, l: Dictionary, on_head: bool) -> void:
 	var arms: Array = facts(l.body).get("arms", [])
 	if bare and not face.is_empty() and not arms.is_empty():
 		var tone := Color(1, 1, 1)
+		var most := 0.0
 		for i in 3:
-			tone[i] = clampf(float(face[i]) / float(arms[i]), 0.25, 2.4)
+			tone[i] = maxf(float(face[i]) / float(arms[i]), 0.25)
+			most = maxf(most, tone[i])
+		if most > 4.0: # as far as the picture can be lifted; all three together, or pale hands turn orange
+			for i in 3:
+				tone[i] *= 4.0 / most
 		mesh.set_instance_shader_parameter("skin_tone", tone.linear_to_srgb())

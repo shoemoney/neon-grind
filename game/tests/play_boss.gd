@@ -199,7 +199,7 @@ func _grind_couplings(v: Dictionary) -> void:
 ## Shield down: go out past a ramp, come back over it, swing in the air.
 func _ram(v: Dictionary) -> void:
 	var out := flat(boss.global_position - center).normalized()
-	var run_up := center + out * 14.2
+	var run_up := center + out * 14.8
 	var r := flat(pos() - center).length()
 	var off := absf(flat(pos() - center).dot(out.cross(Vector3.UP)))
 	if _stage != 3 and _stage != 4:
@@ -213,11 +213,19 @@ func _ram(v: Dictionary) -> void:
 			_stage_t = 0.0
 		return
 	steer(v, center + out * clampf(r - 4.0, 0.0, 9.0))
-	if r < 11.6 and r > 9.4:
+	# turn on the spot at the far end and set off straight: a carved turn there takes him past the side of the ramp
+	var face_ := flat(s.get("heading"))
+	if r > 12.2 and absf(face_.signed_angle_to(-out, Vector3.UP)) > 0.3:
+		v.erase("fwd")
+		if flat(s.get("velocity")).length() > 2.5:
+			v["back"] = 1.0
+		return
+	if r < 11.6 and r > 9.4 and off < 2.2:
 		v["ollie"] = 1.0
 	if flat(boss.global_position - pos()).length() < 3.3 and s.get("state") == AIR:
 		tap(v, "attack")
-	if r < 4.0 or _stage_t > 5.0 or off > 3.5 and r > 12.0:
+	# past the side of the ramp there is nothing to win: round again, further out
+	if r < 4.0 or _stage_t > 5.0 or off > 3.5 and r > 12.0 or off > 1.9 and r > 10.8 and r < 12.4:
 		_stage = 3
 		_stage_t = 0.0
 

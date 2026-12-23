@@ -12,6 +12,8 @@ var hold: Node3D ## what the left hand holds on to
 var _way := Vector3.FORWARD ## where the blow pushes, in the skeleton's space
 var _hard := 0.0
 var _fold := false ## doubled up round the board instead of rocked back
+var _chop := false ## from above: the knees give
+var _hook := 0.0 ## round the side: the trunk is wrung this way
 var _twist := 0.0
 var _t := 10.0
 var _sk: Skeleton3D
@@ -32,7 +34,7 @@ static func on(vis: Node3D) -> SkeletonModifier3D:
 
 
 ## `push`: the way the blow travels, in the world. 0.4 is a start, 1 the full swing of a board.
-func strike(push: Vector3, strength: float, fold: bool) -> void:
+func strike(push: Vector3, strength: float, fold: bool, how: String = "", side: float = 0.0) -> void:
 	var sk := get_skeleton()
 	push.y = 0.0
 	if sk == null or push.length_squared() < 0.0001:
@@ -43,6 +45,8 @@ func strike(push: Vector3, strength: float, fold: bool) -> void:
 	_hard = strength
 	_fold = fold
 	_twist = 1.0 if _way.x > 0.0 else -1.0
+	_chop = how == "chop"
+	_hook = side if how == "hook" else 0.0
 	_t = 0.0
 	active = true
 
@@ -82,7 +86,26 @@ func _bend() -> void:
 	var late := give(LATE) * a
 	# turning about this axis tips a standing man the way he is pushed
 	var axis := Vector3.UP.cross(_way).normalized()
-	if _fold:
+	if _hook != 0.0: # head first, the shoulders after it, the hips last
+		_turn("hips", Vector3.UP, _hook * late * 0.4)
+		_turn("spine", Vector3.UP, _hook * now * 0.5)
+		_turn("chest", Vector3.UP, _hook * now * 0.9)
+		_turn("head", Vector3.UP, _hook * now * 0.5)
+		for s: String in [".L", ".R"]:
+			_turn("upper_arm" + s, _way, -_hook * late * 0.9)
+	if _chop:
+		var drop := 0.3 * _hard * give()
+		var knee := acos(clampf(1.0 - drop / 0.85, -1.0, 1.0))
+		_move(_bone("hips"), Vector3.DOWN * drop)
+		for s: String in [".L", ".R"]:
+			_turn("thigh" + s, Vector3.RIGHT, knee)
+			_turn("shin" + s, Vector3.RIGHT, -knee * 2.0)
+		_turn("spine", Vector3.RIGHT, -now * 0.6)
+		_turn("chest", Vector3.RIGHT, -now * 0.5)
+		_turn("neck", Vector3.RIGHT, -late * 0.6)
+		for s: String in [".L", ".R"]:
+			_turn("upper_arm" + s, Vector3.BACK, (late if s == ".R" else -late) * 0.9)
+	elif _fold:
 		# hips driven back, chest and head coming forward over the board, arms thrown out after the board
 		var hips := _bone("hips")
 		var leg := 0.85

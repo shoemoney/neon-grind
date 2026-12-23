@@ -41,6 +41,15 @@ func until(cond: Callable, seconds: float) -> bool:
 	return cond.call()
 
 
+## The button, and the moment the arm gets there (Combat.CONTACT).
+func bash() -> void:
+	player.attacked.emit()
+	while combat._wait > 0.0:
+		await physics_frame
+	await physics_frame
+	await physics_frame
+
+
 func _reset_player(at: Vector3 = Vector3(0, 0, 0)) -> void:
 	player.global_position = at
 	player.velocity = Vector3.ZERO
@@ -106,6 +115,132 @@ func _run() -> void:
 	quit(1 if fails > 0 else 0)
 
 
+## A crew that waits is a crew that does something, and the one whose turn it is cannot be mistaken.
+func _test_waiting() -> void:
+	crowd.clear("")
+	_reset_player()
+	combat.police_enabled = false
+	crowd.bits = {}
+	var gang: Array = []
+	for i in 5:
+		var man: Node3D = crowd.spawn("thug", Vector3(-4.0 + i * 2.0, 0.1, -5.0), {"tag": "wait", "variant": "gunner" if i == 4 else "", "hp": 500.0})
+		man.alert(false)
+		gang.append(man)
+	await wait(1.2)
+	var t := 0.0
+	var alive_t := [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+	var shown := 0.0
+	var unlit := 0
+	var dark := 0.0
+	var early := 9.0
+	var since := {}
+	while t < 14.0:
+		await physics_frame
+		var dt := Engine.time_scale / Engine.physics_ticks_per_second
+		t += dt
+		g.hp = 100.0
+		_reset_player()
+		var busy := 0
+		var turn := false
+		for m: Node3D in gang:
+			if m.winding() or m.engage_t >= 0.0 or m.bit in ["feint", "shove", "throw"]:
+				busy += 1
+			if m.winding() or m.engage_t >= 0.0:
+				turn = true
+				m._light()
+				unlit += 0 if m._lit or m._hull_hit > 0.0 or m._hulls_off or m._fade > 0.0 else 1
+			if m.winding():
+				since[m] = since.get(m, 0.0) + dt
+			elif since.has(m):
+				since.erase(m)
+			dark = maxf(dark, m._dim)
+		for n in mini(busy, 6) + 1:
+			alive_t[n] += dt
+		shown += dt if turn else 0.0
+	print("      threats alive: 1+ %.0f%%, 2+ %.0f%%, 3+ %.0f%%; bits %s" % [alive_t[1] / t * 100.0, alive_t[2] / t * 100.0, alive_t[3] / t * 100.0, crowd.bits])
+	check(alive_t[2] / t > 0.35, "two at once for a good part of the fight (%.0f%%)" % (alive_t[2] / t * 100.0))
+	check(alive_t[4] / t < 0.25, "and hardly ever four (%.0f%%)" % (alive_t[4] / t * 100.0))
+	check(crowd.bits.size() >= 4, "those who wait feint, shove, throw and move about: %s" % crowd.bits)
+	check(unlit == 0, "whoever's turn it is wears the line (%d frames without)" % unlit)
+	check(dark > 0.9, "and the others stand a step darker")
+	crowd.clear("")
+	# the first fight: one at a time, and nobody plays about
+	crowd.bits = {}
+	for i in 3:
+		var man: Node3D = crowd.spawn("thug", Vector3(-2.0 + i * 2.0, 0.1, -5.0), {"tag": "wait", "rookie": true})
+		man.alert(false)
+	var most := 0
+	t = 0.0
+	while t < 8.0:
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		g.hp = 100.0
+		_reset_player()
+		most = maxi(most, crowd.actors.filter(func(m: Node3D) -> bool: return m.winding() or m.engage_t >= 0.0).size())
+	check(most == 1 and crowd.bits.is_empty(), "in the first fight they come one at a time (%d, %s)" % [most, crowd.bits])
+	crowd.clear("")
+	# a bottle comes down where its ring is, and only hurts whoever stands there
+	for away: float in [0.0, 1.6]:
+		_reset_player()
+		g.hp = 100.0
+		var b: Node3D = load("res://ai/bottle.gd").throw(crowd, Vector3(0, 1.6, -7), Vector3(away, 0, 0), "test")
+		combat.set("_immune", 0.0)
+		await wait(1.0)
+		check(not is_instance_valid(b) and (g.hp < 100.0) == (away == 0.0), "a bottle %.1f m away: %.0f health left" % [away, g.hp])
+	_reset_player()
+
+
+## Beaten men go down in more than one way, and those who only lost their feet get up in more than one, out of step.
+func _test_downs() -> void:
+	crowd.clear("")
+	_reset_player()
+	var ways := {}
+	var falls := {}
+	for i in 12:
+		var man: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -1.6), {"tag": "d"})
+		await wait(0.03)
+		man.rotation.y = PI # facing whoever hits him
+		man.take_hit(100.0, Vector3(0, 3.5, -8), "bash")
+		ways[man._blow] = true
+		await wait(0.12)
+		falls[man._fall] = true
+		crowd.clear("")
+		if is_instance_valid(man):
+			man.queue_free()
+	check(ways.size() >= 3, "three ways to go down: %s" % ", ".join(PackedStringArray(ways.keys())))
+	check(falls.size() >= 3, "and at least three captured falls (%d)" % falls.size())
+	combat.set("strike", "heavy")
+	var men: Array = []
+	for i in 4:
+		var man: Node3D = crowd.spawn("thug", Vector3(-6.0 + i * 4.0, 0.1, -9.0), {"tag": "d", "hp": 500.0})
+		man.cool = 60.0
+		men.append(man)
+	await wait(0.1)
+	for man: Node3D in men:
+		man.take_hit(50.0, Vector3(0, 4, -8), "bash")
+	check(men.all(func(m: Node3D) -> bool: return m.mode == 11), "a heavy blow puts whoever survives it on the floor")
+	await wait(0.6)
+	check(men.all(func(m: Node3D) -> bool: return m.vis.bone_position("head").y < 0.7), "there they lie")
+	var done := {}
+	var rises := {}
+	var t := 0.0
+	while t < 5.0 and done.size() < men.size():
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		for m: Node3D in men:
+			rises[m._rise] = true
+			if m.mode != 11 and not done.has(m):
+				done[m] = t
+	check(done.size() == 4, "all of them get up again (%d in %.1f s)" % [done.size(), t])
+	var at := done.values()
+	at.sort()
+	check(at.size() > 1 and at[-1] - at[0] > 0.25, "not in step: %.2f s between the first and the last" % (at[-1] - at[0] if at.size() > 1 else 0.0))
+	check(rises.size() >= 2, "and not in the same way (%d)" % rises.size())
+	await wait(0.4)
+	check(men.all(func(m: Node3D) -> bool: return m.vis.bone_position("head").y > 1.2), "on their feet")
+	crowd.clear("")
+
+
 func _test_thug() -> void:
 	print("thug")
 	_reset_player()
@@ -145,7 +280,7 @@ func _test_bash_and_coin() -> void:
 	var money: int = g.money
 	player.velocity = Vector3(0, 0, -11)
 	player.state = 2
-	player.attacked.emit()
+	await bash()
 	check(not t.alive, "bash above 9 m/s one-shots a thug")
 	check(g.money > money, "coins burst out ($%d)" % (g.money - money))
 	check(player.get_node("Tricks").log_.back()[0] == "Drive-by", "grinding bash scores a Drive-by")
@@ -153,7 +288,7 @@ func _test_bash_and_coin() -> void:
 	_reset_player()
 	var slow: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -2.0), {"tag": "t"})
 	await wait(0.05)
-	player.attacked.emit()
+	await bash()
 	check(slow.alive and slow.hp < 40.0, "standing bash only hurts (hp %.0f)" % slow.hp)
 	crowd.clear("")
 	# speed is the weapon: a cruise drops a brawler, a brute takes two
@@ -165,14 +300,14 @@ func _test_bash_and_coin() -> void:
 		var dummy: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -1.8), {"tag": "t", "hp": 500.0})
 		await wait(0.05)
 		player.velocity = Vector3(0, 0, -v)
-		player.attacked.emit()
+		await bash()
 		blow[v] = 500.0 - dummy.hp
 		crowd.clear("")
 	check(blow[0.0] < 25.0 and blow[5.0] > 35.0 and blow[9.5] > 50.0 and blow[9.5] < 65.0 and is_equal_approx(blow[20.0], 75.0), "a bash grows with speed and stops at 75 %s" % [blow])
 	_reset_player()
 	var behind: Node3D = crowd.spawn("thug", Vector3(0, 0.1, 2.2), {"tag": "t"})
 	await wait(0.05)
-	player.attacked.emit()
+	await bash()
 	check(behind.hp >= 40.0, "bash is a front arc")
 	crowd.clear("")
 	await wait(0.2)
@@ -233,19 +368,19 @@ func _test_round1() -> void:
 	var cues: Array = []
 	var hear := func(text: String, _kind: String) -> void: cues.append(text)
 	g.toast.connect(hear)
-	player.attacked.emit()
+	await bash()
 	g.toast.disconnect(hear)
 	check(cues.any(func(c: String) -> bool: return c.begins_with("BLOCKED") and c == c.to_upper()), "the block cue is in capitals and starts with BLOCKED %s" % [cues])
 	check(brute.alive and brute.hp == 80.0, "brute's shield stops a frontal bash")
 	player.state = 1
 	player.velocity = Vector3(0, 0, -11)
 	brute.rotation.y = PI
-	player.attacked.emit()
+	await bash()
 	check(brute.hp < 80.0, "an air bash gets over the shield")
 	combat.set("_swing_ms", -10000)
 	brute.rotation.y = PI
 	brute.global_position = Vector3(0, 0.1, -2.0)
-	player.attacked.emit()
+	await bash()
 	check(not brute.alive, "and the second one drops him")
 	crowd.clear("")
 	await wait(0.3)
@@ -768,7 +903,7 @@ func _test_wave1() -> void:
 	var idle: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -1.6), {"tag": "w", "variant": ""})
 	await wait(0.05)
 	tricks.clear()
-	player.attacked.emit()
+	await bash()
 	check(not has.call("Parry") and idle.hp < 40.0, "no ring, no parry: the board hits him")
 	crowd.clear("")
 	_reset_player()
@@ -943,7 +1078,7 @@ func _test_flow() -> void:
 	await wait(0.05)
 	open.rotation.y = PI
 	open._whiff()
-	player.attacked.emit()
+	await bash()
 	check(not open.alive and has.call("Counter"), "a beaten brute drops his guard: Counter")
 	await wait(0.3)
 	# the swing steers and reaches
@@ -1186,7 +1321,7 @@ func _test_weight() -> void:
 			combat._swing_ms = U.now_ms()
 		combat._stop_ms = -10000
 		juice._stop_left = 0.0
-		player.attacked.emit()
+		await bash()
 		check(combat.strike == weight, "the blow is %s" % weight)
 		stops.append(juice._stop_left)
 		var arm: Node = man.vis.skeleton.get_node_or_null("Recoil")
@@ -1202,6 +1337,7 @@ func _test_weight() -> void:
 		await process_frame
 		await process_frame
 		check(arm._way.z > 0.7, "backwards: he was hit from the front %s" % arm._way)
+		mates.sort_custom(func(a: Node3D, b: Node3D) -> bool: return a.global_position.distance_to(man.global_position) < b.global_position.distance_to(man.global_position))
 		check(mates[0]._wince_t > 0.0 and mates[1]._surge_t > 0.0, "the mate beside him starts back, the other steps in")
 		check(leans.max() > (12.0 if weight == "light" else 20.0), "and it is drawn: his trunk leans %.0f degrees within three frames" % leans.max())
 		crowd.clear("w")
@@ -1358,7 +1494,7 @@ func _test_readable() -> void:
 	pale.aimed_at = false
 	pale.set_process(true)
 	check(statue < 0.5, "nobody waits like a statue (%.2f s at most without a move)" % statue)
-	check(gang.any(func(a: Node3D) -> bool: return a.vis.get("_base").size() == 3 and a.vis.get("_base")[0] == a.vis.call("_baked", "box_idle")), "they square up for the fight")
+	check(gang.any(func(a: Node3D) -> bool: return a.vis.get("_base").size() == 3 and str(a.vis.get("_base")[0].get("id", "box_idle")).begins_with("guard")), "they square up for the fight")
 	check(closest >= 1.15, "nobody stands closer than 1.2 m (%.2f m)" % closest)
 	check(most_lit <= 3, "only the attackers and the man in reach are outlined (%d of 10 at most)" % most_lit)
 	check(idle_lit <= n / 50, "and nobody who is only waiting (%d body frames of %d)" % [idle_lit, n * 10])
@@ -1410,11 +1546,23 @@ func _test_readable() -> void:
 		await physics_frame
 		t += Engine.time_scale / Engine.physics_ticks_per_second
 		for m: Variant in row + [tank_]:
-			if is_instance_valid(m) and m.alive and m.mode == 7:
+			if is_instance_valid(m) and m.alive and m.mode in [7, 11]:
 				shaken[m] = true
 	var standing: int = row.filter(func(m: Variant) -> bool: return is_instance_valid(m) and m.alive).size()
 	check(standing == 6 and tank_.alive, "a flying body takes two men with it, not the whole crew (%d of 8 still up)" % standing)
 	check(shaken.size() >= 2, "and staggers the others it meets (%d)" % shaken.size())
+	crowd.clear("")
+	await _test_waiting()
+	await _test_downs()
+	# hammering the button lands blows as well
+	_reset_player()
+	var target_: Node3D = crowd.spawn("thug", Vector3(0, 0.1, -1.6), {"tag": "mash", "hp": 5000.0})
+	target_.set_physics_process(false)
+	await wait(0.1)
+	for i in 6:
+		player.attacked.emit()
+		await wait(0.05)
+	check(target_.hp < 5000.0, "hammering the button lands blows too (%.0f)" % (5000.0 - target_.hp))
 	crowd.clear("")
 	# a man hit at speed is thrown clear of the board, not carried along on the front of it
 	for speed: float in [7.0, 10.0, 14.0]:

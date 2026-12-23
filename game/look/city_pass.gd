@@ -11,9 +11,45 @@ const DRAIN_LIGHTS := 14 ## its signs hang back from the edge: these reach over 
 const DRAIN_REACH := 17.0
 const HUE := 0.68 ## share of its saturation a city lamp keeps
 
+static var signs: Array = [] ## of the city last swept, for look/mirror.gd
+
+## What standing water could show: every board, and every knot of neon that hangs above a man's knee.
+const MIRRORED := 160 ## of the high signs
+static var _high: Dictionary = {} ## 12 m cells above the roofs, as `cells` in run()
+
+static func _mirrored(cells: Dictionary, boards: Array[Dictionary]) -> Array:
+	var out: Array = []
+	for c: Array in cells.values():
+		var area: float = c[2]
+		var at: Vector3 = (c[0] as Vector3) / area
+		if at.y < 1.6 or area < 0.2:
+			continue
+		var tint: Vector3 = (c[1] as Vector3) / area
+		var hue := Color(tint.x, tint.y, tint.z)
+		hue.v = 1.0
+		out.append([at, hue, clampf(sqrt(area) * 0.7, 0.45, 1.8)])
+	var high: Array = []
+	for b in boards:
+		if (b.centre as Vector3).y >= 12.0: # lower ones are in the cells already
+			var hue: Color = b.get("shade", Color(0.75, 0.8, 1.0))
+			hue.v = 0.9
+			high.append([b.centre, hue, clampf(sqrt(float(b.area)) * 0.35, 0.8, 3.0)])
+	for c: Array in _high.values(): # landmarks drawn in tubes above the roofs
+		var area: float = c[2]
+		if area > 1.5:
+			var tint: Vector3 = (c[1] as Vector3) / area
+			var hue := Color(tint.x, tint.y, tint.z)
+			hue.v = 1.0
+			hue.s = minf(1.0, hue.s * 1.3)
+			high.append([(c[0] as Vector3) / area, hue, clampf(sqrt(area) * 0.7, 1.0, 3.0)])
+	_high.clear()
+	high.sort_custom(func(a: Array, b: Array) -> bool: return a[2] > b[2])
+	return out + high.slice(0, MIRRORED) # the choice is made anew five times a second
+
 static func run(city: Node) -> void:
 	var seen: Dictionary = {}
 	var boards: Array[Dictionary] = []
+	var lcds: Array[Dictionary] = []
 	var cells: Dictionary = {} # grid cell -> [summed position, summed colour, lit area]
 	for node: Node in city.find_children("*", "MeshInstance3D", true, false):
 		var mi := node as MeshInstance3D
@@ -44,7 +80,17 @@ static func run(city: Node) -> void:
 				var shade := _average(sm.get_shader_parameter("tex") as Texture2D)
 				for b in range(before, boards.size()):
 					var board := boards[b]
+					board["shade"] = shade
 					_add(cells, (board.centre as Vector3) + (board.normal as Vector3) * 0.8, shade, float(board.area) * 0.35)
+			elif sm and sm.shader and file == "" and sm.shader.code == Signs.SHADER_LAMP: # the towers' own signs: seen in the street, not lighting it
+				var what: Variant = sm.get_shader_parameter("kind")
+				if what == Signs.Lamp.LCD:
+					var from := lcds.size()
+					_panels(mi, i, sm, lcds)
+					for b in range(from, lcds.size()):
+						lcds[b]["shade"] = _average(sm.get_shader_parameter("tex") as Texture2D)
+				elif what == null or what == Signs.Lamp.GLOW:
+					_glow(mi, i)
 			elif screen == 1: # tube
 				var hue: Variant = sm.get_shader_parameter("color") # null when left at the shader default
 				_neon(mi, i, hue if hue is Color else Color("19b5ff"), cells)
@@ -54,6 +100,7 @@ static func run(city: Node) -> void:
 		(node as Light3D).light_specular = minf((node as Light3D).light_specular, 0.15)
 	_temper(city)
 	_drain(city, cells)
+	signs = _mirrored(cells, boards + lcds)
 	boards.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.area) > float(b.area))
 	var tints: Array[Color] = [Color("19b5ff"), Color("ff2e88"), Color("ffb020")]
 	for i in mini(MAX_SHAFTS, boards.size()):
@@ -114,6 +161,31 @@ static func _temper(city: Node) -> void:
 		l.light_color = c
 		l.light_energy = minf(l.light_energy, 5.0 - 1.6 * c.s)
 
+## Tubes and letters merged into a tower's mesh, colour in the vertices. Every other triangle will do: they come in pairs.
+static func _glow(mi: MeshInstance3D, surface: int) -> void:
+	var arrays := mi.mesh.surface_get_arrays(surface)
+	if arrays[Mesh.ARRAY_COLOR] == null:
+		return
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var tones: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var index: Variant = arrays[Mesh.ARRAY_INDEX]
+	var order: PackedInt32Array = index if index != null else PackedInt32Array(range(verts.size()))
+	var xf := mi.global_transform
+	for base in range(0, order.size() - 2, 6):
+		var a := verts[order[base]]
+		var area := (verts[order[base + 1]] - a).cross(verts[order[base + 2]] - a).length()
+		if area < 0.1:
+			continue
+		var at := xf * a
+		if at.y < 4.0 or absf(at.x) > 180.0 or absf(at.z) > 200.0:
+			continue
+		var key := Vector3i((at / 12.0).floor())
+		var c: Array = _high.get_or_add(key, [Vector3.ZERO, Vector3.ZERO, 0.0])
+		var tone := tones[order[base]]
+		c[0] += at * area
+		c[1] += Vector3(tone.r, tone.g, tone.b) * area
+		c[2] += area
+
 static func _panels(mi: MeshInstance3D, surface: int, _mat: ShaderMaterial, boards: Array[Dictionary]) -> void:
 	var arrays := mi.mesh.surface_get_arrays(surface)
 	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
@@ -141,9 +213,12 @@ static func _panels(mi: MeshInstance3D, surface: int, _mat: ShaderMaterial, boar
 		boards.append({"centre": (lo + hi) * 0.5, "bottom": lo.y, "width": width, "normal": n.normalized(), "area": width * size.y})
 
 static func _add(cells: Dictionary, at: Vector3, color: Color, area: float) -> void:
-	if at.y > 12.0 or area <= 0.0:
+	if area <= 0.0:
 		return
 	var key := Vector3i((at / CELL).floor())
+	if at.y > 12.0: # too high to light the street, not to be seen in it
+		cells = _high
+		key = Vector3i((at / 12.0).floor())
 	if not cells.has(key):
 		cells[key] = [Vector3.ZERO, Vector3.ZERO, 0.0]
 	var c: Array = cells[key]

@@ -31,6 +31,7 @@ func _person(kind: String, id: int, at: Transform3D = Transform3D.IDENTITY) -> H
 
 func _run() -> void:
 	_absent()
+	_fights()
 	if Moves.ready():
 		_clips()
 		_ends()
@@ -58,6 +59,70 @@ func _absent() -> void:
 	Moves.stop(h)
 	h.free()
 	o.free()
+	Moves.off = false
+
+
+## Free fighting clips: in every build.
+func _fights() -> void:
+	Moves.off = true # they do not hang on the bought ones
+	var least := {"bat": 4, "punch": 3, "kick": 1, "hit": 5, "fall": 3, "getup": 3, "feint": 2, "guard": 2, "shove": 1}
+	for kind: String in least:
+		_check(Moves.fights(kind).size() >= int(least[kind]), "%d of %s" % [Moves.fights(kind).size(), kind])
+	for body: String in ["gunner", "brute"]:
+		for id in Moves.fights():
+			var info := Moves.blow(id)
+			var c := Moves.clip(id, false)
+			var h := _person(body, 4)
+			_check(not c.is_empty() and Moves.fight(h, id) and Moves.playing(h) == id, id + " plays")
+			if c.is_empty():
+				continue
+			var q: Array[Quaternion] = c.q
+			var worst := 0.0
+			for f in int(c.frames) - 1:
+				for b in 17:
+					worst = maxf(worst, q[f * 17 + b].angle_to(q[f * 17 + 17 + b]))
+			# the fastest bone there is, a wrist with a pipe at 20 m/s, makes 60 degrees in a thirtieth of a second
+			_check(rad_to_deg(worst) < 65.0, "%s turns a bone %.0f degrees in one frame" % [id, rad_to_deg(worst)])
+			_check(float(info.at) <= Moves.length(id), id + " lands before it is over")
+			var low := INF
+			var slide := 0.0
+			var was: Array[Vector3] = [Vector3.INF, Vector3.INF]
+			var stood := [0, 0] # frames: a foot that has just come down, or is about to go, may still roll
+			var last := [0.0, 0.0]
+			for i in int(Moves.length(id) * 60.0) - 2:
+				h.advance(STEP)
+				for s in 2:
+					var foot := h.bone_position("foot.L" if s == 0 else "foot.R")
+					low = minf(low, foot.y - h.ankle_height())
+					var down := foot.y - h.ankle_height() < 0.01
+					stood[s] = int(stood[s]) + 1 if down else 0
+					if int(stood[s]) > 4 and i > 12:
+						slide = maxf(slide, last[s])
+						last[s] = Vector2(foot.x - was[s].x, foot.z - was[s].z).length() * 60.0
+					else:
+						last[s] = 0.0
+					was[s] = foot
+			if not info.kind in ["fall", "getup"]:
+				_check(low > -0.03, "%s, %s: a sole %.3f m under the floor" % [body, id, -low])
+				_check(slide < 0.8, "%s, %s: a planted foot slides at %.2f m/s" % [body, id, slide])
+			h.free()
+	for id in Moves.fights():
+		var info := Moves.blow(id)
+		if not info.has("reach"):
+			continue
+		var h := _person("gunner", 6)
+		var due := maxf(0.3, float(info.at) * 0.9)
+		Moves.fight(h, id, due)
+		for i in int(round(due * 60.0)):
+			h.advance(STEP)
+		_check(absf(h._clip_t - float(info.at)) < 0.03, "%s lands when it is told to: %.2f for %.2f" % [id, h._clip_t, info.at])
+		_check(float(info.reach) > 0.55 and float(info.reach) < 1.7, "%s reaches %.2f m" % [id, info.reach])
+		h.free()
+	var man := _person("gunner", 7, Transform3D(Basis(Vector3.UP, 0.7), Vector3.ZERO))
+	for way: Array in [[Vector3.BACK, "hit_front"], [Vector3.FORWARD, "hit_back"], [Vector3.RIGHT, "hit_left"], [Vector3.LEFT, "hit_right"]]:
+		_check(Moves.struck(man, man.basis * (way[0] as Vector3)) and Moves.playing(man) == way[1], "struck: " + str(way[1]))
+	_check(Moves.struck(man, man.basis.z, true) and Moves.playing(man) == "hit_belly", "struck low")
+	man.free()
 	Moves.off = false
 
 

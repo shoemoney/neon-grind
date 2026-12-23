@@ -15,6 +15,7 @@ enum { INTRO, THRONE, IDLE, SLAM_WARN, SLAM, DASH_WARN, DASH, STUNNED, LASER, SW
 
 const ArenaT := preload("arena.gd")
 const SeatT := preload("seat.gd")
+const GestureT := preload("gesture.gd")
 const Debris := preload("debris.gd")
 const LensT := preload("lens.gd")
 const HEX := preload("shaders/hex.gdshader")
@@ -30,11 +31,15 @@ const LIGHT_COIN := 30.0 ## blaster coins below this only scratch the shield
 const STUN_CAP := 40.0 ## most one blow takes while he is open
 const OPENINGS := 3.0 ## openings a phase of the duel is worth: one good read never ends a phase
 const BREATHER := 10.0 ## health back for each phase won
-const BITE := 0.97 ## all his damage at once: set so that an average player loses about half of the first tries
-const KIT := 0.06 ## harder by this much for every upgrade beyond five, up to half as much again
-const BARE := 0.02 ## and softer by this much for every one that is missing
+const BITE := 1.05 ## all his damage at once. Replays of an average player: 3 of 12 first tries lost without upgrades, 0 of 12 with a middle kit
 const RAMP_REST := 12.0 ## seconds before another ramp strike hurts him outside an opening
 const PUNCH_AT: PackedFloat32Array = [0.85, 1.3, 1.8]
+const PARRY_SHARE := 0.4 ## a parried blow opens him for a moment: this much of what a dodged charge is worth
+const RAIL_SHARE := 0.3 ## and so does the spark when somebody grinds one of the terrace's rails right beside him
+const RAIL_REST := 9.0
+const LAMP_SHARE := 0.6 ## and a mast across the shoulders
+const TELL := 0.45 ## throne: his body says what is coming this long before the floor does
+const REACH := 5.0 ## metres he runs up before the first punch leaps
 const LEAP := 0.36 ## the first punch leaps: its landing circle locks this long before it hits
 const RAM_WARN := 0.95
 const FLANK := 1.5 ## throne: how far round from straight ahead he drifts, radians
@@ -113,6 +118,14 @@ var _ram_len := 0.0
 var _ram_hit := false
 var _leap_to := Vector3.INF
 var _seat: SkeletonModifier3D
+var _arms: SkeletonModifier3D ## gesture.gd: what he does with them before each attack from the throne
+var _tell := -1 ## throne: the attack he is announcing
+var _tell_t := 0.0
+var _rail_ready := 0.0
+var _swung := -1 ## the punch whose arm is already on its way
+var _gold_ring: MeshInstance3D
+var _lamp_told := false
+var _came := true ## the last slam from far off became a run at him; the first one of the duel never does
 var _sits: Moves.Throne ## how he sits when the captured moves are there; seat.gd is for when they are not
 var _ramp := Vector3.ZERO
 var _ramp_t := 0.0
@@ -139,6 +152,7 @@ var _gauntlet: Node3D
 var _fist_lamp: OmniLight3D
 var _jaw := 0.0
 var _wreck: Node3D
+var _wreck_at := Vector3.ZERO ## where it comes to rest
 var _key: OmniLight3D
 var _rim: OmniLight3D
 var _posts: Array[MeshInstance3D] = []
@@ -181,6 +195,9 @@ func _ready() -> void:
 	add_child(arena)
 	arena.build(center)
 	_lens.add(arena)
+	for mast in arena.masts:
+		mast.foe = self
+		mast.landed.connect(_mast_down)
 	_build_bar()
 	G.player_down.connect(_on_player_down)
 	if checkpoint >= 2:
@@ -282,6 +299,9 @@ func _build_throne() -> void:
 	if sk is Skeleton3D:
 		_seat = SeatT.new()
 		(sk as Skeleton3D).add_child(_seat)
+		_arms = GestureT.new()
+		(sk as Skeleton3D).add_child(_arms)
+		_arms.active = false
 		_sits = Moves.Throne.new(vis as Humanoid)
 	var belly := _throne.find_child("lamp_belly", true, false) as Node3D
 	_lamp(belly if belly else _throne, Color(1.0, 0.45, 0.12), 0.9, 5.0, Vector3.ZERO if belly else Vector3(0, -1.0, 0))
@@ -408,6 +428,7 @@ func _build_furniture() -> void:
 	_shield_fx = U.mesh_node(U.sphere(2.3, 32), hex, self, Vector3(0, 1.8, 0))
 	_shield_fx.visible = false
 	_swipe_ring = U.arc(self, U.HOSTILE, 2.6, true)
+	_gold_ring = U.arc(self, Color("ffd05a"), 2.6, true) # his fists can be parried, like anybody's
 	_ring = U.ring(self, U.HOSTILE, 1.0, 0.04, 1.0)
 	_ring.visible = false
 	_ring2 = U.ring(self, U.HOSTILE, 1.0, 0.02, 0.8)
@@ -510,10 +531,10 @@ func _gloat() -> void:
 
 
 ## He fights the man he meets: whoever has been to the shop is faster, shoots harder and wears armour, and without this
-## he would walk through him. 1 for the five upgrades a careful player owns by then.
+## he would walk through him. Only his armour counts here, and never more than it takes off: a blow never costs a man with
+## upgrades more than one without.
 static func bite() -> float:
-	var more := _kit() - 5
-	return BITE * clampf(1.0 + (KIT if more > 0 else BARE) * more, 0.85, 1.5)
+	return BITE * (0.9 + 0.1 * G.upgrade("armor"))
 
 
 static func _kit() -> int:
@@ -531,7 +552,7 @@ static func pace() -> float:
 ## And he takes one or two openings more to bring down: with all that speed and firepower three were over in a minute.
 ## One less for somebody who has bought next to nothing.
 static func openings() -> float:
-	return OPENINGS + clampf(roundf((_kit() - 5) / 5.5), -1.0, 2.0)
+	return OPENINGS + clampf(roundf((_kit() - 5) / 5.0), -1.0, 2.0)
 
 
 func _hurt(damage: float, from: Vector3, how: String = "heavy") -> void:
@@ -584,6 +605,9 @@ func _breather() -> void:
 
 
 func _enter_phase3() -> void:
+	for mast in arena.masts:
+		if mast.down:
+			mast.reset()
 	_clear_bombs() # a new phase starts on a clean floor
 	phase = 3
 	attack_i = -1
@@ -613,6 +637,7 @@ func _set_mode(m: int) -> void:
 		vis.position.y = 0.0
 	_stun_star.visible = m == STUNNED
 	_swipe_ring.visible = false
+	_gold_ring.visible = false
 	_ring.visible = false
 	_ring2.visible = false
 	for post in _posts:
@@ -805,6 +830,9 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 	if _ram > 0:
 		_ram_step(delta, p)
 		tilt.x += 0.3 if _ram == 1 else -0.22
+	elif _arms and _arms.get("kind") != "" and not shield_down:
+		# the whole chariot goes with him: rears for the crew and the throw, dips its nose to shoot
+		tilt.x += {"crew": 0.42, "coins": 0.2, "ram": 0.34}.get(_arms.get("kind"), -0.16)
 	# bank into the turn like a vehicle
 	var side := global_basis.x.dot(accel)
 	var ahead := -global_basis.z.dot(accel)
@@ -826,7 +854,7 @@ func _throne_phase(delta: float, p: Vector3) -> void:
 func _sit(delta: float) -> void:
 	if _seat == null:
 		return
-	var coming := _aim_t > 0.0 or _ram > 0 or _attack_t < 0.35 or shield_down
+	var coming: bool = _aim_t > 0.0 or _ram > 0 or _attack_t < 0.35 or shield_down or _arms.get("kind") != ""
 	_seat.set("lean", lerpf(float(_seat.get("lean")), 1.0 if coming else 0.0, 1.0 - exp(-(9.0 if coming else 3.0) * delta)))
 	var busy: bool = vis.has_method("current_action") and not str(vis.call("current_action")) in ["", "voss_idle"]
 	_seat.set("arms", move_toward(float(_seat.get("arms")), 0.0 if busy else 1.0, delta * 5.0))
@@ -844,6 +872,10 @@ func _stand() -> void:
 	if _seat:
 		_seat.queue_free()
 		_seat = null
+	if _arms:
+		_arms.queue_free()
+		_arms = null
+	_tell = -1
 
 
 ## Grinding past a live coupling cuts it.
@@ -864,7 +896,7 @@ func _couple() -> void:
 			U.sfx_at("shield_clang", global_position)
 			Juice.hitstop(0.08)
 			Juice.shake(0.4)
-			_apply(minf(max_hp / 12.0, hp - _bound(1)))
+			_apply(minf(max_hp / 12.0, hp - _bound(1) - max_hp / 24.0)) # never the last of it: the ramp strikes bring the throne down
 			_do("stagger", "stagger")
 			if left == 0:
 				_drop_shield()
@@ -872,6 +904,8 @@ func _couple() -> void:
 
 func _drop_shield() -> void:
 	shield_down = true
+	_tell = -1
+	_arms.call("drop")
 	_aim_t = -1.0
 	_sight.visible = false
 	_aim_ring.visible = false
@@ -890,6 +924,7 @@ func _start_ram(p: Vector3) -> void:
 	var aim := _will_be(p, 0.9)
 	var run := Vector3(aim.x - global_position.x, 0, aim.z - global_position.z)
 	if run.length() < 2.0:
+		_arms.call("drop")
 		return
 	_ram_dir = run.normalized()
 	var end := global_position + _ram_dir * (run.length() + 5.0)
@@ -900,7 +935,6 @@ func _start_ram(p: Vector3) -> void:
 	_ram_t = 0.0
 	_ram_hit = false
 	_strip = U.lane(self, U.HOSTILE, Vector3(global_position.x, center.y, global_position.z), end, 3.2, true)
-	_do("point", "voss_point")
 	U.sfx_at("horn", global_position, 2.0, 0.6)
 
 
@@ -913,6 +947,7 @@ func _ram_step(delta: float, p: Vector3) -> void:
 			_end_ram()
 		elif _ram_t > RAM_WARN:
 			_ram = 2
+			_arms.call("let_go")
 			U.sfx_at("boost", global_position, 3.0, 0.6)
 		return
 	_ram_len -= 18.0 * delta
@@ -961,6 +996,8 @@ func _mercy() -> float:
 func _throne_attacks(delta: float, p: Vector3) -> void:
 	# coins keep coming whatever else he is doing: the other attacks are never dodged in peace
 	_lob_cd -= delta
+	if _lob_cd <= TELL and _tell < 0 and _ram == 0 and _aim_t <= 0.0 and _arms.get("kind") == "" and not shield_down and not U.player_down_now():
+		_arms.call("show_", "coins")
 	if _lob_cd <= 0.0 and not U.player_down_now() and not shield_down:
 		_lob_cd = (4.4 + 0.6 * arena.left()) * _mercy()
 		_lob(p)
@@ -990,16 +1027,27 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 			if _shots > 0:
 				_aim_t = 0.6
 				_aim_len = 0.6
+			else:
+				_arms.call("let_go")
 		return
 	_attack_t -= delta
 	_crew_t -= delta
 	_gesture_t -= delta
 	if U.player_down_now():
 		_attack_t = maxf(_attack_t, 1.8)
+		_tell = -1
+		_arms.call("drop")
 		_lob_cd = maxf(_lob_cd, 3.0)
 		return
+	if _tell >= 0:
+		_tell_t -= delta
+		if _tell_t <= 0.0:
+			var now := _tell
+			_tell = -1
+			_attack(now, p)
+		return
 	if _attack_t > 0.0:
-		if _gesture_t <= 0.0:
+		if _gesture_t <= 0.0 and _arms.get("kind") == "":
 			_gesture_t = 2.4
 			var g: Array = [["wave", "voss_beckon"], ["laugh", "voss_laugh"], ["taunt_a", "voss_point"]][randi() % 3]
 			_do(g[0], g[1])
@@ -1010,11 +1058,19 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 	if pick == 0 and (shield_down or _crew_t > 0.0 or crowd == null or int(crowd.call("count", "boss_wave")) > 0):
 		pick = 2
 	# angrier with every coupling he loses
-	_attack_t = (2.4 if shield_down else 0.9 + 0.3 * arena.left()) * _mercy()
+	_attack_t = minf((2.4 if shield_down else 0.9 + 0.3 * arena.left()) * _mercy() - TELL * 0.5, 3.0)
+	_tell = pick
+	_tell_t = TELL
+	_arms.call("show_", ["crew", "coins", "aim", "ram"][pick])
+	U.sfx_at("pickup", global_position, -4.0, 0.45)
+
+
+## What his arms announced.
+func _attack(pick: int, p: Vector3) -> void:
 	match pick:
 		0:
 			_crew_t = 20.0
-			_do("point", "voss_point")
+			_arms.call("let_go")
 			U.sfx_at("horn", global_position, -4.0, 1.4)
 			# from the wings: left, right and right again, never between the lens and the throne
 			var cam := get_viewport().get_camera_3d()
@@ -1032,7 +1088,6 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 			_aim_t = 1.0
 			_aim_len = 1.0
 			_shots = 1 if shield_down else 3
-			_do("shoot_a", "voss_aim")
 			U.sfx_at("lock_on", global_position)
 		3:
 			_start_ram(p)
@@ -1041,7 +1096,11 @@ func _throne_attacks(delta: float, p: Vector3) -> void:
 ## Three gold coins: one where he will be if he holds his line, one short of it, one to the side. On foot only two,
 ## one after the other: his next attack comes while they fly, and three circles on the floor say nothing.
 func _lob(p: Vector3) -> void:
-	_do("punch_b", "swing_a")
+	if _arms:
+		if _arms.get("kind") == "coins":
+			_arms.call("let_go")
+	else:
+		_do("punch_b", "swing_a")
 	U.sfx_at("coin_shot", global_position, 2.0, 0.6)
 	var v := U.player_vel()
 	v.y = 0.0
@@ -1141,6 +1200,7 @@ func _wreck_throne(at: Vector3) -> void:
 	# out to the rim, so its fire is a backdrop and never a curtain across him
 	var off := Vector3(at.x - center.x, 0, at.z - center.z)
 	at = center + (off.normalized() if off.length() > 1.0 else Vector3.FORWARD) * 12.5
+	_wreck_at = Vector3(at.x, center.y + 0.35, at.z)
 	_wreck = _throne.duplicate() as Node3D
 	for m: Node in _wreck.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).transparency = 0.0 # it may have been struck from underneath
@@ -1179,7 +1239,7 @@ func _wreck_throne(at: Vector3) -> void:
 func _burn() -> void:
 	if _wreck == null:
 		return
-	var at := _wreck.global_position
+	var at := _wreck_at
 	at.y = center.y + 0.4
 	for i in 3:
 		var f := _fire(self, Vector3.ZERO, 28, 0.28, 2.4 + i * 0.4, 0.8)
@@ -1209,6 +1269,15 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 		_lob(p)
 	if down and mode != IDLE and mode != FALL:
 		_set_mode(IDLE)
+	if U.player_state() == 2 and d < 4.6 and _clock > _rail_ready and not mode in [FALL, STUNNED] and Vector2(p.x - center.x, p.z - center.z).length() < ArenaT.LEASH:
+		_rail_ready = _clock + RAIL_REST
+		Fx.impact(focus_point(), -dir, U.BLUE, 1.2)
+		U.sfx_at("couple_short", global_position, 2.0)
+		U.trick("Live Rail", 500)
+		_stagger(1.5, RAIL_SHARE, "LIVE RAIL: HE IS SHOCKED")
+	if not _lamp_told and phase > 1 and arena.masts.any(func(m: Node3D) -> bool: return not m.down and m.global_position.distance_to(p) < 5.0):
+		_lamp_told = true
+		G.toast.emit("BASH THE LAMP ONTO HIM", "info")
 	match mode:
 		FALL:
 			# the leap off the falling chariot
@@ -1248,6 +1317,7 @@ func _foot_phase(delta: float, p: Vector3) -> void:
 		SLAM_WARN:
 			var k := clampf(mode_t / _wind(0.95), 0.0, 1.0)
 			_ring.visible = true
+			U.place(_ring, Vector3(global_position.x, center.y + 0.1, global_position.z))
 			_ring.scale = Vector3(lerpf(3.8, 1.1, k), 0.3, lerpf(3.8, 1.1, k))
 			vis.position.y = sin(k * PI) * 1.7
 			if d > 4.0: # the leap carries him closer
@@ -1325,10 +1395,18 @@ func _next_attack(p: Vector3) -> void:
 	if phase == 3:
 		order = [LASER, SLAM_WARN, DASH_WARN, SWIPE, LASER, DASH_WARN]
 	var m: int = order[attack_i % order.size()]
+	# from far off he does not stand there and pound the floor every time: every other time he comes instead
+	if m == SLAM_WARN and Vector2(p.x - global_position.x, p.z - global_position.z).length() > 7.5:
+		_came = not _came
+		if _came:
+			m = SWIPE
+	elif m == SLAM_WARN:
+		_came = false
 	_set_mode(m)
 	match m:
 		SWIPE:
 			_punch = 0
+			_swung = -1
 			_leap_to = Vector3.INF
 			_do("block_a", "block")
 			U.sfx_at("pickup", global_position, 0.0, 0.5)
@@ -1351,6 +1429,7 @@ func _next_attack(p: Vector3) -> void:
 			dash_dir = run.normalized()
 			dash_len = maxf(2.0, run.length() - 1.0)
 			arena.raise_pillar(end)
+			_lens.add(arena.pillar)
 			_strip = U.lane(self, U.HOSTILE, global_position, end, 2.2, true)
 			_do("block_a", "voss_point")
 			U.sfx_at("siren_blip", global_position, 0.0, 0.6)
@@ -1387,6 +1466,46 @@ func _crash() -> void:
 		G.toast.emit("HE IS OPEN", "good")
 
 
+## Out of the fight for a moment, by something other than his own charge: `share` of what that would have been worth.
+func _stagger(seconds: float, share: float, says: String) -> void:
+	_stun_len = seconds
+	open_hits = 0
+	_window = max_hp / 3.0 / openings() * share
+	_set_mode(STUNNED)
+	_do("stagger", "cower")
+	G.toast.emit(says, "good")
+	Juice.shake(0.35)
+
+
+## A mast has come down: was he under it?
+func _mast_down(from: Vector3, to: Vector3) -> void:
+	if not alive or phase == 1 or mode in [FALL, STUNNED]:
+		return
+	var at := Geometry3D.get_closest_point_to_segment(global_position, from, to)
+	if Vector2(at.x - global_position.x, at.z - global_position.z).length() < 1.7:
+		Fx.impact(focus_point(), Vector3.DOWN, U.GOLD, 1.3)
+		U.strike("Lights Down", 400)
+		Juice.hitstop(0.08)
+		_stagger(2.2, LAMP_SHARE, "LAMP ON HIS HEAD: HE IS OPEN")
+
+
+## His fists are gold like anybody's: a swing in the third of a second before one lands turns it aside.
+func gold() -> bool:
+	return alive and phase > 1 and mode == SWIPE and _punch < 3 and PUNCH_AT[_punch] - mode_t < 0.3
+
+
+func parried() -> void:
+	if mode != SWIPE:
+		return
+	vis.position.y = 0.0
+	var fwd := -global_basis.z
+	Fx.impact(global_position + Vector3.UP * 1.6 + fwd * 1.2, -fwd, U.GOLD, 1.2)
+	var r: SkeletonModifier3D = Recoil.on(vis)
+	if r:
+		r.call("strike", -fwd, 0.9, false)
+	_stagger(1.5, PARRY_SHARE, "PARRIED: HE IS OPEN")
+
+
 ## Three punches, each a step closer.
 func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 	var lead: float = PUNCH_AT[0]
@@ -1398,29 +1517,43 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 			aim.y = 0.0
 			_leap_to = center + (global_position + aim.limit_length(8.5) - center).limit_length(ARENA)
 			_leap_to.y = center.y
+			# he does not wait for the jump, he runs up to it
+			if d > 4.5:
+				v = dir * minf(REACH / (lead - LEAP), (d - 4.0) * 6.0) * pace()
 		else:
 			var left := maxf(lead - mode_t, delta)
 			var gap := _leap_to - global_position
 			v = Vector3(gap.x, 0, gap.z) / left if gap.length() > 1.2 else Vector3.ZERO
 			vis.position.y = sin(clampf(1.0 - left / LEAP, 0.0, 1.0) * PI) * 1.1
 		if mode_t > lead - 0.6:
-			U.set_arc(_swipe_ring, _leap_to, clampf(1.0 - (lead - mode_t) / 0.6, 0.0, 1.0))
+			U.set_arc(_gold_ring, _leap_to, clampf(1.0 - (lead - mode_t) / 0.6, 0.0, 1.0))
 	elif _punch < 3 and d > 2.0:
 		# then he surges into each follow-up
 		v = dir * (13.0 if PUNCH_AT[_punch] - mode_t < 0.24 else 4.0)
 	_walk(v, delta)
 	pose_move(v.length(), delta)
+	if _punch < 3 and _swung < _punch and PUNCH_AT[_punch] - mode_t < 0.3:
+		# the arm sets off with the glint, and is there when the blow is
+		_swung = _punch
+		Fx.glint(_gauntlet.global_position, U.GOLD)
+		if not Moves.fight(vis, ["cross", "hook", "uppercut"][_punch], PUNCH_AT[_punch] - mode_t):
+			var moves: Array = [["punch_a", "punch"], ["punch_b", "swing_a"], ["punch_c", "swing_b"]]
+			_do(moves[_punch][0], moves[_punch][1])
+	if _punch > 0 and _punch < 3 and PUNCH_AT[_punch] - mode_t < 0.42:
+		U.set_arc(_gold_ring, global_position, clampf(1.0 - (PUNCH_AT[_punch] - mode_t) / 0.42, 0.0, 1.0))
 	if _punch < 3 and mode_t >= PUNCH_AT[_punch]:
-		var moves: Array = [["punch_a", "punch"], ["punch_b", "swing_a"], ["punch_c", "swing_b"]]
-		_do(moves[_punch][0], moves[_punch][1])
 		_punch += 1
 		vis.position.y = 0.0
-		_swipe_ring.visible = false
+		_gold_ring.visible = false
 		U.sfx_at("whoosh", global_position, 2.0, 0.8)
 		var at := global_position + Vector3.UP * 1.6 + dir * 1.6
 		Fx.impact(at, dir, U.CRIMSON, 1.1)
 		var combat := _combat()
-		if d < 3.3 and absf(dy) < 1.2 and not (combat and (combat.call("try_matador", self) or combat.call("try_parry", self))):
+		var near := d < 3.3 and absf(dy) < 1.2
+		if near and combat and combat.call("try_parry", self):
+			parried()
+			return
+		if near and not (combat and combat.call("try_matador", self)):
 			U.sfx_at("punch_heavy", U.player_pos())
 			_hurt(10.0 if _punch == 3 else 7.5, global_position, "melee")
 	if mode_t > PUNCH_AT[2] + 0.55:
@@ -1429,6 +1562,7 @@ func _combo_step(delta: float, dir: Vector3, d: float, dy: float) -> void:
 
 func _shockwave(delta: float, p: Vector3, to: Vector3) -> void:
 	_ring.visible = true
+	U.place(_ring, Vector3(global_position.x, center.y + 0.1, global_position.z))
 	ring_r += (15.0 if phase == 3 else 12.0) * pace() * delta
 	_ring.scale = Vector3(ring_r, 0.6, ring_r)
 	_ring2.visible = true
@@ -1676,7 +1810,9 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive or mode == FALL:
 		return
 	# riding one of the ramps into him hits harder
-	var boosted := source == "bash" and U.player_state() == 1 and _kick_t < 1.8
+	var arm := _combat()
+	var flying: bool = U.player_state() == 1 or arm != null and arm.get("strike") == "air"
+	var boosted := source == "bash" and flying and _kick_t < 1.8
 	if phase == 1:
 		_throne_hit(damage, source, boosted)
 		return
@@ -1756,6 +1892,7 @@ func _throne_hit(damage: float, source: String, boosted: bool) -> void:
 		_attack_t = 0.8
 		U.sfx_at("break_metal", global_position, 0.0, 0.8)
 		G.toast.emit("ONE MORE: THE OTHER RAMP", "good")
+		get_tree().call_group("missions", "say", "boss_go")
 		return
 	_apply(hp - _bound(1))
 
@@ -1763,6 +1900,10 @@ func _throne_hit(damage: float, source: String, boosted: bool) -> void:
 func _apply(damage: float) -> void:
 	if damage <= 0.0:
 		return
+	if G.hp <= 0.0: # the skater went down first: a coin or a mast still on its way does not win it for him after that
+		damage = minf(damage, hp - 1.0)
+		if damage <= 0.0:
+			return
 	# one phase at a time: no blow carries over a boundary
 	if phase < 3:
 		damage = minf(damage, hp - _bound(phase))

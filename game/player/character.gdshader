@@ -34,6 +34,7 @@ instance uniform vec4 glow_tint : source_color = vec4(1.0, 1.0, 1.0, 0.0);
 // .. 1), 1 on the head, how far down the leg, depth + 0.5; and into the second UV the place seen from the front in metres.
 uniform float marked = 0.0;
 uniform float skin_mean = 0.15;
+uniform vec3 flesh_colour = vec3(0.14, 0.066, 0.044); // the mean of his arms, for shins that were trousers
 uniform vec4 print_at = vec4(1.3, 0.18, 0.0, 0.0); // height, half its size, depth of the middle of the chest
 uniform sampler2D boar_tex : hint_default_black, filter_linear_mipmap, repeat_disable;
 uniform sampler2D grain_tex : hint_default_white, filter_linear_mipmap_anisotropic; // relief of cloth (rg) and of skin (ba)
@@ -90,6 +91,10 @@ void vertex() {
 	if (garb.y > 0.0 && marks.r > 0.004 && !mark(1)) { // a sleeve lies on the arm, not in it
 		VERTEX += NORMAL * 0.006 * textureLod(zone_tex, UV, 2.0).r * smoothstep(garb.y + 0.01, garb.y - 0.01, marks.r);
 	}
+	if (mark(1024) && marks.b > 0.505 && marks.g < 0.5) { // a shin inside a trouser leg
+		vec3 z = textureLod(zone_tex, UV, 2.0).rgb;
+		VERTEX -= NORMAL * 0.016 * z.b * (1.0 - z.g);
+	}
 	shut = blinks < 0.0 ? 1.0 : blinks * smoothstep(0.0, 0.08, t) * (1.0 - smoothstep(0.12, 0.28, t));
 }
 
@@ -108,6 +113,17 @@ void fragment() {
 	float hair = zone.g * zone.b;
 	float top = zone.g * (1.0 - zone.b);
 	float legs = zone.b * (1.0 - zone.g);
+	float bare_leg = 0.0;
+	if (mark(1024) && marks.g < 0.5) {
+		bare_leg = legs * smoothstep(0.505, 0.51, marks.b);
+		float hem = legs * smoothstep(0.485, 0.488, marks.b) * (1.0 - bare_leg);
+		float ink = mark(1) ? smoothstep(0.1, 0.3, sin(marks.b * 70.0 + 2.2 * sin(place.y * 37.0) + 2.0 * sin(marks.a * 43.0))) : 0.0;
+		base = mix(base, flesh_colour * mix(1.0, clamp(light / zone_mean.y, 0.5, 1.5), 0.35) * mix(vec3(1.0), vec3(0.2, 0.24, 0.3), ink * 0.9), bare_leg);
+		base *= 1.0 - 0.4 * hem;
+		legs -= bare_leg;
+		zone = mix(zone, vec3(1.0, 0.0, 0.0), bare_leg);
+		orm = mix(orm, vec3(1.0, 0.58, 0.0), bare_leg);
+	}
 	float leather = 0.0;
 	float rubbed = 0.0;
 	if (garb.x > 0.5) {
@@ -195,6 +211,7 @@ void fragment() {
 	float cloth = (1.0 - zone.r) * (1.0 - orm.b);
 	ALBEDO = base;
 	vec3 relief = texture(normal_tex, UV).rgb;
+	relief = mix(relief, vec3(0.5, 0.5, 1.0), bare_leg * 0.75);
 	float pore = 0.0;
 	if (grain > 0.5 && VERTEX.z > -4.5) { // cloth has a weave and skin has pores, and they shine differently
 		bool strip = UV.y < 0.3334; // the head has a finer part of the picture

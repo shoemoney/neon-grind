@@ -70,6 +70,10 @@ class FakeCombat extends Node:
 	var ammo := 7
 	var max_ammo := 12
 	var aim_target: Node3D
+	func is_down() -> bool:
+		return false
+	func can_hurt() -> bool:
+		return true
 
 
 func _initialize() -> void:
@@ -225,6 +229,8 @@ func _run() -> void:
 	await _test_marker()
 	await _test_zone()
 	await _test_banners()
+	await _test_calm()
+	await _test_signs()
 	await _test_foe()
 	await _test_goal()
 	await _test_cheer()
@@ -780,7 +786,7 @@ func _test_hud() -> void:
 	check(hud.combo.mode == "bank" and hud.combo.banked_total == 1800, "combo_banked")
 	G.combo_updated.emit("Kickflip + 360 Kickflip + Diamond Drop + Kickflip", 6000, 4)
 	var segs: Array = hud.combo.segments()
-	check(segs[0].factor == 1.0 and segs[1].factor == 0.75 and segs[3].factor == 0.5625, "repeat decay, spin prefix ignored")
+	check(segs[0].factor == 1.0 and is_equal_approx(segs[1].factor, 0.6) and is_equal_approx(segs[3].factor, 0.35), "repeat decay, spin prefix ignored")
 	check(segs[2].special and not segs[0].special, "special tricks marked")
 	check(hud.callout == "SOLID" and hud.callout_step == 1, "24k is one step up the ladder: %s" % hud.callout)
 	hud.callout_t = 0.0
@@ -1041,42 +1047,34 @@ func _test_toast_and_hints(skater: FakeSkater) -> void:
 
 func _test_combo_line() -> void:
 	var c: Control = hud.combo
+	c.mode = "idle"
 	c.set_combo("Kickflip + 50-50 + Bowled Over + Bowled Over + Bowled Over + Manual + Tre Flip", 1000, 7)
-	var line: Dictionary = c.trick_line()
-	check(line.segs.size() == 3 and line.hidden == 2, "last three tricks large, two left for the small rows: %s" % line)
-	check(c.past_rows(3).rows == [PackedStringArray(["Kickflip", "50-50"])] and c.past_rows(3).hidden == 0, "and the small row spells them out: %s" % c.past_rows(3))
-	check(c._label(line.segs[0]) == "Bowled Over ×3", "the same move in a row reads as one")
-	# Twelve different tricks at the smallest screen: every one is spelled out, none under 15 px.
-	var twelve := "360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + 180 Air + Manual + Heelflip + Tailgrab"
-	c.set_combo(twelve, 9000, 12)
-	line = c.trick_line()
-	var past: Dictionary = c.past_rows(line.segs.size())
-	var shown := " / ".join((past.rows as Array).map(func(r: PackedStringArray) -> String: return " / ".join(r)))
-	for t in twelve.split(" + "):
-		check(shown.contains(t) or line.segs.any(func(s: Dictionary) -> bool: return s.name == t), "a line of twelve shows %s: %s" % [t, shown])
-	check(past.hidden == 0 and past.rows.size() <= c.PAST_ROWS and minf(line.size, c.PAST_SIZE) * 720.0 / 1080.0 >= 15.0, "twelve tricks fit two small rows, readable at 720p")
-	# The same at the largest text: smaller type before a missing move.
-	Kit.text_k = 1.3
-	c.set_combo(twelve, 9000, 12)
-	line = c.trick_line()
-	past = c.past_rows(line.segs.size())
-	check(past.hidden == 0 and past.rows.size() <= c.PAST_ROWS, "and at the largest text size: %s" % past)
+	var names := func() -> Array: return c.rows().map(func(r: Dictionary) -> String: return r.label)
+	check(names.call() == ["Tre Flip", "Manual", "Bowled Over ×3", "50-50"], "the last four, newest first, the same move in a row as one: %s" % [names.call()])
+	# Why it pays less: every row says what it was paid, from Tricks itself when the skater hands it over.
+	c.set_combo("Kickflip + Kickflip + 50-50 + Kickflip + Indy + Kickflip", 1000, 7)
+	check(c.rows().map(func(r: Dictionary) -> int: return r.share) == [15, 100, 35, 100], "shares fall 100, 60, 35, 15: %s" % [c.rows()])
+	c.set_combo("Indy + Melon", 300, 2, [{"name": "Indy", "decay": 0.6}, {"name": "Melon", "decay": 0.35, "special": true}])
+	check(c.rows()[0].share == 35 and c.rows()[0].special and c.rows()[1].share == 60, "and follow Tricks.entries: %s" % [c.rows()])
+	check(c.share_ink(100) != c.share_ink(60) and c.share_ink(60) != c.share_ink(35) and c.share_ink(35) != c.share_ink(15), "each step has its colour")
+	# The ticker: a fifth trick pushes the first out, a repeat of the newest moves nothing.
+	c.mode = "idle"
+	c.set_combo("A + B + C + D", 100, 1)
+	c._snap = 1.0
+	c.set_combo("A + B + C + D + E", 100, 1)
+	check(c._rolls and c._gone.name == "A" and names.call() == ["E", "D", "C", "B"], "the oldest rolls away: %s" % [names.call()])
+	c._snap = 1.0
+	c.set_combo("A + B + C + D + E", 180, 1)
+	check(c._snap == 1.0, "points alone move nothing")
+	c.set_combo("A + B + C + D + E + E", 200, 1)
+	check(not c._rolls and names.call()[0] == "E ×2", "the same again counts up in its own row")
+	# A share has its own column; a name never reaches it, at any text size.
+	for text: float in [1.0, 1.15, 1.3]:
+		Kit.text_k = text
+		var room: float = c.list_width() - c.share_width() - 34.0
+		check(room >= Kit.text_size("360 Shove-It Late", c.ROW_SIZE, Kit.NUM).x, "usual names fit unsqueezed at %.2f: %d" % [text, room])
+		check(c.share_width() - 14.0 >= Kit.text_size("100%", c.ROW_SIZE, Kit.NUM).x, "100% fits its column")
 	Kit.text_k = 1.0
-	# The same moves again and again are counted, and a line without end keeps its newest and says what it dropped.
-	c.set_combo("Rampage x2 + 50-50 + Rampage x3 + Manual + 50-50 + Kickflip + Indy + Melon", 9000, 12)
-	check(c.past_rows(3).rows == [PackedStringArray(["Rampage ×3", "50-50 ×2", "Manual"])], "repeats are counted together: %s" % c.past_rows(3))
-	var endless: PackedStringArray = []
-	for i in 40:
-		endless.append("Trick Number %d" % i)
-	c.set_combo(" + ".join(endless), 9000, 12)
-	past = c.past_rows(3)
-	check(past.rows.size() == 2 and str(past.rows[0][0]) == "+%d" % past.hidden and past.hidden + past.rows[0].size() - 1 + past.rows[1].size() == 37, "an endless line says how many it dropped: %s" % past)
-	check(line.size >= c.TRICK_MIN, "tricks are large: %d" % line.size)
-	c.set_combo("360 Shove-It + Nose Manual + Tweaked Melon + Nose Manual + 50-50 + Tweaked Tailgrab", 1000, 7)
-	line = c.trick_line()
-	check(line.segs.size() == 3 and line.hidden == 3 and line.size >= 30, "usual names leave room for three: %s" % line)
-	c.set_combo("Reverse Triple Corkscrew Payday Slide + Reverse Triple Corkscrew Diamond Drop + Upside Down Backwards Barrel Roll", 1000, 3)
-	line = c.trick_line()
 	var sizes := {}
 	for n in 400:
 		c.points = n * n
@@ -1086,7 +1084,6 @@ func _test_combo_line() -> void:
 	var kids: int = root.get_child_count()
 	Kit.warm_glyphs(root)
 	check(root.get_child_count() == kids + 1, "letters are made behind the loading screen")
-	check(line.width <= c.SLOT_W - 60.0 and line.segs.size() >= 1, "long names fit the slot: %.0f" % line.width)
 	c.mode = "idle"
 	for pair: Array in [[0, "0"], [999, "999"], [1000, "1,000"], [18494, "18,494"], [100000, "100,000"], [1234567, "1,234,567"]]:
 		check(Kit.num_str(pair[0]) == pair[1], "digit groups %d" % pair[0])
@@ -1212,7 +1209,7 @@ func _test_foe() -> void:
 	G.waypoint_changed.emit(true, Vector3(0, 0, -40))
 	hud._fight_t = 9.0
 	await frames(60)
-	check(is_equal_approx(hud._way_a, 0.6) and hud.boxes.has("waypoint"), "a place stays marked in a fight, fainter: %.2f" % hud._way_a)
+	check(hud._way_a == 0.0 and not hud.boxes.has("waypoint"), "a place is not marked in a fight: %.2f" % hud._way_a)
 	m.waypoint_foe = man
 	m.waypoint_label = "3 left"
 	man.position = Vector3(1.5, 0, -7)
@@ -1395,6 +1392,7 @@ func _test_marker() -> void:
 	hud._fight_t = 0.0
 	hud.threats = []
 	get_first_node_in_group("combat").threats.clear()
+	hud.timer = 99.0
 	G.combo_updated.emit("360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip + 50-50 + Rail Switch + Hardflip + 180 Air", 88888, 14)
 	G.subtitle.emit("DELLA", "The long rail is behind you. Turn round and lock on.", 30.0)
 	for i in 16:
@@ -1448,6 +1446,7 @@ func _test_zone() -> void:
 			var bad := ""
 			G.waypoint_changed.emit(true, Vector3(0, 0, 30))
 			hud.waypoint_name = "RAZORBACK YARD"
+			hud.timer = 99.0 # with a clock running the marker stays up in a line
 			hud._manual_prompt = ["interact", "Legend Line: Spawn Statement"]
 			# Once round him in 64 frames, a line starting, growing, banked and gone meanwhile.
 			for i in 64:
@@ -1473,20 +1472,8 @@ func _test_zone() -> void:
 			check(bad.is_empty(), name + ": " + bad)
 	check(measured > 21 * 50, "the marker was up nearly all the time: %d of %d" % [measured, 21 * 64])
 	hud._manual_prompt = []
+	hud.timer = -1.0
 	fighter.threats.clear()
-	# In a fight the line before the newest three is only a count, and the badge goes once it is read.
-	menus.set_value("text_size", 2)
-	root.size = Vector2i(1280, 720)
-	hud._fight_t = 9.0
-	G.combo_updated.emit(line, 9000, 9)
-	await frames(90)
-	var strip: float = hud.combo.bounds.end.y
-	check(hud.combo.fight and hud.combo._past_a == 0.0, "the history folds up in a fight")
-	hud._fight_t = 0.0
-	hud.threats = []
-	await frames(90)
-	check(hud.combo._past_a == 1.0 and hud.combo.bounds.end.y > strip, "and comes back after it")
-	G.combo_lost.emit()
 	menus.set_value("text_size", 0)
 	G.waypoint_changed.emit(false, Vector3.ZERO)
 	hud.reset()
@@ -1561,6 +1548,120 @@ func _test_banners() -> void:
 	check(hit.is_empty(), "note, money and stars keep apart in every frame: " + hit)
 	check((hud.boxes.toast as Rect2).position.y > high and hud.boxes.has("money"), "and the note made room")
 	hud.reset()
+
+
+## Offers, the way marker and the signs over the street wait until he only rolls.
+func _test_calm() -> void:
+	menus.close_all()
+	G.set_state("play")
+	hud.reset()
+	var before: Node3D = G.player
+	var sk := FakeSkater.new()
+	root.add_child(sk)
+	G.player = sk
+	hud._fight_t = 0.0
+	hud.threats = []
+	get_first_node_in_group("combat").threats.clear()
+	hud.set_prompt("interact", "Legend Line: Spawn Statement")
+	hud.hints.current = ""
+	await frames(120)
+	check(hud.calm == 1.0 and hud.prompt_text != "" and hud._way_goal(false) == 1.0, "rolling: offers and marker are there: %.2f" % hud.calm)
+	for step: Array in [["a trick", 1, false, false], ["a grind", 2, false, false], ["a line that waits for the next trick", 0, true, false], ["a fight", 0, false, true]]:
+		sk.state = step[1]
+		if step[2]:
+			G.combo_updated.emit("Kickflip", 100, 1)
+		hud._fight_t = 5.0 if step[3] else 0.0
+		await frames(20)
+		check(hud.calm == 0.0 and hud.prompt_text == "" and hud._prompt_a == 0.0 and hud._way_goal(hud.in_combat()) == 0.0, "%s: all three are gone within 20 frames: %.2f %s %.2f" % [step[0], hud.calm, hud.prompt_text, hud._prompt_a])
+		sk.state = 0
+		hud._fight_t = 0.0
+		if step[2]:
+			G.combo_lost.emit()
+		await frames(int(hud.CALM_AFTER * 60.0) - 10)
+		check(hud.prompt_text == "", "%s: and not back at once" % step[0])
+		await frames(120)
+		check(hud.calm == 1.0 and hud.prompt_text != "", "%s: but once he rolls" % step[0])
+	sk.state = 1
+	hud.timer = 30.0
+	await frames(5)
+	check(hud._way_goal(false) == 0.6, "a running clock keeps the marker, fainter")
+	hud.timer = -1.0
+	# In a fight: no map, no praise, no note of what the trick list has just said, no flow, and only what is left to do.
+	hud._fight_t = 9.0
+	G.mission_started.emit("m2", "Paint the Town")
+	G.mission_objective.emit("Paint 3 walls  3/3\nDrop the crew  1/4", 0.0)
+	hud._peak = 0
+	G.combo_updated.emit("Strike x3", 30000, 2)
+	G.toast.emit("STRIKE X3", "good")
+	G.toast.emit("Knocked down", "bad")
+	check(not hud.has_toast("STRIKE X3") and not hud.has_toast("Knocked down"), "nothing is said twice")
+	G.turf_changed.emit("Razorback Yard", 0.77)
+	check(hud.toast.is_empty(), "turf won is told after the fight")
+	G.toast.emit("BLOCKED: GO OVER OR BEHIND", "info")
+	check(hud.toast.get("text", "") == "BLOCKED: GO OVER OR BEHIND", "advice on the fight comes at once")
+	hud._fresh = 0.0
+	hud._row_flash.clear()
+	await frames(100)
+	hud._fight_t = 9.0
+	hud.mission.queue_redraw()
+	await frames(2)
+	var small: float = (hud.boxes.card as Rect2).size.y
+	check(not hud.minimap.visible and hud.callout_t == 0.0 and not hud.boxes.has("map"), "no map and no praise in a fight")
+	hud._fight_t = 0.0
+	G.combo_lost.emit()
+	hud.mission.queue_redraw()
+	await frames(60)
+	check((hud.boxes.card as Rect2).size.y > small and hud.minimap.visible, "after it the whole card and the map are back")
+	hud.set_prompt("", "")
+	G.player = before
+	sk.queue_free()
+	hud.reset()
+	await frames(2)
+
+
+## A sign over the street never lies over anybody, and fades towards the rim of the picture.
+func _test_signs() -> void:
+	var Markers: GDScript = load("res://story/markers.gd")
+	var cam := Camera3D.new()
+	root.add_child(cam)
+	cam.current = true
+	cam.position = Vector3(0, 2, 0)
+	var ring: Node3D = Markers.side_ring("score")
+	root.add_child(ring)
+	ring.position = Vector3(0, 0, -14)
+	await frames(2)
+	var plate: Node3D = ring.get_node("logo")
+	Markers.turn_sign(ring, cam.position, Vector3(0, 0, -4))
+	var spot := plate.global_position
+	check(Markers.room_for(cam, spot, Markers.SIGN_REACH, [] as Array[Rect2]) == 1.0, "a free sign shows")
+	var at: Vector2 = cam.unproject_position(spot)
+	var last := 1.0
+	for off in [300, 200, 120, 60, 0]:
+		var a: float = Markers.room_for(cam, spot, Markers.SIGN_REACH, [Rect2(at.x + off, at.y - 40, 60, 160)] as Array[Rect2])
+		check(a <= last, "somebody walks in front, %d px away: %.2f" % [off, a])
+		last = a
+	check(last == 0.0, "over a person there is none")
+	check(Markers.room_for(cam, spot, Markers.SIGN_REACH, [Rect2(at.x, at.y - 10, 12, 30)] as Array[Rect2]) == 1.0, "somebody small, far behind it, does not count")
+	last = 1.0
+	for turn in 89:
+		cam.rotation.y = deg_to_rad(turn)
+		cam.reset_physics_interpolation()
+		await frames(1)
+		var a: float = Markers.room_for(cam, spot, Markers.SIGN_REACH, [] as Array[Rect2])
+		check(a <= last + 0.001 and last - a < 0.75, "turning away: it goes softly, %d degrees, %.2f after %.2f" % [turn, a, last])
+		last = a
+	check(last == 0.0, "and is gone at the rim: %.2f, picture %s" % [last, cam.get_viewport().get_visible_rect().size])
+	for i in 30:
+		plate.visible = true
+		Markers.fade_sign(plate, 1.0, 1.0 / 60.0)
+	check(plate.visible and (plate.get_node("word") as Label3D).modulate.a == 1.0, "a sign fades in")
+	Markers.fade_sign(plate, 0.0, 1.0 / 60.0)
+	check(plate.visible and (plate.get_node("word") as Label3D).modulate.a > 0.8, "and out over some frames")
+	for i in 30:
+		Markers.fade_sign(plate, 0.0, 1.0 / 60.0)
+	check(not plate.visible, "to nothing")
+	ring.free()
+	cam.free()
 
 
 ## A score attack tells the score and the marks it is measured by, won or lost.
@@ -1722,7 +1823,7 @@ func _test_layout(skater: FakeSkater) -> void:
 			hud.hints.age = 0.0
 			await frames(45)
 			var name := "%dx%d %s" % [res.x, res.y, shot[0]]
-			for id: String in ["special", "key", "hp", "row3", "card", "boss", "heat", "toast", "speech", "callout", "map", "combo", "tip", "balance"]:
+			for id: String in ["special", "key", "hp", "row3", "card", "boss", "heat", "toast", "speech", "combo", "tip", "balance"]:
 				check((hud.boxes.get(id, Rect2()) as Rect2).size.x > 0.0, "%s: %s is on screen" % [name, id])
 			var bad := _touching(cam, skater)
 			check(bad.is_empty(), "%s, fight: %s" % [name, bad])
@@ -1760,8 +1861,12 @@ func _test_layout(skater: FakeSkater) -> void:
 			hud.hints.current = "skitch"
 			G.waypoint_changed.emit(true, Vector3(2, 0, -60))
 			G.add_money(1234567)
-			G.combo_updated.emit("Kickflip + 50-50", 1000, 2)
-			await frames(4)
+			hud._peak = 0
+			G.combo_updated.emit("360 Shove-It + Nosegrab + Wallride + Nose Manual + Tre Flip", 88888, 14)
+			await frames(20)
+			check((hud.boxes.get("callout", Rect2()) as Rect2).size.x > 0.0 and hud.boxes.has("map") and hud.boxes.has("tip"), name + ": praise, tip and map are on screen")
+			bad = _touching(cam, skater)
+			check(bad.is_empty(), "%s, praise: %s" % [name, bad])
 			G.combo_banked.emit(1234567, "")
 			await frames(50)
 			bad = _touching(cam, skater)
@@ -1774,21 +1879,13 @@ func _test_layout(skater: FakeSkater) -> void:
 			await frames(20)
 			bad = _touching(cam, skater)
 			check(bad.is_empty(), "%s, district: %s" % [name, bad])
-	# On a mission the waypoint stays beside a locked enemy, and their labels never meet; without one it gives way.
+	# He is aiming: the marker gives way to the enemy he has locked.
 	var enemy := Node3D.new()
 	root.add_child(enemy)
 	enemy.position = Vector3(2, 0, -50)
 	fighter.aim_target = enemy
 	await frames(40)
-	for x: float in [-6.0, 0.0, 2.0, 5.0]:
-		enemy.position.x = x
-		await frames(3)
-		check(hud.boxes.has("reticle") and hud.boxes.has("waypoint") and not (hud.boxes.reticle as Rect2).intersects(hud.boxes.waypoint), "the waypoint steps aside for the reticle: %s %s" % [hud.boxes.get("reticle"), hud.boxes.get("waypoint")])
-	var title: String = hud.mission_title
-	hud.mission_title = ""
-	await frames(40)
-	check(hud.boxes.has("reticle") and not hud.boxes.has("waypoint"), "with no mission it yields to the reticle")
-	hud.mission_title = title
+	check(hud.boxes.has("reticle") and not hud.boxes.has("waypoint"), "the waypoint yields to the reticle")
 	fighter.aim_target = null
 	await frames(40)
 	check(hud.boxes.has("waypoint") and not hud.boxes.has("reticle"), "and comes back")
@@ -1804,8 +1901,11 @@ func _test_layout(skater: FakeSkater) -> void:
 	# An offer waits until the line is banked.
 	hud.hints.current = ""
 	hud._manual_prompt = ["interact", "Replay: Fresh Grip"]
+	skater.state = 0
+	await frames(100)
 	check(not hud._context_prompt().is_empty(), "an offer shows while free")
 	G.combo_updated.emit("Kickflip", 100, 1)
+	await frames(2)
 	check(hud._context_prompt().is_empty(), "an offer waits while a combo is live")
 	G.combo_lost.emit()
 	hud._manual_prompt = []
@@ -1914,7 +2014,7 @@ func _test_every_page(missions: FakeMissions) -> void:
 		var dark := 0
 		var shared := 0
 		var half := 0
-		for i in 20:
+		for i in 15:
 			view._process(1.0 / 60.0)
 			var old: float = view._ghost.modulate.a if view._ghost.visible else 0.0
 			var now: float = view._ui.modulate.a
@@ -1924,12 +2024,13 @@ func _test_every_page(missions: FakeMissions) -> void:
 			half += int(now < 0.5)
 		check(both == 0.0 and shared == 0, "%s to %s: one page at a time (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
 		check(dark <= 2 and half <= 5, "%s to %s: dark for %d frames, readable after %d" % [way[0], way[1], dark, half])
-		check(view._ui.modulate.a == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within 20 frames" % [way[0], way[1]])
+		check(view._ui.modulate.a == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within a quarter of a second" % [way[0], way[1]])
 	# The logo is one thing on both title pages: it glides up and back, never twice on screen, never dimmer.
 	menus.close_all()
 	menus._open("title_press")
 	for i in 30:
 		view._process(1.0 / 60.0)
+		check(view._ui.position.x == 0.0, "the page after the film stands still, frame %d" % i)
 	check(view._mark_k == 0.0 and view._mark_a == 1.0, "the logo starts where the intro leaves it")
 	menus._open("title")
 	var last := 0.0
