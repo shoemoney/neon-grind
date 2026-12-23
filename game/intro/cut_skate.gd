@@ -356,6 +356,15 @@ func _enter_crew() -> void:
 	_lamp(2, HOG_MOUTH + Vector3(0.0, 0.7, 2.6), Color("ff4aa8"), 0.8, 7.0)
 
 
+## It hangs on one of the gang, and look/characters.gd gives what a man carries a material of its own that melts with him.
+func _light_blade(power: float) -> void:
+	var plain := _blade.material_override as StandardMaterial3D
+	if plain:
+		plain.emission_energy_multiplier = power
+	elif _blade.material_override is ShaderMaterial:
+		(_blade.material_override as ShaderMaterial).set_shader_parameter("glow_energy", power)
+
+
 ## Already there. The lens goes by at the height of their chests; one of them follows it with his head, one lights what he has.
 func _crew(t: float, dt: float) -> void:
 	var u := _ease(t / _long())
@@ -370,7 +379,7 @@ func _crew(t: float, dt: float) -> void:
 	var lit := 0.0 if since < 0.0 else (0.8 if since < 0.05 else (0.1 if since < 0.12 else (0.9 if since < 0.17 else (0.35 if since < 0.24 else 1.0))))
 	if G.settings.get("reduce_flash", false):
 		lit = smoothstep(0.0, 0.4, since)
-	(_blade.material_override as StandardMaterial3D).emission_energy_multiplier = 7.0 * lit
+	_light_blade(7.0 * lit)
 	_blade_light.light_energy = 2.6 * lit
 	_shoot(HOG_MOUTH + Vector3(x, 1.3, -3.75), HOG_MOUTH + Vector3(x - 0.8, 1.46, -1.6), 48.0, 0.12)
 	_loop("wind", 0.25)

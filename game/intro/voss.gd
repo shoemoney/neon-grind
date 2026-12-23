@@ -34,6 +34,7 @@ class Hands extends SkeletonModifier3D:
 	var face := 0.0 ## 1: the head points straight ahead whatever the clip does with it
 	var seen := Vector3.ZERO ## the same, from the throne
 	var fresh := false
+	var worn := Transform3D.IDENTITY ## his head bone as it is worn, in the world
 	var head := Vector3.INF ## where it ended up, in the world: seated, which the skeleton does not tell anybody else
 
 	func _process_modification() -> void:
@@ -60,7 +61,8 @@ class Hands extends SkeletonModifier3D:
 		if face > 0.0:
 			var ahead := Basis(Vector3.UP, deg_to_rad(gaze.x)) * Basis(Vector3.RIGHT, deg_to_rad(-38.0 * look_down + 3.0 + gaze.y)) * sk.get_bone_global_rest(h).basis.orthonormalized()
 			sk.set_bone_pose_rotation(h, sk.get_bone_pose_rotation(h).slerp((_above(sk, h).inverse() * ahead).get_rotation_quaternion(), face))
-		head = sk.global_transform * sk.get_bone_global_pose(sk.find_bone("head")).origin
+		worn = sk.global_transform * sk.get_bone_global_pose(h)
+		head = worn.origin
 		var mine := sk.get_parent()
 		while mine and not mine.has_method("fall_in_lap"):
 			mine = mine.get_parent()

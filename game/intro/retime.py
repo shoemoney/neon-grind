@@ -147,39 +147,49 @@ def plan_skate(m, card=4, ride=8, ramp=10, breath=.1, flare=False):
 
 
 def plan_director(m):
-    """The long dark one: every section holds what is said in it, and its breath."""
+    """The long dark one: the logo, a cold open cut dead, then four lines back to back and the hunt."""
     t, s = {}, {}
-    long, end, parts = (lambda n: m[n][0]), (lambda n: m[n][1]), (lambda n: m[n][2])
-    t.update(RAIN=11, PALM=15.5, EYES=19, OUT=22)
-    s[1] = t["OUT"] * BEAT + .2
-    t["STREET"] = t["OUT"] + beats(.2 + end(1) + .15, 8, 12, "The city goes out")
+    end, parts = (lambda n: m[n][1]), (lambda n: m[n][2])
+    t.update(COLD=11, BLOWN=13, BLACK=15.5, RAIN=17, PALM=20, EYES=21.5)
+    half = lambda sec: math.floor(sec / BEAT * 2 + .5) / 2
+    s[1] = t["RAIN"] * BEAT + .35
+    t["OUT"] = half(s[1] + parts(1)[0] - .3)
     word = parts(2)[1] + .3
-    t["JAW"] = t["STREET"] + beats(word + .1, 6, 9, "The streets and the sky")
+    t["JAW"] = math.ceil((s[1] + end(1) + .3 + word) / BEAT * 2) / 2
     s[2] = t["JAW"] * BEAT - word
+    t["STREET"] = half(s[2] + .15)
     t["LID"] = math.floor((s[2] + parts(2)[0]) / BEAT * 2) / 2
-    t["FOG"] = t["JAW"] + 3
-    s[3] = max(t["FOG"] * BEAT + .25, s[2] + end(2) + .5)
-    t["LAMPS"] = math.floor((s[3] + parts(3)[0] - .2) / BEAT * 2) / 2
-    t["STILL"] = t["FOG"] + beats(s[3] - t["FOG"] * BEAT + end(3) + .6, 7, 11, "The Razorbacks")
-    s[4] = (t["STILL"] + 1) * BEAT
-    t["CLACK"] = t["STILL"] + beats(BEAT + end(4) + 1.0, 4, 6, "The street stands still")
-    t["LOOSE"] = t["CLACK"] + 4
+    t["FOG"] = t["JAW"] + 2
+    s[3] = max(t["FOG"] * BEAT - .15, s[2] + end(2) + .3)
+    t["LAMPS"] = math.floor((s[3] + parts(3)[0] - .1) / BEAT * 2) / 2
+    t["STILL"] = math.ceil((s[3] + end(3) + .1) / BEAT * 2) / 2
+    s[4] = t["STILL"] * BEAT + .25
+    t["CLACK"] = t["STILL"] + max(2.5, math.ceil((.25 + end(4) + .05) / BEAT * 2) / 2)
+    t["LOOSE"] = t["CLACK"] + 2.5
+    if t["LOOSE"] - t["RAIN"] > 32:
+        sys.exit("The lines before the hunt are too long for the director's cut: he has to skate within 21 seconds of the drop.")
     t["HUNT"] = t["LOOSE"] + 4
     s[8] = (t["HUNT"] + 1) * BEAT
     t["GRIND"] = t["HUNT"] + 11
-    t["PARRY"] = t["GRIND"] + 3
-    t["BLAZE"] = t["PARRY"] + 6
-    s[9] = (t["BLAZE"] + .5) * BEAT
-    t["BOOM"] = t["BLAZE"] + beats(.5 * BEAT + end(9) + .3, 5, 7, "Behind him")
-    t["TOP"] = t["BOOM"] + 4
+    t["PARRY"] = t["GRIND"] + 4
+    t["LEAP"] = t["PARRY"] + 3.5
+    t["ANSWER"] = t["PARRY"] + 8
+    t["BLAZE"] = t["ANSWER"] + 4
+    s[9] = (t["BLAZE"] + .25) * BEAT
+    t["JAM"] = t["BLAZE"] + 2
+    t["BOOM"] = t["BLAZE"] + beats(.25 * BEAT + end(9) + .3, 6, 7, "Behind him")
+    t["FRONT"] = t["BOOM"] - 2
+    t["TOP"] = t["BOOM"] + 5
     s[5] = (t["TOP"] + .5) * BEAT
     t["OTHER"] = math.floor((s[5] + parts(5)[0]) / BEAT * 2) / 2
     t["PLUNGE"] = t["TOP"] + beats(.5 * BEAT + end(5) + .5, 5, 8, "The ramp")
     t["HANG"] = t["PLUNGE"] + 3
-    t["KNOWS"] = t["HANG"] + 5
-    t["IMPACT"] = t["KNOWS"] + 3
-    t["DARK"] = t["IMPACT"] + 1
-    t["TITLE"] = t["DARK"] + 2
+    t["TURNS"] = t["HANG"] + 2.5
+    t["KNOWS"] = t["TURNS"] + 2.5
+    t["IMPACT"] = t["KNOWS"] + 2.5
+    t["CRUSH"] = t["IMPACT"] + 1
+    t["DARK"] = t["CRUSH"] + 3
+    t["TITLE"] = t["DARK"] + 1.5
     s[7] = (t["TITLE"] + 1.5) * BEAT
     t["FIN"] = t["TITLE"] + beats(1.5 * BEAT + end(7) + .5, 5, 7, "The last line")
     return t, dict(sorted(s.items(), key=lambda x: x[1]))

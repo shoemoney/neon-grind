@@ -68,8 +68,7 @@ if FLARE:
 
 
 if DIRECTOR:  # only looked at for the names: retime.py knows what may stretch
-    TIMES = dict(RAIN=11, PALM=15.5, EYES=19, OUT=22, STREET=31, LID=34.5, JAW=37, FOG=40, LAMPS=45, STILL=49, CLACK=54, LOOSE=58, HUNT=62, GRIND=73, PARRY=76, BLAZE=82, BOOM=88, TOP=92, OTHER=94.5,
-                 PLUNGE=98, HANG=101, KNOWS=106, IMPACT=109, DARK=110, TITLE=112, FIN=117)
+    TIMES = dict(COLD=11, BLOWN=13, BLACK=15.5, RAIN=17, PALM=20, EYES=21.5, OUT=23.5, JAW=32, STREET=26.5, LID=29.5, FOG=34, LAMPS=38.5, STILL=41.5, CLACK=44.5, LOOSE=47, HUNT=51, GRIND=62, PARRY=66, LEAP=69.5, ANSWER=74, BLAZE=78, JAM=80, BOOM=84, FRONT=82, TOP=89, OTHER=91.5, PLUNGE=95, HANG=98, TURNS=100.5, KNOWS=103, IMPACT=105.5, CRUSH=106.5, DARK=109.5, TITLE=111, FIN=116)
     SPANS, LENGTHS = [], []
 
 
@@ -580,23 +579,29 @@ def build_director():
     for b, f, d, q in ((.0, 71, -13, -.6), (1.1, 83, -15, .5), (2.0, 64, -11, 0), (3.2, 92, -16, .6), (4.0, 58, -8, -.2)): hit.add(filt(iron(f, 2.2, .5, q), "low", 900), B(b), d)
     n = n_(B(1.9)); lamp = pan(sine(np.linspace(110, 220, n), n) * np.linspace(0, 1, n) ** 2, 0) + .4 * unison(np.linspace(110, 220, n), n, 5, 9) * (np.linspace(0, 1, n) ** 3)[:, None]; bed.add(lamp * env(B(1.9), .1, .1)[:, None], B(2), -17)
     air.add(swell(B(2) - .02, 7000, .008), B(4), -5); bed.add(strings_up(["E3", "F3", "G3", "G#3"], B(2) - .02), B(4), -8)
+    for t in (bed, air): wall(t, 5.92, .004)
     hit.add(boom(3.6, 1.5), B(6), 3); hit.add(iron(98, 3.2, 1.6), B(6), 3); hit.add(iron(147, 2.6, 1.3, .3), B(6) + .035, -3); hit.add(sub(140, 32.7, 2.6), B(6), -1); hit.add(braam(["E1", "E2", "B2", "E3"], 2.6, 3000), B(6), -3)
     bed.add(room(pad(["E2", "B2", "E3", "F#3", "B3"], B(4.2), .02, 1.6, 500, 1500), 3, .5), B(6), -9)
     for k in range(3): hit.add(iron(330 + 55 * k, .9, .5, (k - 1) * .4), B(7.5 + .25 * k), -13)
     # the first beat of the film is the last sound of the logo
     for t in (bed, air, band): wall(t, 10, .6)
     hit.add(heart(1.2), B(10), 0)
+    # a cold open at full force, and the wall it runs into
+    n = BLACK - COLD
+    band.add(clip("punk", A, 40, n, .003, .003), B(COLD), 1); band.add(gtr("E2", B(BLOWN - COLD)), B(COLD), -5); band.add(gtr("B2", B(BLACK - BLOWN)), B(BLOWN), -4); hit.add(braam(["E1", "E2", "B2", "E3"], 1.8, 3400), B(COLD), 0); hit.add(boom(2.6, 1.3), B(COLD), 2); hit.add(boom(2.0, 1.0), B(BLOWN), 0)
+    for k in range(int(n * 4)): hit.add(taiko(48 if k % 8 in (0, 3, 6) else 80, hard=1.2, p=(-.35, .35)[k % 2]), B(COLD + k / 4), -5 if k % 8 in (0, 3, 6) else -11)
+    bed.add(engine_note(B(BLOWN - COLD), 48, 84), B(COLD), -7); air.add(swell(B(BLACK - BLOWN) - .004, 11000, .003), B(BLOWN), -3)
+    for t in (band, bed, hit, air): wall(t, BLACK, .003)
     # rain: nothing but him
-    for b in (12, 14): hit.add(heart(1.0, .3), B(b), -3)
-    n = n_(B(PALM + .5 - 11.5)); u = np.linspace(0, 1, n); bed.add(pan(sine(np.linspace(1900, 620, n), n) * u ** 2 * .3, 0) * env(n / SR, .5, .01)[:, None], B(11.5), -22)
+    hit.add(heart(1.2), B(BLACK + .75), -2); hit.add(heart(1.0, .3), B(RAIN + 1), -3)
+    n = n_(B(PALM + .5 - RAIN)); u = np.linspace(0, 1, n); bed.add(pan(sine(np.linspace(1900, 620, n), n) * u ** 2 * .3, 0) * env(n / SR, .3, .01)[:, None], B(RAIN), -20)
     drop = B(PALM + .5); hit.add(room(ting(1318.5, 2.6, 0), 4.0, .6), drop, 1); hit.add(sub(70, 41.2, 1.8), drop, -6)
     bed.add(filt(pad(["E1", "E2"], B(OUT - PALM), .4, .4, 90, 300, 7, .002), "high", 28), B(PALM + .5), -9)
-    for b in (17, 18, 19): hit.add(heart(1.0, .2), B(b), -3)
-    hit.add(ting(2637, 1.8, -.2), B(EYES + 1), -7); hit.add(heart(1.3), B(EYES + 1), 0); air.add(swell(B(2) - .03, 5000, .01), B(OUT - 2), -11)
+    hit.add(ting(2637, 1.8, -.2), B(EYES + 1), -7); hit.add(heart(1.3), B(EYES + 1), 0); air.add(swell(B(1.5) - .03, 5000, .01), B(OUT - 1.5), -9)
     # the city goes out, a tower on every beat
     n = STREET - OUT
     bed.add(room(pad(["E1", "E2", "B2", "G3"], B(n), .5, .6, 200, 800), 3.4, .5), B(OUT), -9); bed.add(room(clip("night", "other+bass", 28, n, .8, .5), 3, .4), B(OUT), -12); hit.add(boom(2.2, .8), B(OUT), -8)
-    for k in range(int(n) - 1): hit.add(room(filt(iron(52 + 6 * (k * 5 % 4), 1.4, .7, (-.6, .5, -.2, .7)[k % 4]), "low", 700), 2.6, .5), B(OUT + 1 + k), -6 + .3 * k); hit.add(heart(.9, .5), B(OUT + 1 + k), -11)
+    for k in np.arange(0, n - .6, .5): k = int(k * 2); hit.add(room(filt(iron(52 + 6 * (k * 5 % 4), 1.4, .7, (-.6, .5, -.2, .7)[k % 4]), "low", 700), 2.6, .5), B(OUT + .5 + k / 2), -6 + .3 * k)
     air.add(swell(B(1.5), 6000, .01), B(STREET - 1.5), -11)
     # his streets on the drum, his sky like a lid, his jaw
     hit.add(boom(2.6, 1.0), B(STREET), -3); hit.add(braam(["E1", "E2", "B2"], 2.0, 1300), B(STREET), -7)
@@ -611,7 +616,7 @@ def build_director():
     hit.add(braam(["E1", "E2", "A#2"], 2.6, 2400), B(LAMPS), -1); hit.add(boom(2.6, 1.1), B(LAMPS), -2); air.add(swell(B(2) - .01, 9000, .006), B(STILL - 2), -4)
     for t in (bed, hit, air, band): wall(t, STILL, .005)
     # the first silence. One foot on the board
-    hit.add(heart(1.1, .2), B(STILL + 4), -6)
+    hit.add(heart(1.1, .2), B(CLACK - .25), -6)
     hit.add(boom(2.0, .9), B(LOOSE - 1), 0); hit.add(iron(82, 2.0, 1.4), B(LOOSE - 1), 0); hit.add(taiko(50), B(LOOSE - .5), -3); hit.add(taiko(50), B(LOOSE - .25), -1)
     # drums: a hunt
     for b in np.arange(LOOSE, BLAZE + .01, .25):
@@ -621,12 +626,12 @@ def build_director():
         if k % 16 in (7, 13): hit.add(iron(210, .6, .9, .4), B(b), -12)
     n = GRIND - LOOSE
     bed.add(engine_note(B(4), 36, 55), B(LOOSE), -9); bed.add(engine_note(B(n - 4), 41, 58), B(HUNT), -13); hit.add(boom(3, 1.2), B(LOOSE), 1); hit.add(sub(120, 41.2, 1.6), B(LOOSE), -4)
-    band.add(clip("punk", "bass+other", 40, 4, .003, .02), B(LOOSE), -4); band.add(clip("punk", A, 44, GRIND - HUNT, .003, .02), B(HUNT), -2); band.add(clip("punk", A, 104, 3, .003, .02), B(GRIND), 0); band.add(clip("punk", A, 8, 6, .003, .02), B(PARRY), 0)
-    for b, q in ((HUNT, "E2"), (HUNT + 4, "G2"), (HUNT + 8, "A2"), (GRIND, "B2"), (PARRY, "E2"), (PARRY + 2.5, "G2"), (PARRY + 4.5, "B2")): band.add(gtr(q, B(1.4)), B(b), -7); hit.add(boom(2.0, .8), B(b), -5)
-    hit.add(iron(300, 2.0, 1.6), B(PARRY + 1), 0); hit.add(iron(160, 1.4, 1.4), B(PARRY + 5), -2); hit.add(fall(B(.9)), B(HUNT + 6.6), -10)
+    band.add(clip("punk", "bass+other", 40, 4, .003, .02), B(LOOSE), -4); band.add(clip("punk", A, 44, GRIND - HUNT, .003, .02), B(HUNT), -2); band.add(clip("punk", A, 104, 4, .003, .02), B(GRIND), 0); band.add(clip("punk", A, 8, 12, .003, .02), B(PARRY), 0)
+    for b, q in ((HUNT, "E2"), (HUNT + 4, "G2"), (HUNT + 8, "A2"), (GRIND, "B2"), (PARRY, "E2"), (LEAP, "G2"), (ANSWER, "B2")): band.add(gtr(q, B(1.4)), B(b), -7); hit.add(boom(2.0, .8), B(b), -5)
+    hit.add(iron(300, 2.0, 1.6), B(PARRY + 2), 1); hit.add(taiko(60, hard=1.4), B(LEAP + 2.5), 1); hit.add(iron(160, 1.6, 1.6), B(ANSWER + 2), 2); hit.add(boom(2.4, 1.1), B(ANSWER + 2), 1); [hit.add(boom(1.4, .7), B(b), -4) for b in (LOOSE + 1, LOOSE + 2, LOOSE + 3, HUNT + 3, HUNT + 4, GRIND + 2.5)]; hit.add(fall(B(.9)), B(HUNT + 6.6), -10)
     air.add(swell(B(2) - .02, 8000, .01), B(BLAZE - 2), -8)
     # he rides on; it goes up behind him
-    n = BOX - BLAZE; hit.add(boom(2.4, 1.0), B(BLAZE), -2); band.add(sweep(clip("punk", A, 152, n, .003, .02), np.linspace(700, 5000, n_(B(n)))), B(BLAZE), -3); bed.add(engine_note(B(n), 48, 30), B(BLAZE), -10); air.add(fall(B(1.4), 900, 90), B(BOX - 1.5), -8); air.add(swell(B(1.5) - .02, 9000, .008), B(BOX - 1.5), -6)
+    n = BOX - BLAZE; hit.add(boom(2.4, 1.0), B(BLAZE), -2); hit.add(iron(180, 1.8, 1.7), B(JAM), 0); hit.add(boom(1.8, .9), B(JAM), -2); air.add(filt(swell(B(BOX - JAM) - .02, 12000, .01), 'high', 2500), B(JAM), -9); band.add(sweep(clip("punk", A, 152, n, .003, .02), np.linspace(700, 5000, n_(B(n)))), B(BLAZE), -3); bed.add(engine_note(B(n), 48, 30), B(BLAZE), -10); air.add(fall(B(1.4), 900, 90), B(BOX - 1.5), -8); air.add(swell(B(1.5) - .02, 9000, .008), B(BOX - 1.5), -6)
     for t in (band, bed, hit, air): wall(t, BOX, .006)
     hit.add(boom(4.0, 1.7), B(BOX), 4); hit.add(sub(150, 30, 3.0), B(BOX), 0); hit.add(iron(74, 3.0, 1.8), B(BOX), 0); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 2.4, 3800), B(BOX), 1); band.add(gtr("E2", B(3)), B(BOX), -3); bed.add(room(pad(["E2", "B2", "E3", "G3"], B(4), .02, 1.4, 700, 1800), 3, .5), B(BOX), -8)
     for t in (band, bed, air): wall(t, TOP, .5)
@@ -639,17 +644,25 @@ def build_director():
     # down
     hit.add(boom(3.2, 1.4), B(PLUNGE), 2); hit.add(sub(130, 30, 2.0), B(PLUNGE), -2); band.add(clip("punk", A, 104, 3, .003, .004), B(PLUNGE), 1); band.add(gtr("E2", B(3)), B(PLUNGE), -4); air.add(strings_up(NOTES, B(3) - .01), B(PLUNGE), -4); air.add(swell(B(3) - .01, 10000, .006), B(PLUNGE), -2)
     for b in np.arange(PLUNGE, HANG, .25): hit.add(taiko(50 + 6 * (b - PLUNGE), p=(-.3, .3)[int(b * 4) % 2]), B(b), -7 + 2 * (b - PLUNGE)); hit.add(snare(), B(b), -20 + 4 * (b - PLUNGE))
-    # the second silence is the sky: a bell from very far away and no floor
+    # off the lip on the bass, all the way round on three of them
     for t in (band, bed, hit, air): wall(t, HANG, .006)
-    ring(band, HANG, -20, .3, 3.0)
-    bed.add(room(clip("western", "other", 42, 5, 1.2, .8), 4, .8)[:n_(B(KNOWS - HANG))], B(HANG), -14)
+    n = TURNS - HANG
+    for k, b in enumerate((0, 1, 2)): hit.add(boom(2.2, 1.2), B(HANG + b), 2); hit.add(sub((110, 98, 130)[k], 30, 1.4), B(HANG + b), 0); hit.add(taiko(46, hard=1.3), B(HANG + b + .5), -3); hit.add(snare(), B(HANG + b + .5), -9)
+    band.add(clip("punk", A, 40, n, .003, .004), B(HANG), 1); band.add(gtr("E2", B(n)), B(HANG), -4); air.add(swell(B(1.4) - .01, 9000, .006), B(TURNS - 1.4), -5)
+    # the second silence is the sky: a bell from very far away and no floor
+    for t in (band, bed, hit, air): wall(t, TURNS, .006)
+    ring(band, TURNS, -18, .3, 3.0)
+    bed.add(room(clip("western", "other", 42, 5, 1.2, .8), 4, .8)[:n_(B(KNOWS - TURNS))], B(TURNS), -14)
     hit.add(heart(1.5), B(KNOWS + 1.5), 2)
-    air.add(swell(B(1.4) - .01, 11000, .005), B(IMPACT - .5), 0)
-    # iron, gold, wood: cut to black
-    for t in (band, bed, air, hit): wall(t, DARK - .1, .004)
-    x = boom(3.0, 1.6) * 1.2; hit.add(x[:n_(B(.16))], B(DARK - .16), 3)
-    for t in (band, bed, air, hit): wall(t, DARK, .003)
-    # nothing, two beats of it. Then the name, once
+    air.add(swell(B(CRUSH + 1 - IMPACT + .5) - .01, 11000, .005), B(IMPACT - .5), 0); bed.add(strings_up(NOTES[:6], B(CRUSH + 1 - IMPACT) - .02), B(IMPACT), -5)
+    for t in (band, bed, air, hit): wall(t, CRUSH + 1, .004)
+    # his fist in the gold: the hit of the film, and what is left of it rings and falls down the steps
+    x = CRUSH + 1
+    hit.add(boom(4.0, 1.8), B(x), 5); hit.add(sub(160, 30, 2.6), B(x), 1); hit.add(iron(147, 3.0, 2.0), B(x), 2); hit.add(iron(221, 2.4, 1.6, .3), B(x) + .02, -1); hit.add(braam(["E1", "E2", "B2", "E3", "G#3"], 2.2, 4200), B(x), 1); band.add(gtr("E2", B(2.5)), B(x), -2)
+    for k, (d, f) in enumerate(((.55, 1568), (.8, 1318.5), (1.0, 1976), (1.35, 1174.7), (1.75, 1568))): hit.add(ting(f, .9, (-.5, .4, -.2, .6, 0)[k]), B(x + d), -7 - k)
+    # cut to black
+    for t in (band, bed, air, hit): wall(t, DARK, .004)
+    # nothing. Then the name, once
     hit.add(boom(4.2, 1.8), B(TITLE), 4); hit.add(iron(98, 3.6, 1.8), B(TITLE), 1); hit.add(sub(150, 30, 3.2), B(TITLE), 0); hit.add(braam(["E1", "E2", "B2", "E3", "B3"], 1.6, 3600), B(TITLE), 1); band.add(gtr("E2", 1.0) * decay(1.0, 1.6)[:, None], B(TITLE), -2)
     bed.add(clip("menu", "other", 32, 6, 1.2, 2.5), B(TITLE + 1.4), -6); bed.add(room(pad(["E2", "B2", "E3", "G3", "F#4", "B4"], 4.6, 1.6, 2.6, 500, 1200), 3, .4), B(TITLE + 1.4), -9)
     return {"bed": bed.x, "hit": hit.x, "band": band.x, "air": air.x}
@@ -669,8 +682,8 @@ if FLARE:
              (DROP + 3.4, -24, 0), (DROP + 5, -20, 0), (DROP + 6, -17.5, 0), (DROP + 7, -15, 0), (DROP + 7.94, -40, 0), (DROP + 8, -11.8, 0), (DROP + 10.5, -10.8, 0), (DROP + 11.25, -26, 0), (DROP + 12, -10.2, 0),
              (LAP, -29, 4), (AWAY, -18, 0), (TITLE - .25, -40, 0), (TITLE, -13, 0), (TITLE + 1, -12.5, 2)]
 if DIRECTOR:
-    SHAPE = [(0, -27, 0), (4, -21, 0), (6, -14, 2), (10, -26, 1), (11, -33, 0), (PALM + .5, -29, 0), (OUT, -23, 0), (STREET, -18, 0), (LID, -16.5, 0), (JAW, -14.5, 1), (FOG, -21, 0), (LAMPS, -17, 0), (STILL, -60, 0), (STILL + 4, -30, 1), (LOOSE - 1, -15, 0), (LOOSE, -13.5, 0),
-             (HUNT, -15, 0), (GRIND, -13, 0), (PARRY, -12.5, 0), (BLAZE, -15.5, 0), (BOX, -11, 1), (TOP, -24, 0), (OTHER, -20, 0), (PLUNGE, -11.5, 0), (HANG, -36, 0), (KNOWS, -60, 0), (KNOWS + 1.5, -19, .5), (IMPACT - .5, -16, 0), (DARK, -90, 0), (TITLE, -11.5, 1), (TITLE + 1.4, -27, 0)]
+    SHAPE = [(0, -24, 0), (4, -17.5, 0), (6, -9.5, 1.5), (10, -26, 1), (COLD, -11, 0), (BLACK, -60, 0), (BLACK + .75, -31, 0), (RAIN + 1, -30, 0), (PALM + .5, -29, 0), (OUT, -23, 0), (STREET, -18, 0), (LID, -16.5, 0), (JAW, -14.5, 1), (FOG, -21, 0), (LAMPS, -17, 0), (STILL, -60, 0), (CLACK - .25, -30, 1), (LOOSE - 1, -15, 0), (LOOSE, -13.5, 0),
+             (HUNT, -15, 0), (GRIND, -13, 0), (PARRY, -12.5, 0), (BLAZE, -15.5, 0), (BOX, -11, 1), (TOP, -24, 0), (OTHER, -20, 0), (PLUNGE, -12.5, 0), (HANG, -10.5, 0), (TURNS, -36, 0), (KNOWS, -60, 0), (KNOWS + 1.5, -19, .5), (IMPACT - .5, -16, 0), (CRUSH + 1, -9.5, 1), (DARK, -90, 0), (TITLE, -11.5, 1), (TITLE + 1.4, -27, 0)]
 f = lambda z: 20 * np.log10(np.sqrt((z ** 2).mean()) + 1e-9)
 def shape(x):
     g = np.ones(len(x)); r = n_(.008); prev = None; info = []

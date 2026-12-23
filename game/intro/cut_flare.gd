@@ -770,7 +770,7 @@ func _crew(t: float, dt: float) -> void:
 	super(t + maxf(0.0, 4.0 - _long()) * smoothstep(0.0, 1.0, t / _long()), dt)
 	var since := t - word
 	var lit := clampf(smoothstep(0.0, 0.4, since) if _calm else (0.0 if since < 0.0 else (0.8 if since < 0.05 else (0.2 if since < 0.12 else 1.0))), 0.0, 1.0)
-	(_blade.material_override as StandardMaterial3D).emission_energy_multiplier = 7.0 * lit
+	_light_blade(7.0 * lit)
 	_blade_light.light_energy = 2.6 * lit
 	var u := _ease(t / _long())
 	var x := lerpf(2.9, -1.35, u)
