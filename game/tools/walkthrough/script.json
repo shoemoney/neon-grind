@@ -1,0 +1,76 @@
+{
+ "title": "SHOEMONEY: NEON GRIND",
+ "voice": "jeremy",
+ "about": "facts are what a line takes for granted, as facts.py names them: `facts.py --script` lists every line to record again when the rules have moved. One line is one breath; a line without words only shows its picture, for as long as its tail. heard is what somebody in the game says after a line: it goes into the .srt, the game itself shows it on the picture. A bar in the text cuts to the next shot. Spoken and shown text are the same: names are written the way they sound.",
+ "chapters": [
+  {"id": "studio", "title": "", "name": "Hello", "music": [], "lines": [
+   {"id": "o0", "text": "", "shots": ["studio"], "tail": 5.2}
+  ]},
+  {"id": "open", "title": "", "name": "", "music": ["intro_flare", 17.8], "lines": [
+   {"id": "o1", "text": "Dallas, twenty eighty-nine. | A man with a gold jaw owns every street.", "shots": ["i_city", "i_throne"]},
+   {"id": "o2", "text": "I own a skateboard.", "shots": ["i_drop"], "tail": 0.5},
+   {"id": "o3", "text": "I'm Jeremy Shoe Maker, | and this is Neon Grind.", "shots": ["i_pop", "i_grind"], "tail": 0.6},
+   {"id": "o4", "text": "You skate everything. | You fight everybody. | You run from the rest. | And the city turns blue, one wall at a time.", "shots": ["h_skate", "h_fight", "h_run", "h_paint"], "tail": 0.4}
+  ]},
+  {"id": "controls", "title": "CONTROLS", "sub": "Keys or a gamepad. It does not judge.", "music": ["skate", 0], "lines": [
+   {"id": "c1", "text": "Push and steer with W, A, S, D, or the left stick.", "shots": ["steer"], "facts": {"key_fwd": "W", "key_left": "A", "key_back": "S", "key_right": "D"}},
+   {"id": "c2", "text": "Hold Space, let go, and you fly. On a pad, that is A.", "shots": ["ollie"], "facts": {"key_ollie": "Space", "pad_ollie": "A"}},
+   {"id": "c3", "text": "J flips the board. | K grabs it. | L grinds. | And Control is a manual, which is a wheelie with better manners.", "shots": ["flip", "grab", "grind", "manual"], "facts": {"key_flip": "J", "key_grab": "K", "key_grind": "L", "key_manual": "Ctrl"}},
+   {"id": "c4", "text": "If you hate my choices, every button can be changed.", "shots": ["rebind"]}
+  ]},
+  {"id": "combo", "title": "ONE TRICK TO A LONG LINE", "sub": "Gravity is a co-star.", "music": ["skate", null], "lines": [
+   {"id": "k1", "text": "Pop, tap flip, land. That is a kickflip, and three hundred points.", "shots": ["kickflip"], "facts": {"kickflip_points": 300}},
+   {"id": "k2", "text": "Hold forward while you flip, and it turns into a tre flip. The direction picks the trick.", "shots": ["treflip"]},
+   {"id": "k3", "text": "Near a rail, hold grind. Then steer against the tilt, | or the rail will introduce you to the ground.", "shots": ["longrail", "bail"], "tail": 0.7},
+   {"id": "k4", "text": "Now the important part. Do not stop. | Land in a manual, and the combo lives until the next rail.", "shots": ["line", "link"], "tail": 1.0},
+   {"id": "k5", "text": "New tricks raise the multiplier. Repeat yourself, and each one pays less.", "shots": ["flow"], "tail": 2.6},
+   {"id": "k6", "text": "Roll away clean, and it is money. The bigger the line, the bigger the pay.", "shots": ["bank"], "tail": 0.4, "facts": {"pay_grows": true}}
+  ]},
+  {"id": "city", "title": "FIVE DISTRICTS", "sub": "One city. It is still raining.", "music": ["cruise", 0], "lines": [
+   {"id": "d1", "text": "This is Diamond Plaza, | and The Crown, a chrome rail around my own logo. It is a very humble statue.", "shots": ["plaza", "crown"]},
+   {"id": "d2", "text": "The Cut is a storm drain. Crouch on the way down, and the walls give you speed for free.", "shots": ["cut"]},
+   {"id": "d3", "text": "Neon Row is a night market. | Jump the alley, and try not to land in somebody's dinner.", "shots": ["market", "roof"]},
+   {"id": "d4", "text": "Chrome Heights has the Mega Ramp. Sixteen metres up. The numbers on the floor tell you how far you missed by.", "shots": ["mega"], "tail": 1.0, "facts": {"mega_deck": 16}},
+   {"id": "d5", "text": "Razorback Yard has a giant steel pig. | The gang inside was here first.", "shots": ["hog", "yard"]},
+   {"id": "d6", "text": "And above it all is The Loop, one glowing rail around the middle of the city.", "shots": ["loop"], "tail": 0.6}
+  ]},
+  {"id": "fight", "title": "FIGHTS", "sub": "They started it.", "music": ["street", 0], "lines": [
+   {"id": "f1", "text": "The Razorbacks would like a word. | Hit them with the board. That is E, or left click. On a pad, tap B.", "shots": ["i_gang", "bash"], "tail": 0.8, "facts": {"key_attack": "E", "pad_grab": "B"}},
+   {"id": "f2", "text": "A gold ring means swing now, and you parry. | Red means be somewhere else.", "shots": ["parry", "dodge"], "tail": 0.7},
+   {"id": "f3", "text": "F is the coin blaster. It shoots money. | Grinding fills it back up.", "shots": ["blaster", "refill"], "facts": {"key_blast": "F", "grind_refill": 4.0}},
+   {"id": "f4", "text": "And when you drop the last one of a crew, everybody gets to watch.", "shots": ["lightsout"], "tail": 1.6}
+  ]},
+  {"id": "heat", "title": "HEAT", "sub": "Nova Security would like you to stop. Thank you.", "music": ["chase", 0], "lines": [
+   {"id": "h1", "text": "Do that in public, and Nova Security turns up. | Five stars is patrol cars, shields, and a very large drone.", "shots": ["heat1", "heat5"], "tail": 0.4, "facts": {"response_1": [2, 0, 0, 0], "response_5": [4, 2, 2, 1]}},
+   {"id": "h2", "text": "While they chase you, big combos fill a pot of hot money.", "shots": ["hotmoney"], "tail": 0.5},
+   {"id": "h3", "text": "Shift is boost. Use it.", "shots": ["dash"], "tail": 1.6, "facts": {"key_boost": "Shift"}},
+   {"id": "h4", "text": "Get out of sight, and the money is yours. Get knocked out, and it is theirs.", "shots": ["getaway"], "tail": 0.6}
+  ]},
+  {"id": "jobs", "title": "WORK", "sub": "Somebody has to pay for the wheels.", "music": ["street", 60], "lines": [
+   {"id": "j1", "text": "There are twelve story missions. | In this one, the storm drain fills up behind you.", "shots": ["map", "flood"], "tail": 1.4, "facts": {"key_map": "Tab", "mission_count": 12, "flood_mission": "Drainage"}},
+   {"id": "j2", "text": "A ringing phone is a street job. | Do them in a row without getting dropped, and each one pays more.", "shots": ["phone", "streak"], "facts": {"streak_step": 0.05}},
+   {"id": "j3", "text": "Paint the walls, and the whole district turns blue. | Then it pays rent, in a heap, outside your headquarters.", "shots": ["paint", "rent"], "tail": 0.5, "facts": {"rent": true}},
+   {"id": "j4", "text": "Sometimes the gang wants a district back. Explain the new ownership.", "shots": ["raid"], "tail": 1.0, "facts": {"raid_kinds": 4}},
+   {"id": "j5", "text": "Buy the Gyro Trucks first. Longer grinds pay for everything else. | Such as a solid gold skateboard. | It does nothing. It is perfect.", "shots": ["shop", "style", "gold"], "tail": 0.8, "facts": {"first_buy": "Gyro Trucks", "gold_board": "Solid Gold"}}
+  ]},
+  {"id": "secrets", "title": "SECRETS", "sub": "Look up. Then look behind that.", "music": ["cruise", 70], "lines": [
+   {"id": "s1", "text": "There are sixteen secrets, each with a small brass star. | This one is a cable over the traffic. It pays two hundred and fifty dollars, and a new respect for knees.", "shots": ["star", "crosstown"], "tail": 0.5, "facts": {"secrets": 16, "secret_cash": 250}},
+   {"id": "s2", "text": "And there are thirty hidden diamonds, for people who like homework.", "shots": ["diamond"], "facts": {"logos": 30}}
+  ]},
+  {"id": "voss", "title": "BARON VOSS", "sub": "He never takes the stairs.", "music": ["boss", 0], "lines": [
+   {"id": "v1", "text": "And then there is Baron Voss. | Gold jaw, flying throne, no indoor voice.", "shots": ["i_voss", "voss"]},
+   {"id": "v2", "text": "Grind the three power couplings to cut his shield. | Then come off a ramp, and hit him in the chair.", "shots": ["coupling", "throne"], "tail": 1.0, "facts": {"couplings": 3}},
+   {"id": "v3", "text": "After that, he gets up. The floor shows you where he will hit. Take the hint.", "shots": ["duel"], "tail": 0.8},
+   {"id": "v4", "text": "Save your Overclock for the end. It is Q, and it slows down everybody except you.", "shots": ["overclock"], "tail": 2.4, "facts": {"key_overclock": "Q"}},
+   {"id": "v5", "text": "Beat him, and the lights change over all of Dallas.", "shots": ["ending"], "tail": 0.8}
+  ]},
+  {"id": "get", "title": "GET IT", "sub": "No installer. That was the easy part.", "music": ["menu", 0], "lines": [
+   {"id": "i1", "text": "It is on GitHub, for Windows, for Linux, and for Macs with Apple Silicon and macOS 14 or later.", "shots": ["card_download"], "facts": {"platforms": ["Linux", "Windows", "macOS"]}},
+   {"id": "i3", "text": "Unpack it, start it, done. If Windows gets nervous, click More info, then Run anyway. | On a Mac, open it once, then allow it in Privacy and Security.", "shots": ["card_windows", "card_mac"]},
+   {"id": "i2", "text": "The first start can take a minute. Only the first. Press New Game, | and Della says hello.", "shots": ["title", "new_game"], "tail": 4.8, "heard": "DELLA: Welcome home, sugar. Your legs still work, or should I call somebody?"}
+  ]},
+  {"id": "end", "title": "", "name": "Go skate", "music": ["skate", 96], "lines": [
+   {"id": "e1", "text": "Go take the streets back. | I will be right behind you, picking up the coins.", "shots": ["last_ride", "endcard"], "tail": 1.4}
+  ]}
+ ]
+}

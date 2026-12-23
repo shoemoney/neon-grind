@@ -100,7 +100,7 @@ func think(dt: float) -> void:
 	cool -= dt
 	if U.player_down_now():
 		return
-	if mode != HOVER or cool > 0.0:
+	if mode != HOVER or cool > 0.0 or (tag == "police" and U.nova_lost):
 		return
 	var p := U.player_pos()
 	if Vector2(p.x - global_position.x, p.z - global_position.z).length() > 14.0:
@@ -110,20 +110,24 @@ func think(dt: float) -> void:
 	dash_to = p + U.player_vel() * 0.45
 	dash_to.y = p.y + 0.3
 	U.place(_mark, Vector3(dash_to.x, U.ground_y(self, dash_to) + 0.08, dash_to.z))
-	U.sfx_at("siren_blip", global_position, -4.0, 1.5)
+	U.sfx_at("lock_on", global_position)
 
 
 func step(delta: float) -> void:
 	mode_t += delta
 	orbit += delta * (0.35 if heavy else 0.8)
-	var p := U.player_pos()
+	var searching := tag == "police" and U.nova_lost
+	var p := U.quarry() if tag == "police" else U.player_pos()
 	match mode:
 		HOVER, CLIMB:
-			var r := 7.0 if heavy else 4.0
+			# looking for him it sweeps wide circles over the spot where he was seen last
+			var r := (7.0 if heavy else 4.0) if not searching else 11.0
 			var want := p + Vector3(cos(orbit) * r, hover_h, sin(orbit) * r)
+			if tag == "police" and U.nova_blind:
+				want.y = 4.2 # they patrol over the streets, not down in the drain and not above the roofs
 			var rate := 1.3 if mode == HOVER else 2.5
 			var next := global_position.lerp(want, 1.0 - exp(-rate * delta))
-			global_position += (next - global_position).limit_length((14.0 if heavy else 11.0) * delta)
+			global_position += (next - global_position).limit_length((14.0 if heavy else 11.0) * (1.0 if not searching else 0.65) * delta)
 			if mode == CLIMB and mode_t > 1.0:
 				_set_mode(HOVER)
 		WARN:
@@ -136,7 +140,7 @@ func step(delta: float) -> void:
 		DASH:
 			global_position = global_position.move_toward(dash_to - Vector3.UP * 0.3, 18.0 * delta)
 			if aim_point().distance_to(p + Vector3.UP * 0.9) < 1.5:
-				U.hurt(10.0, global_position, "melee")
+				U.hurt(10.0, global_position, "melee", "Nova Security")
 				U.burst(aim_point(), "ricochet")
 				_finish_dash()
 			elif mode_t > 0.9:
@@ -144,7 +148,7 @@ func step(delta: float) -> void:
 	face(p - global_position, delta, 4.0)
 	knock = knock.move_toward(Vector3.ZERO, 20.0 * delta)
 	global_position += knock * delta
-	vis.position.y = height * 0.5 + sin(Time.get_ticks_msec() * 0.004 + orbit) * 0.08
+	vis.position.y = height * 0.5 + sin(U.clock * 4.0 + orbit) * 0.08
 	vis.rotation.z = lerpf(vis.rotation.z, -cos(orbit) * 0.12, 1.0 - exp(-4.0 * delta))
 	var hovering := mode != DASH
 	_cone.visible = hovering

@@ -1,6 +1,6 @@
 // Thin hexagon shield: invisible until struck, then a shimmer that dies away.
 shader_type spatial;
-render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled;
+render_mode unshaded, blend_add, depth_draw_never, cull_back, shadows_disabled, fog_disabled; // added light: fog on it would show as a pale shape
 uniform vec4 tint : source_color = vec4(1.0, 0.8, 0.25, 1.0);
 instance uniform float hit = 0.0;
 

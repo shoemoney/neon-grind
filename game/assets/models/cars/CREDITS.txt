@@ -1,0 +1,2 @@
+car_cop, car_lux, car_muscle, car_van, drone: meshes generated for this game with an image-to-3D model, then cut down, scaled and given light maps by tools/cars.py.
+No third-party model or texture is in them. Which generator made them was not written down at the time.

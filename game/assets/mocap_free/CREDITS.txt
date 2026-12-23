@@ -1,0 +1,16 @@
+Captured fighting, made by tools/moves_fight.py. index.json names the take of every clip ("source"). Two sources:
+
+1. Takes named "osu:..." (jab, cross, hook, uppercut, both kicks, four of the blows taken, the stance switch, two guards)
+"Open Motion Project by ACCAD/The Ohio State University is licensed under a Creative Commons Attribution 3.0 Unported License."
+Quoted from accad.osu.edu/research/motion-lab/mocap-system-and-data (read 2026-12-22).
+Licence: creativecommons.org/licenses/by/3.0/
+Changed by us: put on this game's skeleton, cut, played faster, feet pinned, some turned toward the opponent.
+
+2. Takes named NN_NN (all swings with a pipe, shove, blow in the back, falls, getting up, lunge, batter's guard)
+"The data used in this project was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217."
+Terms, quoted from their own pages (read 2026-12-22 in the Internet Archive's 2024 copy, their server did not answer that day):
+mocap.cs.cmu.edu: "This dataset of motions is free for all uses." "This data is free for use in research projects. You may include
+this data in commercially-sold products, but you may not resell this data directly, even in converted form."
+mocap.cs.cmu.edu/faqs.php: "The motion capture data may be copied, modified, or redistributed without permission."
+BVH conversion by Bruce Hahne (cgspeed.com), fetched from github.com/una-dinosauria/cmu-mocap.
+Changed by us: as above; the pipe and the wrist that holds it are ours, and the men in the back and belly hits bend further.

@@ -2,6 +2,7 @@ class_name Car
 extends AnimatableBody3D
 ## One vehicle: model, lights, solid roof to ollie onto, rear bumper to skitch on.
 
+const Plain := preload("res://look/plain.gd")
 const U := preload("ai_util.gd")
 const LENGTHS := {"car_muscle": 4.6, "car_van": 5.6, "car_cop": 4.8, "car_lux": 6.2}
 const SIZES := {"car_muscle": Vector3(2.0, 1.26, 4.6), "car_van": Vector3(2.3, 2.6, 5.6), "car_cop": Vector3(2.1, 1.5, 4.8), "car_lux": Vector3(2.1, 1.7, 6.2)}
@@ -28,6 +29,14 @@ var reverse_t := 0.0
 var ignore_t := 0.0
 var horn_cool := 0.0
 var hit_cool := 0.0
+var swerve := 0.0 ## metres right of the lane centre, steering round the skater
+var panic_t := 0.0 ## bashed or shot at: the driver floors it
+var flash_t := 0.0 ## headlight flash
+var near_cool := 0.0
+var owed := 0.0 ## time since the driver last thought
+var number := 0 ## which car this is; the lower one goes first at a crossing
+var people: PackedVector3Array = [] ## who he has to watch for, listed by Traffic
+var others: Array = [] ## and the cars that cross his lane
 var body: Node3D
 var _lights: Node3D
 var _bar: Array[MeshInstance3D] = []
@@ -104,6 +113,7 @@ static func _model(t: String) -> Node3D:
 	m.albedo_color = Color(0.05, 0.07, 0.13)
 	m.metallic = 0.7
 	m.roughness = 0.3
+	Plain.tidy(m)
 	U.mesh_node(U.box(Vector3(s.x, s.y * 0.6, s.z)), m, root, Vector3(0, s.y * 0.45, 0))
 	U.mesh_node(U.box(Vector3(s.x * 0.8, s.y * 0.35, s.z * 0.55)), m, root, Vector3(0, s.y * 0.82, s.z * 0.08))
 	U.mesh_node(U.box(Vector3(s.x + 0.02, 0.06, s.z * 0.9)), U.glow(TAIL[t], 2.0), root, Vector3(0, s.y * 0.5, 0))
@@ -134,10 +144,12 @@ static func _cone() -> ArrayMesh:
 	_cone_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_cone_mat.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_cone_mat.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	_cone_mat.disable_fog = true
 	_cone_mat.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	_cone_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	_cone_mat.vertex_color_use_as_albedo = true
 	_cone_mat.albedo_color = Color(0.55, 0.7, 1.0, 0.03)
+	Plain.tidy(_cone_mat)
 	return _cone_mesh
 
 
@@ -150,6 +162,9 @@ func take_hit(_damage: float, impulse: Vector3, source: String) -> void:
 		return
 	hits += 1
 	_shake = 0.35
+	if source != "player":
+		panic_t = 5.0
+		flash_t = 0.6
 	U.burst(global_position + Vector3.UP * 0.8 - impulse.normalized() * 1.1, "ricochet")
 	U.sfx_at("coin_hit" if source == "coin" else "hit", global_position)
 	if hits == 1:
@@ -169,6 +184,13 @@ func explode() -> void:
 	U.burst(global_position + Vector3.UP, "explosion")
 	U.sfx_at("explosion", global_position)
 	Juice.shake(0.5)
+	var crowd := get_tree().get_first_node_in_group("crowd")
+	if type.contains("van"):
+		var story := get_tree().get_first_node_in_group("missions")
+		if story:
+			story.call("bark", ["yard_block"] as Array[String], "van", 300.0)
+	if crowd:
+		crowd.call("panic", global_position, 22.0)
 	G.add_heat(1.0)
 	G.add_money(50)
 
@@ -190,6 +212,11 @@ func set_pose(pos: Vector3, fwd: Vector3) -> void:
 func animate(delta: float) -> void:
 	horn_cool -= delta
 	hit_cool -= delta
+	near_cool -= delta
+	panic_t -= delta
+	if flash_t > 0.0:
+		flash_t -= delta
+		_lights.visible = not wreck and (flash_t <= 0.0 or fmod(flash_t, 0.2) < 0.1)
 	_shake = maxf(0.0, _shake - delta)
 	var yaw := atan2(-forward.x, -forward.z)
 	var yaw_rate := wrapf(yaw - _prev_yaw, -PI, PI) / maxf(delta, 0.001)
@@ -199,7 +226,7 @@ func animate(delta: float) -> void:
 	var k := 1.0 - exp(-6.0 * delta)
 	_pitch = lerpf(_pitch, clampf(acc * 0.004, -0.05, 0.05), k)
 	_roll = lerpf(_roll, clampf(-yaw_rate * speed * 0.005, -0.07, 0.07), k)
-	var t := Time.get_ticks_msec() * 0.001
+	var t: float = U.clock
 	body.rotation = Vector3(_pitch, 0, _roll + sin(t * 60.0) * _shake * 0.12)
 	body.position = Vector3(sin(t * 47.0) * _shake * 0.2, sin(t * 9.0 + dist) * 0.008 * minf(1.0, speed), 0)
 	if _bar.size() == 2:

@@ -1,5 +1,6 @@
 ## The Cut lived in: water stains, silt lines, algae, puddles, faded murals, stencils, outfalls with
 ## grates and drips, cable runs, rubbish and work lamps under the bridges. Visual only, no colliders.
+const Plain := preload("res://look/plain.gd")
 const Kit := preload("res://world/skate_kit.gd")
 const Dress := preload("res://world/parks/dress.gd")
 const CX := -125.0
@@ -104,7 +105,7 @@ static func _spine(k: Kit) -> void:
 		var foot := Vector3(CX, FLOOR, -32.0 + side * (run + 0.06))
 		var yaw := 0.0 if side > 0.0 else PI
 		Dress.patch(k, "px:silt", foot, yaw, p, 0.15, 0.75, -4.95, 4.95, 0.008)
-		Dress.patch(k, "tag:tag_shoe" if side > 0.0 else "tag:tag_rival", foot, yaw, p, 0.55, 1.75, -1.4 + side, 1.4 + side, 0.014)
+		Dress.patch(k, "tag:tag_rival", foot, yaw, p, 0.55, 1.75, -1.4 + side, 1.4 + side, 0.014)
 		for i in 7:
 			var lat := -4.4 + i * 1.35
 			Dress.patch(k, "wax", foot, yaw, p, 0.3, 0.8 + 0.12 * (i % 4), lat, lat + 0.025, 0.012)
@@ -154,7 +155,7 @@ static func _drip(k: Kit, at: Vector3) -> void:
 	mat.albedo_color = Color(0.6, 0.75, 0.85, 0.7)
 	var quad := QuadMesh.new()
 	quad.size = Vector2(0.025, 0.14)
-	quad.material = mat
+	quad.material = Plain.tidy(mat)
 	var proc := ParticleProcessMaterial.new()
 	proc.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_BOX
 	proc.emission_box_extents = Vector3(0.02, 0.02, 0.25)

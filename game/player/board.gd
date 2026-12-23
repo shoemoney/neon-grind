@@ -2,6 +2,7 @@ class_name Board
 extends Node3D
 ## Skateboard built in code. Origin is on the ground between the wheels; nose points to -Z.
 
+const Plain := preload("res://look/plain.gd")
 const DECK_Y := 0.108 ## grip tape height at the middle of the deck
 const HALF_LENGTH := 0.40
 const HALF_WIDTH := 0.1025
@@ -21,6 +22,7 @@ var _roll := 0.0
 var _deck: Node3D ## grip, art, rim and light strips: tilts on the trucks while the wheels stay down
 var _glow_materials: Array[StandardMaterial3D] = []
 var _light: OmniLight3D
+var _art: StandardMaterial3D ## this board's own copy of the underside
 
 
 func _init() -> void:
@@ -37,6 +39,8 @@ func _init() -> void:
 	# per-board copies of everything that glows, so one board's colour never leaks into another
 	var rim := _deck_mesh.surface_get_material(2).duplicate() as StandardMaterial3D
 	deck_mesh.set_surface_override_material(2, rim)
+	_art = _deck_mesh.surface_get_material(1).duplicate() as StandardMaterial3D
+	deck_mesh.set_surface_override_material(1, _art)
 	var hub := _wheel_mesh.surface_get_material(1).duplicate() as StandardMaterial3D
 	for x: float in [-0.095, 0.095]:
 		for z: float in [-TRUCK_Z, TRUCK_Z]:
@@ -71,6 +75,12 @@ func set_glow(color: Color) -> void:
 	_glow_materials[1].albedo_color = color
 	_glow_materials[2].albedo_color = color
 	_light.light_color = color
+
+
+## 0..1: light the underside art and rim, so a turning deck flashes grip, art, grip from far away.
+func flare(amount: float) -> void:
+	_art.emission_energy_multiplier = 0.35 + 0.75 * amount
+	_glow_materials[0].emission_energy_multiplier = 0.12 + 1.1 * amount
 
 
 ## Tilt of the deck on its trucks (radians, about the length axis).
@@ -110,7 +120,7 @@ static func _material(color: Color, roughness: float, metallic: float) -> Standa
 	m.albedo_color = color
 	m.roughness = roughness
 	m.metallic = metallic
-	return m
+	return Plain.tidy(m)
 
 
 static func _grid_point(i: int, j: int, drop: float) -> Vector3:

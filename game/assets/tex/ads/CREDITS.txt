@@ -1,0 +1,3 @@
+ad_catfish.png, ad_rodeo.png, ad_armadillo.png, ad_dental.png, ad_lost.png, holo_bowl.png: drawn by tools/ads.py (our own line art; lettering in the fonts of assets/fonts, SIL OFL 1.1).
+ad_chrome, ad_energy, ad_noodle, ad_skate, ad_wanted, logo_neon, tag_rival, tag_shoe: made for this game before its first release. How each was made was not written down at the time.
+tags_rival.png, tags_shoe.png: drawn by tools/tags.py from tag_rival.png and tag_shoe.png and with lettering in Sedgwick Ave Display, Knewave, Piedra, Chango, Lilita One, New Rocker, Permanent Marker (google/fonts, SIL OFL 1.1 or Apache 2.0; the fonts themselves are not shipped).

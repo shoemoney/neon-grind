@@ -18,6 +18,7 @@ const AREAS: Array = [
 ]
 
 var rails: Array[Rail] = []
+var posts: Array[Vector4] = [] ## what stands thin and upright and stops nobody: x, foot, z, radius. A falling man goes round it
 var lanes: Array[Rail] = []
 var walks: Array[Rail] = []
 var marks: Dictionary[String, Vector3] = {}
@@ -29,22 +30,47 @@ var _blocks: Node3D
 
 func _ready() -> void:
 	G.city = self
+	(load("res://world/tags.gd") as GDScript).call("reset")
 
 func build() -> void:
 	G.city = self
 	var script: GDScript = load(BLOCKS)
+	# the parks are a third of the work and only need our tag spots: they are laid on a thread, for a city of their own,
+	# and handed over below in the order they always had
+	var parks: Node = null
+	var beside: Thread = null
+	var lent := City.new()
+	if ResourceLoader.exists(PARKS):
+		var made: GDScript = load(PARKS)
+		if made != null and made.can_instantiate():
+			parks = made.new()
+			parks.name = "SkateParks"
+			for t: Array in script.get_script_constant_map()["TAGS"]:
+				lent.tag_spots.append({"pos": t[0], "normal": t[1], "district": t[2]})
+			# On the main thread, on purpose. The parks make materials, meshes and particles as they go, and doing that on
+			# a thread while the streets do the same corrupted memory: a run died with "double free" in den.gd's _smoke.
+			# It saves about a second. NG_THREADS=1 brings it back for experiments only; never ship it switched on.
+			if OS.get_environment("NG_THREADS") == "1" and DisplayServer.get_name() != "headless":
+				beside = Thread.new()
+				if beside.start(parks.call.bind("lay", lent)) != OK:
+					beside = null
+			if beside == null:
+				parks.call("lay", lent)
 	_blocks = script.new()
 	_blocks.name = "CityBlocks"
 	add_child(_blocks)
 	_blocks.call("build", self)
-	if ResourceLoader.exists(PARKS):
-		var parks: GDScript = load(PARKS)
-		if parks != null and parks.can_instantiate():
-			var p: Object = parks.new()
-			if p is Node and (p as Node).get_parent() == null:
-				(p as Node).name = "SkateParks"
-				add_child(p as Node)
-			p.call("build", self)
+	if parks:
+		if beside:
+			beside.wait_to_finish()
+		for rail in lent.rails:
+			add_rail(rail)
+		posts.append_array(lent.posts)
+		marks.merge(lent.marks, true)
+		tag_spots.append_array(lent.tag_spots.slice(tag_spots.size()))
+		add_child(parks)
+		parks.call("finish")
+	lent.free()
 	_blocks.call("finish_tags")
 	built.emit()
 

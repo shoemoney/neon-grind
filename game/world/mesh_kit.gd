@@ -3,7 +3,7 @@ extends RefCounted
 ## Batching mesh builder: everything added is merged into one ArrayMesh surface per material per chunk.
 ## Triangles are wound from the wanted normal, so callers never think about winding.
 
-const CHUNK := 100.0
+const CHUNK := 125.0
 
 class Batch:
 	var v := PackedVector3Array()
@@ -187,6 +187,48 @@ func add_cyl(mat: String, xf: Transform3D, r0: float, r1: float, height: float, 
 			_tri(bt, top, p3, p2, up)
 			_tri(bt, xf.origin, p0, p1, -up)
 
+## Skin over a stack of closed rings with the same number of points: tapers, twists, slants, setbacks, curves.
+## UV counts window bays and storeys (bay = their size in metres), whole bays per side, so windows never break at a corner.
+func add_shell(mat: String, rings: Array[PackedVector3Array], bay := Vector2(3.0, 3.6), cap := true, from := 0.0) -> void:
+	var count := rings[0].size()
+	var area := 0.0
+	for i in count:
+		var p := rings[0][i]
+		var q := rings[0][(i + 1) % count]
+		area += p.x * q.z - q.x * p.z
+	var turn := -1.0 if area > 0.0 else 1.0
+	var bt := _batch(mat, rings[0][0])
+	var u := from
+	for i in count:
+		var j := (i + 1) % count
+		var wide := 0.0
+		for ring in rings:
+			wide = maxf(wide, ring[i].distance_to(ring[j]))
+		if wide < 0.02:
+			continue
+		var n := maxf(1.0, roundf(wide / bay.x))
+		for l in rings.size() - 1:
+			var a := rings[l][i]
+			var b := rings[l][j]
+			var c := rings[l + 1][j]
+			var d := rings[l + 1][i]
+			var nrm := ((b - a).cross(d - a) + (c - b).cross(d - b)).normalized() * turn
+			# u grows to the right as seen from outside, the way the facade shader walks a wall
+			var ul := u + (n if turn < 0.0 else 0.0)
+			var ur := u + (0.0 if turn < 0.0 else n)
+			_tri(bt, a, b, c, nrm, Vector2(ul, a.y / bay.y), Vector2(ur, b.y / bay.y), Vector2(ur, c.y / bay.y))
+			_tri(bt, a, c, d, nrm, Vector2(ul, a.y / bay.y), Vector2(ur, c.y / bay.y), Vector2(ul, d.y / bay.y))
+		u += n
+	if not cap:
+		return
+	var top := rings[rings.size() - 1]
+	var plan := PackedVector2Array()
+	for p in top:
+		plan.append(Vector2(p.x, p.z))
+	var idx := Geometry2D.triangulate_polygon(plan)
+	for i in range(0, idx.size(), 3):
+		_tri(bt, top[idx[i]], top[idx[i + 1]], top[idx[i + 2]], Vector3.UP)
+
 ## Sweeps a 2D profile (x = sideways right of travel, y = up) along a path.
 func add_extrude(mat: String, profile: PackedVector2Array, path: PackedVector3Array, closed := false, solid := false) -> void:
 	var rings: Array[PackedVector3Array] = []
@@ -236,10 +278,54 @@ func add_arrays(mat: String, arr: Array, xf: Transform3D) -> void:
 		bt.t.append(Vector2.ZERO)
 		bt.c.append(bt.cur)
 
+func box_count() -> int:
+	return _boxes.size()
+
+## Takes back the collider boxes added since box_count() was `from`, as bounds in `frame`.
+func take_boxes(from: int, frame: Transform3D) -> AABB:
+	var out := AABB()
+	var inv := frame.affine_inverse()
+	for i in range(from, _boxes.size()):
+		var size: Vector3 = _boxes[i][1]
+		var part := inv * (_boxes[i][0] as Transform3D) * AABB(-size * 0.5, size)
+		out = part if i == from else out.merge(part)
+	_boxes.resize(from)
+	return out
+
 func add_collider_box(xf: Transform3D, size: Vector3) -> void:
 	_boxes.append([xf, size])
 
+## A material with little to it all over the city is one mesh, not one for every chunk that has a scrap of it.
+const FEW := 9000 ## corners
+
+func _gather() -> void:
+	var total: Dictionary = {} # material -> [corners, chunk with the most, its corners, chunks]
+	for k: Vector2i in _chunks:
+		for mat: String in _chunks[k]:
+			var n: int = (_chunks[k][mat] as Batch).v.size()
+			var t: Array = total.get_or_add(mat, [0, k, 0, 0])
+			t[0] += n
+			t[3] += 1
+			if n > int(t[2]):
+				t[1] = k
+				t[2] = n
+	for mat: String in total:
+		var t: Array = total[mat]
+		if int(t[3]) < 2 or int(t[0]) > FEW or mat in ["glass", "puddle"]: # those two are sorted by where their mesh stands
+			continue
+		var into: Batch = _chunks[t[1]][mat]
+		for k: Vector2i in _chunks:
+			if k == t[1] or not (_chunks[k] as Dictionary).has(mat):
+				continue
+			var from: Batch = _chunks[k][mat]
+			into.v.append_array(from.v)
+			into.n.append_array(from.n)
+			into.t.append_array(from.t)
+			into.c.append_array(from.c)
+			(_chunks[k] as Dictionary).erase(mat)
+
 func commit(parent: Node3D, collide := true) -> void:
+	_gather()
 	for k: Vector2i in _chunks:
 		var meshes: Array[ArrayMesh] = [ArrayMesh.new(), ArrayMesh.new()]
 		var c: Dictionary = _chunks[k]

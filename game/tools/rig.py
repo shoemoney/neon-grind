@@ -17,9 +17,10 @@ from mathutils import Matrix, Vector
 from mathutils.bvhtree import BVHTree
 
 GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SRC = os.environ.get("RIG_SRC", "/data/Projects/GameAssets/source/originals/neon-grind")
+SRC = os.environ.get("RIG_SRC", "")  # the folder with the sculpts and their front pictures
 
 # kind: source file, height (m), triangle budget, texture size, emissive hue range (deg) or None
+# (the crowd, the gang and the boss are built by rig_cast.py from the same sculpts at higher quality)
 CHARS = {
     "hero": ("hero.glb", 1.80, 90000, 4096, (185, 228)),
     "thug": ("g_thug.glb", 1.85, 18000, 1024, (295, 348)),
@@ -397,7 +398,7 @@ def tri_count(me) -> int:
     return len(me.loop_triangles)
 
 
-def decimate(obj, budget: int, neck_z: float) -> None:
+def decimate(obj, budget: int, neck_z: float, head_share: float = 0.0) -> None:
     """Decimate, keeping a large share of the budget on the head so faces stay faithful."""
     bpy.context.view_layer.objects.active = obj
     me = obj.data
@@ -421,7 +422,7 @@ def decimate(obj, budget: int, neck_z: float) -> None:
         bpy.ops.object.mode_set(mode="OBJECT")
 
     head_tris = sum(1 for t in me.loop_triangles if co[t.vertices[0], 2] > neck_z)
-    head_budget = min(head_tris, int(budget * (0.3 if budget > 30000 else 0.18)))
+    head_budget = min(head_tris, int(budget * (head_share or (0.3 if budget > 30000 else 0.18))))
     run(False, (budget - head_budget) / max(1, total - head_tris))
     if head_budget < head_tris:
         run(True, head_budget / head_tris)
@@ -1171,6 +1172,27 @@ def save_mask(name: str, mask: np.ndarray, size: int = 1024) -> None:
     bpy.data.images.remove(img)
 
 
+def bake_relief(normal_img, hmap: np.ndarray, pos: np.ndarray, hit: np.ndarray, strength: float = 1.1) -> None:
+    """Add the slopes of a texel height map to a tangent-space normal map."""
+    data = pixels(normal_img)
+    du = (np.roll(hmap, -1, axis=1) - np.roll(hmap, 1, axis=1)) * 0.5
+    dv = (np.roll(hmap, -1, axis=0) - np.roll(hmap, 1, axis=0)) * 0.5
+    # no slopes across UV island borders
+    flat = pos.astype(np.float32)
+    same = hit.copy()
+    for axis_i in (0, 1):
+        for step_i in (-1, 1):
+            gap = np.abs(np.roll(flat, step_i, axis=axis_i) - flat).max(axis=2)
+            same &= np.roll(hit, step_i, axis=axis_i) & (gap < 0.006 * 4096 / hmap.shape[0])
+    n = data[:, :, :3] * 2.0 - 1.0
+    n[:, :, 0] -= np.where(same, du, 0.0) * strength
+    n[:, :, 1] -= np.where(same, dv, 0.0) * strength
+    n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-4)
+    data[:, :, :3] = n * 0.5 + 0.5
+    normal_img.pixels.foreach_set(data.ravel())
+    normal_img.pack()
+
+
 def surface_detail(obj, kind: str, j: dict, H: float, base) -> np.ndarray:
     """Weave, grain and seams that the generated textures lack, baked into the normal, roughness and
     albedo maps by region. Returns extra emission (chrome-arm LEDs)."""
@@ -1270,23 +1292,7 @@ def surface_detail(obj, kind: str, j: dict, H: float, base) -> np.ndarray:
     hmap = np.zeros((size, size), dtype=np.float32)
     hmap[yy, xx] = height
     if normal_img:
-        data = pixels(normal_img)
-        du = (np.roll(hmap, -1, axis=1) - np.roll(hmap, 1, axis=1)) * 0.5
-        dv = (np.roll(hmap, -1, axis=0) - np.roll(hmap, 1, axis=0)) * 0.5
-        # no slopes across UV island borders
-        flat = pos.astype(np.float32)
-        same = hit.copy()
-        for axis_i in (0, 1):
-            for step_i in (-1, 1):
-                gap = np.abs(np.roll(flat, step_i, axis=axis_i) - flat).max(axis=2)
-                same &= np.roll(hit, step_i, axis=axis_i) & (gap < 0.006)
-        n = data[:, :, :3] * 2.0 - 1.0
-        n[:, :, 0] -= np.where(same, du, 0.0) * 1.1
-        n[:, :, 1] -= np.where(same, dv, 0.0) * 1.1
-        n /= np.maximum(np.linalg.norm(n, axis=2, keepdims=True), 1e-4)
-        data[:, :, :3] = n * 0.5 + 0.5
-        normal_img.pixels.foreach_set(data.ravel())
-        normal_img.pack()
+        bake_relief(normal_img, hmap, pos, hit)
     if rough_img:
         data = pixels(rough_img)
         for channel, values, mix in ((1, rough, 0.75), (2, metal, 1.0)):
@@ -1493,4 +1499,5 @@ def main() -> None:
         rig(kind, src, ov)
 
 
-main()
+if __name__ == "__main__":
+    main()

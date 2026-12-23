@@ -1,0 +1,2 @@
+Every picture in this folder is drawn by tools/parks_tex.py for this game: no photographs, no third-party art.
+The lettering uses the fonts in assets/fonts (see OFL.txt there). Same terms as the rest of the repository.

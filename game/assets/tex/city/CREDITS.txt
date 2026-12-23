@@ -1,0 +1,15 @@
+All sources below are from Poly Haven (https://polyhaven.com), licence CC0 1.0 (public domain, no attribution required).
+
+walls_d.webp, walls_n.webp (packed by tools/walls.py): brick_wall_10, whitewashed_brick, dark_brick_wall, rusty_metal_sheet, concrete_panels,
+concrete_wall_008, damaged_plaster, plastered_wall_04, corrugated_iron_02, worn_corrugated_iron, box_profile_metal_sheet, metal_plate_02,
+painted_metal_shutter, marble_01, rounded_square_tiled_wall, large_sandstone_blocks_01.
+
+leaf_card.webp: rendered from island_tree_01 with tools/tree_card.py.
+
+rooms_back.webp, rooms_front.webp: rendered with tools/rooms.py from our own set dressing and pedestrian models plus these Poly Haven models:
+metal_stool_01, metal_stool_02, CashRegister_01, BarberShopChair_01, modern_arm_chair_01, potted_plant_01, potted_plant_02, potted_plant_04, chemistry_set,
+medical_box, Television_01, television_02, boombox, vintage_microwave, ClassicConsole_01, bull_head, wall_clock, katana_stand_01, Ukulele_01, old_tyre,
+metal_tool_chest, portable_generator, worn_metal_rack, tool_cart, Barrel_01, Barrel_02, chinese_cabinet, lantern_chandelier_01, marble_bust_01,
+horse_statue_01, hanging_industrial_lamp, bar_chair_round_01, steel_frame_shelves_03, calathea_orbifolia_01, anthurium_botany_01, pachira_aquatica_01,
+plastic_monobloc_chair_01, industrial_pastic_container, and the wall materials listed above plus japanese_wooden_wall, square_tiled_wall,
+mixed_brick_wall, painted_brick.

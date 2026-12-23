@@ -1,6 +1,8 @@
+from pathlib import Path
 import numpy as np
 from PIL import Image
-OUT='/home/shoemoney/.t3/projects/5-6skate/game/assets/tex/look/'
+ASSETS=Path(__file__).resolve().parents[1]/'assets'
+OUT=str(ASSETS/'tex/look')+'/'
 N=512
 rng=np.random.default_rng(7)
 def vnoise(f):
@@ -95,7 +97,7 @@ save('detail.png',det)
 # a bill for the cash burst
 bill=Image.new('RGB',(256,120),(54,150,88)); d=ImageDraw.Draw(bill)
 d.rectangle([6,6,249,113],outline=(190,235,190),width=5); d.ellipse([86,18,170,102],fill=(176,222,172))
-f=ImageFont.truetype('/home/shoemoney/.t3/projects/5-6skate/game/assets/fonts/ChakraPetch-Bold.ttf',76)
+f=ImageFont.truetype(str(ASSETS/'fonts/ChakraPetch-Bold.ttf'),76)
 d.text((128,58),'$',font=f,fill=(28,92,52),anchor='mm')
 for x in (34,222): d.text((x,60),'$',font=ImageFont.truetype(f.path,34),fill=(190,235,190),anchor='mm')
 bill.save(OUT+'bill.png')

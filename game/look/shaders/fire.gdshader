@@ -5,6 +5,8 @@ uniform sampler2D noise_tex : hint_default_white, filter_linear_mipmap, repeat_e
 uniform float fire = 1.0;
 uniform float energy = 4.0;
 uniform float softness = 0.5;
+uniform float density = 1.0;
+uniform vec4 hero = vec4(0.0); // view-space centre and radius of the rider: no fireball swallows him
 varying float seed;
 
 void vertex() {
@@ -27,5 +29,10 @@ void fragment() {
 	float heat = clamp((life - 0.35) * 1.8 + (n2 - 0.5) * 1.4 - d * 0.35, 0.0, 1.0) * fire;
 	vec3 hot = mix(vec3(0.9, 0.16, 0.02), vec3(1.0, 0.85, 0.45), smoothstep(0.35, 0.9, heat)) * energy;
 	ALBEDO = mix(COLOR.rgb, hot, smoothstep(0.02, 0.35, heat));
-	ALPHA = body * smoothstep(0.0, 0.35, life) * mix(0.75, 1.0, heat);
+	float clear = 1.0;
+	if (hero.w > 0.0 && VERTEX.z > hero.z - 1.5) {
+		vec2 off = VERTEX.xy * (hero.z / VERTEX.z) - hero.xy;
+		clear = smoothstep(0.75, 1.5, length(off * vec2(1.0, 0.72)) / hero.w); // all the way to zero: twenty faint layers still add up to a wall
+	}
+	ALPHA = density * clear * body * smoothstep(0.12, 0.6, life) * mix(0.75, 1.0, heat) * smoothstep(1.0, 3.0, -VERTEX.z);
 }

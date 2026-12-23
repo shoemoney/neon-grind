@@ -10,13 +10,25 @@ const PARTS: Array = [
 	preload("res://world/parks/plaza_art.gd"), preload("res://world/parks/arena.gd"), preload("res://world/parks/hideout.gd"),
 	preload("res://world/parks/walls.gd"), preload("res://world/parks/layers.gd"), preload("res://world/parks/edges.gd"), preload("res://world/parks/den.gd"),
 	preload("res://world/parks/grime.gd"), preload("res://world/parks/ground.gd"),
+	preload("res://world/parks/secrets.gd"), preload("res://world/parks/furniture.gd"),
+	preload("res://world/parks/portable.gd"), preload("res://world/parks/lived.gd"),
 ]
 
 var kit: Kit
 
 
 func build(city: Node3D) -> void:
+	lay(city)
+	finish()
+
+
+## Geometry, collision, lamps, rails and marks. Not for a thread: many parts make materials and particles here.
+func lay(city: Node3D) -> void:
 	kit = Kit.new(self, city)
 	for part: GDScript in PARTS:
 		part.call("build", kit)
+
+
+## Materials and meshes: main thread only, Look keeps one cache for everybody.
+func finish() -> void:
 	kit.flush()

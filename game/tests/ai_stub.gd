@@ -14,6 +14,7 @@ class StubPlayer extends Node3D:
 	var velocity := Vector3.ZERO
 	var state := 0
 	var air_time := 0.0
+	var attacking_t := 0.0
 	var heading := Vector3.FORWARD
 	var launched := 0
 	var hits := 0
@@ -67,6 +68,9 @@ class StubCity extends Node3D:
 		if reverse:
 			pts.reverse()
 		return Rail.new(pts, "rail", true)
+
+	func find_rail(_pos: Vector3, _vel: Vector3, _radius: float) -> Dictionary:
+		return {}
 
 	func ground_height(_x: float, _z: float) -> float:
 		return 0.0

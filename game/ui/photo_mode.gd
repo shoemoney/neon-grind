@@ -1,6 +1,7 @@
 extends Node
 ## Free orbit camera around the hero while the game is paused. Saves PNGs to user://photos.
 
+const Kit := preload("res://ui/ui_kit.gd")
 const DIR := "user://photos"
 
 var camera := Camera3D.new()
@@ -71,9 +72,9 @@ func _process(delta: float) -> void:
 	var turn := Input.get_axis("cam_left", "cam_right") + Input.get_axis("left", "right")
 	var tilt := Input.get_axis("cam_down", "cam_up") + Input.get_axis("back", "fwd")
 	var zoom := 0.0
-	if Input.is_physical_key_pressed(KEY_Q) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_LEFT) > 0.3:
+	if Input.is_physical_key_pressed(KEY_Q) or Kit.pad_axis(JOY_AXIS_TRIGGER_LEFT) > 0.3:
 		zoom += 1.0
-	if Input.is_physical_key_pressed(KEY_E) or Input.get_joy_axis(0, JOY_AXIS_TRIGGER_RIGHT) > 0.3:
+	if Input.is_physical_key_pressed(KEY_E) or Kit.pad_axis(JOY_AXIS_TRIGGER_RIGHT) > 0.3:
 		zoom -= 1.0
 	if turn != 0.0 or tilt != 0.0 or zoom != 0.0:
 		orbit(turn * dt * 1.8, tilt * dt * 1.2, zoom * dt * 6.0)

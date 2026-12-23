@@ -1,0 +1,14 @@
+Characters, hero, throne and arena props in this folder, and the skin and zone masks in chars/.
+
+Designs: this project's own. Front pictures were generated for this game with google/nano-banana-pro and turned
+into sculpts with Tencent Hunyuan3D, both on Replicate, in December 2026. Every person is invented, except the hero,
+who is Jeremy Schoemaker, with his consent.
+Rigging, weights, clothes masks, worn items and level of detail: tools/rig.py, tools/rig_cast.py, tools/hero_*.py,
+tools/throne.py and player/outfit.gd in this repository. No third-party models or textures.
+
+hero.glb          tools/rig.py, hero_collar.py, hero_palm.py (right hand: a sculpt of its own), hero_hands.py
+boss.glb, thug, brawler, gunner, brute, rider, enforcer        tools/rig_cast.py
+ped, ped2 ... ped13                                            tools/rig_cast.py
+throne.glb, arena_props.glb                                    tools/throne.py
+chars/heads.glb, crew.json, grain.png, boar.png                tools/crew.py, from the models above and the crew's own tag
+statue.glb                                                     made for this project

@@ -1,0 +1,76 @@
+name: windows
+# The game on a real Windows machine. Builds the PUBLIC package (no bought files: they are not in the repo, and the build
+# checks the finished package for them), then plays it there: headless, and drawn. The runners have no graphics card:
+#   angle   OpenGL on Windows' own software Direct3D 11. Not how players see it, but the .exe opens its window and draws.
+#   d3d12   the real renderer on Windows' own software Direct3D 12. May run out of memory or time; software Vulkan took over 11 GB.
+# Start it by hand (Actions > windows > Run workflow, once this file is on main), or push a tag that starts with v or smoke-.
+on:
+  workflow_dispatch:
+    inputs:
+      runs:
+        description: How many starts, headless
+        default: "20"
+  push:
+    tags: ["v*", "smoke-*"]
+permissions:
+  contents: read
+env:
+  GODOT: 4.7.2-stable
+
+jobs:
+  build:
+    name: public package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+      - run: .github/tracked.sh
+      - run: .github/godot.sh
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates
+          key: templates-${{ env.GODOT }}-windows
+      - run: .github/templates.sh windows
+      - run: PUBLIC=1 game/tools/build.sh windows
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows-public
+          path: |
+            build/dist/NeonGrind-windows-public.zip
+            game/tools/smoke.sh
+          retention-days: 2
+          compression-level: 0
+          if-no-files-found: error
+
+  play:
+    name: play, ${{ matrix.how }}
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    continue-on-error: ${{ matrix.how != 'headless' }} # a machine without a graphics card may refuse to draw; that is news, not a failure
+    strategy:
+      fail-fast: false
+      matrix:
+        how: [headless, angle, d3d12]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: windows-public
+      - name: Play
+        run: |
+          smoke="$(find . -name smoke.sh | head -1)"; zip="$(find . -name 'NeonGrind-windows-public.zip' | head -1)"
+          case '${{ matrix.how }}' in
+            headless) HEADLESS=1 LIMIT=400 KEEP=logs bash "$smoke" "$zip" '${{ inputs.runs || 20 }}' ;;
+            angle) SLOW=1 SHOTS=1 SECS=20 LIMIT=2400 KEEP=logs ARGS='--rendering-driver opengl3_angle' bash "$smoke" "$zip" 1 ;;
+            d3d12) SLOW=1 SHOTS=1 SECS=20 LIMIT=2400 KEEP=logs ARGS='--rendering-driver d3d12' bash "$smoke" "$zip" 1 ;;
+          esac
+      - name: Logs and pictures
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: logs-${{ matrix.how }}
+          path: logs
+          retention-days: 14

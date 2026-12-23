@@ -11,9 +11,13 @@ uniform float chips = 0.0; // paint chips showing rust
 uniform float seams = 0.0; // riveted sheets (skate steel)
 uniform float hazard = 0.0; // yellow and black diagonal paint
 #include "vert.gdshaderinc"
+#include "sight.gdshaderinc"
 
 void fragment() {
 	vec3 n = normalize(wnrm);
+	if (!IN_SHADOW_PASS && abs(n.y) < 0.995 && cut_away(VERTEX, FRAGCOORD.xy)) {
+		discard;
+	}
 	vec2 uv; vec3 t; vec3 b;
 	dom_axis(wpos, n, uv, t, b);
 	vec2 fw = fwidth(uv);
@@ -75,6 +79,16 @@ void fragment() {
 	}
 	// rain beads
 	rough = mix(rough, rough * 0.55, smoothstep(0.5, 0.7, fine.r) * step(0.3, n.y));
+	float bead_k = (1.0 - smoothstep(0.0025, 0.007, max(fw.x, fw.y))) * smoothstep(-0.2, 0.3, n.y);
+	if (bead_k > 0.0) {
+		vec2 cell = uv * 34.0;
+		vec3 h = hash32(floor(cell));
+		vec2 d = fract(cell) - 0.5 - (h.xy - 0.5) * 0.5;
+		float size = 0.1 + 0.26 * h.z * h.z;
+		float bead = smoothstep(size, size * 0.7, length(d)) * step(0.45, h.x) * bead_k;
+		nx += d / size * bead * 0.7;
+		rough = mix(rough, 0.05, bead);
+	}
 	ALBEDO = col;
 	METALLIC = metal;
 	EMISSION = col * city_spill(wpos) * 0.18 * (1.0 - metal * 0.7);

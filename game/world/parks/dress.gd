@@ -41,6 +41,8 @@ static func normal(yaw: float, profile: PackedVector2Array, s: float) -> Vector3
 ## flip = image top at s0 (for a viewer looking back down the ramp direction).
 static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profile: PackedVector2Array, s0: float, s1: float, a0: float, a1: float, lift: float, flip: bool = false, uv: Rect2 = Rect2(0, 0, 1, 1)) -> void:
 	var rows := maxi(1, ceili((s1 - s0) / 0.45))
+	if mat.begins_with("tag:"):
+		uv = k.piece(mat, point(origin, yaw, profile, (s0 + s1) * 0.5, (a0 + a1) * 0.5, 0.0), false)
 	for i in rows:
 		var t0 := float(i) / rows
 		var t1 := float(i + 1) / rows
@@ -64,38 +66,37 @@ static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profi
 		k.tri(mat, a, c, d, na, nb, nb, false, ta, tc, td)
 
 
-## Panelised skin: alternating sheets, steel kick plate, seams and screw heads.
+## What lies on the boards (joints, screws, tones and wheel marks are in the birch itself, solid.gdshader): a steel
+## threshold, bolted patches over soft spots, water, a few deep gouges.
 static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profile: PackedVector2Array) -> void:
 	var total := length(profile)
-	var cols := maxi(1, roundi(width / SHEET))
-	var rows := maxi(1, roundi(total / SHEET))
-	var cw := width / cols
-	var rh := total / rows
 	var hw := width * 0.5
-	for c in cols:
-		for r in rows:
-			if (c + r) % 2 == 1 and r > 0:
-				patch(k, "ply_dark", origin, yaw, profile, r * rh, (r + 1) * rh, -hw + c * cw, -hw + (c + 1) * cw, 0.004)
-	patch(k, "ramp_steel", origin, yaw, profile, 0.02, 0.5, -hw, hw, 0.006)
-	for r in range(1, rows):
-		patch(k, "metal_dark", origin, yaw, profile, r * rh - 0.03, r * rh + 0.03, -hw, hw, 0.009)
-		var x := -hw + 0.25
-		while x < hw - 0.2:
-			for d: float in [-0.11, 0.11]:
-				patch(k, "chrome", origin, yaw, profile, r * rh + d - 0.025, r * rh + d + 0.025, x - 0.025, x + 0.025, 0.011)
-			x += 0.61
-	# wheel marks and the odd sticker on the riding face
 	var rng := RandomNumberGenerator.new()
-	rng.seed = int(origin.x * 13.0 + origin.z * 7.0)
-	for i in int(width * 0.9):
+	rng.seed = int(absf(origin.x) * 13.0 + absf(origin.z) * 7.0)
+	# threshold plate, its bolts and the bright line boards have worn along it
+	patch(k, "ramp_steel", origin, yaw, profile, 0.0, 0.34, -hw, hw, 0.008)
+	patch(k, "chrome", origin, yaw, profile, 0.0, 0.025, -hw, hw, 0.0095)
+	var bx := -hw + 0.2
+	while bx < hw - 0.1:
+		patch(k, "chrome", origin, yaw, profile, 0.25, 0.285, bx - 0.0175, bx + 0.0175, 0.0105)
+		bx += 0.61
+	for i in maxi(1, int(width * total / 70.0)): # bolted patches over soft spots
+		var s := rng.randf_range(0.6, maxf(0.7, total - 1.4))
+		var lat := rng.randf_range(-hw + 0.2, hw - 1.2)
+		var w := rng.randf_range(0.55, 1.0)
+		patch(k, "ramp_steel", origin, yaw, profile, s, s + 0.6, lat, lat + w, 0.009)
+		for c: Vector2 in [Vector2(0.04, 0.04), Vector2(0.04, w - 0.07), Vector2(0.53, 0.04), Vector2(0.53, w - 0.07), Vector2(0.28, 0.04), Vector2(0.28, w - 0.07)]:
+			patch(k, "wax", origin, yaw, profile, s + c.x, s + c.x + 0.03, lat + c.y, lat + c.y + 0.03, 0.011)
+	if k.surface_free("scuff"):
+		var x := -hw + rng.randf_range(0.3, 1.5)
+		while x < hw - 1.0:
+			var w := minf(rng.randf_range(1.0, 2.4), hw - x)
+			patch(k, "px:stain", origin, yaw, profile, total * rng.randf_range(0.25, 0.5), total * rng.randf_range(0.86, 0.99), x, x + w, 0.014)
+			x += w + rng.randf_range(2.0, 5.5)
+	for i in int(width * 0.4):
 		var s0 := rng.randf_range(0.5, maxf(0.6, total - 0.9))
 		var lat := rng.randf_range(-hw + 0.2, hw - 0.3)
-		patch(k, "wax", origin, yaw, profile, s0, s0 + rng.randf_range(0.25, 0.9), lat, lat + 0.022, 0.0125)
-		if i % 4 == 0:
-			var tones: Array = ["paint_white", "paint_blue", "paint_magenta", "paint_amber"]
-			patch(k, tones[rng.randi() % 4], origin, yaw, profile, s0, s0 + 0.11, -lat, -lat + 0.16, 0.0135)
-	for c in range(1, cols):
-		patch(k, "metal_dark", origin, yaw, profile, 0.0, total, -hw + c * cw - 0.03, -hw + c * cw + 0.03, 0.009)
+		patch(k, "wax", origin, yaw, profile, s0, s0 + rng.randf_range(0.25, 0.9), lat, lat + 0.022, 0.0155)
 
 
 ## Dress a flat wall. centre = middle of the wall face, n = outward normal. Keeps art clear of tag spots.
@@ -166,7 +167,7 @@ static func wall(k: RefCounted, centre: Vector3, n: Vector3, width: float, heigh
 						put.call(tones[rng.randi() % 4], x + rng.randf_range(-0.6, 0.6), rng.randf_range(0.25, minf(1.5, height - 0.5)), sw, sw * rng.randf_range(0.5, 1.0), 0.02 + 0.001 * s)
 				2:
 					if height > 2.4:
-						var ads: Array = ["ad_chrome", "ad_energy", "ad_noodle", "ad_skate"]
+						var ads: Array = ["ad_chrome", "ad_energy", "ad_noodle", "ad_rodeo"]
 						var aw := minf(3.2, height * 0.9)
 						put.call("metal_dark", x, height * 0.55, aw + 0.14, aw * 0.56 + 0.14, 0.035)
 						k.decal("ad:" + String(ads[rng.randi() % 4]), base + u * x + Vector3.UP * height * 0.55 + n * 0.045, n, Vector3.UP, aw, aw * 0.56)

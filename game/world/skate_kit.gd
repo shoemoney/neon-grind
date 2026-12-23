@@ -5,22 +5,40 @@ extends RefCounted
 ## Local frame of a ramp: you ride along `forward` (yaw 0 = -Z) and the ramp rises that way.
 ## Rail points are the top contact surface. Rails and posts have no collision, so nothing snags.
 
+const Plain := preload("res://look/plain.gd")
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
-const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "plaza_tile", "brick", "ramp_ply", "ply_dark", "graphite", "graphite_dark",
-		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite"]
+const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "brick", "ramp_ply", "graphite", # the dark cuts of both lie on them, a few millimetres up
+		"metal_dark", "ramp_steel", "rail_metal", "container_blue", "container_rust", "granite", "yard_concrete", "yard_dark", "yard_rail", "cut_concrete", "scrap", "prop"]
+## Small stuff, drawn only from inside or beside its own district: metres from the camera to the district's middle.
+const FINE: Array = ["chrome", "wax", "tint_v", "pool"]
+const FINE_RANGE := 100.0
 ## Flat colours merged into one material per district: alpha = self-light.
 const NEONS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": Color("ff2e88"), "neon_amber": Color("ffb020"),
 		"neon_teal": Color("19ffd0"), "neon_red": Color("ff2430"), "neon_white": Color("e6f0ff")}
 const PAINTS: Dictionary = {"paint_white": Color(0.75, 0.78, 0.85, 0.25), "paint_blue": Color(0.05, 0.45, 0.85, 0.35),
 		"paint_magenta": Color(0.8, 0.1, 0.42, 0.35), "paint_amber": Color(0.85, 0.55, 0.08, 0.3), "scar": Color(0.55, 0.57, 0.62, 0.05),
 		"cloth": Color(0.14, 0.2, 0.36, 0.12), "banner": Color(0.3, 0.01, 0.05, 0.35), "brass": Color(0.55, 0.42, 0.2, 0.16),
-		"leaf": Color(0.08, 0.55, 0.4, 0.8), "grass": Color(0.2, 0.75, 0.55, 0.7), "lamp": Color(1.0, 0.85, 0.6, 2.2),
-		"plant": Color(0.04, 0.22, 0.1, 0.0), "hazard_flat": Color(0.9, 0.65, 0.05, 0.1)}
-const WASHES: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.26), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
+		"leaf": Color(0.08, 0.55, 0.4, 0.8), "grass": Color(0.2, 0.75, 0.55, 0.7), "lamp": Color(1.0, 0.85, 0.6, 2.2), "lamp_cool": Color(0.81, 0.9, 1.0, 2.0),
+		"plant": Color(0.04, 0.22, 0.1, 0.0), "foliage": Color(0.13, 0.42, 0.24, 0.1), "leaf_dark": Color(0.05, 0.17, 0.1, 0.03), "foliage_lit": Color(0.3, 0.58, 0.3, 0.14), "hazard_flat": Color(0.9, 0.65, 0.05, 0.1),
+		"ember": Color(1.0, 0.1, 0.02, 1.1), "ply_a": Color(0.6, 0.45, 0.29, 0.03), "ply_b": Color(0.27, 0.18, 0.11, 0.01), "lumber": Color(0.4, 0.3, 0.2, 0.02), "lumber_new": Color(0.56, 0.43, 0.28, 0.03),
+		"inside": Color(0.11, 0.075, 0.05, 0.05), "under": Color(0.34, 0.23, 0.14, 0.16), "inner": Color(0.3, 0.21, 0.13, 0.07), "inner_lit": Color(0.62, 0.4, 0.2, 0.42), "rubble": Color(0.33, 0.33, 0.35, 0.01), "rubber": Color(0.045, 0.045, 0.05, 0.0), "cone": Color(0.95, 0.27, 0.05, 0.25), "star_gold": Color(1.0, 0.72, 0.24, 0.7), "ivory": Color(0.66, 0.6, 0.5, 0.03), "ivory_dark": Color(0.4, 0.33, 0.25, 0.02)}
+const WASHES: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.15), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
 		"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
-const WOOD_CHUNKS: Array = ["Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den"]
+const WOOD_CHUNKS: Array = ["Mega", "Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den", "PortablePlaza", "PortableHeights", "PortableYard", "PatchedYard"]
+## A material used for a handful of triangles in a district borrows a neighbour's: one draw call each.
+const BORROW: Dictionary = {
+	"Plaza": {"ply_dark": "ramp_ply", "container_blue": "graphite_dark", "container_rust": "graphite_dark"},
+	"Cut": {"container_blue": "graphite", "curb": "granite", "concrete": "cut_concrete"},
+	"Yard": {"graphite_dark": "graphite", "terrazzo": "yard_poured", "plaza_tile": "yard_poured", "poured": "yard_poured", "concrete": "yard_concrete", "concrete_dark": "yard_dark", "rail_metal": "yard_rail", "ad:ad_noodle": "ad:ad_energy", "ad:ad_chrome": "ad:ad_skate", "ad:ad_rodeo": "ad:ad_energy"},
+	"Heights": {"asphalt": "concrete_dark", "granite": "terrazzo"},
+	"HQ": {"ad:ad_chrome": "ad:ad_energy", "graphite_dark": "graphite", "container_blue": "graphite", "hazard": "hazard_flat", "asphalt": "concrete_dark", "paver": "brick_floor", "plaza_tile": "poured", "terrazzo": "poured"},
+	"Street": {"granite": "concrete"}, "Roof": {"graphite": "ramp_steel", "graphite_dark": "ramp_steel"}}
+## The bought props, converted by tools/parks_props.py. Licensed: the folder is empty in the public repo.
+const PROPS := "res://assets/props_skate/"
+const Tags := preload("res://world/tags.gd")
 const Dress := preload("res://world/parks/dress.gd")
+const BuildUp := preload("res://world/parks/build_up.gd")
 
 var root: Node3D
 var city: Node3D
@@ -28,6 +46,9 @@ var rail_count := 0
 var light_count := 0
 var joins: Array[Dictionary] = [] ## {foot, dir} where a ramp meets its floor
 var transitions: Array[Dictionary] = [] ## {foot, dir, run} curved quarters, for tests
+var uprights: Array[PackedVector3Array] = [] ## [foot, top, (radius, 0, 0)] of all that is thin and tall, solid or not: the lens steps aside for it
+var ghost := false ## build collision, rails and joins but draw nothing: a bought prop stands there
+var props: Resource ## geometry of the bought props by name, or null
 
 var _chunk: Node3D
 var _batch: Dictionary = {}
@@ -45,6 +66,8 @@ func _init(root_node: Node3D, city_node: Node3D) -> void:
 		var s: GDScript = load("res://look/look.gd") as GDScript
 		if s != null and s.can_instantiate():
 			_look = s
+	if ResourceLoader.exists(PROPS + "pieces.res") and OS.get_environment("NOPROPS") == "": # NOPROPS=1 shows the public build
+		props = load(PROPS + "pieces.res")
 
 
 # ---------------------------------------------------------------- batching
@@ -72,6 +95,7 @@ func commit() -> void:
 			mid = "graphite"
 		elif not wood and id == "ply_dark":
 			mid = "graphite_dark"
+		mid = (BORROW.get(region, {}) as Dictionary).get(mid, mid)
 		var colour := Color.WHITE
 		if NEONS.has(mid):
 			colour = Color(NEONS[mid], (2.0 if mid == "neon_white" else 2.8) / 4.0)
@@ -114,7 +138,7 @@ static func _region(chunk: String) -> String:
 		return "Heights"
 	if chunk == "Hideout":
 		return "HQ"
-	return "Street" if chunk != "Rooftops" else "Roof"
+	return "Roof" if chunk.contains("Roof") else "Street"
 
 
 ## One mesh per district per material. Only the big solids cast shadows: every caster is redrawn
@@ -136,8 +160,11 @@ func flush() -> void:
 		var mi := MeshInstance3D.new()
 		mi.name = key.replace("|", "_").replace(":", "_")
 		mi.mesh = mesh
-		if not id in SHADOW_CASTERS:
+		if not id in SHADOW_CASTERS or (key.begins_with("Roof") and not id in ["ramp_steel", "metal_dark"]):
 			mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		# bolts, screws, scuffs and stains are under a pixel from the next district over
+		if (id in FINE or id.begins_with("px:")) and id != "px:voss" and key.get_slice("|", 0) in ["Plaza", "Yard", "Heights", "HQ"]:
+			mi.visibility_range_end = FINE_RANGE
 		root.add_child(mi)
 	_pending = {}
 
@@ -165,6 +192,10 @@ func material(id: String) -> Material:
 		m = _art(id)
 	elif id == "pool":
 		m = _pool()
+	elif id == "prop":
+		m = _surface("prop", {})
+		for t: String in ["albedo", "normal", "orm"]:
+			(m as ShaderMaterial).set_shader_parameter(t + "_tex", load(PROPS + t + ".res"))
 	elif _accent(id) != null:
 		m = _accent(id)
 	elif _look != null and id != "plant":
@@ -173,6 +204,8 @@ func material(id: String) -> Material:
 			m = _look.call("mat", id) as Material
 	if m == null:
 		m = _fallback(id)
+	if m is StandardMaterial3D:
+		Plain.tidy(m as StandardMaterial3D, true)
 	_mats[id] = m
 	return m
 
@@ -180,22 +213,54 @@ func material(id: String) -> Material:
 ## Lighter cuts of the Look shaders for anything you ride, so transitions read at night.
 func _skate_surface(id: String) -> Material:
 	match id:
-		"concrete": return _look.call("shader_mat", "slab", {"base_color": Color(0.5, 0.52, 0.6), "wet": 0.22, "wear": 0.7}) as Material
-		"concrete_dark": return _look.call("shader_mat", "slab", {"base_color": Color(0.27, 0.28, 0.36), "wet": 0.3, "wear": 0.7}) as Material
+		"concrete": return _surface("paving", {"base_color": Color(0.5, 0.5, 0.54), "alt_color": Color(0.36, 0.37, 0.42), "wet": 0.22, "panel": 4.0})
+		"concrete_dark": return _surface("paving", {"base_color": Color(0.29, 0.29, 0.34), "alt_color": Color(0.2, 0.2, 0.25), "wet": 0.32, "panel": 4.0})
 		"ramp_steel": return _look.call("shader_mat", "metal", {"base_color": Color(0.42, 0.47, 0.58), "metallic": 0.35, "roughness": 0.38, "brushed": 0.2, "grime": 0.3, "seams": 1.0}) as Material
-		"ramp_ply": return _look.call("shader_mat", "ply", {"wood": Color(0.6, 0.47, 0.36)}) as Material
-		"ply_dark": return _look.call("shader_mat", "ply", {"wood": Color(0.45, 0.35, 0.31)}) as Material
+		"ramp_ply": return _surface("birch", {"wood": Color(0.6, 0.5, 0.4)})
+		"ply_dark": return _surface("birch", {"wood": Color(0.45, 0.36, 0.3)})
 		"graphite": return _look.call("shader_mat", "metal", {"base_color": Color(0.4, 0.46, 0.6), "metallic": 0.18, "roughness": 0.42, "brushed": 0.15, "grime": 0.35}) as Material
 		"graphite_dark": return _look.call("shader_mat", "metal", {"base_color": Color(0.27, 0.31, 0.43), "metallic": 0.22, "roughness": 0.38, "brushed": 0.25, "grime": 0.3}) as Material
 		"corrugated": return _look.call("shader_mat", "metal", {"base_color": Color(0.2, 0.215, 0.23), "metallic": 0.3, "roughness": 0.5, "corrugation": 0.85, "chips": 0.18, "grime": 0.6}) as Material
 		"wax": return _look.call("shader_mat", "metal", {"base_color": Color(0.05, 0.05, 0.065), "metallic": 0.5, "roughness": 0.16, "grime": 0.6}) as Material
+		# the Yard is lit warm: its concrete sits two steps down so the rider stands off it
+		"yard_poured": return _surface("paving", {"base_color": Color(0.36, 0.32, 0.29), "alt_color": Color(0.3, 0.17, 0.1), "wet": 0.16, "panel": 2.4})
+		"yard_concrete": return _surface("paving", {"base_color": Color(0.36, 0.36, 0.38), "alt_color": Color(0.25, 0.25, 0.29), "wet": 0.24, "panel": 4.0})
+		# works concrete soaked in rust and oil, cast in big bays; rails in chipped safety orange. Nobody mistakes it for the plaza
+		"yard_dark": return _surface("paving", {"base_color": Color(0.33, 0.27, 0.23), "alt_color": Color(0.36, 0.18, 0.09), "wet": 0.26, "panel": 6.0})
+		"yard_rail": return _look.call("shader_mat", "metal", {"base_color": Color(0.86, 0.36, 0.04), "metallic": 0.15, "roughness": 0.42, "brushed": 0.1, "grime": 0.45, "chips": 0.36}) as Material
+		# the drain: damp, green in the pores, always a film of water on the flat
+		"cut_concrete": return _surface("paving", {"base_color": Color(0.46, 0.49, 0.48), "alt_color": Color(0.24, 0.3, 0.25), "wet": 0.38, "panel": 5.0})
+		"scrap": return _look.call("shader_mat", "metal", {"base_color": Color(0.36, 0.33, 0.31), "metallic": 0.62, "roughness": 0.46, "brushed": 0.25, "grime": 0.75, "chips": 0.46}) as Material
 		"granite": return _look.call("shader_mat", "slab", {"base_color": Color(0.46, 0.47, 0.55), "tile_size": 0.9, "wet": 0.5, "wear": 0.3}) as Material
+		# district grounds: each reads as its own stuff from across the park
+		"paver": return _surface("paving", {"style": 2, "unit": Vector2(0.4, 0.2), "base_color": Color(0.45, 0.41, 0.4), "alt_color": Color(0.33, 0.31, 0.33), "wet": 0.3})
+		"terrazzo": return _look.call("shader_mat", "slab", {"base_color": Color(0.66, 0.62, 0.6), "tile_size": 1.8, "wet": 0.4, "wear": 0.35}) as Material
+		"poured": return _surface("paving", {"base_color": Color(0.43, 0.43, 0.44), "alt_color": Color(0.32, 0.33, 0.37), "wet": 0.12, "panel": 2.4})
+		"brick_floor": return _surface("paving", {"style": 1, "unit": Vector2(0.24, 0.12), "base_color": Color(0.4, 0.26, 0.22), "alt_color": Color(0.27, 0.19, 0.18), "wet": 0.2})
+		"asphalt": return _look.call("mat", "asphalt_wet") as Material
 	return null
+
+
+## The parks' own shaders, fed with Look's shared noise and street detail.
+func _surface(shader: String, params: Dictionary) -> ShaderMaterial:
+	var m: ShaderMaterial = _look.call("shader_mat", shader)
+	for tex: Array in [["noise_tex", "noise.png"], ["soft_tex", "soft_n.png"], ["detail_tex", "detail.png"], ["agg_tex", "agg_n.png"]]:
+		m.set_shader_parameter(tex[0], _look.call("texture", tex[1]))
+	for key: String in params:
+		m.set_shader_parameter(key, params[key])
+	return _see_through(m)
+
+
+## Look dissolves these where they stand between the lens and the rider.
+func _see_through(m: ShaderMaterial) -> ShaderMaterial:
+	if _look != null and _look.has_method("cut_away_material"):
+		_look.call("cut_away_material", m)
+	return m
 
 
 ## Posters are LCD screens, tags and the deck are painted surfaces. Id = "ad:file", "tag:file" or "deck".
 func _art(id: String) -> Material:
-	var file := "res://assets/tex/deck.png" if id == "deck" else "res://assets/tex/ads/%s.png" % id.get_slice(":", 1)
+	var file := "res://assets/tex/deck.png" if id == "deck" else "res://assets/tex/ads/%s.png" % id.get_slice(":", 1).replace("tag_", "tags_")
 	if not ResourceLoader.exists(file):
 		return _fallback("concrete_dark")
 	var tex: Texture2D = load(file)
@@ -232,6 +297,8 @@ func _painted(name: String) -> Material:
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	m.roughness = 0.04 if name == "puddle" else 0.8
 	m.render_priority = -2 if name in ["patch", "stain", "silt"] else -1
+	if name in ["cracks", "scuff", "stain", "tyre"]: # all but black: lighting them costs a pass over the whole floor and shows nothing
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	if name.begins_with("mural"):
 		m.emission_enabled = true
 		m.emission_texture = m.albedo_texture
@@ -245,6 +312,8 @@ func _pool() -> Material:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.blend_mode = BaseMaterial3D.BLEND_MODE_ADD
+	m.disable_fog = true # fog on an additive surface is added light
+	m.vertex_color_use_as_albedo = true # white here: one shader with the headlight cones
 	m.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
 	var g := Gradient.new()
 	g.set_color(0, Color(1.0, 0.82, 0.55, 0.3))
@@ -260,9 +329,10 @@ func _pool() -> Material:
 
 func _accent(id: String) -> Material:
 	if id == "neon_v" or id == "paint_v":
-		var sm := ShaderMaterial.new()
-		sm.shader = load("res://world/parks/merge_%s.gdshader" % id.get_slice("_", 0))
-		return sm
+		var sm: ShaderMaterial = _look.call("shader_mat", "merge_paint") if id == "paint_v" else ShaderMaterial.new()
+		if id == "neon_v":
+			sm.shader = load("res://world/parks/merge_neon.gdshader")
+		return _see_through(sm)
 	if id == "tint_v":
 		var w := StandardMaterial3D.new()
 		w.vertex_color_use_as_albedo = true
@@ -327,7 +397,7 @@ func tri(mat: String, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vecto
 		var u := ub
 		ub = uc
 		uc = u
-	if mat != "":
+	if mat != "" and not ghost:
 		var d: Dictionary = _b(mat)
 		# Packed arrays are values: write back through the dictionary.
 		d.v.append_array(PackedVector3Array([a, b, c]))
@@ -335,6 +405,25 @@ func tri(mat: String, a: Vector3, b: Vector3, c: Vector3, na: Vector3, nb: Vecto
 		d.uv.append_array(PackedVector2Array([ua, ub, uc]))
 	if collide:
 		_col.append_array(PackedVector3Array([a, b, c]))
+
+
+## Adds a bought prop to the batch: drawn only, never collision. Its own frame: metres, y up, riding along +X.
+## Everything above 0.3 m comes down by `lower`, which shortens legs and leaves tubes round.
+func prop(name: String, at: Transform3D, lower: float = 0.0) -> void:
+	var src: Dictionary = props.get_meta(name)
+	var v: PackedVector3Array = (src.v as PackedVector3Array).duplicate()
+	if lower != 0.0:
+		for i in v.size():
+			if v[i].y > 0.3:
+				v[i].y -= lower
+	var nb := at.basis.inverse().transposed()
+	var n: PackedVector3Array = (src.n as PackedVector3Array).duplicate()
+	for i in n.size():
+		n[i] = (nb * n[i]).normalized()
+	var d: Dictionary = _b("prop")
+	d.v.append_array(at * v)
+	d.n.append_array(n)
+	d.uv.append_array(src.uv)
 
 
 func quad(mat: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, collide: bool = true) -> void:
@@ -359,6 +448,17 @@ func sweep(path: PackedVector3Array, outs: PackedVector3Array, profile: PackedVe
 		var d := profile[i + 1] - profile[i]
 		segn.append(Vector2(-d.y, d.x).normalized())
 	var count := path.size() if closed else path.size() - 1
+	# ramp wood knows where it lies: metres across, and rows of sheets up the ramp (solid.gdshader, birch)
+	var laid := mat == "ramp_ply" and not closed and path.size() == 2
+	var across := 1.0
+	var from := 0.0
+	var row := 1.22
+	var up := 0.0
+	if laid:
+		across = path[0].distance_to(path[1])
+		from = 4.88 * (1.0 + float(int(absf(path[0].x) * 3.0 + absf(path[0].z) * 7.0) % 40)) # no two ramps cut from the same boards
+		row = Dress.length(profile)
+		row /= maxf(1.0, roundf(row / 1.22))
 	for s in segn.size():
 		var n0 := segn[s]
 		var n1 := segn[s]
@@ -378,15 +478,31 @@ func sweep(path: PackedVector3Array, outs: PackedVector3Array, profile: PackedVe
 			var nb := outs[j] * n0.x + Vector3.UP * n0.y
 			var nc := outs[j] * n1.x + Vector3.UP * n1.y
 			var nd := outs[i] * n1.x + Vector3.UP * n1.y
+			if laid:
+				var lo := 2.0 + up / row
+				var hi := lo + p.distance_to(q) / row
+				tri(mat, a, b, c, na, nb, nc, collide, Vector2(from, lo), Vector2(from + across, lo), Vector2(from + across, hi))
+				tri(mat, a, c, d, na, nc, nd, collide, Vector2(from, lo), Vector2(from + across, hi), Vector2(from, hi))
+				up += p.distance_to(q)
+				continue
 			tri(mat, a, b, c, na, nb, nc, collide)
 			tri(mat, a, c, d, na, nc, nd, collide)
 
 
 ## Straight ramp of any profile with side skirts and end caps down to origin.y.
 func ramp(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array, mat: String, skirt: String = "concrete_dark", trim: String = "", collide: bool = true) -> void:
+	var kind := "cast"
+	var framed := skirt != ""
+	if mat == "ramp_ply" and String(_chunk.name) in WOOD_CHUNKS:
+		kind = "timber"
+		if skirt != "":
+			skirt = "" # open framing: BuildUp fills in what you see behind the studs
+	elif mat in ["ramp_ply", "ramp_steel", "graphite"]:
+		kind = "steel"
 	var f := fwd(yaw)
 	var r := side(yaw)
 	var hw := width * 0.5
+	var cap := "ply_dark" if kind == "timber" and framed else skirt
 	sweep(PackedVector3Array([origin - r * hw, origin + r * hw]), PackedVector3Array([f, f]), profile, mat, collide)
 	for sgn: float in [-1.0, 1.0]:
 		var base := origin + r * hw * sgn
@@ -395,14 +511,20 @@ func ramp(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array
 			var q := profile[i + 1]
 			quad(skirt, base + f * p.x + Vector3.UP * p.y, base + f * q.x + Vector3.UP * q.y, base + f * q.x, base + f * p.x, r * sgn, collide)
 			if trim != "":
-				var o := r * sgn * 0.012
-				var lo := Vector3.DOWN * 0.028
-				quad(trim, base + o + f * p.x + Vector3.UP * p.y, base + o + f * q.x + Vector3.UP * q.y, base + o + f * q.x + Vector3.UP * maxf(0.0, q.y + lo.y), base + o + f * p.x + Vector3.UP * maxf(0.0, p.y + lo.y), r * sgn, false)
+				# a light strip tucked under the nosing, not a glowing outline
+				var o := r * sgn * 0.022
+				quad(trim, base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.085), base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.085), base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.105), base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.105), r * sgn, false)
 	for e: int in [0, profile.size() - 1]:
 		var pt := profile[e]
 		if pt.y > 0.001:
 			var c := origin + f * pt.x
-			quad(skirt, c - r * hw + Vector3.UP * pt.y, c + r * hw + Vector3.UP * pt.y, c + r * hw, c - r * hw, f if e > 0 else -f, collide)
+			quad(cap, c - r * hw + Vector3.UP * pt.y, c + r * hw + Vector3.UP * pt.y, c + r * hw, c - r * hw, f if e > 0 else -f, collide)
+	BuildUp.dress(self, origin, yaw, width, profile, kind, framed)
+
+
+## Whether this district can afford an extra blended surface: the Cut, the roofs and the street keep theirs down.
+func surface_free(_what: String) -> bool:
+	return _region(String(_chunk.name)) in ["Plaza", "Yard", "Heights", "HQ"]
 
 
 # ---------------------------------------------------------------- profiles
@@ -500,6 +622,7 @@ func coping(lip: PackedVector3Array, outs: PackedVector3Array, closed: bool = fa
 	tube(under, 0.012, neon, closed, 4)
 	_coping_blocks(lip, outs, closed)
 	tube(vis, TUBE_R, "rail_metal", closed)
+	BuildUp.coping_wear(self, vis, closed, TUBE_R)
 	register(pts, kind, closed)
 
 
@@ -532,8 +655,9 @@ func half_pipe(origin: Vector3, yaw: float, width: float, radius: float, height:
 
 
 ## Surface of revolution around a rounded rectangle. rim = outer size of the lip. Returns the rim outline.
-func bowl(center: Vector3, rim_half: Vector2, corner: float, depth: float, radius: float, mat: String, floor_mat: String, neon: String = "neon_blue") -> Array:
-	var p := arc_profile(radius, depth)
+## Pass `profile` for sides other than a round transition (a banked pit, say).
+func bowl(center: Vector3, rim_half: Vector2, corner: float, depth: float, radius: float, mat: String, floor_mat: String, neon: String = "neon_blue", profile := PackedVector2Array()) -> Array:
+	var p := arc_profile(radius, depth) if profile.is_empty() else profile
 	var run := p[p.size() - 1].x
 	var base := Vector3(center.x, center.y - depth, center.z)
 	var inner := rounded_rect(rim_half - Vector2(run, run), maxf(0.0, corner - run), 12)
@@ -558,7 +682,8 @@ func bowl(center: Vector3, rim_half: Vector2, corner: float, depth: float, radiu
 	for i in path.size():
 		glow.append(path[i] + Vector3.UP * 0.012)
 	ribbon(glow, 0.14, neon, true)
-	transitions.append({"foot": base + Vector3(0, 0, -(rim_half.y - run)), "dir": Vector3(0, 0, -1), "run": run})
+	if profile.is_empty():
+		transitions.append({"foot": base + Vector3(0, 0, -(rim_half.y - run)), "dir": Vector3(0, 0, -1), "run": run})
 	return rim2
 
 
@@ -704,6 +829,8 @@ func stair_set(origin: Vector3, yaw: float, steps: int, width: float, bottom_y: 
 		var wear := nose - f * 0.19 + r * hw * 0.7 * sin(i * 2.4 + origin.x) + Vector3.DOWN * 0.005
 		quad("scar", wear - r * 0.22, wear + r * 0.22, wear + r * 0.22 - f * 0.035, wear - r * 0.22 - f * 0.035, Vector3.UP, false)
 		var g := nose + f * 0.008 + Vector3.DOWN * 0.035
+		if i > 0 and i < steps - 1:
+			continue # light on the first and last step only: a lamp per step shimmers from across the park
 		quad(neon, g - r * hw, g + r * hw, g + r * hw + Vector3.DOWN * 0.025, g - r * hw + Vector3.DOWN * 0.025, f, false)
 	var prof := PackedVector2Array([Vector2(0, top), Vector2(total - 0.4, top * 0.4 / total), Vector2(total - 0.1, top * 0.13 / total), Vector2(total + 0.2, 0.0)])
 	sweep(PackedVector3Array([base - r * hw, base + r * hw]), PackedVector3Array([f, f]), prof, "", true)
@@ -868,7 +995,10 @@ func round_rail(pts: PackedVector3Array, floor_y: float, neon: String = "neon_bl
 	register(pts, kind)
 	for e: int in [0, pts.size() - 1]:
 		var out := (pts[e] - pts[1 if e == 0 else pts.size() - 2]).normalized()
-		tube(PackedVector3Array([vis[e], vis[e] + out * 0.1]), TUBE_R * 1.15, neon)
+		# the end is bent down so nothing catches a leg, with a lit cap
+		var bent := vis[e] + out * 0.2 + Vector3.DOWN * 0.1
+		tube(PackedVector3Array([vis[e], vis[e] + out * 0.09 + Vector3.DOWN * 0.012, bent]), TUBE_R, "rail_metal")
+		tube(PackedVector3Array([bent, bent + (out * 0.05 + Vector3.DOWN * 0.05)]), TUBE_R * 1.12, neon)
 	var total := 0.0
 	for i in pts.size() - 1:
 		total += pts[i].distance_to(pts[i + 1])
@@ -901,19 +1031,45 @@ func flat_rail(a: Vector3, b: Vector3, height: float, neon: String = "neon_blue"
 	round_rail(PackedVector3Array([a + up, b + up]), a.y, neon)
 
 
+## Parking curbs in a chain, each centred on a point and turned along the run: slappy, hop, slappy.
+func curbs(points: Array, length: float = 2.6, neon: String = "") -> void:
+	for i in points.size():
+		var p: Vector3 = points[i]
+		var d: Vector3 = (points[mini(i + 1, points.size() - 1)] as Vector3) - (points[maxi(i - 1, 0)] as Vector3)
+		var h := Vector3(d.x, 0, d.z).normalized() * length * 0.5
+		wall_path(PackedVector3Array([p - h, p + h]), 0.36, 0.26, p.y, "poured", neon)
+		for t: float in [-0.7, 0.0, 0.7]:
+			var o := h.normalized().cross(Vector3.UP) * 0.186
+			for sgn: float in [-1.0, 1.0]:
+				quad("hazard_flat", p + h * (t - 0.13) + o * sgn + Vector3.UP * 0.03, p + h * (t + 0.13) + o * sgn + Vector3.UP * 0.03,
+					p + h * (t + 0.13) + o * sgn + Vector3.UP * 0.2, p + h * (t - 0.13) + o * sgn + Vector3.UP * 0.2, o * sgn, false)
+
+
+## Lone star inlaid flat in the floor.
+func star(at: Vector3, radius: float, turn: float, mat: String) -> void:
+	for i in 10:
+		var r0 := radius if i % 2 == 0 else radius * 0.4
+		var r1 := radius * 0.4 if i % 2 == 0 else radius
+		var a0 := turn - PI / 2 + TAU * i / 10.0
+		var a1 := turn - PI / 2 + TAU * (i + 1) / 10.0
+		tri(mat, at, at + Vector3(cos(a0), 0, sin(a0)) * r0, at + Vector3(cos(a1), 0, sin(a1)) * r1, Vector3.UP, Vector3.UP, Vector3.UP, false)
+	ribbon(arc_points(at, radius * 1.12, 0.0, TAU, 40), 0.07, mat, true)
+
+
 func manual_pad(origin: Vector3, yaw: float, width: float, length: float, height: float = 0.28, neon: String = "neon_blue") -> void:
 	var f := fwd(yaw)
-	var p := bank_profile(0.9, height, true)
+	var ease := maxf(0.9, height * 2.6)
+	var p := bank_profile(ease, height, true)
 	var full := p.duplicate()
 	for i in range(p.size() - 1, -1, -1):
 		full.append(Vector2(length - p[i].x, p[i].y))
 	var start := origin - f * (length * 0.5)
-	ramp(start, yaw, width, full, "plaza_tile", "concrete_dark", neon)
+	ramp(start, yaw, width, full, "poured" if height > 0.4 else "plaza_tile", "concrete_dark", neon)
 	joins.append({"foot": start, "dir": f})
 	var r := side(yaw) * (width * 0.5 - 0.05)
 	for sgn: float in [-1.0, 1.0]:
-		var a := origin + r * sgn - f * (length * 0.5 - 0.9) + Vector3.UP * (height + 0.02)
-		var b := origin + r * sgn + f * (length * 0.5 - 0.9) + Vector3.UP * (height + 0.02)
+		var a := origin + r * sgn - f * (length * 0.5 - ease) + Vector3.UP * (height + 0.02)
+		var b := origin + r * sgn + f * (length * 0.5 - ease) + Vector3.UP * (height + 0.02)
 		tube(PackedVector3Array([a + Vector3.DOWN * 0.02, b + Vector3.DOWN * 0.02]), 0.025, "chrome")
 		register(PackedVector3Array([a, b]), "ledge")
 
@@ -941,8 +1097,110 @@ func launcher(lip: Vector3, forward: Vector3, half_width: float, target: Vector3
 	root.add_child(m)
 
 
+## Pumping bumps in a row along `yaw`: smooth up and down, no edge to catch. origin = middle of the row.
+func rollers(origin: Vector3, yaw: float, width: float, count: int, spacing: float, height: float, mat: String = "poured", neon: String = "neon_blue") -> void:
+	var f := fwd(yaw)
+	var full: PackedVector2Array = []
+	for i in 21:
+		var t := i / 20.0
+		full.append(Vector2(spacing * 0.86 * t, height * 0.5 * (1.0 - cos(TAU * t))))
+	for i in count:
+		var start := origin + f * (spacing * (i - (count - 1) * 0.5) - spacing * 0.43)
+		ramp(start, yaw, width, full, mat, "concrete_dark", neon)
+		joins.append({"foot": start, "dir": f})
+		joins.append({"foot": start + f * spacing * 0.86, "dir": -f})
+		var top := start + f * spacing * 0.43 + Vector3.UP * (height + 0.008)
+		ribbon(PackedVector3Array([top - side(yaw) * width * 0.48, top + side(yaw) * width * 0.48]), 0.09, "hazard_flat")
+
+
+## Banked turn: a curved bank with a lip and a grindable outer edge. Foot radius `r` round `c`.
+func berm(c: Vector3, r: float, a0: float, a1: float, height: float, mat: String = "poured", neon: String = "neon_blue") -> void:
+	var p := bank_profile(height * 2.2, height, true)
+	var run := p[p.size() - 1].x
+	p.append(Vector2(run + 0.55, height))
+	var n := maxi(8, int(absf(a1 - a0) * r / 0.7))
+	var path: PackedVector3Array = []
+	var outs: PackedVector3Array = []
+	for i in n + 1:
+		var a := lerpf(a0, a1, float(i) / n)
+		outs.append(Vector3(cos(a), 0, sin(a)))
+		path.append(c + outs[i] * r)
+	sweep(path, outs, p, mat)
+	var lip: PackedVector3Array = []
+	var foot: PackedVector3Array = []
+	var glow: PackedVector3Array = []
+	for i in n + 1:
+		lip.append(path[i] + outs[i] * (run + 0.55) + Vector3.UP * (height + 0.012))
+		foot.append(path[i] - outs[i] * 0.04 + Vector3.UP * 0.006)
+		glow.append(path[i] + outs[i] * (run + 0.565) + Vector3.UP * (height - 0.2))
+	for i in n:
+		var down := Vector3.DOWN * (height + 0.012)
+		quad("concrete_dark", lip[i], lip[i + 1], lip[i + 1] + down, lip[i] + down, (outs[i] + outs[i + 1]).normalized())
+	for e: int in [0, n]:
+		var t := (path[1] - path[0]).normalized() * (-1.0 if e == 0 else 1.0) if e == 0 else (path[n] - path[n - 1]).normalized()
+		for k in p.size() - 1:
+			var q := path[e] + outs[e] * p[k].x
+			var w := path[e] + outs[e] * p[k + 1].x
+			quad("concrete_dark", q + Vector3.UP * p[k].y, w + Vector3.UP * p[k + 1].y, w, q, t)
+	tube(lip, 0.035, "chrome")
+	tube(glow, 0.014, neon, false, 4)
+	ribbon(foot, 0.03, neon)
+	register(lip, "ledge")
+	joins.append({"foot": path[n / 2], "dir": outs[n / 2]})
+
+
+## Tube whose radius follows `radii`: horns, tusks, bristles.
+func taper(pts: PackedVector3Array, radii: PackedFloat32Array, mat: String, sides: int = 8) -> void:
+	var rings: Array = []
+	var x := Vector3.ZERO
+	for i in pts.size():
+		var t := (pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]).normalized()
+		# carry the frame along, so a tusk that turns through the vertical does not twist and pinch
+		x = (x - t * x.dot(t)).normalized() if i > 0 else t.cross(Vector3.UP if absf(t.y) < 0.95 else Vector3.RIGHT).normalized()
+		var y := x.cross(t)
+		var ring: PackedVector3Array = []
+		for k in sides:
+			ring.append(x * cos(TAU * k / sides) + y * sin(TAU * k / sides))
+		rings.append(ring)
+	for i in pts.size() - 1:
+		for k in sides:
+			var l := (k + 1) % sides
+			var a: Vector3 = rings[i][k]
+			var b: Vector3 = rings[i + 1][k]
+			var c: Vector3 = rings[i + 1][l]
+			var d: Vector3 = rings[i][l]
+			tri(mat, pts[i] + a * radii[i], pts[i + 1] + b * radii[i + 1], pts[i + 1] + c * radii[i + 1], a, b, c, false)
+			tri(mat, pts[i] + a * radii[i], pts[i + 1] + c * radii[i + 1], pts[i] + d * radii[i], a, c, d, false)
+
+
+## A cut steel plate with real thickness: corners in order, `n` outward, `t` thick, a rivet near each corner.
+func plate(mat: String, a: Vector3, b: Vector3, c: Vector3, d: Vector3, n: Vector3, t: float, rivets: bool = true) -> void:
+	var o := n * t
+	quad(mat, a + o, b + o, c + o, d + o, n, false)
+	var mid := (a + b + c + d) * 0.25
+	var rim: Array = [a, b, c, d]
+	for i in 4:
+		var p: Vector3 = rim[i]
+		var q: Vector3 = rim[(i + 1) % 4]
+		var out := ((p + q) * 0.5 - mid).normalized()
+		quad(mat, p, q, q + o, p + o, out, false)
+	if not rivets:
+		return
+	for p: Vector3 in rim:
+		var r := p.lerp(mid, 0.2) + o
+		var u := (b - a).normalized() * 0.03
+		var v := u.cross(n).normalized() * 0.03
+		var top := r + n * 0.022
+		for q: Array in [[u, v], [v, -u], [-u, -v], [-v, u]]:
+			tri("chrome", top, r + q[0], r + q[1], (n + (q[0] as Vector3) * 14.0).normalized(), n, n, false)
+
+
 func tube(pts: PackedVector3Array, radius: float, mat: String, closed: bool = false, sides: int = 8) -> void:
 	var n := pts.size()
+	for i in n - 1:
+		_upright(pts[i], pts[i + 1], radius)
+	if n == 2 and radius < 0.25 and absf(pts[1].y - pts[0].y) > 0.7 and Vector2(pts[1].x - pts[0].x, pts[1].z - pts[0].z).length() < 0.1 and city != null and city.get("posts") is Array:
+		(city.get("posts") as Array).append(Vector4(pts[0].x, minf(pts[0].y, pts[1].y), pts[0].z, radius))
 	var rings: Array = []
 	for i in n:
 		var a := pts[(i - 1 + n) % n] if (closed or i > 0) else pts[i]
@@ -969,6 +1227,12 @@ func tube(pts: PackedVector3Array, radius: float, mat: String, closed: bool = fa
 			tri(mat, a, c, d, r0[k], r1[l], r0[l], false)
 
 
+func _upright(a: Vector3, b: Vector3, r: float) -> void:
+	var tall := absf(b.y - a.y)
+	if r <= 0.25 and tall > 1.2 and Vector2(b.x - a.x, b.z - a.z).length() < 0.35 * tall and not ghost:
+		uprights.append(PackedVector3Array([a if a.y < b.y else b, b if a.y < b.y else a, Vector3(r, 0.0, 0.0)]))
+
+
 ## A round-topped post you can natas spin on: a 5 cm "post" rail at the top centre.
 func post(top: Vector3) -> void:
 	register(PackedVector3Array([top + Vector3(0, 0, -0.025), top + Vector3(0, 0, 0.025)]), "post")
@@ -989,6 +1253,7 @@ func ribbon(pts: PackedVector3Array, width: float, mat: String, closed: bool = f
 func box(center: Vector3, size: Vector3, yaw: float, mat: String, collide: bool = true) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	var h := size * 0.5
+	_upright(center - Vector3.UP * h.y, center + Vector3.UP * h.y, maxf(h.x, h.z))
 	for axis in 3:
 		for sgn: float in [-1.0, 1.0]:
 			var n := Vector3.ZERO
@@ -1016,6 +1281,135 @@ func floor_rect(x0: float, z0: float, x1: float, z1: float, y: float, mat: Strin
 			var a := Vector3(lerpf(x0, x1, float(i) / nx), y, lerpf(z0, z1, float(k) / nz))
 			var c := Vector3(lerpf(x0, x1, float(i + 1) / nx), y, lerpf(z0, z1, float(k + 1) / nz))
 			quad(mat, a, Vector3(c.x, y, a.z), c, Vector3(a.x, y, c.z), Vector3.UP)
+
+
+## Floor of `outer` at height y with rectangular holes. zones = [[Rect2, material], ...], last match wins.
+func floor_plan(outer: Rect2, y: float, base_mat: String, zones: Array = [], holes: Array = []) -> void:
+	var xs: Array = [outer.position.x, outer.end.x]
+	var zs: Array = [outer.position.y, outer.end.y]
+	for r: Rect2 in holes + zones.map(func(z: Array) -> Rect2: return z[0]):
+		xs.append_array([clampf(r.position.x, outer.position.x, outer.end.x), clampf(r.end.x, outer.position.x, outer.end.x)])
+		zs.append_array([clampf(r.position.y, outer.position.y, outer.end.y), clampf(r.end.y, outer.position.y, outer.end.y)])
+	xs.sort()
+	zs.sort()
+	for i in xs.size() - 1:
+		for j in zs.size() - 1:
+			var x0: float = xs[i]
+			var x1: float = xs[i + 1]
+			var z0: float = zs[j]
+			var z1: float = zs[j + 1]
+			if x1 - x0 < 0.001 or z1 - z0 < 0.001:
+				continue
+			var mid := Vector2((x0 + x1) * 0.5, (z0 + z1) * 0.5)
+			if holes.any(func(h: Rect2) -> bool: return h.has_point(mid)):
+				continue
+			var mat := base_mat
+			for z: Array in zones:
+				if (z[0] as Rect2).has_point(mid):
+					mat = z[1]
+			floor_rect(x0, z0, x1, z1, y, mat)
+
+
+## Raised block of ground: the unit the districts are planned in. `r` is the flat top. Each side
+## ("n" -z, "e" +x, "s" +z, "w" -x) is "bank", "quarter", "ledge" (vertical, grindable lip), "wall" or
+## "" (butts against something), or ["ledge", from, to] to leave the lip open where stairs go.
+## Two neighbouring banks or quarters meet in a rounded hip.
+func mesa(r: Rect2, y0: float, y1: float, sides: Dictionary, top: String, flank: String, neon: String = "neon_blue", bank_run: float = 2.5) -> void:
+	var h := y1 - y0
+	floor_rect(r.position.x, r.position.y, r.end.x, r.end.y, y1, top)
+	var c: Array = [Vector3(r.position.x, y0, r.position.y), Vector3(r.end.x, y0, r.position.y), Vector3(r.end.x, y0, r.end.y), Vector3(r.position.x, y0, r.end.y)]
+	var outs: Array = [Vector3(0, 0, -1), Vector3(1, 0, 0), Vector3(0, 0, 1), Vector3(-1, 0, 0)]
+	var kinds: Array = []
+	for id: String in ["n", "e", "s", "w"]:
+		var v: Variant = sides.get(id, "")
+		kinds.append(v if v is Array else [v])
+	var profs: Dictionary = {"bank": bank_profile(h * bank_run, h, true), "quarter": arc_profile(h * 1.15, h)}
+	for i in 4:
+		var a: Vector3 = c[i]
+		var b: Vector3 = c[(i + 1) % 4]
+		var out: Vector3 = outs[i]
+		var kind: String = kinds[i][0]
+		var up := Vector3.UP * h
+		var t := (b - a).normalized()
+		if profs.has(kind):
+			var ramp_up: PackedVector2Array = profs[kind]
+			var run := ramp_up[ramp_up.size() - 1].x
+			var down: PackedVector2Array = []
+			for k in range(ramp_up.size() - 1, -1, -1):
+				down.append(Vector2(run - ramp_up[k].x, ramp_up[k].y))
+			sweep(PackedVector3Array([a, b]), PackedVector3Array([out, out]), down, flank)
+			var next: String = kinds[(i + 1) % 4][0]
+			var prev: String = kinds[(i + 3) % 4][0]
+			if next == kind:
+				var path: PackedVector3Array = []
+				var fan: PackedVector3Array = []
+				for k in 13:
+					path.append(b)
+					fan.append(out.slerp(outs[(i + 1) % 4], k / 12.0))
+				sweep(path, fan, down, flank)
+				var arc: PackedVector3Array = []
+				for d: Vector3 in fan:
+					arc.append(b + d * (run + 0.04) + Vector3.UP * 0.006)
+				ribbon(arc, 0.022, neon)
+			for e: Array in [[a, -t, prev], [b, t, next]]:
+				if e[2] != kind:
+					for k in down.size() - 1:
+						var p: Vector3 = e[0]
+						quad("concrete_dark", p + out * down[k].x + Vector3.UP * down[k].y, p + out * down[k + 1].x + Vector3.UP * down[k + 1].y, p + out * down[k + 1].x, p + out * down[k].x, e[1])
+			var foot := (a + b) * 0.5 + out * run
+			joins.append({"foot": foot, "dir": -out})
+			_foot_line(foot, -out, t * a.distance_to(b) * 0.5, neon)
+			if kind == "quarter":
+				transitions.append({"foot": foot, "dir": -out, "run": run})
+				coping(PackedVector3Array([a + up, b + up]), PackedVector3Array([-out, -out]), false, "ledge", neon)
+			_ridden((a + b) * 0.5 + out * run, atan2(out.x, out.z), a.distance_to(b), ramp_up)
+		elif kind != "":
+			quad("", a, b, b + up, a + up, out)
+			var spans: Array = [[a, b]]
+			if kinds[i].size() == 3:
+				var lo: float = minf(kinds[i][1], kinds[i][2])
+				var hi: float = maxf(kinds[i][1], kinds[i][2])
+				var along := func(p: Vector3) -> float: return p.x if out.x == 0.0 else p.z
+				var at := func(v: float) -> Vector3: return a + t * absf(v - float(along.call(a)))
+				spans = [[a, at.call(lo if float(along.call(a)) < float(along.call(b)) else hi)], [at.call(hi if float(along.call(a)) < float(along.call(b)) else lo), b]]
+				quad(flank, spans[0][1], spans[1][0], spans[1][0] + up, spans[0][1] + up, out, false)
+			for sp: Array in spans:
+				if (sp[0] as Vector3).distance_to(sp[1]) > 0.3:
+					_retaining(sp[0], sp[1], out, h, flank, neon, kind == "ledge")
+
+
+## Vertical face with block joints and a stone lip: waxed chamfer, steel edge, light under it.
+func _retaining(a: Vector3, b: Vector3, out: Vector3, h: float, mat: String, neon: String, grind: bool) -> void:
+	var up := Vector3.UP
+	var len := a.distance_to(b)
+	var t := (b - a) / len
+	quad(mat, a, b, b + up * (h - 0.05), a + up * (h - 0.05), out, false)
+	quad("wax", a + up * (h - 0.05), b + up * (h - 0.05), b + up * (h + 0.004) - out * 0.05, a + up * (h + 0.004) - out * 0.05, (out + up).normalized(), false)
+	quad("granite", a + up * (h + 0.004) - out * 0.05, b + up * (h + 0.004) - out * 0.05, b + up * (h + 0.004) - out * 0.42, a + up * (h + 0.004) - out * 0.42, up, false)
+	var lip := out * 0.012
+	quad("granite", a + lip + up * (h - 0.2), b + lip + up * (h - 0.2), b + lip + up * (h - 0.05), a + lip + up * (h - 0.05), out, false)
+	quad("chrome", a + lip * 1.4 + up * (h - 0.075), b + lip * 1.4 + up * (h - 0.075), b + lip * 1.4 + up * (h - 0.05), a + lip * 1.4 + up * (h - 0.05), out, false)
+	if neon != "":
+		quad(neon, a + lip * 1.4 + up * (h - 0.235), b + lip * 1.4 + up * (h - 0.235), b + lip * 1.4 + up * (h - 0.21), a + lip * 1.4 + up * (h - 0.21), out, false)
+	if not grind:
+		return
+	_wear(a + up * (h + 0.004) - out * 0.2, b + up * (h + 0.004) - out * 0.2, out * 0.2, up, a.y, 3)
+	register(PackedVector3Array([a + up * (h + 0.012), b + up * (h + 0.012)]), "ledge")
+
+
+## Wheel lines and a scuffed foot on a bank: `foot` is mid foot, yaw faces up it.
+func _ridden(foot: Vector3, yaw: float, width: float, p: PackedVector2Array) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(foot.x * 17.0 + foot.z * 5.0)
+	var total := Dress.length(p)
+	for i in int(width * 0.8):
+		var lat := rng.randf_range(-width * 0.5 + 0.2, width * 0.5 - 0.3)
+		var s0 := rng.randf_range(0.05, total * 0.45)
+		Dress.patch(self, "wax", foot, yaw, p, s0, s0 + rng.randf_range(0.3, total * 0.5), lat, lat + rng.randf_range(0.015, 0.035), 0.006)
+	var x := -width * 0.5 + rng.randf_range(0.8, 2.5)
+	while x < width * 0.5 - 1.6:
+		Dress.patch(self, "px:scuff", foot, yaw, p, 0.05, total * 0.95, x, x + 1.5, 0.008 + 0.0002 * fmod(absf(x), 5.0))
+		x += rng.randf_range(2.6, 6.0)
 
 
 ## Floor between a convex outline (Vector2 x,z around `rect`'s hole) and the rectangle.
@@ -1081,13 +1475,24 @@ func barrel(at: Vector3, mat: String = "container_rust", band: String = "hazard"
 
 
 func cylinder(base: Vector3, radius: float, height: float, mat: String, collide: bool = true, segs: int = 24) -> void:
+	_upright(base, base + Vector3.UP * height, radius)
 	var path: PackedVector3Array = []
 	var outs: PackedVector3Array = []
 	for i in segs:
 		var a := TAU * float(i) / float(segs)
 		outs.append(Vector3(cos(a), 0, sin(a)))
 		path.append(base)
-	sweep(path, outs, PackedVector2Array([Vector2(radius, 0), Vector2(radius, height), Vector2(0, height)]), mat, collide, true)
+	# posts and barrels get a solid collider: a hollow one can swallow the rider
+	var solid := collide and radius < 1.0
+	sweep(path, outs, PackedVector2Array([Vector2(radius, 0), Vector2(radius, height), Vector2(0, height)]), mat, collide and not solid, true)
+	if solid:
+		var shape := CylinderShape3D.new()
+		shape.radius = radius
+		shape.height = height
+		var cs := CollisionShape3D.new()
+		cs.shape = shape
+		cs.position = base + Vector3.UP * height * 0.5
+		_body.add_child(cs)
 
 
 func planter(at: Vector3, size: Vector2, neon: String = "neon_blue", grind: bool = true) -> void:
@@ -1142,8 +1547,17 @@ func decal(mat: String, center: Vector3, normal: Vector3, up: Vector3, width: fl
 	var b := center + r + u
 	var c := center + r - u
 	var d := center - r - u
-	tri(mat, a, b, c, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 0), Vector2(1, 1))
-	tri(mat, a, c, d, normal, normal, normal, false, Vector2(0, 0), Vector2(1, 1), Vector2(0, 1))
+	var uv := piece(mat, center, absf(normal.y) < 0.5)
+	tri(mat, a, b, c, normal, normal, normal, false, uv.position, uv.position + Vector2(uv.size.x, 0), uv.end)
+	tri(mat, a, c, d, normal, normal, normal, false, uv.position, uv.end, uv.position + Vector2(0, uv.size.y))
+
+
+## The part of a picture to show: all of it, or for "tag:tag_rival" and "tag:tag_shoe" one of the crew's pieces.
+static func piece(mat: String, at: Vector3, paper: bool) -> Rect2:
+	if not mat.begins_with("tag:tag_"):
+		return Rect2(0, 0, 1, 1)
+	var crew := mat.substr(8)
+	return Tags.rect(crew, Tags.pick(crew, at, paper))
 
 
 func logo(center: Vector3, normal: Vector3, up: Vector3, size: float) -> void:

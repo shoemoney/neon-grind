@@ -1,6 +1,7 @@
-"""python3 tools/parks_tex.py : draws the park decals into assets/tex/parks/ (arena floor, Cut grime, ground wear)."""
+"""python3 tools/parks_tex.py [name ...] : draws the park decals into assets/tex/parks/ (arena floor, Cut grime, ground wear)."""
 import math
 import os
+import sys
 import numpy as np
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
 
@@ -314,7 +315,28 @@ def cracks():
     save("cracks", flat(n, n, (10, 10, 14)), a * 0.85)
 
 
+def scuff():
+    """Bundles of black wheel streaks running up a bank, thinning toward the top. Image top = top of the bank."""
+    w, h = 512, 768
+    x = np.arange(w)[None, :].astype(np.float32)
+    y = np.arange(h)[:, None].astype(np.float32) / h
+    a = np.zeros((h, w), np.float32)
+    for k in range(34):
+        c = rng.normal(w / 2, w * 0.17)
+        top = rng.uniform(0.02, 0.6)
+        lean, bow, width = rng.uniform(-70, 70), rng.uniform(-60, 60), rng.uniform(2.0, 6.5)
+        line = c + lean * (1 - y) + bow * np.sin(y * math.pi)
+        fade = np.clip((y - top) * 5, 0, 1) * np.clip((1.02 - y) * 9, 0, 1)
+        a = np.maximum(a, np.exp(-(((x - line) / width) ** 2)) * fade * rng.uniform(0.3, 0.9))
+    foot = np.clip(1.0 - np.abs(y - 0.9) * 9, 0, 1) * np.clip(1.0 - np.abs(x / w - 0.5) * 2.3, 0, 1)
+    a = np.maximum(a, foot * noise(w, h, 60, 5) * 0.7)
+    a *= 0.35 + noise(w, h, 30, 4)
+    save("scuff", flat(w, h, (9, 9, 12)), np.clip(a * 0.85, 0, 0.72))
+
+
+ALL = (voss, stain, silt, puddle, moss, murals, stencils, patch, tyre, cracks, scuff)
 os.makedirs(OUT, exist_ok=True)
-for fn in (voss, stain, silt, puddle, moss, murals, stencils, patch, tyre, cracks):
-    fn()
+for fn in ALL:
+    if len(sys.argv) < 2 or fn.__name__ in sys.argv[1:]:
+        fn()
 print("ok", sorted(os.listdir(OUT)))

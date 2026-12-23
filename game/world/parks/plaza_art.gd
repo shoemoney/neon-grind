@@ -1,6 +1,8 @@
 ## Diamond Plaza skateable art: wave benches, lit planters, stepped pads, mirror pool, wallride
 ## sculpture, bollards, food cart and a brass inlay that leads the eye down each line.
 const Kit := preload("res://world/skate_kit.gd")
+const Ground := preload("res://world/parks/ground.gd")
+const Furniture := preload("res://world/parks/furniture.gd")
 const Y := 0.15
 
 
@@ -9,16 +11,10 @@ static func build(k: Kit) -> void:
 	_inlay(k)
 	_waves(k)
 	_planters(k)
-	_stepped_pads(k)
-	_pool(k)
 	_sculpture(k)
 	_bollards(k)
 	_cart(k)
 	k.commit()
-
-
-static func _line(k: Kit, a: Vector2, b: Vector2, w: float = 0.07, mat: String = "brass", lift: float = 0.007) -> void:
-	k.ribbon(PackedVector3Array([Vector3(a.x, Y + lift, a.y), Vector3(b.x, Y + lift, b.y)]), w, mat)
 
 
 ## The logo's diamond, repeated, plus thin brass lines along the lines you can skate.
@@ -27,26 +23,23 @@ static func _inlay(k: Kit) -> void:
 		# squashed pentagon-diamond from the logo: flat shoulders, point to the south
 		var p: Array = [Vector2(-d * 0.62, -d * 0.72), Vector2(d * 0.62, -d * 0.72), Vector2(d, -d * 0.12), Vector2(0, d), Vector2(-d, -d * 0.12)]
 		for i in 5:
-			_line(k, p[i], p[(i + 1) % 5], 0.09 if d < 12.0 else 0.14, "brass", 0.006 + d * 0.0001)
+			Ground._stripe(k, p[i], p[(i + 1) % 5], 0.09 if d < 12.0 else 0.14, "brass", 0.006 + d * 0.0001)
 	# spawn line chevrons, then spokes toward the bowl, pads and corners
 	for i in 6:
 		var z := 37.0 - i * 2.1
 		for s: float in [-1.0, 1.0]:
-			_line(k, Vector2(s * 2.6, z + 0.9), Vector2(0, z), 0.1)
+			Ground._stripe(k, Vector2(s * 2.6, z + 0.9), Vector2(0, z), 0.1, "brass", 0.007)
 	for x: float in [-2.6, 2.6]:
-		_line(k, Vector2(x, 25.0), Vector2(x, 17.0))
+		Ground._stripe(k, Vector2(x, 25.0), Vector2(x, 17.0), 0.07, "brass", 0.007)
 	for s: float in [-1.0, 1.0]:
-		_line(k, Vector2(s * 15.0, -1.8), Vector2(s * 43.0, -1.8), 0.06)
-		_line(k, Vector2(s * 15.0, -1.2), Vector2(s * 43.0, -1.2), 0.06)
-		_line(k, Vector2(s * 9.3, 9.3), Vector2(s * 34.0, 34.0))
-		_line(k, Vector2(s * 9.6, -9.0), Vector2(s * 15.5, -19.0))
-		for i in 7:
-			_line(k, Vector2(s * (13.0 + i * 4.5), -13.0), Vector2(s * (13.0 + i * 4.5), -11.0), 0.05)
-		for r: float in [2.0, 3.1]:
-			var c := Vector3(s * 34.0, Y + 0.007, 36.0)
-			k.ribbon(Kit.arc_points(c, r, 0.0, TAU, 40), 0.07, "brass", true)
-	_line(k, Vector2(-14, -41), Vector2(-24, -44))
-	_line(k, Vector2(14, -41), Vector2(24, -44))
+		Ground._stripe(k, Vector2(s * 9.3, 9.3), Vector2(s * 17.0, 17.0), 0.07, "brass", 0.007)
+		Ground._stripe(k, Vector2(s * 9.6, -9.0), Vector2(s * 15.5, -19.0), 0.07, "brass", 0.007)
+		# cross walks and the joint between stone and pavers
+		for z: float in [-13.0, -9.8, 14.0, 17.2]:
+			Ground._stripe(k, Vector2(s * 13.0, z), Vector2(s * (44.0 if z < 0 or s < 0 else 17.8), z), 0.05, "brass", 0.007)
+		Ground._stripe(k, Vector2(s * 13.0, -48), Vector2(s * 13.0, 42.6), 0.05, "brass", 0.007)
+	Ground._stripe(k, Vector2(-14, -41), Vector2(-24, -44), 0.07, "brass", 0.007)
+	Ground._stripe(k, Vector2(14, -41), Vector2(24, -44), 0.07, "brass", 0.007)
 
 
 ## Sinuous granite benches either side of the statue, both edges grindable.
@@ -71,7 +64,7 @@ static func _waves(k: Kit) -> void:
 static func _planters(k: Kit) -> void:
 	for p: Vector3 in [Vector3(-14.5, Y, 32), Vector3(14.5, Y, 32)]:
 		_planter(k, p, 7.0)
-	for p: Vector3 in [Vector3(-38, Y, -41), Vector3(38, Y, -41)]:
+	for p: Vector3 in [Vector3(-18.6, Y, -40.5), Vector3(43.4, Y, 36.0), Vector3(-43.6, Y, 27.0)]:
 		_planter(k, p, 4.0)
 
 
@@ -86,40 +79,18 @@ static func _planter(k: Kit, at: Vector3, length: float) -> void:
 	for i in int(length * 9.0):
 		var p := at + Vector3(rng.randf_range(-0.3, 0.3), 0.42, rng.randf_range(-0.46, 0.46) * length)
 		var tip := p + Vector3(rng.randf_range(-0.12, 0.12), rng.randf_range(0.14, 0.34), rng.randf_range(-0.12, 0.12))
-		k.tri("grass", p + Vector3(-0.025, 0, 0), p + Vector3(0.025, 0, 0), tip, Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1), false)
-		k.tri("grass", p + Vector3(0.025, 0, 0), p + Vector3(-0.025, 0, 0), tip, Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1), false)
+		k.tri("foliage_lit", p + Vector3(-0.025, 0, 0), p + Vector3(0.025, 0, 0), tip, Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1), false)
+		k.tri("foliage_lit", p + Vector3(0.025, 0, 0), p + Vector3(-0.025, 0, 0), tip, Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1), false)
 	for z: float in [-length * 0.27, length * 0.27]:
 		var root := at + Vector3(0, 0.42, z)
 		k.cylinder(root, 0.07, 1.7, "metal_dark", false, 8)
-		for i in 26:
-			var dir := Vector3(rng.randf_range(-1, 1), rng.randf_range(-0.6, 1), rng.randf_range(-1, 1)).normalized()
-			var c := root + Vector3(0, 2.0, 0) + dir * rng.randf_range(0.25, 0.75)
-			var sz := rng.randf_range(0.14, 0.34)
-			k.box(c, Vector3(sz, sz * 0.5, sz), rng.randf() * TAU, "leaf", false)
-			if i % 4 == 0:
-				k.tube(PackedVector3Array([root + Vector3(0, 1.4, 0), c]), 0.015, "metal_dark", false, 4)
-
-
-## Two-step manual pads with light inlaid in each step.
-static func _stepped_pads(k: Kit) -> void:
-	for at: Vector3 in [Vector3(-21, Y, 32), Vector3(-34, Y, 36)]:
-		k.manual_pad(at, 0.0, 3.6, 9.0, 0.22, "neon_blue")
-		k.manual_pad(at + Vector3(0, 0.22, 0), 0.0, 2.2, 5.0, 0.2, "neon_teal")
-		for z: float in [-3.3, 3.3]:
-			k.box(at + Vector3(0, 0.228, z), Vector3(3.0, 0.006, 0.09), 0.0, "neon_white", false)
-		for z: float in [-1.0, 0.0, 1.0]:
-			k.box(at + Vector3(0, 0.428, z), Vector3(1.4, 0.006, 0.07), 0.0, "neon_blue", false)
-
-
-## Flush mirror pools with stone lips: nothing to snag, something to ollie.
-static func _pool(k: Kit) -> void:
-	for x: float in [-37.0, 41.0]:
-		var w := 2.6 if x < 0 else 1.8
-		k.quad("water", Vector3(x - w * 0.5, Y + 0.012, -17), Vector3(x + w * 0.5, Y + 0.012, -17), Vector3(x + w * 0.5, Y + 0.012, 17), Vector3(x - w * 0.5, Y + 0.012, 17), Vector3.UP, false)
-		for s: float in [-1.0, 1.0]:
-			_line(k, Vector2(x + s * (w * 0.5 + 0.18), -17.3), Vector2(x + s * (w * 0.5 + 0.18), 17.3), 0.34, "granite", 0.014)
-			_line(k, Vector2(x + s * w * 0.42, -16.6), Vector2(x + s * w * 0.42, 16.6), 0.04, "neon_blue", 0.02)
-			_line(k, Vector2(x - w * 0.5 - 0.35, s * 17.3), Vector2(x + w * 0.5 + 0.35, s * 17.3), 0.34, "granite", 0.016)
+		k.tube(PackedVector3Array([root + Vector3(0, 1.6, 0), root + Vector3(0.05, 2.5, 0.03)]), 0.035, "metal_dark", false, 5)
+		var crown := root + Vector3(0, 2.35, 0)
+		for i in 9:
+			var limb := Vector3(cos(i * 2.4), rng.randf_range(-0.15, 0.5), sin(i * 2.4)) * rng.randf_range(0.5, 0.85)
+			k.tube(PackedVector3Array([root + Vector3(0, 1.45 + i * 0.09, 0), crown + limb]), 0.014, "metal_dark", false, 4)
+			# a tuft of folded leaves at the end of every limb
+			Furniture.tuft(k, crown, limb, 28, 0.38, rng)
 
 
 ## "The Arc": a curved steel blade you can wallride, with a lit top edge and art on both faces.
@@ -156,6 +127,7 @@ static func _sculpture(k: Kit) -> void:
 
 ## Art wrapped round an arc: angles a0..a1 around `c`, heights y0..y1. `outer` = read from outside.
 static func _wrap(k: Kit, mat: String, c: Vector3, radius: float, a0: float, a1: float, y0: float, y1: float, outer: bool) -> void:
+	var uv := Kit.piece(mat, c + Vector3(cos((a0 + a1) * 0.5), 0, sin((a0 + a1) * 0.5)) * radius, false)
 	for i in 12:
 		var t0 := float(i) / 12.0
 		var t1 := float(i + 1) / 12.0
@@ -168,8 +140,8 @@ static func _wrap(k: Kit, mat: String, c: Vector3, radius: float, a0: float, a1:
 		var u1 := 1.0 - t1 if outer else t1
 		var lo := Vector3(0, y0, 0)
 		var hi := Vector3(0, y1, 0)
-		k.tri(mat, p + hi, q + hi, q + lo, d0 * s, d1 * s, d1 * s, false, Vector2(u0, 0), Vector2(u1, 0), Vector2(u1, 1))
-		k.tri(mat, p + hi, q + lo, p + lo, d0 * s, d1 * s, d0 * s, false, Vector2(u0, 0), Vector2(u1, 1), Vector2(u0, 1))
+		k.tri(mat, p + hi, q + hi, q + lo, d0 * s, d1 * s, d1 * s, false, uv.position + uv.size * Vector2(u0, 0), uv.position + uv.size * Vector2(u1, 0), uv.position + uv.size * Vector2(u1, 1))
+		k.tri(mat, p + hi, q + lo, p + lo, d0 * s, d1 * s, d0 * s, false, uv.position + uv.size * Vector2(u0, 0), uv.position + uv.size * Vector2(u1, 1), uv.position + uv.size * Vector2(u0, 1))
 
 
 ## Hard-light bollards mark the lanes; you skate straight through them.

@@ -16,7 +16,7 @@ godot --headless --path game --import   # yes, twice
 godot --path game
 ```
 
-☝️ Run the import twice on a fresh clone: the first pass cannot load four model images, and the second is clean. The first pass takes about 15 s on a fast PC.
+☝️ Run the import twice on a fresh clone. In Godot 4.7.2 the first pass over an empty project can crash after its work is done. The second is clean. The very first start of the game then prepares its graphics for a while, once.
 
 ## 🗺️ Where things live
 
@@ -26,14 +26,16 @@ godot --path game
 
 | Folder | What is in it |
 |---|---|
-| `game/core` | Shared state and signals (`G`), hit-stop and shake (`Juice`), `Rail`, benchmark |
-| `game/player` | Skating physics, tricks, camera, characters and their animation |
-| `game/world` | City builder, skate parks, landmarks, signs |
+| `game/core` | Shared state and signals (`G`), hit-stop and slow motion (`Juice`), `Rail`, the first-start rehearsal, benchmark |
+| `game/player` | Skating physics, tricks, falls, camera, characters, the crew and their animation |
+| `game/world` | City builder, buildings, shops, signs. `world/parks` has the skate parks, one file per place, and the secrets |
 | `game/look` | Shaders, lighting, rain, particles |
 | `game/ai` | Gangs, police heat, drones, traffic, boss, combat |
-| `game/story` | Missions, street jobs, Legend Lines, turf, voice script |
-| `game/ui` | HUD, menus, map, photo mode |
-| `game/audio` | Sound engine |
+| `game/story` | Missions, street jobs, runs, raids, dailies, Legend Lines, turf, shop goods, hot money, the ending, voice script |
+| `game/intro` | The opening film: `film.gd` is the machine, each `cut_*.gd` is one version of the film |
+| `game/ui` | HUD, menus, map, key bindings, hints, photo mode |
+| `game/audio` | Sound engine, mixer, and the recordings the sounds are cut from |
+| `game/assets` | Models, textures, motion clips, music, voices. Credits sit next to the files |
 | `game/tests` | Test suites, and the bot that plays the game |
 | `game/tools` | Test, capture, build and asset scripts |
 
@@ -120,20 +122,27 @@ flowchart TB
 |---|---|
 | How skating feels | The constants at the top of `game/player/skater.gd` |
 | Flips and grabs | `FLIPS` and `GRABS` in the same file |
+| Which captured move plays for a trick | `game/player/skate_clip.gd` and `game/player/rider_visual.gd` |
 | Combo rules | `game/player/tricks.gd` |
 | Missions | `game/story/mission_data.gd` |
 | Street jobs | `game/story/jobs.gd` |
+| Dailies | `POOL` in `game/story/dailies.gd` |
+| Secrets | `LIST` in `game/world/parks/secrets.gd` |
+| Shop prices | Upgrades: `shop_items()` in `game/story/missions.gd`. Boards, prints and HQ: `game/story/hustle_goods.gd` |
+| What a Razorback wears | `LOOKS` in `game/player/crew.gd` |
+| Default keys and buttons | The input map in `game/project.godot`. The menu lists them from `ROWS` in `game/ui/bindings.gd` |
+| The intro | Which cut plays: the `extends` line of `game/intro/intro.gd`. Its shots and words: `SHOTS` and `LINES` in that `cut_*.gd` |
 | What the police send | `RESPONSE` in `game/ai/combat.gd` |
 
 A mission is plain data. This is all of mission 2:
 
 ```gdscript
-{"id": "m2", "title": "Paint the Town",
- "blurb": "Cover four Razorback tags.",
- "reward": 1000, "mark": "hq", "stakes": "s_m2", "steps": [
-    {"say": "m2_intro", "goals": [
-        {"type": "tag", "count": 4,
-         "text": "Tag Razorback walls: hold [C] / (L3)"}]},
+{"id": "m2", "title": "Paint the Town", "blurb": "Cover four Razorback tags, then skate until the whole Plaza flips.",
+ "reward": 1000, "combo": 6000, "mark": "north_gate", "stakes": "s_m2", "steps": [
+    {"say": "m2_intro", "aside": 0.22, "goals": [{"type": "tag", "count": 4, "walls": [11, 10, 8, 9],
+        "text": "Tag Razorback walls: hold [C] / (L3) as you roll past"}]},
+    {"say": "m2_sign", "line_up": true, "finale": "walls", "goals": [{"type": "bank", "score": 2500, "rail": true,
+        "text": "Sign it: one big combo turns the Plaza blue"}]},
 ], "outro": ["m2_outro"]},
 ```
 
@@ -145,13 +154,13 @@ JOBS=2 game/tools/test.sh   # kinder to a small machine
 ```
 
 
-There are 12 suites. They run on a fixed clock, so a slow machine gets the same answer as a fast one. GitHub runs them on every push and pull request. Merge only when they pass.
+There are 32 suites. Nearly all of them run on a fixed clock, so a slow machine gets the same answer as a fast one. GitHub runs them on every pull request and on `main`, in five groups side by side. It also makes a clean import and checks that nothing private or bought slipped into the repo. Merge only when they pass.
 
 ```mermaid
 %%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
 flowchart TB
-    P["📤 Push or pull request"] --> G["⬇️ Get Godot 4.7.2"] --> I["📦 Clean import, twice"]
-    I --> S["🧪 test.sh, 12 suites"] --> OK{"All pass?"}
+    P["📤 Pull request or main"] --> G["⬇️ Get Godot 4.7.2"] --> I["📦 Clean import, twice"]
+    I --> S["🧪 Five groups, 32 suites"] --> OK{"All pass?"}
     I -->|"parse or image error"| R["❌ Red"]
     OK -->|yes| V["✅ Green"]
     OK -->|no| R
@@ -161,6 +170,18 @@ flowchart TB
     class R p
 ```
 
+## 🧾 The files that are not here
+
+Three folders are left out of this repo on purpose:
+
+| Folder | What goes in it | Without it |
+|---|---|---|
+| `game/assets/mocap_skate` | Captured skate tricks, from a bought pack | The hero uses the poses in `game/player/poses.gd` |
+| `game/assets/props_skate` | Ramps, rails and boards, from a bought pack | The parks draw their own pieces. You skate on exactly the same shapes |
+| `game/assets/people_bought` | People for the street and the gang, and their gestures, from bought packs | The street and the gang use our own sculpts and clips |
+
+The licence lets us ship them inside the game but not hand them out. Everything runs without them. If you own the packs, `skate_import.py`, `parks_props.py`, `people.py` and `moves_import.py` in `game/tools` turn them into the files the game reads. The names of the packs are in the [Credits](MAKING-OF.md#-credits).
+
 ## 📸 Take pictures and video
 
 These need a display and a GPU.
@@ -168,20 +189,38 @@ These need a display and a GPU.
 ```bash
 game/tools/shot.sh res://tests/play.gd x.png OUTDIR=/tmp/shots SCENES=plaza,yard
 game/tools/film.sh out.mp4 plaza,mega,boss 6
+game/tools/walkthrough/pictures.sh list         # every new picture in these docs
+game/tools/walkthrough/pictures.sh crown.jpg    # take one of them again
+game/tools/walkthrough/walkthrough.sh all       # film, narrate and cut the walkthrough
 ```
 
-Scenes: `plaza`, `cut`, `row`, `roof`, `yard`, `heights`, `mega`, `loop`, `street`, `boss`.
+Scenes: `plaza`, `cut`, `row`, `roof`, `yard`, `heights`, `mega`, `loop`, `street`, `boss`, `first`, `flood`, `tag`, `repo`, `shop`, `map`, `photo`.
 
 ## 📦 Build
 
-Install the Godot 4.7.2 export templates, then:
+Install the Godot 4.7.2 export templates (editor: **Editor > Manage Export Templates**), then:
 
 ```bash
-game/tools/build.sh                  # Linux, Windows and macOS, into build/
-game/tools/bench_mac.sh <ssh-host>   # benchmark the Mac build on another machine
+PUBLIC=1 game/tools/build.sh                    # all three, without the bought files: what a clone can build
+PUBLIC=1 game/tools/build.sh linux              # only one of linux, windows, macos
+game/tools/smoke.sh build/dist/<package> 5      # start it five times, play, quit, count bad exits
 ```
 
-To benchmark any build, start it with `NG_BENCH=out.txt` set.
+The packages land in `build/dist`, with a `SHA256SUMS.txt`. The version number comes from `config/version` in `game/project.godot` and from nowhere else. Leave `PUBLIC=1` out only if you have all three bought folders. The script stops and says so if you do not.
+
+🍎 **Mac packages:** set `MAC_ON=<ssh-host>` to export on a Mac with Xcode. That puts the prepared graphics into the package: about 780 MB, a first launch of 40 to 60 seconds, and macOS 14 or later on Apple Silicon. Without it the package is smaller and the first launch takes minutes.
+
+A few switches, set in the environment:
+
+| Switch | Does |
+|---|---|
+| `NG_NOSAVE=1` | Never touches your save. For test runs, so it also leaves the mouse alone and skips the intro |
+| `NG_BENCH=out.txt` | Runs the benchmark and writes the result there |
+| `NG_INTRO=skate` | Shows another cut of the intro: `skate`, `flare` or `story` |
+| `NG_PEOPLE=0` | Leaves the bought people out |
+| `NG_LOADLOG=1` | Prints how long each step of loading took |
+
+`game/tools/bench_mac.sh <ssh-host>` runs the benchmark of the finished Mac package on another machine.
 
 ## 🙏 One request
 
