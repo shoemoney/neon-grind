@@ -203,18 +203,7 @@ Razorbacks, a coin blaster and police who take it personally. The Razorbacks tak
 
 ## 🔁 The combo loop
 
-```mermaid
-%%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
-flowchart TB
-    T["🛹 Land a trick"] --> K{"Keep<br/>moving?"}
-    K -->|"new trick: x goes up"| T
-    K -->|"0.7 s, no trick"| B["🏦 Bank it"]
-    K -->|"bail"| L["💥 All gone"]
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
-    class T,K n
-    class B,L p
-```
+<p align="center"><img src="docs/images/diagrams/combo-loop.png" width="360" alt="The combo loop: land a trick and keep moving. A new trick raises the multiplier, 0.7 seconds without one banks the combo, a bail loses it all"></p>
 
 Manuals and reverts join one rail or ramp to the next. The multiplier counts each trick twice at most, so mix them up. Roll for 0.7 seconds without a trick and the combo banks. The first 10,000 points of a combo pay **$3** per 100. Dollars buy upgrades. The fine print is in [Combos and money](docs/PLAY.md#-combos-and-money).
 

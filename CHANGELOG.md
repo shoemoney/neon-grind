@@ -3,6 +3,7 @@
 ## Unreleased
 
 - Docs: the trailer and the TV interview are on YouTube, and on the front page.
+- Docs: the diagrams are pictures now, so the GitHub phone app shows them too.
 
 ## 1.1.0 (2026-12-23)
 

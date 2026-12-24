@@ -1,0 +1,11 @@
+%%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
+flowchart TB
+    P["📤 Pull request or main"] --> G["⬇️ Get Godot 4.7.2"] --> I["📦 Clean import, twice"]
+    I --> S["🧪 Five groups, 32 suites"] --> OK{"All pass?"}
+    I -->|"parse or image error"| R["❌ Red"]
+    OK -->|yes| V["✅ Green"]
+    OK -->|no| R
+    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
+    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
+    class P,G,I,S,OK,V n
+    class R p

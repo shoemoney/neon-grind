@@ -226,28 +226,7 @@ This is what they send at each level. Units already on you stay when the heat dr
 
 🏅 Each mission has **three medals**: finish it, never get slammed (that is: never run out of health), and one of its own. The table has them. Your second and third medal pay $250 each. Doing a finished mission again pays 15% of the first time (5% for Voss), because Della reads the books.
 
-```mermaid
-flowchart LR
-    subgraph A["Missions 1 to 4"]
-        direction TB
-        M1["1 Fresh Grip"] --> M2["2 Paint the Town"] --> M3["3 Drainage"] --> M4["4 Sky Tax"]
-    end
-    subgraph B["Missions 5 to 8"]
-        direction TB
-        M5["5 Rush Hour"] --> M6["6 Repo Men"] --> M7["7 Blackout"] --> M8["8 Tailgating"]
-    end
-    subgraph C["Missions 9 to 12"]
-        direction TB
-        M9["9 Special Delivery"] --> M10["10 Bad Business"] --> M11["11 The Long<br/>Way Down"] --> M12["12 Hostile Takeover"]
-    end
-    A --> B --> C
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    classDef boss fill:#FF28AA,stroke:#ffffff,color:#ffffff,stroke-width:3px
-    class M1,M2,M3,M4,M5,M6,M7,M8,M9,M10,M11 n
-    class M12 boss
-    classDef g fill:transparent,stroke:#26AAFF,stroke-dasharray:4
-    class A,B,C g
-```
+<p align="center"><img src="images/diagrams/missions.png" width="784" alt="The 12 missions in order: Fresh Grip, Paint the Town, Drainage, Sky Tax, Rush Hour, Repo Men, Blackout, Tailgating, Special Delivery, Bad Business, The Long Way Down, Hostile Takeover"></p>
 
 
 <details>

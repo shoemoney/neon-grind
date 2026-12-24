@@ -48,73 +48,17 @@ Parts talk through 26 signals on `G` (`game/core/game_state.gd`). Start reading 
 
 `game/main.gd` builds the game in this order:
 
-```mermaid
-flowchart LR
-    subgraph one["Steps 1 to 4"]
-        direction TB
-        A["1 Menus"] --> B["2 Look"] --> C["3 City"] --> D["4 Skater"]
-    end
-    subgraph two["Steps 5 to 8"]
-        direction TB
-        E["5 RiderVisual"] --> F["6 CameraRig"] --> H["7 Traffic"] --> I["8 Crowd"]
-    end
-    subgraph three["Steps 9 to 11"]
-        direction TB
-        J["9 Combat"] --> K["10 Missions"] --> L["11 Hud"]
-    end
-    one --> two --> three
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    class A,B,C,D,E,F,H,I,J,K,L n
-    classDef g fill:transparent,stroke:#26AAFF,stroke-dasharray:4
-    class one,two,three g
-```
+<p align="center"><img src="images/diagrams/boot-order.png" width="777" alt="Boot order in 11 steps: Menus, Look, City, Skater, RiderVisual, CameraRig, Traffic, Crowd, Combat, Missions, Hud"></p>
 
 And once it is running, they all talk through the hub:
 
-```mermaid
-flowchart LR
-    S["🛹 Skater"] <--> G(("📡 G"))
-    C["👊 Combat"] <--> G
-    M["📖 Missions"] <--> G
-    G --> H["🖥️ Hud"]
-    G --> J["💥 Juice<br/>hit-stop, shake"]
-    G --> X["🔊 Sfx<br/>sound"]
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    classDef hub fill:#FF28AA,stroke:#ffffff,color:#ffffff,stroke-width:3px
-    class S,C,M,H,J,X n
-    class G hub
-```
+<p align="center"><img src="images/diagrams/hub.png" width="508" alt="Skater, Combat and Missions talk both ways with the hub G. G feeds Hud, Juice for hit-stop and shake, and Sfx for sound"></p>
 
 ## 🛹 The skater state machine
 
 Every move starts on the ground. The seven states in `game/player/skater.gd`, running on Jolt physics at 120 Hz. This is the main traffic, not every edge case.
 
-```mermaid
-%%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
-flowchart TB
-    G["🛹 GROUND"]
-    M["MANUAL"]
-    S["SKITCH"]
-    A["🪂 AIR"]
-    R["GRIND"]
-    W["WALLRIDE"]
-    X["💥 BAIL"]
-    S <-->|"hang on a car"| G
-    G <-->|"manual"| M
-    G <-->|"ollie, land"| A
-    M -->|"ollie"| A
-    G -->|"catch a rail"| R
-    A <-->|"rail"| R
-    A <-->|"wall"| W
-    A -->|"bad landing"| X
-    R -->|"lose balance"| X
-    M -->|"lose balance"| X
-    X -->|"get up"| G
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
-    class G,M,S,A,R,W n
-    class X p
-```
+<p align="center"><img src="images/diagrams/skater-states.png" width="560" alt="The skater states: ground, manual, skitch, air, grind, wallride and bail, and what leads from one to the next"></p>
 
 ## ✏️ Change something
 
@@ -156,19 +100,7 @@ JOBS=2 game/tools/test.sh   # kinder to a small machine
 
 There are 32 suites. Nearly all of them run on a fixed clock, so a slow machine gets the same answer as a fast one. GitHub runs them on every pull request and on `main`, in five groups side by side. It also makes a clean import and checks that nothing private or bought slipped into the repo. Merge only when they pass.
 
-```mermaid
-%%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
-flowchart TB
-    P["📤 Pull request or main"] --> G["⬇️ Get Godot 4.7.2"] --> I["📦 Clean import, twice"]
-    I --> S["🧪 Five groups, 32 suites"] --> OK{"All pass?"}
-    I -->|"parse or image error"| R["❌ Red"]
-    OK -->|yes| V["✅ Green"]
-    OK -->|no| R
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
-    class P,G,I,S,OK,V n
-    class R p
-```
+<p align="center"><img src="images/diagrams/checks.png" width="400" alt="A pull request or a push to main gets Godot 4.7.2, imports twice, runs all suites in five groups, and is green only when all pass"></p>
 
 ## 🧾 The files that are not here
 

@@ -1,0 +1,18 @@
+flowchart LR
+    subgraph one["Steps 1 to 4"]
+        direction TB
+        A["1 Menus"] --> B["2 Look"] --> C["3 City"] --> D["4 Skater"]
+    end
+    subgraph two["Steps 5 to 8"]
+        direction TB
+        E["5 RiderVisual"] --> F["6 CameraRig"] --> H["7 Traffic"] --> I["8 Crowd"]
+    end
+    subgraph three["Steps 9 to 11"]
+        direction TB
+        J["9 Combat"] --> K["10 Missions"] --> L["11 Hud"]
+    end
+    one --> two --> three
+    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
+    class A,B,C,D,E,F,H,I,J,K,L n
+    classDef g fill:transparent,stroke:#26AAFF,stroke-dasharray:4
+    class one,two,three g

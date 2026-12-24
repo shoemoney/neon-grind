@@ -1,0 +1,24 @@
+%%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
+flowchart TB
+    G["🛹 GROUND"]
+    M["MANUAL"]
+    S["SKITCH"]
+    A["🪂 AIR"]
+    R["GRIND"]
+    W["WALLRIDE"]
+    X["💥 BAIL"]
+    S <-->|"hang on a car"| G
+    G <-->|"manual"| M
+    G <-->|"ollie, land"| A
+    M -->|"ollie"| A
+    G -->|"catch a rail"| R
+    A <-->|"rail"| R
+    A <-->|"wall"| W
+    A -->|"bad landing"| X
+    R -->|"lose balance"| X
+    M -->|"lose balance"| X
+    X -->|"get up"| G
+    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
+    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
+    class G,M,S,A,R,W n
+    class X p
