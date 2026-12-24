@@ -38,12 +38,16 @@ Neon Grind is an open-district skating game with a crime problem. String kickfli
 
 <table>
   <tr>
+    <td width="50%"><a href="https://youtu.be/K7HYVjETeqk"><img src="docs/images/v11/watch-trailer.jpg" alt="Play the trailer on YouTube"></a><br>🔥 <a href="https://youtu.be/K7HYVjETeqk"><b>The trailer.</b></a> They took his city. Seventy seconds, one very large bass drop.</td>
+    <td width="50%"><a href="https://youtu.be/RYO3PnoNlA0"><img src="docs/images/v11/watch-interview.jpg" alt="Play the TV interview on YouTube"></a><br>🎤 <a href="https://youtu.be/RYO3PnoNlA0"><b>The TV interview.</b></a> A calm talk about a skating game. It is not violent.</td>
+  </tr>
+  <tr>
     <td width="50%"><a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/intro.mp4"><img src="docs/images/v11/watch-intro.jpg" alt="Play the opening film"></a><br>🎬 <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/intro.mp4"><b>The opening film.</b></a> A gold jaw and a grudge about a parking space.</td>
     <td width="50%"><a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><img src="docs/images/v11/watch-tour.jpg" alt="Play the walkthrough"></a><br>🧭 <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/walkthrough.mp4"><b>The walkthrough.</b></a> The moves, the five districts and the trouble, explained by a clone of Jeremy's voice.</td>
   </tr>
 </table>
 
-The film plays by itself the first time you start the game. There is also a longer [director's cut](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/directors-cut.mp4), because of course there is. Both are on the title page: **Watch Intro** and **Watch the Director's Cut**.
+The opening film plays by itself the first time you start the game. There is also a longer [director's cut](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/directors-cut.mp4), because of course there is. Both of those are on the title page: **Watch Intro** and **Watch the Director's Cut**.
 
 > 🟢 **Status:** 1.1 is playable, and your 1.0 save still works. Read the [Known issues](docs/PLAY.md#-known-issues-in-11), or [what changed](CHANGELOG.md).
 
