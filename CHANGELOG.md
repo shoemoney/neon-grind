@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: the trailer and the TV interview are on YouTube, and on the front page.
+
 ## 1.1.0 (2026-12-23)
 
 - Skating: riding, tricks and idles from captured motion, eight more tricks, ten grabs redone as whole-body poses, shoulders and feet that work in every flip, knees that answer rails and curves, falls with hands first, a slide and a rest, a camera that goes round bodies, right stick look-around in the air, and bowls you can always ride out of. Falls follow what caused them: over the board, a roll, a push-up and back on. Arms balance instead of pointing at the sky, and he works to stay on a rail. Posts and walls stop a falling man, and the lens steps aside for what is thin and tall. Hit by a car he goes head over heels and slides out, instead of running on in the air.
