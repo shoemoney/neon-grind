@@ -1,0 +1,9 @@
+flowchart TB
+    B["🔨 Build"] --> P["🤖 Bot plays it<br/>and films it"]
+    P --> J["🔎 Fresh eyes say<br/>what is wrong"]
+    J --> F["🩹 Fix what<br/>they named"]
+    F --> B
+    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
+    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
+    class B,P,F n
+    class J p

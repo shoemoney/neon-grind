@@ -34,32 +34,11 @@ Each agent owned one part: skating, characters, city, skate parks, look, combat,
 
 The parts stay out of each other's way by talking through one signal hub called `G`.
 
-```mermaid
-flowchart LR
-    S["🛹 Skater"] <--> G(("📡 G<br/>signal hub"))
-    W["🌃 City, traffic,<br/>crowd"] <--> G
-    C["👊 Combat<br/>and heat"] <--> G
-    M["📖 Missions"] <--> G
-    G --> H["🖥️ HUD and menus"]
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    classDef hub fill:#FF28AA,stroke:#ffffff,color:#ffffff,stroke-width:3px
-    class S,W,C,M,H n
-    class G hub
-```
+<p align="center"><img src="images/diagrams/signal-hub.png" width="560" alt="Skater, city, combat and missions all talk through one signal hub called G, which also feeds the HUD and menus"></p>
 
 ## 🔎 The harsh part
 
-```mermaid
-flowchart LR
-    B["🔨 Build"] --> P["🤖 Bot plays it<br/>and films it"]
-    P --> J["🔎 Fresh eyes say<br/>what is wrong"]
-    J --> F["🩹 Fix what<br/>they named"]
-    F --> B
-    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
-    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
-    class B,P,F n
-    class J p
-```
+<p align="center"><img src="images/diagrams/review-loop.png" width="300" alt="Build, a bot plays it and films it, fresh eyes say what is wrong, fix what they named, and build again"></p>
 
 After each round a bot plays the same scenes. AI models from several companies get the pictures and the film. They are not told who made it, what changed or what anyone said before. The pictures come from fixed moments, so nobody can pick the flattering ones.
 

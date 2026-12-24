@@ -1,0 +1,11 @@
+flowchart LR
+    S["🛹 Skater"] <--> G(("📡 G"))
+    C["👊 Combat"] <--> G
+    M["📖 Missions"] <--> G
+    G --> H["🖥️ Hud"]
+    G --> J["💥 Juice<br/>hit-stop, shake"]
+    G --> X["🔊 Sfx<br/>sound"]
+    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
+    classDef hub fill:#FF28AA,stroke:#ffffff,color:#ffffff,stroke-width:3px
+    class S,C,M,H,J,X n
+    class G hub

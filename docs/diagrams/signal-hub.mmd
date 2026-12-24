@@ -1,0 +1,10 @@
+flowchart LR
+    S["🛹 Skater"] <--> G(("📡 G<br/>signal hub"))
+    W["🌃 City, traffic,<br/>crowd"] <--> G
+    C["👊 Combat<br/>and heat"] <--> G
+    M["📖 Missions"] <--> G
+    G --> H["🖥️ HUD and menus"]
+    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
+    classDef hub fill:#FF28AA,stroke:#ffffff,color:#ffffff,stroke-width:3px
+    class S,W,C,M,H n
+    class G hub

@@ -1,0 +1,10 @@
+%%{init: {"themeVariables": {"edgeLabelBackground": "#070814", "textColor": "#f0f6fc"}}}%%
+flowchart TB
+    T["🛹 Land a trick"] --> K{"Keep<br/>moving?"}
+    K -->|"new trick: x goes up"| T
+    K -->|"0.7 s, no trick"| B["🏦 Bank it"]
+    K -->|"bail"| L["💥 All gone"]
+    classDef n fill:#070814,stroke:#26AAFF,color:#ffffff,stroke-width:3px
+    classDef p fill:#070814,stroke:#FF28AA,color:#ffffff,stroke-width:3px
+    class T,K n
+    class B,L p
