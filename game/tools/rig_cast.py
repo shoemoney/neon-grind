@@ -1,6 +1,7 @@
 """Rig the cast: eleven high-detail characters with a face strip in their atlas.
 
 blender -b --factory-startup --python-exit-code 1 --python tools/rig_cast.py -- [kind ...] [--src DIR]
+blender -b --factory-startup --python-exit-code 1 --python tools/rig_cast.py -- gang_gear   (no sculpts needed)
 
 Needs a python with opencv for the concept alignment (RIG_CV=/path/to/venv/bin/python).
 Each character gets one material: a 2048x3072 albedo whose lower 2048x2048 is the generated atlas and
@@ -1405,8 +1406,736 @@ def curl_bones(obj, ao, j, H, names, W):
     return names, W
 
 
+# ------------------------------------------------------------------ the gang's iron: shield, plates, pads, board
+# `blender -b ... --python tools/rig_cast.py -- gang_gear` needs no sculpts: it fits the parts to the committed
+# brute.glb and rider.glb and bakes their paint. ai/gear.gd says which bones carry which part.
+
+TRIM = {"gun": (0, 192), "pink": (192, 384), "steel": (384, 576), "leather": (576, 704), "ivory": (704, 768), "boar": (704, 1024)}
+
+
+def vnoise(w, h, cell, seed, tile=True):
+    """Smooth value noise in 0..1, seamless along u."""
+    rng = np.random.default_rng(seed)
+    nx, ny = max(2, int(round(w / cell))), int(h / cell) + 3
+    grid = rng.random((ny, nx))
+    x = np.arange(w) * nx / w
+    y = np.arange(h) / cell
+    x0, y0 = x.astype(int), y.astype(int)
+    fx, fy = x - x0, y - y0
+    fx, fy = fx * fx * (3 - 2 * fx), (fy * fy * (3 - 2 * fy))[:, None]
+    a, b = grid[y0][:, x0 % nx], grid[y0][:, (x0 + 1) % nx]
+    c, d = grid[y0 + 1][:, x0 % nx], grid[y0 + 1][:, (x0 + 1) % nx]
+    return (a * (1 - fx) + b * fx) * (1 - fy) + (c * (1 - fx) + d * fx) * fy
+
+
+def fbm(w, h, cell, seed):
+    return (vnoise(w, h, cell, seed) * 0.55 + vnoise(w, h, cell * 0.45, seed + 1) * 0.3 + vnoise(w, h, cell * 0.18, seed + 2) * 0.15)
+
+
+def scratch_map(w, h, count, seed, long=(14, 90)):
+    rng = np.random.default_rng(seed)
+    out = np.zeros((h, w), np.float32)
+    for _ in range(count):
+        x, y = rng.random() * w, rng.random() * h
+        a = rng.normal(0.9, 0.5)
+        n = int(rng.uniform(*long))
+        t = np.arange(n)
+        xs = ((x + np.cos(a) * t).astype(int)) % w
+        ys = np.clip((y + np.sin(a) * t).astype(int), 0, h - 2)
+        k = np.sin(np.pi * (t + 0.5) / n) * rng.uniform(0.5, 1.0)
+        out[ys, xs] = np.maximum(out[ys, xs], k)
+        if rng.random() < 0.35:
+            out[ys + 1, xs] = np.maximum(out[ys + 1, xs], k * 0.7)
+    return out
+
+
+def mix(a, b, k):
+    return a + (b - a) * k[..., None]
+
+
+class Skin:
+    """Albedo, height, roughness and metalness of one painted sheet."""
+
+    def __init__(self, w, h, colour, rough, metal):
+        self.w, self.h = w, h
+        self.col = np.zeros((h, w, 3)) + colour
+        self.z = np.zeros((h, w))
+        self.rough = np.zeros((h, w)) + rough
+        self.metal = np.zeros((h, w)) + metal
+
+    def lay(self, k, colour, rough, metal, z=0.0):
+        self.col = mix(self.col, np.zeros(3) + colour, k)
+        self.rough += (rough - self.rough) * k
+        self.metal += (metal - self.metal) * k
+        self.z += z * k
+
+    def wear(self, seed, chips=0.66, rust=0.62, edge=None):
+        """Chipped paint down to dull steel, rust blooming out of the chips, grime, scratches."""
+        w, h = self.w, self.h
+        broad = fbm(w, h, 90, seed)
+        bite = fbm(w, h, 34, seed + 10) + (vnoise(w, h, 5, seed + 11) - 0.5) * 0.22
+        if edge is not None:
+            bite = bite + edge * 0.3
+        primer = np.clip((bite - chips + 0.035) * 30, 0, 1)
+        bare = np.clip((bite - chips) * 30, 0, 1)
+        self.col *= (0.82 + 0.36 * broad)[..., None]
+        self.lay(primer * 0.85, (0.30, 0.17, 0.11), 0.75, 0.1, -0.5)
+        self.lay(bare, (0.46, 0.45, 0.46), 0.34, 0.95, -0.5)
+        orange = np.clip((fbm(w, h, 55, seed + 20) + (vnoise(w, h, 4, seed + 21) - 0.5) * 0.3 - rust) * 9, 0, 1)
+        self.lay(orange * 0.9, (0.33, 0.15, 0.065), 0.88, 0.15, 0.25)
+        self.col = mix(self.col, np.zeros(3) + (0.55, 0.27, 0.09), orange * np.clip(vnoise(w, h, 7, seed + 22) * 2 - 1.1, 0, 1))
+        lines = scratch_map(w, h, w * h // 3500, seed + 30)
+        self.lay(lines * 0.85, (0.62, 0.61, 0.62), 0.28, 0.9, -0.7)
+        grime = np.clip((fbm(w, h, 140, seed + 40) - 0.5) * 3, 0, 1)
+        self.lay(grime * 0.45, (0.07, 0.055, 0.04), 0.93, 0.0)
+        self.rough += (vnoise(w, h, 3, seed + 41) - 0.5) * 0.14
+        self.z += (fbm(w, h, 70, seed + 50) - 0.5) * 3.0 + (vnoise(w, h, 2.5, seed + 51) - 0.5) * 0.16
+
+    def save(self, path):
+        du = (np.roll(self.z, -1, axis=1) - np.roll(self.z, 1, axis=1)) * 0.5
+        dv = np.zeros_like(self.z)
+        dv[1:-1] = (self.z[2:] - self.z[:-2]) * 0.5  # rows run down, green runs up
+        n = np.stack([-du * 1.4, dv * 1.4, np.ones_like(du)], axis=2)
+        n /= np.linalg.norm(n, axis=2, keepdims=True)
+        orm = np.stack([np.ones_like(self.z), np.clip(self.rough, 0.08, 1), np.clip(self.metal, 0, 1)], axis=2)
+        for tail, a in (("albedo", np.clip(self.col, 0, 1)), ("normal", n * 0.5 + 0.5), ("orm", orm)):
+            rgba = np.ones((self.h, self.w, 4), np.float32)
+            rgba[:, :, :3] = a[::-1]
+            img = bpy.data.images.new(os.path.basename(path) + tail, self.w, self.h, alpha=False)
+            img.pixels.foreach_set(rgba.ravel())
+            img.filepath_raw, img.file_format = "%s_%s.png" % (path, tail), "PNG"
+            img.save()
+            bpy.data.images.remove(img)
+
+
+def boar_mask(size):
+    img = bpy.data.images.load(os.path.join(GAME, "assets", "models", "chars", "boar.png"))
+    img.scale(size, size)
+    a = np.empty(size * size * 4, np.float32)
+    img.pixels.foreach_get(a)
+    bpy.data.images.remove(img)
+    a = a.reshape(size, size, 4)[::-1]
+    k = a[:, :, 3] * np.clip(a[:, :, :3].max(axis=2) * 2.5, 0, 1) if a[:, :, 3].min() < 0.5 else a[:, :, :3].max(axis=2)
+    return np.clip(k, 0, 1)
+
+
+def trim_sheet(out):
+    s = Skin(1024, 1024, (0.2, 0.21, 0.24), 0.5, 0.35)
+    paint = {"gun": ((0.215, 0.23, 0.265), 0.46, 0.35), "pink": ((0.78, 0.09, 0.42), 0.42, 0.15), "steel": ((0.36, 0.345, 0.34), 0.4, 0.95)}
+    for name, (colour, rough, metal) in paint.items():
+        a, b = TRIM[name]
+        part = Skin(1024, b - a, colour, rough, metal)
+        part.wear(7 + a, chips=0.72 if name != "steel" else 0.75, rust=0.69 if name != "steel" else 0.58)
+        for k in ("col", "z", "rough", "metal"):
+            getattr(s, k)[a:b] = getattr(part, k)
+    a, b = TRIM["leather"]
+    h = b - a
+    part = Skin(1024, h, (0.19, 0.11, 0.07), 0.62, 0.0)
+    grain = fbm(1024, h, 9, 90)
+    part.col *= (0.65 + 0.7 * fbm(1024, h, 60, 91))[..., None]
+    part.z += (grain - 0.5) * 2.2
+    yy, xx = np.mgrid[0:h, 0:1024]
+    for row in (14, h - 16):
+        stitch = ((np.abs(yy - row) < 3) & (xx % 22 < 13)).astype(float)
+        part.lay(stitch, (0.62, 0.52, 0.36), 0.8, 0.0, 1.0)
+    part.lay(scratch_map(1024, h, 90, 92) * 0.6, (0.45, 0.3, 0.2), 0.8, 0.0, -0.8)
+    for k in ("col", "z", "rough", "metal"):
+        getattr(s, k)[a:b] = getattr(part, k)
+    # ivory beside the boar plate
+    a, b = TRIM["ivory"]
+    y0, y1 = TRIM["boar"]
+    part = Skin(1024, y1 - y0, (0.2, 0.21, 0.24), 0.46, 0.35)
+    size = y1 - y0
+    tooth = fbm(1024, size, 26, 95)
+    part.col[:] = np.array((0.74, 0.68, 0.53)) * (0.6 + 0.55 * tooth)[..., None]
+    part.rough[:] = 0.42
+    part.metal[:] = 0.0
+    part.z += (vnoise(1024, size, 4, 96) - 0.5) * 0.7
+    plate = Skin(size, size, (0.2, 0.21, 0.24), 0.46, 0.35)
+    k = boar_mask(int(size * 0.82))
+    pad = (size - k.shape[0]) // 2
+    stamp = np.zeros((size, size))
+    stamp[pad:pad + k.shape[0], pad:pad + k.shape[1]] = k
+    plate.lay(stamp, (0.86, 0.1, 0.47), 0.4, 0.1, 0.7)
+    plate.wear(120, chips=0.75, rust=0.71)
+    for name in ("col", "z", "rough", "metal"):
+        getattr(part, name)[:, :size] = getattr(plate, name)
+    for name in ("col", "z", "rough", "metal"):
+        getattr(s, name)[y0:y1] = getattr(part, name)
+    s.save(os.path.join(out, "trim"))
+
+
+def shield_sheet(out):
+    """The door's face, u across it and v down it: gang boar, hazard stripes, claw gouges, rust under the rivets."""
+    w, h = 640, 1024
+    s = Skin(w, h, (0.2, 0.215, 0.235), 0.48, 0.3)
+    yy, xx = np.mgrid[0:h, 0:w].astype(float)
+    u, v = xx / w, yy / h
+    s.lay(((v > 0.1) & (v < 0.135)).astype(float), (0.78, 0.09, 0.42), 0.42, 0.15, 0.8)
+    stripes = (((xx + yy) % 96) < 48) & (v > 0.8) & (v < 0.92)
+    s.lay(((v > 0.8) & (v < 0.92)).astype(float), (0.04, 0.04, 0.045), 0.55, 0.2)
+    s.lay(stripes.astype(float), (0.82, 0.56, 0.06), 0.45, 0.15, 0.5)
+    size = int(w * 0.9)
+    k = boar_mask(size)
+    stamp = np.zeros((h, w))
+    top, left = int(h * 0.2), (w - size) // 2
+    stamp[top:top + size, left:left + size] = k
+    s.lay(stamp * 0.96, (0.82, 0.1, 0.46), 0.4, 0.1, 0.8)
+    edge = np.clip(1 - np.minimum(np.minimum(u, 1 - u) * 0.9, np.minimum(v, 1 - v) * 1.4) / 0.07, 0, 1)
+    clean = (s.col.copy(), s.rough.copy(), s.metal.copy())
+    s.wear(200, chips=0.76, rust=0.69, edge=edge)
+    keep = stamp * 0.65
+    s.col = mix(s.col, clean[0], keep)
+    s.rough += (clean[1] - s.rough) * keep
+    s.metal += (clean[2] - s.metal) * keep
+    for i, (cx, cy, tilt) in enumerate(((0.66, 0.15, -0.5), (0.74, 0.17, -0.5), (0.82, 0.2, -0.5))):
+        t = (yy / h - cy) / 0.17
+        line = np.abs(u - (cx + tilt * (yy / h - cy) * 0.9)) * w
+        k = np.clip(1 - line / (7.0 * np.sin(np.pi * np.clip(t, 0, 1)) + 0.01), 0, 1) * ((t > 0) & (t < 1))
+        s.lay(np.clip(k * 2.5, 0, 1), (0.66, 0.65, 0.67), 0.25, 0.95, -2.5)
+    for rx in (0.075, 0.925):  # rust runs down from every bolt
+        for ry in (0.06, 0.3, 0.55, 0.77):
+            d = (yy / h - ry)
+            k = np.exp(-((u - rx - (vnoise(w, h, 18, 210) - 0.5) * 0.03) / 0.022) ** 2) * np.clip(1 - d / 0.14, 0, 1) * (d > -0.015)
+            s.lay(k * 0.85, (0.36, 0.16, 0.06), 0.9, 0.1, 0.2)
+    mud = np.clip((v - 0.86) * 7 + (fbm(w, h, 50, 220) - 0.5) * 2.5, 0, 1) * (v > 0.7)
+    s.lay(mud * 0.8, (0.11, 0.085, 0.06), 0.95, 0.0)
+    s.save(os.path.join(out, "shield"))
+
+
+class Iron:
+    """Pieces of one part: points in the game's model space (Blender axes, front is +y), with their UVs on a sheet."""
+
+    def __init__(self):
+        self.p, self.f, self.uv = [], [], []
+
+    def face(self, points, uvs):
+        a = len(self.p)
+        self.p += [tuple(q) for q in points]
+        self.uv += uvs
+        self.f.append(tuple(range(a, a + len(points))))
+
+    def band(self, band, u, v, size=1024):
+        a, b = TRIM[band]
+        return (u, 1.0 - (a + 3 + (b - a - 6) * v) / size)
+
+    def grid(self, rows, band, scale=2.2, shift=0.0, uvs=None, turn=False):
+        rows = [np.asarray(r, float) for r in rows]
+        v = [0.0]
+        for i in range(1, len(rows)):
+            v.append(v[-1] + float(np.linalg.norm(rows[i] - rows[i - 1], axis=1).mean()))
+        u = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(rows[len(rows) // 2], axis=0), axis=1))]
+        for i in range(len(rows) - 1):
+            for k in range(len(rows[0]) - 1):
+                ids = [(i, k), (i, k + 1), (i + 1, k + 1), (i + 1, k)]
+                if turn:
+                    ids = ids[::-1]
+                if uvs is None:
+                    a, b = TRIM[band]
+                    tall = (b - a) / 1024.0 / scale  # metres of the band
+                    wide = v[-1] / max(tall, 1e-6)
+                    at = [self.band(band, u[c] * scale + shift, v[r] / max(v[-1], 1e-6) * min(wide, 1.0)) for r, c in ids]
+                else:
+                    at = [uvs(r, c) for r, c in ids]
+                self.face([rows[r][c] for r, c in ids], at)
+
+    def plate(self, rows, way, thick, band, rim="steel", uvs=None, lip=0.008, back=True, shift=0.0):
+        """A sheet of iron over `rows` (outer face), `way` its outward normals: a bevel of bare steel all round."""
+        rows = np.asarray(rows, float)
+        way = np.asarray(way, float)
+        n, m = rows.shape[:2]
+        inner = rows - way * thick
+        flip = np.dot(np.cross(rows[0, 1] - rows[0, 0], rows[1, 0] - rows[0, 0]), way[0, 0]) < 0
+        self.grid(list(rows), band, uvs=uvs, turn=flip, shift=shift)
+        if back:
+            self.grid(list(inner), "gun", turn=not flip, shift=shift + 0.4)
+        ring = [(0, k) for k in range(m)] + [(i, m - 1) for i in range(1, n)] + [(n - 1, k) for k in range(m - 2, -1, -1)] + [(i, 0) for i in range(n - 2, 0, -1)]
+        mid = rows.reshape(-1, 3).mean(axis=0)
+        edge = [rows[r] for r in ring]
+        lipped = []
+        for r in ring:
+            q = rows[r] - way[r] * thick * 0.5
+            out = q - mid
+            out -= way[r] * np.dot(out, way[r])
+            lipped.append(q + out / max(np.linalg.norm(out), 1e-6) * lip)
+        low = [inner[r] for r in ring]
+        for chain in ((edge, lipped), (lipped, low)):
+            self.grid([np.array(c + c[:1]) for c in chain], rim, scale=1.6, shift=shift, turn=not flip)
+
+    def lathe(self, centre, axis, profile, sides, band, scale=3.0):
+        """Rings round `axis` from [(along, radius), ...]."""
+        axis = np.asarray(axis, float) / np.linalg.norm(axis)
+        x = np.cross(axis, (0.31, 0.95, 0.05))
+        x /= np.linalg.norm(x)
+        y = np.cross(axis, x)
+        rows = [np.array([np.asarray(centre) + axis * t + (x * np.cos(a) + y * np.sin(a)) * r for a in np.linspace(0, 2 * np.pi, sides + 1)]) for t, r in profile]
+        self.grid(rows, band, scale=scale)
+
+    def horn(self, points, radius, sides, band, tip=0.004):
+        pts = np.asarray(points, float)
+        t = np.linspace(0, 1, 3 * (len(pts) - 1) + 1)
+        k = len(pts) - 1
+        path = []
+        for q in t:  # Catmull-Rom
+            i = min(int(q * k), k - 1)
+            f = q * k - i
+            p0, p1, p2, p3 = pts[max(i - 1, 0)], pts[i], pts[i + 1], pts[min(i + 2, k)]
+            path.append(0.5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f ** 3))
+        rows = []
+        side = None
+        for i, p in enumerate(path):
+            d = path[min(i + 1, len(path) - 1)] - path[max(i - 1, 0)]
+            d /= np.linalg.norm(d)
+            side = np.cross(d, (0.13, 0.97, 0.2)) if side is None else side - d * np.dot(side, d)
+            side /= np.linalg.norm(side)
+            up = np.cross(d, side)
+            r = radius + (tip - radius) * (i / (len(path) - 1)) ** 1.3
+            rows.append(np.array([p + (side * np.cos(a) + up * np.sin(a)) * r for a in np.linspace(0, 2 * np.pi, sides + 1)]))
+        self.grid(rows, band, scale=2.5)
+
+    def rivet(self, at, way, r=0.012, band="steel"):
+        self.lathe(at, way, [(-0.004, r * 1.15), (r * 0.8, 0.001)], 6, band, scale=5.0)
+
+    def build(self, name):
+        mesh = bpy.data.meshes.new(name)
+        mesh.from_pydata(self.p, [], self.f)
+        layer = mesh.uv_layers.new()
+        layer.data.foreach_set("uv", np.array([self.uv[i] for f in self.f for i in f], np.float32).ravel())
+        import bmesh
+        bm = bmesh.new()
+        bm.from_mesh(mesh)
+        bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=0.0004)
+        bm.to_mesh(mesh)
+        bm.free()
+        for p in mesh.polygons:
+            p.use_smooth = True
+        mesh.set_sharp_from_angle(angle=np.radians(38))
+        obj = bpy.data.objects.new(name, mesh)
+        bpy.context.collection.objects.link(obj)
+        return obj
+
+
+class Body:
+    """A committed character: where his joints are and how far his clothes reach."""
+
+    def __init__(self, kind):
+        before = set(bpy.data.objects)
+        bpy.ops.import_scene.gltf(filepath=os.path.join(GAME, "assets", "models", kind + ".glb"))
+        new = [o for o in bpy.data.objects if o not in before]
+        rig_ = next(o for o in new if o.type == "ARMATURE")
+        self.joint = {b.name: np.array(rig_.matrix_world @ b.head_local) for b in rig_.data.bones}
+        co, polys = [], []
+        for o in new:
+            if o.type == "MESH" and len(o.data.polygons) > 500:
+                base = len(co)
+                co += [o.matrix_world @ v.co for v in o.data.vertices]
+                polys += [tuple(base + i for i in p.vertices) for p in o.data.polygons]
+        self.tree = BVHTree.FromPolygons(co, polys)
+        for o in new:
+            bpy.data.objects.remove(o)
+
+    def reach(self, centre, way, most):
+        """How far out from `centre` along `way` the surface lies, looked for from `most` inward."""
+        start = Vector(centre + way * most)
+        hit = self.tree.ray_cast(start, Vector(-way), most)
+        return most - hit[3] if hit[0] is not None else None
+
+
+def smooth2(a):
+    for axis in (0, 1):
+        b = np.moveaxis(a, axis, 0)
+        c = b.copy()
+        c[1:-1] = (b[:-2] + 2 * b[1:-1] + b[2:]) / 4
+        a = np.moveaxis(c, 0, axis)
+    return a
+
+
+def shell(body, centres, ways, lift, least, most, dents=0.004, seed=0):
+    """Rows of points `lift` off the clothes, found along `ways` from `centres`, smoothed like hammered plate."""
+    n, m = ways.shape[:2]
+    r = np.array([[body.reach(centres[i, k], ways[i, k], most) or least for k in range(m)] for i in range(n)])
+    r = np.maximum(r, least)
+    wide = r.copy()
+    for i in range(n):
+        for k in range(m):
+            wide[i, k] = r[max(i - 1, 0):i + 2, max(k - 1, 0):k + 2].max()
+    r = smooth2(smooth2(wide)) + lift
+    rng = np.random.default_rng(seed)
+    r = r + rng.normal(0, dents, r.shape)
+    return centres + ways * r[..., None]
+
+
+def unit(v):
+    v = np.asarray(v, float)
+    return v / np.linalg.norm(v, axis=-1, keepdims=True)
+
+
+def pauldron(body, side, big, seed):
+    """Three lapped plates from the top of the shoulder down the upper arm, squared off, each with its edge."""
+    s = -1.0 if side == "L" else 1.0
+    a, b = body.joint["upper_arm." + side], body.joint["forearm." + side]
+    arm = unit(b - a)
+    out = unit(np.array((s, 0, 0)) - arm * np.dot(arm, (s, 0, 0)))
+    fwd = unit(np.cross(out, arm)) * s
+    if fwd[1] < 0:
+        fwd = -fwd
+    cap, low = Iron(), Iron()
+    # the cap: a squared dome over the joint
+    pole = unit(out * 0.75 + np.array((0, 0, 0.9)))
+    e1 = unit(np.cross(pole, (0, 1.0, 0))) * -s
+    e2 = unit(np.cross(pole, e1))
+    centre = a + np.array((s * 0.0, 0.0, -0.035))
+    n = 9
+    span = np.radians(64 if big else 50)
+    grid = np.linspace(-1, 1, n)
+    ways, centres = np.zeros((n, n, 3)), np.zeros((n, n, 3)) + centre
+    for i, p in enumerate(grid):
+        for k, q in enumerate(grid):
+            round_ = max(abs(p), abs(q)) / max(np.hypot(p, q), 1e-6)
+            k_ = 0.45 * round_ + 0.55  # between a square and a disc
+            x, y = p * span * k_ * 1.08, q * span * k_
+            angle = np.hypot(x, y)
+            turn = unit(e1 * x + e2 * y) if angle > 1e-5 else e1
+            ways[i, k] = pole * np.cos(angle) + turn * np.sin(angle)
+    pts = shell(body, centres, ways, 0.05 if big else 0.028, 0.1, 0.24, 0.0035, seed)
+    ridge = np.exp(-(grid / 0.16) ** 2)[None, :, None]
+    pts += ways * ridge * (0.018 if big else 0.01)
+    cap.plate(pts, ways, 0.02, "pink" if big else "gun", uvs=None, lip=0.012, shift=seed * 0.13)
+    for k in (1, n - 2):
+        for i in (1, 4, n - 2):
+            cap.rivet(pts[i, k] + ways[i, k] * 0.002, ways[i, k], 0.016)
+    if big:  # two spikes, each through a welded boss on the ridge
+        for i in (2, 6):
+            at = pts[i, n // 2]
+            way = unit(ways[i, n // 2])
+            cap.lathe(at, way, [(-0.01, 0.05), (0.018, 0.045), (0.022, 0.03)], 10, "gun")
+            cap.lathe(at, way, [(0.016, 0.028), (0.07, 0.016), (0.135, 0.0015)], 8, "steel")
+    # two lames down the arm
+    long = np.linalg.norm(b - a)
+    for j, (t0, t1) in enumerate(((0.17, 0.42), (0.36, 0.6))):
+        if not big and j:
+            break
+        rows_t = np.linspace(t0, t1, 4)
+        angs = np.linspace(-1.9, 1.9, 13)
+        centres = np.array([[a + arm * t * long for _u in angs] for t in rows_t])
+        ways = np.array([[out * np.cos(u) + fwd * np.sin(u) for u in angs] for _t in rows_t])
+        lift = (0.036 if big else 0.018) - j * 0.012
+        pts = shell(body, centres, ways, lift, 0.07, 0.19, 0.0025, seed + 5 + j)
+        pts += ways * np.linspace(-0.006, 0.01, 4)[:, None, None]
+        pts[-1] -= arm * (0.02 * np.abs(angs / 1.9) ** 3)[:, None]
+        low.plate(pts, ways, 0.014, "gun" if j == 0 else "steel", lip=0.008, shift=seed * 0.21 + j)
+        for k in (1, 11):
+            low.rivet(pts[1, k], ways[1, k], 0.012)
+    return cap, low
+
+
+def strap(body, iron, path, half, lift=0.012, band="leather"):
+    """A flat belt along `path` [(height, angle round the trunk), ...], lying on the clothes."""
+    spine = body.joint["spine"]
+    pts, ways = [], []
+    for i in range(len(path) - 1):
+        for t in np.linspace(0, 1, 5, endpoint=i == len(path) - 2):
+            z = path[i][0] + (path[i + 1][0] - path[i][0]) * t
+            ang = path[i][1] + (path[i + 1][1] - path[i][1]) * t
+            way = np.array((np.sin(ang), np.cos(ang), 0.0))
+            centre = np.array((0.0, spine[1], z))
+            r = body.reach(centre, way, 0.33) or 0.18
+            pts.append(centre + way * (r + lift))
+            ways.append(way)
+    pts, ways = np.array(pts), np.array(ways)
+    tang = unit(np.gradient(pts, axis=0))
+    across = unit(np.cross(ways, tang))
+    rows = np.array([pts + across * k * half for k in (-1.0, 0.0, 1.0)])
+    iron.plate(rows, np.array([ways] * 3), 0.008, band, rim=band, lip=0.003, back=False)
+    return pts, ways
+
+
+def brute_iron():
+    body = Body("brute")
+    out = {}
+    for side, big, seed in (("L", True, 3), ("R", False, 11)):
+        cap, low = pauldron(body, side, big, seed)
+        out["walls_cap_" + side], out["walls_low_" + side] = cap, low
+    chest_z = body.joint["chest"][2]
+    hip_z = body.joint["hips"][2]
+    # a crossed strap from the big shoulder to the far hip, and a war belt with a buckle plate
+    harness = Iron()
+    strap(body, harness, [(chest_z + 0.3, -0.75), (chest_z + 0.12, 0.15), (hip_z + 0.16, 1.25), (hip_z + 0.2, 2.6), (chest_z + 0.3, 3.9)], 0.032, 0.018)
+    out["walls_strap"] = harness
+    belt = Iron()
+    pts, ways = strap(body, belt, [(hip_z + 0.07, a) for a in np.linspace(-np.pi, np.pi, 6)], 0.055, 0.016)
+    for i in range(2, len(pts), 6):
+        belt.rivet(pts[i] + ways[i] * 0.004, ways[i], 0.014)
+    out["walls_belt"] = belt
+    # the boar on his back, on an iron plate of its own
+    back = Iron()
+    n, size = 7, 0.3
+    top = chest_z + 0.3
+    rows = np.zeros((n, n, 3))
+    way = np.zeros((n, n, 3))
+    for i in range(n):
+        for k in range(n):
+            x, z = (k / (n - 1) - 0.5) * size * 1.15, top - i / (n - 1) * size
+            d = np.array((0.0, -1.0, 0.0))
+            r = body.reach(np.array((x, 0.0, z)), d, 0.45) or 0.18
+            rows[i, k], way[i, k] = (x, -r, z), d
+    deep = smooth2(smooth2(rows[:, :, 1].copy()))
+    rows[:, :, 1] = np.minimum(deep, rows[:, :, 1].min(axis=0, keepdims=True) * 0.5 + deep * 0.5) - 0.028
+    a, b = TRIM["boar"]
+
+    def on_boar(r, c):
+        return ((c / (n - 1)) * (b - a) / 1024.0, 1.0 - (a + 2 + (b - a - 4) * r / (n - 1)) / 1024.0)
+    back.plate(rows, way, 0.018, "boar", uvs=on_boar, lip=0.012)
+    for i in (0, n - 1):
+        for k in (0, n - 1):
+            back.rivet(rows[i, k] * 0.9 + rows[n // 2, n // 2] * 0.1, (0, -1, 0), 0.017)
+    out["walls_back"] = back
+    # the iron on his machine forearm: three bolts and a knuckle of spikes on a bar
+    a, b = body.joint["forearm.R"], body.joint["hand.R"]
+    arm = unit(b - a)
+    out_ = unit(np.array((1.0, 0, 0)) - arm * arm[0])
+    fwd = unit(np.cross(out_, arm))
+    long = np.linalg.norm(b - a)
+    angs = np.linspace(-1.6, 1.6, 9)
+    ts = np.linspace(0.18, 0.86, 5)
+    ways = np.array([[out_ * np.cos(u) + fwd * np.sin(u) for u in angs] for _t in ts])
+    centres = np.array([[a + arm * t * long for _u in angs] for t in ts])
+    pts = shell(body, centres, ways, 0.018, 0.055, 0.16, 0.002, 31)
+    guard = Iron()
+    guard.plate(pts, ways, 0.014, "gun", lip=0.008)
+    for i in (1, 2, 3):
+        guard.lathe(pts[i, 4], ways[i, 4], [(-0.006, 0.026), (0.014, 0.02), (0.052, 0.002)], 8, "steel")
+    out["walls_guard"] = guard
+    return out
+
+
+def jaw_iron():
+    """A muzzle for the heads that came without one, about the point between the eyes (x, forward, up)."""
+    jaw = Iron()
+    n, m = 5, 9
+    rows = np.zeros((n, m, 3))
+    ways = np.zeros((n, m, 3))
+    for i in range(n):
+        t = i / (n - 1)
+        for k in range(m):
+            u = (k / (m - 1) - 0.5) * 2.5
+            wide = 0.098 * (1.0 - 0.28 * t)
+            nose = 0.036 * np.exp(-(u / 0.55) ** 2) * (1.0 - 0.35 * t)
+            rows[i, k] = (np.sin(u) * wide, -0.02 - (1 - np.cos(u)) * 0.085 + nose, -0.048 - 0.105 * t + (0.014 * np.exp(-(u / 0.35) ** 2) if i == 0 else 0) + (0.03 * abs(u / 1.25) ** 2 * t))
+            ways[i, k] = unit((np.sin(u), np.cos(u), 0.0))
+    jaw.plate(rows, ways, 0.012, "steel", rim="gun", lip=0.006)
+    for x in (-0.028, 0.0, 0.028):  # the breathing slots, proud of the plate
+        k = int(round((np.arcsin(x / 0.098) / 2.5 + 0.5) * (m - 1)))
+        y = rows[2, k][1] + 0.008
+        jaw.horn([(x, y, -0.078), (x, y + 0.004, -0.105), (x, y - 0.006, -0.128)], 0.0065, 5, "gun", 0.005)
+    for s in (-1, 1):
+        jaw.rivet(rows[1, 0 if s < 0 else m - 1], ways[1, 0 if s < 0 else m - 1], 0.015)
+    return {"walls_jaw": jaw}
+
+
+def rider_iron():
+    body = Body("rider")
+    out = {}
+    for side, big, seed in (("L", True, 41), ("R", False, 53)):
+        s = -1.0 if side == "L" else 1.0
+        a, b = body.joint["upper_arm." + side], body.joint["forearm." + side]
+        arm = unit(b - a)
+        o = unit(np.array((s, 0, 0)) - arm * np.dot(arm, (s, 0, 0)))
+        fwd = unit(np.cross(o, arm)) * s
+        fwd = -fwd if fwd[1] < 0 else fwd
+        pad = Iron()
+        angs = np.linspace(-1.75, 1.75, 11)
+        ts = np.linspace(-0.015, 0.14 if big else 0.1, 6)
+        long = np.linalg.norm(b - a)
+        centres = np.array([[a + arm * t for _u in angs] for t in ts])
+        ways = np.array([[unit(o * np.cos(u) + fwd * np.sin(u) + np.array((0, 0, 1.0)) * max(0.0, 0.95 - i * 0.3)) for u in angs] for i, _t in enumerate(ts)])
+        pts = shell(body, centres, ways, 0.03 if big else 0.02, 0.06, 0.2, 0.0022, seed)
+        pts[-1] -= arm * (0.025 * np.abs(angs / 1.75) ** 3)[:, None]
+        pad.plate(pts, ways, 0.014, "pink" if big else "gun", lip=0.008)
+        for k in (1, 9):
+            pad.rivet(pts[3, k], ways[3, k], 0.011)
+        if big:
+            for k in (3, 5, 7):
+                pad.lathe(pts[2, k], ways[2, k], [(-0.006, 0.019), (0.012, 0.014), (0.045, 0.0015)], 7, "steel")
+        out["wheels_pad_" + side] = pad
+        # knee: a hinged cop with a strap round the leg
+        knee, foot = body.joint["shin." + side], body.joint["foot." + side]
+        leg = unit(foot - knee)
+        front = unit(np.array((0, 1.0, 0)) - leg * leg[1])
+        over = unit(np.cross(leg, front))
+        cop = Iron()
+        angs = np.linspace(-1.25, 1.25, 9)
+        ts = np.linspace(-0.085, 0.13, 7)
+        centres = np.array([[knee + leg * t for _u in angs] for t in ts])
+        ways = np.array([[front * np.cos(u) + over * np.sin(u) for u in angs] for _t in ts])
+        pts = shell(body, centres, ways, 0.022, 0.055, 0.17, 0.0018, seed + 1)
+        pts += ways * (np.exp(-((ts + 0.01) / 0.045) ** 2) * 0.022)[:, None, None]
+        pts[0] -= leg * (-0.02 * np.abs(angs / 1.25) ** 2)[:, None]
+        pts[-1] -= leg * (0.035 * np.abs(angs / 1.25) ** 2)[:, None]
+        cop.plate(pts, ways, 0.012, "gun", lip=0.007, shift=seed * 0.1)
+        for k in (1, 7):
+            cop.rivet(pts[2, k], ways[2, k], 0.013)
+        for t in (-0.02, 0.085):
+            angs = np.linspace(0.9, 2 * np.pi - 0.9, 11)
+            cs = np.array([[knee + leg * (t + d) for _u in angs] for d in (-0.018, 0.018)])
+            ws = np.array([[front * np.cos(u) + over * np.sin(u) for u in angs] for _d in (0, 1)])
+            band = shell(body, cs, ws, 0.008, 0.045, 0.12, 0.0, seed)
+            cop.plate(band, ws, 0.007, "leather", rim="leather", lip=0.002, back=False)
+        out["wheels_knee_" + side] = cop
+    harness = Iron()
+    z = body.joint["chest"][2]
+    strap(body, harness, [(z + 0.24, -0.6), (z + 0.08, 0.2), (z - 0.12, 1.3), (z - 0.1, 2.7), (z + 0.24, 3.75)], 0.022, 0.016)
+    # the board's cell on his back: a finned box on the strap
+    r = body.reach(np.array((0.0, 0.0, z + 0.08)), np.array((0.0, -1.0, 0.0)), 0.4) or 0.14
+    rows = np.zeros((5, 5, 3))
+    ways = np.zeros((5, 5, 3))
+    for i in range(5):
+        for k in range(5):
+            x, up = (k / 4 - 0.5) * 0.19, z + 0.2 - i / 4 * 0.23
+            bulge = 0.02 * (1 - (2 * k / 4 - 1) ** 4) * (1 - (2 * i / 4 - 1) ** 4)
+            rows[i, k], ways[i, k] = (x, -r - 0.05 - bulge, up), (0, -1, 0)
+    harness.plate(rows, ways, 0.055, "gun", lip=0.012)
+    for i in (1, 2, 3):
+        y = rows[i, 2][1] - 0.006
+        harness.horn([(-0.065, y, rows[i, 2][2]), (0.0, y - 0.004, rows[i, 2][2]), (0.065, y, rows[i, 2][2])], 0.008, 5, "steel", 0.008)
+    out["wheels_pack"] = harness
+    return out
+
+
+def board_iron():
+    """The hover-board about its own middle, nose to the front: a worn deck with taped top, two ducted thrusters,
+    tail fins on struts."""
+    deck = Iron()
+    ys = np.array((0.84, 0.78, 0.66, 0.4, 0.1, -0.2, -0.46, -0.66, -0.76))
+    half = np.array((0.03, 0.11, 0.17, 0.2, 0.19, 0.2, 0.19, 0.15, 0.09))
+    kick = np.where(ys > 0.55, (ys - 0.55) * 0.42, 0.0) + np.where(ys < -0.55, (-0.55 - ys) * 0.35, 0.0)
+    rows = np.array([[(x * w, y, z + 0.028 - 0.012 * x * x) for x in np.linspace(-1, 1, 7)] for y, w, z in zip(ys, half, kick)])
+    up = np.zeros_like(rows)
+    up[:, :, 2] = 1.0
+    deck.plate(rows, up, 0.052, "gun", rim="pink", lip=0.014)
+    tape = rows[2:-2, 1:-1] + np.array((0, 0, 0.004))
+    deck.plate(tape, up[2:-2, 1:-1], 0.004, "gun", rim="steel", lip=0.002, back=False)
+    stripe = rows[2:-2, 2:5:2] + np.array((0, 0, 0.0065))
+    stripe[:, :, 0] *= 0.45
+    deck.plate(stripe, up[2:-2, 2:5:2], 0.002, "pink", rim="pink", lip=0.001, back=False)
+    for y in (0.6, -0.42):
+        for x in (-0.11, 0.11):
+            deck.rivet((x, y, 0.036), (0, 0, 1), 0.016)
+    for s in (-1.0, 1.0):
+        x = s * 0.17
+        deck.lathe((x, -0.34, -0.065), (0, -1, 0), [(0.0, 0.01), (0.015, 0.06), (0.09, 0.082), (0.27, 0.078), (0.3, 0.095), (0.36, 0.095), (0.36, 0.066), (0.31, 0.058), (0.27, 0.01)], 14, "gun")
+        for t in (0.12, 0.33):
+            deck.lathe((x, -0.34, -0.065), (0, -1, 0), [(t - 0.018, 0.084 if t < 0.2 else 0.096), (t, 0.096 if t < 0.2 else 0.106), (t + 0.018, 0.084 if t < 0.2 else 0.096)], 14, "steel")
+        fin = np.array([[(x * 1.28 + s * 0.09 * j, -0.5 - 0.1 * j - 0.2 * k, 0.01 + 0.17 * j) for k in (0.0, 0.5, 1.0)] for j in (0.0, 0.5, 1.0)])
+        fin[2, :, 1] += np.array((-0.03, 0.0, 0.03))
+        side = np.zeros_like(fin)
+        side[:, :] = unit((s, 0, -s * s * 0.5 * s))
+        deck.plate(fin, side, 0.016, "pink", lip=0.006)
+        deck.horn([(x, -0.54, -0.03), (x * 1.18, -0.55, 0.0), (x * 1.3, -0.56, 0.015)], 0.02, 6, "steel", 0.018)
+    return {"board": deck}
+
+
+def shield_iron():
+    """A car door's worth of steel, bowed, its corners torched off and one bitten out, dented, a boss with two tusks
+    bolted to its brow. Front face mapped to the shield's own sheet, the rest to the trim."""
+    face, iron = Iron(), Iron()
+    n, m = 17, 11
+    rows = np.zeros((n, m, 3))
+    rng = np.random.default_rng(9)
+    dents = [(rng.uniform(-0.7, 0.7), rng.uniform(-0.8, 0.8), rng.uniform(0.1, 0.24), rng.uniform(0.012, 0.028)) for _ in range(7)]
+    for i in range(n):
+        v = 1.0 - 2.0 * i / (n - 1)  # top to bottom
+        for k in range(m):
+            u = 2.0 * k / (m - 1) - 1.0
+            narrow = 1.0 - 0.2 * max(0.0, abs(v) - 0.72) / 0.28
+            if v > 0.6 and u > 0.35:  # the corner a grinder took
+                narrow -= 0.0
+            top = 0.7 - (0.17 * max(0.0, (u - 0.25) / 0.75) if v > 0 else 0.0) + (0.035 * max(0.0, 1 - abs(u + 0.15) / 0.4) if v > 0 else 0.0)
+            z = v * (top if v > 0 else 0.7)
+            y = 0.15 * (1 - u * u)
+            for du, dv, rad, deep in dents:
+                y -= deep * np.exp(-(((u - du) * 0.46) ** 2 + ((v - dv) * 0.7) ** 2) / (rad * rad) * 2)
+            rows[i, k] = (u * 0.47 * narrow, y, z)
+    ways = np.zeros_like(rows)
+    ways[:] = (0, 1, 0)
+    ways[:, :, 0] = rows[:, :, 0] / 0.47 * 0.55
+    ways = unit(ways)
+
+    def on_face(r, c):
+        # Blender's x runs to his right; seen from in front the picture's left is there
+        p = rows[r, c]
+        return (0.5 - p[0] / 0.94, (p[2] + 0.7) / 1.4)
+    face.grid(list(rows), "gun", uvs=on_face, turn=np.dot(np.cross(rows[0, 1] - rows[0, 0], rows[1, 0] - rows[0, 0]), ways[0, 0]) < 0)
+    flip = np.dot(np.cross(rows[0, 1] - rows[0, 0], rows[1, 0] - rows[0, 0]), ways[0, 0]) < 0
+    back = rows[::4, ::2] - ways[::4, ::2] * 0.045
+    iron.grid(list(back), "gun", turn=not flip)
+    ring = [(0, k) for k in range(m)] + [(i, m - 1) for i in range(1, n)] + [(n - 1, k) for k in range(m - 2, -1, -1)] + [(i, 0) for i in range(n - 2, 0, -1)]
+    loop = [rows[r] for r in ring] + [rows[ring[0]]]
+    loopw = [ways[r] for r in ring] + [ways[ring[0]]]
+    mid = np.array((0.0, 0.1, 0.0))
+
+    def off(q, w, out, lift):
+        o = q - mid
+        o[1] = 0
+        return q + unit(o) * out + w * lift
+    band = [np.array([off(q, w, o, l) for q, w in zip(loop, loopw)]) for o, l in ((-0.05, 0.002), (-0.042, 0.022), (0.004, 0.02), (0.016, -0.012), (0.002, -0.048))]
+    iron.grid(band, "steel", scale=1.4, turn=flip)
+    for i in (1, 5, 8, 12, 15):
+        for k in (0, m - 1):
+            q = rows[i, k] - np.array((np.sign(rows[i, k][0]) * 0.028, 0, 0))
+            iron.rivet(q + ways[i, k] * 0.02, ways[i, k], 0.018)
+    # welded patch and a rail across the knees
+    for z0, z1, x0, x1, name in ((-0.36, -0.27, -0.42, 0.42, "steel"), (0.385, 0.455, -0.43, 0.3, "steel")):
+        bar = np.array([[(x, 0.15 * (1 - (x / 0.47) ** 2) + 0.028, z) for x in np.linspace(x0, x1, 9)] for z in (z1, z0)])
+        w = np.zeros_like(bar)
+        w[:, :] = (0, 1, 0)
+        if z0 < 0:
+            iron.plate(bar, w, 0.03, name, rim="gun", lip=0.008, back=False)
+            for x in (-0.36, -0.12, 0.12, 0.36):
+                iron.rivet((x, 0.15 * (1 - (x / 0.47) ** 2) + 0.03, (z0 + z1) / 2), (0, 1, 0), 0.016)
+    # the brow: a bolted boss, and the tusks come out of it
+    boss = np.array((0.0, 0.17, 0.5))
+    bar = np.array([[(x, 0.15 * (1 - (x / 0.47) ** 2) + 0.045 + (0.012 if j == 1 else 0), 0.5 + dz) for x in np.linspace(-0.27, 0.27, 9)] for j, dz in enumerate((0.065, 0.0, -0.065))])
+    w = np.zeros_like(bar)
+    w[:, :] = (0, 1, 0)
+    iron.plate(bar, w, 0.045, "gun", rim="steel", lip=0.012, back=False)
+    for s in (-1.0, 1.0):
+        root = np.array((s * 0.23, 0.15 * (1 - (0.23 / 0.47) ** 2) + 0.045, 0.5))
+        iron.lathe(root, (s * 0.35, 1, 0), [(-0.02, 0.062), (0.04, 0.056), (0.05, 0.044)], 8, "steel")
+        iron.horn([root, root + (s * 0.11, 0.12, -0.01), root + (s * 0.23, 0.13, 0.08), root + (s * 0.25, 0.09, 0.23)], 0.047, 7, "ivory")
+        for x in (0.09,):
+            iron.rivet((s * x, 0.15 * (1 - (x / 0.47) ** 2) + 0.06, 0.5), (0, 1, 0), 0.02)
+    return {"shield_face": face, "shield_iron": iron}
+
+
+def gang_gear():
+    tex_out = os.path.join(GAME, "assets", "tex", "gang")
+    os.makedirs(tex_out, exist_ok=True)
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+    trim_sheet(tex_out)
+    shield_sheet(tex_out)
+    parts = {}
+    for made in (brute_iron(), jaw_iron(), rider_iron(), board_iron(), shield_iron()):
+        parts.update(made)
+    bpy.ops.object.select_all(action="DESELECT")
+    total = 0
+    for name, iron in parts.items():
+        obj = iron.build(name)
+        obj.select_set(True)
+        n = sum(len(p.vertices) - 2 for p in obj.data.polygons)
+        total += n
+        print("  %-18s %5d tris" % (name, n))
+    dst = os.path.join(GAME, "assets", "models", "gang_gear.glb")
+    bpy.ops.export_scene.gltf(filepath=dst, export_format="GLB", export_yup=True, export_animations=False, use_selection=True,
+                              export_materials="NONE", export_normals=True, export_tangents=True, export_texcoords=True)
+    print("  wrote %s (%d tris)" % (dst, total))
+
+
 def main():
     args = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else []
+    if args == ["gang_gear"]:
+        gang_gear()
+        return
     src = SRC
     if "--src" in args:
         i = args.index("--src")

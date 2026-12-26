@@ -10,6 +10,7 @@ varying vec3 wp;
 varying float open_;
 varying float seed;
 varying float fade;
+varying flat float across_m; // fire and smoke: metres across
 float h21(vec2 p) { vec3 p3 = fract(vec3(p.xyx) * 0.1031); p3 += dot(p3, p3.yzx + 33.33); return fract((p3.x + p3.y) * p3.z); }
 float vnoise(vec2 p) {
 	vec2 i = floor(p); vec2 f = fract(p); f = f * f * (3.0 - 2.0 * f);
@@ -46,6 +47,7 @@ void vertex() {
 	} else if (kind == 3) {
 		seed = fract(float(INSTANCE_ID) * 0.618034);
 		float s = length(MODEL_MATRIX[0].xyz);
+		across_m = s;
 		vec3 sc = vec3(length(MODEL_MATRIX[0].xyz), length(MODEL_MATRIX[1].xyz), 1.0);
 		float a = seed * 6.283;
 		mat4 rot = mat4(vec4(cos(a), sin(a), 0.0, 0.0), vec4(-sin(a), cos(a), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
@@ -92,6 +94,6 @@ void fragment() {
 			vec2 off = VERTEX.xy * (hero.z / VERTEX.z) - hero.xy;
 			clear = smoothstep(0.75, 1.5, length(off * vec2(1.0, 0.72)) / hero.w); // all the way to zero: twenty faint layers still add up to a wall
 		}
-		ALPHA = density * clear * body * smoothstep(0.12, 0.6, life) * mix(0.75, 1.0, heat) * smoothstep(1.0, 3.0, -VERTEX.z);
+		ALPHA = density * clear * body * smoothstep(0.12, 0.6, life) * mix(0.75, 1.0, heat) * smoothstep(max(1.0, across_m * 0.8), max(3.0, across_m * 3.0), -VERTEX.z);
 	}
 }

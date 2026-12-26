@@ -145,11 +145,11 @@ static func _props(k: Kit) -> void:
 			k.edge_rail(edge, "rail")
 	k.spine(Vector3(CX, FLOOR, -32), 0.0, 10.0, 1.5, 1.3, "ramp_ply", "neon_teal")
 	for pz: float in [-116.0, 34.0, 118.0]:
-		k.pyramid(Vector3(CX, FLOOR, pz), Vector2(1.6, 2.0), 3.0, 1.0, "concrete", "neon_teal")
+		k.pyramid(Vector3(CX, FLOOR, pz), Vector2(1.6, 2.0), 3.0, 1.0, "concrete_dark", "neon_teal") # the channel's own concrete, or it reads as a disc or a hole
 		k.flat_rail(Vector3(CX, FLOOR + 1.0, pz - 1.8), Vector3(CX, FLOOR + 1.0, pz + 1.8), 0.45, "neon_teal")
 	# grind pipes: [x, z0, z1, height]
-	for p: Array in [[-130.0, -90.0, -74.0, 0.65], [-120.0, -52.0, -40.0, 0.6], [-130.0, -20.0, -4.0, 0.55], [-129.0, -2.0, 10.0, 0.7],
-			[-120.5, 44.0, 76.0, 0.7], [-129.5, 78.0, 92.0, 0.6], [-121.0, -156.0, -130.0, 0.65], [-129.0, 130.0, 152.0, 0.65], [-121.0, -84.0, -70.0, 0.5]]:
+	for p: Array in [[-130.0, -90.0, -74.0, 0.65], [-120.0, -52.0, -40.0, 0.6], [-127.0, -20.0, -4.0, 0.55], [-129.0, -2.0, 10.0, 0.7],
+			[-117.8, 44.0, 76.0, 0.7], [-132.6, 78.0, 92.0, 0.6], [-121.0, -156.0, -130.0, 0.65], [-129.0, 130.0, 152.0, 0.65], [-117.8, -84.0, -70.0, 0.5]]:
 		var x: float = p[0]
 		var z0: float = p[1]
 		var z1: float = p[2]
@@ -168,12 +168,94 @@ static func _props(k: Kit) -> void:
 	for bz: float in BRIDGES:
 		_bridge(k, bz)
 	_sluice(k, -15.0)
+	_wall_life(k)
 	# outfall gratings and glow at both ends
 	for s: float in [-1.0, 1.0]:
 		k.logo(Vector3(CX, FLOOR + 0.02, s * 146.0), Vector3.UP, Vector3(0, 0, -s), 5.0)
 		k.light(Vector3(CX, -1.2, s * 138.0), TEAL, 1.6, 16.0)
 		for x: float in [-13.0, 13.0]:
 			k.mast(Vector3(CX + x, RIM, s * 163.0), 7.0, Vector3(CX, 0, s * 130.0), TEAL, 0.0, "neon_teal")
+
+
+## A point on the banked wall (s = -1 west, 1 east) at angle t up the transition, and the way out of the concrete.
+static func _on_wall(s: float, z: float, t: float, lift: float = 0.015) -> Array:
+	var n := Vector3(-s * sin(t), cos(t), 0)
+	return [Vector3(CX + s * (HX + R * sin(t)), FLOOR + R * (1.0 - cos(t)), z) + n * lift, n]
+
+
+## A strip of something laid up the curve: z0..z1 wide, t0..t1 high.
+static func _smear(k: Kit, mat: String, s: float, z0: float, z1: float, t0: float, t1: float, uv: Rect2 = Rect2(0, 0, 1, 1), lift: float = 0.015) -> void:
+	for i in 6:
+		var a := _on_wall(s, z0, lerpf(t0, t1, i / 6.0), lift)
+		var b := _on_wall(s, z1, lerpf(t0, t1, i / 6.0), lift)
+		var c := _on_wall(s, z1, lerpf(t0, t1, (i + 1) / 6.0), lift)
+		var d := _on_wall(s, z0, lerpf(t0, t1, (i + 1) / 6.0), lift)
+		# u runs to the reader's right, which is -z on the east wall
+		var u0 := uv.position.x if s < 0.0 else uv.end.x
+		var u1 := uv.end.x if s < 0.0 else uv.position.x
+		var v0 := uv.end.y - uv.size.y * i / 6.0
+		var v1 := uv.end.y - uv.size.y * (i + 1) / 6.0
+		k.tri(mat, a[0], b[0], c[0], a[1], b[1], c[1], false, Vector2(u1, v0), Vector2(u0, v0), Vector2(u0, v1))
+		k.tri(mat, a[0], c[0], d[0], a[1], c[1], d[1], false, Vector2(u1, v0), Vector2(u0, v1), Vector2(u1, v1))
+
+
+## What a storm drain collects: outfalls with their rust tongues, downpipes, damp, pasted-over paint and a stencil.
+static func _wall_life(k: Kit) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 31
+	for s: float in [-1.0, 1.0]:
+		var z := -150.0
+		var i := 0
+		while z < 150.0:
+			z += rng.randf_range(5.5, 8.5)
+			i += 1
+			var clear := true
+			for b: float in BRIDGES:
+				clear = clear and absf(z - b) > 15.0
+			if s > 0.0:
+				for r: Array in ROLL_INS:
+					clear = clear and (z < float(r[0]) - 4.0 or z > float(r[1]) + 4.0)
+			if not clear or z > 150.0:
+				continue
+			match i % 4:
+				0: # outfall: a flush steel mouth, barred, with what it has been spitting
+					var hub := _on_wall(s, z, 0.95, 0.03)
+					var n: Vector3 = hub[1]
+					var up := Vector3(s * cos(0.95), sin(0.95), 0)
+					var ring := PackedVector3Array()
+					for j in 16:
+						ring.append((hub[0] as Vector3) + (up * sin(TAU * j / 16.0) + Vector3.BACK * cos(TAU * j / 16.0)) * 0.62)
+					for j in 16:
+						k.tri("metal_dark", hub[0], ring[j], ring[(j + 1) % 16], n, n, n, false)
+					k.tube(ring, 0.07, "container_rust", true, 7)
+					for j in 4:
+						var off := Vector3.BACK * (-0.36 + j * 0.24)
+						var half := sqrt(maxf(0.0, 0.36 - off.z * off.z))
+						k.tube(PackedVector3Array([(hub[0] as Vector3) + off - up * half + n * 0.02, (hub[0] as Vector3) + off + up * half + n * 0.02]), 0.022, "ramp_steel", false, 4)
+					_smear(k, "px:silt", s, z - 0.7, z + 0.7, 0.0, 0.82)
+				1: # downpipe from the rim, on its brackets
+					var path := PackedVector3Array()
+					for j in 9:
+						path.append(_on_wall(s, z, PI * 0.5 * j / 8.0, 0.07)[0])
+					k.tube(path, 0.075, "ramp_steel", false, 8)
+					for j: int in [2, 5, 7]:
+						k.tube(PackedVector3Array([_on_wall(s, z - 0.16, PI * 0.5 * j / 8.0, 0.08)[0], _on_wall(s, z + 0.16, PI * 0.5 * j / 8.0, 0.08)[0]]), 0.03, "metal_dark", false, 4)
+					_smear(k, "px:stain", s, z - 0.8, z + 0.9, 0.05, 1.2)
+				2: # damp running down from the rim, in tongues
+					for j in 5:
+						var at := z + rng.randf_range(-2.0, 2.0)
+						var w := rng.randf_range(0.12, 0.6)
+						_smear(k, "px:stain", s, at - w * 2.0, at + w * 2.0, rng.randf_range(0.0, 0.9), 1.5, Rect2(0, 0, 1, 1), 0.013 + j * 0.001)
+				3: # somebody's piece, up where the board does not wear it off
+					var crew := "tag_rival" if (i / 4) % 3 else "tag_shoe"
+					var mat := "tag:" + crew
+					_smear(k, mat, s, z - 2.0, z + 2.0, 0.55, 0.9, Kit.piece(mat, _on_wall(s, z, 0.7)[0], false), 0.022)
+	# stencils on the steep of the west wall, whole and level with the eye (the east one has its murals)
+	for at: Array in [[-38.0, "TRINITY SPILLWAY 4"], [28.0, "NO SWIMMING  //  VOSS WATER"], [-104.0, "FLOOD LINE 2.1 M"]]:
+		var p := _on_wall(-1.0, at[0], 1.2, 0.03)
+		var n: Vector3 = p[1]
+		var basis_ := Basis(Vector3.FORWARD, n.cross(Vector3.FORWARD).normalized(), n)
+		k.label(at[1], p[0], basis_.get_euler(), 0.0042, Color(0.86, 0.82, 0.62, 0.9))
 
 
 ## Sluice Gate 7: a flood gate hoisted over the drain, hanging just high enough to skate under.
@@ -203,19 +285,19 @@ static func _sluice(k: Kit, z: float) -> void:
 	k.box(Vector3(CX, 10.1, z), Vector3(span * 2.0 + 1.8, 0.12, 2.1), 0.0, "metal_dark", false)
 	# the gate leaf: ribbed plate, toothed bottom edge, warning lights
 	var w := span * 2.0 - 2.0
-	k.box(Vector3(CX, 3.4, z), Vector3(w, 3.2, 0.3), 0.0, "container_blue", false)
-	for y: float in [2.1, 3.4, 4.7]:
+	k.box(Vector3(CX, 6.0, z), Vector3(w, 3.2, 0.3), 0.0, "container_blue", false)
+	for y: float in [4.7, 6.0, 7.3]:
 		k.box(Vector3(CX, y, z), Vector3(w, 0.26, 0.62), 0.0, "ramp_steel", false)
 	for i in 13:
-		k.box(Vector3(CX - w * 0.5 + 0.6 + i * (w - 1.2) / 12.0, 3.4, z), Vector3(0.2, 3.1, 0.5), 0.0, "ramp_steel", false)
-	k.box(Vector3(CX, 1.72, z), Vector3(w, 0.2, 0.44), 0.0, "hazard", false)
-	k.box(Vector3(CX, 1.58, z), Vector3(w - 1.0, 0.05, 0.12), 0.0, "neon_teal", false)
+		k.box(Vector3(CX - w * 0.5 + 0.6 + i * (w - 1.2) / 12.0, 6.0, z), Vector3(0.2, 3.1, 0.5), 0.0, "ramp_steel", false)
+	k.box(Vector3(CX, 4.32, z), Vector3(w, 0.2, 0.44), 0.0, "hazard", false)
+	k.box(Vector3(CX, 4.18, z), Vector3(w - 1.0, 0.05, 0.12), 0.0, "neon_teal", false)
 	for i in 5:
-		k.tube(PackedVector3Array([Vector3(CX - 8 + i * 4.1, 1.55, z + 0.1), Vector3(CX - 8 + i * 4.1, 0.6 - 0.25 * (i % 3), z + 0.1)]), 0.014, "water", false, 4)
+		k.tube(PackedVector3Array([Vector3(CX - 8 + i * 4.1, 4.15, z + 0.1), Vector3(CX - 8 + i * 4.1, 3.6 - 0.2 * (i % 3), z + 0.1)]), 0.014, "water", false, 4)
 	for face: float in [-1.0, 1.0]:
-		k.label("SLUICE  7", Vector3(CX, 3.42, z + face * 0.34), Vector3(0, 0.0 if face > 0.0 else PI, 0), 0.011, Color(0.95, 0.9, 0.78))
+		k.label("SLUICE  7", Vector3(CX, 6.02, z + face * 0.34), Vector3(0, 0.0 if face > 0.0 else PI, 0), 0.011, Color(0.95, 0.9, 0.78))
 		for s: float in [-1.0, 1.0]:
-			k.box(Vector3(CX + s * (w * 0.5 - 0.7), 5.3, z + face * 0.3), Vector3(0.32, 0.32, 0.2), 0.0, "neon_amber", false)
+			k.box(Vector3(CX + s * (w * 0.5 - 0.7), 7.9, z + face * 0.3), Vector3(0.32, 0.32, 0.2), 0.0, "neon_amber", false)
 
 
 static func _bridge(k: Kit, z0: float) -> void:

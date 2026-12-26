@@ -3,6 +3,8 @@ const Kit := preload("res://world/skate_kit.gd")
 const Dress := preload("res://world/parks/dress.gd")
 const BuildUp := preload("res://world/parks/build_up.gd")
 const Y := 0.15
+## Where grind lines run on into the scaffold: [floor plan, height under which nothing stands there]
+const OPEN: Array = [[Rect2(153.0, -113.2, 8.0, 7.4), 6.0], [Rect2(153.0, -127.6, 8.0, 4.4), 6.0], [Rect2(144.8, -89.0, 2.4, 2.2), 7.6], [Rect2(121.2, -85.6, 3.0, 3.2), 6.0]]
 
 
 static func build(k: Kit, access_foot: Vector3, access: PackedVector2Array, rf: Vector3, roll: PackedVector2Array, lf: Vector3, land: PackedVector2Array) -> void:
@@ -36,6 +38,8 @@ static func _structure(k: Kit, origin: Vector3, yaw: float, width: float, profil
 	var f := Kit.fwd(yaw)
 	var r := Kit.side(yaw)
 	var hw := width * 0.5
+	var members: Array = k.get_meta("scaffold", []) # [from, to] of every post and brace, for test_parks
+	k.set_meta("scaffold", members)
 	var total := Dress.length(profile)
 	var steps := ceili(total / 0.8)
 	for i in steps:
@@ -62,8 +66,9 @@ static func _structure(k: Kit, origin: Vector3, yaw: float, width: float, profil
 			var lat := r * (hw - 0.12) * side
 			var p := origin + f * x + lat
 			p.y = Y
-			k.tube(PackedVector3Array([p, p + Vector3.UP * h]), 0.075, "ramp_steel", false, 6)
-			k.box(p + Vector3.UP * 0.04, Vector3(0.45, 0.08, 0.45), 0.0, "metal_dark", false)
+			_member(k, members, p, p + Vector3.UP * h, 0.075, "ramp_steel", 6)
+			if _open(p, p) == 0.0:
+				k.box(p + Vector3.UP * 0.04, Vector3(0.45, 0.08, 0.45), 0.0, "metal_dark", false)
 			if i > 0:
 				var q := origin + f * prev_x + lat
 				q.y = Y
@@ -71,18 +76,40 @@ static func _structure(k: Kit, origin: Vector3, yaw: float, width: float, profil
 				var y := 0.0
 				while y < minf(h, maxf(prev_h, 0.0)) - 0.4:
 					var t := minf(y + level, minf(h, prev_h))
-					k.tube(PackedVector3Array([q + Vector3.UP * y, p + Vector3.UP * t]), 0.035, "chrome", false, 4)
-					k.tube(PackedVector3Array([p + Vector3.UP * y, q + Vector3.UP * t]), 0.035, "chrome", false, 4)
-					k.tube(PackedVector3Array([q + Vector3.UP * t, p + Vector3.UP * t]), 0.045, "ramp_steel", false, 5)
+					_member(k, members, q + Vector3.UP * y, p + Vector3.UP * t, 0.035, "chrome", 4)
+					_member(k, members, p + Vector3.UP * y, q + Vector3.UP * t, 0.035, "chrome", 4)
+					_member(k, members, q + Vector3.UP * t, p + Vector3.UP * t, 0.045, "ramp_steel", 5)
 					y += level
 		var across := origin + f * x
 		across.y = Y
-		k.tube(PackedVector3Array([across + r * (hw - 0.12) + Vector3.UP * (h - 0.1), across - r * (hw - 0.12) + Vector3.UP * (h * 0.45)]), 0.03, "chrome", false, 4)
+		_member(k, members, across + r * (hw - 0.12) + Vector3.UP * (h - 0.1), across - r * (hw - 0.12) + Vector3.UP * (h * 0.45), 0.03, "chrome", 4)
 		if i % 2 == 0:
 			for side: float in [-1.0, 1.0]:
 				k.box(across + r * (hw + 0.02) * side + Vector3.UP * (h - 0.05), Vector3(0.09, 0.09, 0.09), 0.0, neon, false)
 		prev_h = h
 		prev_x = x
+
+
+## Under which height the floor between these two points is left open, 0 for none.
+static func _open(a: Vector3, b: Vector3) -> float:
+	for o: Array in OPEN:
+		for i in 17:
+			var p := a.lerp(b, i / 16.0)
+			if (o[0] as Rect2).has_point(Vector2(p.x, p.z)):
+				return o[1]
+	return 0.0
+
+
+static func _member(k: Kit, members: Array, a: Vector3, b: Vector3, radius: float, mat: String, sides: int) -> void:
+	var clear := _open(a, b)
+	if maxf(a.y, b.y) <= clear:
+		return
+	if a.y < clear:
+		a = a.lerp(b, (clear - a.y) / (b.y - a.y))
+	elif b.y < clear:
+		b = b.lerp(a, (clear - b.y) / (a.y - b.y))
+	members.append([a, b])
+	k.tube(PackedVector3Array([a, b]), radius, mat, false, sides)
 
 
 ## Ad hoardings hung on both sides of the roll-in scaffold.
@@ -127,12 +154,12 @@ static func _deck(k: Kit, z: float) -> void:
 		k.box(Vector3(149.6, top + 0.003, z + s * 1.75), Vector3(5.2, 0.005, 0.09), 0.0, "paint_white", false)
 	k.label("16 M", Vector3(151.6, top + 0.012, z), Vector3(-PI / 2, PI / 2, 0), 0.01, Color(0.95, 0.62, 0.12))
 	# somebody else's money: a hoarding behind the turn, facing whoever comes up the ramp
-	k.box(Vector3(160.3, 18.35, z + 0.4), Vector3(0.16, 2.7, 6.2), 0.0, "metal_dark", false)
-	k.decal("ad:ad_rodeo", Vector3(160.2, 18.35, z + 0.4), Vector3(-1, 0, 0), Vector3.UP, 4.3, 2.4)
+	k.box(Vector3(160.95, 18.35, z + 0.4), Vector3(0.16, 2.7, 6.2), 0.0, "metal_dark", false)
+	k.decal("ad:ad_rodeo", Vector3(160.85, 18.35, z + 0.4), Vector3(-1, 0, 0), Vector3.UP, 4.3, 2.4)
 	for s: float in [-2.7, 2.7]:
-		k.tube(PackedVector3Array([Vector3(160.4, 16.0, z + 0.4 + s), Vector3(160.4, 19.9, z + 0.4 + s)]), 0.06, "ramp_steel", false, 6)
+		k.tube(PackedVector3Array([Vector3(161.05, 16.0, z + 0.4 + s), Vector3(161.05, 19.9, z + 0.4 + s)]), 0.06, "ramp_steel", false, 6)
 	# mast with a wind sock on the outer corner, amps and flight cases at its foot outside the railing
-	var mast := Vector3(160.7, 15.6, z + 4.6)
+	var mast := Vector3(161.6, 15.6, z + 5.4)
 	k.truss(mast, mast + Vector3(0, 9.0, 0), 0.5, "gold")
 	k.box(mast + Vector3(0, 9.3, 0), Vector3(0.4, 0.4, 0.4), 0.0, "neon_red", false)
 	for i in 5:
@@ -145,17 +172,17 @@ static func _deck(k: Kit, z: float) -> void:
 ## Start gate arch over the drop.
 static func _gate(k: Kit, z: float) -> void:
 	for s: float in [-1.0, 1.0]:
-		k.truss(Vector3(146, 16.0, z + s * 4.25), Vector3(146, 21.2, z + s * 4.25), 0.55, "gold")
-		k.box(Vector3(145.7, 18.4, z + s * 4.25), Vector3(0.06, 3.6, 0.12), 0.0, "neon_red", false)
-	k.truss(Vector3(146, 21.2, z - 4.25), Vector3(146, 21.2, z + 4.25), 0.65, "gold")
-	k.box(Vector3(146, 22.9, z), Vector3(0.18, 2.6, 7.6), 0.0, "metal_dark", false)
+		k.truss(Vector3(146, 16.0, z + s * 5.0), Vector3(146, 21.2, z + s * 5.0), 0.55, "gold")
+		k.box(Vector3(145.7, 18.4, z + s * 5.0), Vector3(0.06, 3.6, 0.12), 0.0, "neon_red", false)
+	k.truss(Vector3(146, 21.2, z - 5.0), Vector3(146, 21.2, z + 5.0), 0.65, "gold")
+	k.box(Vector3(146, 22.9, z), Vector3(0.18, 2.6, 8.8), 0.0, "metal_dark", false)
 	for face: float in [-1.0, 1.0]:
 		var c := Vector3(146 + face * 0.11, 22.9, z)
 		var n := Vector3(face, 0, 0)
 		k.logo(c, n, Vector3.UP, 2.5)
 		for s: float in [-1.0, 1.0]:
 			k.decal("ad:ad_noodle", c + Vector3(0, 0, s * 2.55), n, Vector3.UP, 2.3, 1.3)
-	k.box(Vector3(146, 24.28, z), Vector3(0.22, 0.09, 7.7), 0.0, "neon_blue", false)
+	k.box(Vector3(146, 24.28, z), Vector3(0.22, 0.09, 8.9), 0.0, "neon_blue", false)
 	k.label("DROP IN", Vector3(145.6, 20.55, z), Vector3(0, -PI / 2, 0), 0.008, Color(1.0, 0.72, 0.22))
 	k.label("DROP IN", Vector3(146.4, 20.55, z), Vector3(0, PI / 2, 0), 0.008, Color(1.0, 0.72, 0.22))
 
@@ -197,7 +224,7 @@ static func _ground(k: Kit, lf: Vector3, z: float) -> void:
 	for x: float in [82.0, 106.0, 118.0, 130.0]:
 		_barrier(k, Vector3(x, Y, z + 6.2), 7.0)
 	# floodlight towers
-	for p: Vector3 in [Vector3(92, Y, z + 7.6), Vector3(128, Y, z + 7.6), Vector3(100, Y, z - 6.6), Vector3(122, Y, z - 8.0)]:
+	for p: Vector3 in [Vector3(92, Y, z + 9.6), Vector3(132, Y, z + 10.6), Vector3(100, Y, z - 6.6), Vector3(122, Y, z - 10.6)]:
 		k.truss(p, p + Vector3.UP * 12.0, 0.8)
 		k.solid_box_only(p + Vector3.UP * 1.5, Vector3(0.8, 3.0, 0.8))
 		var d := signf(z - p.z)

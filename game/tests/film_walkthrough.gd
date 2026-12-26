@@ -9,6 +9,7 @@ extends "res://tests/play.gd"
 const Kit := preload("res://ui/ui_kit.gd")
 const SCRIPT := "res://tools/walkthrough/script.json"
 const PRE := 0.7 ## seconds every take runs before the part that is used: by then light, crowd and camera have settled
+const PHONE_SIDE := Vector3(0, 0, -1.3) ## where he stops for a job: beside the phone, not before it
 const ARENA := Vector3(98, 6.1, -140)
 
 ## Where each shot starts and what makes it a good take. Fields:
@@ -33,15 +34,15 @@ const SHOTS := {
 	"h_fight": {"mark": "yard", "face": Vector3(0, 0, 1), "crew": 6, "near": 14.0, "anchor": "ko", "lead": 0.45, "limit": 12.0, "bare": true, "view": [[""]]},
 	"h_run": {"mark": "hq", "at": Vector3(104, 0.2, 60), "face": Vector3(-1, 0, 0), "roll": 6.0, "heat": 5.0, "foes": [["enforcer", "", -4.0], ["enforcer", "shield", -5.5], ["drone", "", -5.0], ["drone", "heavy", -10.0]], "ride": "_ride_dash", "run": 0.7, "bare": true, "view": [["front"]]},
 	"h_paint": {"story": true, "mark": "neon_row", "ride": "_ride_tag", "tag": "Neon Row", "own": 0.93, "anchor": "toast:Neon Row is yours", "lead": 0.45, "limit": 14.0, "bare": true, "view": [["", 0.0], ["quarter", "toast:Neon Row is yours", -0.4]]},
-	"steer": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(98, 6.1, -127), "face": Vector3(0, 0, -1), "ride": "_ride_weave", "run": 0.8, "keys": ["move", "look"], "view": [["front"], ["", 1.5]]},
-	"ollie": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(110, 6.1, -132), "face": Vector3(-1, 0, -0.4), "ride": "_ride_ollies", "run": 0.9, "keys": ["ollie"], "view": [["", 0.0], ["side", "ollie", -0.4]]},
-	"flip": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(86, 6.1, -146), "face": Vector3(1, 0, 0.5), "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.5, "keys": ["flip"], "view": [["side"]]},
-	"grab": {"mark": "mega_top", "face": Vector3(-1, 0, 0), "drop_in": true, "goals": ["heights", "loop_b"], "anchor": "grab", "lead": 0.0, "keys": ["grab"], "view": [["front"]]},
+	"steer": {"roll": 5.5, "mark": "hq", "at": Vector3(0, 0.2, 118), "face": Vector3(0, 0, -1), "home": Vector3(0, 0.2, 110), "ride": "_ride_weave", "run": 0.8, "keys": ["move", "look"], "view": [["front"], ["low", 1.5]]},
+	"ollie": {"roll": 5.5, "mark": "hq", "at": Vector3(94, 0.2, 60), "face": Vector3(-1, 0, 0), "home": Vector3(-100, 0.2, 60), "ride": "_ride_ollies", "run": 0.9, "keys": ["ollie"], "view": [["front", 0.0], ["side", "ollie", -0.4]]},
+	"flip": {"roll": 5.5, "mark": "hq", "at": Vector3(100, 0.2, 60), "face": Vector3(-1, 0, 0), "home": Vector3(92, 0.2, 60), "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.5, "keys": ["flip"], "view": [["front"]]},
+	"grab": {"roll": 6.0, "mark": "hq", "at": Vector3(0, 0.2, 118), "face": Vector3(0, 0, -1), "home": Vector3(0, 0.2, 110), "ride": "_ride_grab", "anchor": "grab", "lead": 0.3, "keys": ["grab"], "view": [["front"]]},
 	"grind": {"roll": 9.0, "mark": "plaza", "at": Vector3(-7, 0.2, 19), "ride": "_ride_crown", "anchor": "state:2", "lead": 0.3, "keys": ["grind"], "view": [["front"]]},
-	"manual": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(110, 6.1, -146), "face": Vector3(-1, 0, 0.4), "ride": "_ride_manual", "anchor": "state:3", "lead": 0.15, "keys": ["manual"], "view": [["low"], ["side", "state:3", 1.6]]},
+	"manual": {"roll": 5.5, "mark": "hq", "at": Vector3(0, 0.2, 118), "face": Vector3(0, 0, -1), "home": Vector3(0, 0.2, 110), "ride": "_ride_manual", "anchor": "state:3", "lead": 0.15, "keys": ["manual"], "view": [["low"], ["side", "state:3", 1.6]]},
 	"rebind": {"story": true, "mark": "spawn", "do": "_do_rebind", "run": 0.0, "ride": "_still", "keys": ["pause", "nav", "tabs", "accept"]},
-	"kickflip": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(110, 6.1, -136), "face": Vector3(-1, 0, -0.1), "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.42, "keys": ["ollie", "flip"], "view": [["", 0.0], ["side", "state:1", -0.1]]},
-	"treflip": {"roll": 5.5, "mark": "boss_arena", "at": Vector3(100, 6.1, -126), "face": Vector3(-0.15, 0, -1), "ride": "_ride_tre", "anchor": "trick:Tre Flip", "lead": 0.45, "keys": ["fwd", "flip"], "view": [["quarter"], ["side", "state:1", 0.0]]},
+	"kickflip": {"roll": 5.5, "mark": "spawn", "at": Vector3(0, 0.2, 34), "face": Vector3(0, 0, -1), "home": Vector3(0, 0.2, 26), "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.42, "keys": ["ollie", "flip"], "view": [["front", 0.0], ["side", "state:1", -0.1]]},
+	"treflip": {"roll": 5.5, "mark": "spawn", "at": Vector3(0, 0.2, 34), "face": Vector3(0, 0, -1), "home": Vector3(0, 0.2, 26), "ride": "_ride_tre", "anchor": "trick:Tre Flip", "lead": 0.45, "keys": ["fwd", "flip"], "view": [["front"], ["side", "state:1", 0.0]]},
 	"longrail": {"roll": 9.0, "mark": "spawn", "at": Vector3(-7, 0.2, 21), "ride": "_ride_crown", "anchor": "state:2", "lead": 0.18, "keys": ["grind", "steer"], "view": [["", 0.0], ["front", "state:2", 1.3], ["side", "state:2", 3.4]]},
 	"bail": {"roll": 9.0, "mark": "plaza", "at": Vector3(-7, 0.2, 19), "ride": "_ride_wobble", "anchor": "bail", "lead": 0.62, "fall": true, "keys": ["grind", "steer"], "view": [["side"]]},
 	"line": {"mark": "plaza", "at": Vector3(0, 0.2, -9), "face": Vector3(0, 0, -1), "roll": 7.0, "goals": ["plaza", "loop_a"], "run": 1.0, "keys": ["ollie", "flip", "grind"], "view": [["quarter"], ["", 1.8]]},
@@ -59,26 +60,26 @@ const SHOTS := {
 	"loop": {"mark": "loop_b", "kicker": true, "ride": "_ride_loop", "anchor": "state:2", "lead": 0.12, "keys": ["grind", "steer"], "view": [["", 0.0], ["high", "state:2", 1.4], ["front", "state:2", 3.0]]},
 	"i_gang": {"mark": "spawn", "intro": ["crew", 0.2]},
 	"bash": {"mark": "yard", "face": Vector3(0, 0, 1), "crew": 6, "near": 14.0, "anchor": "ko", "lead": 0.4, "keys": ["attack"], "limit": 12.0, "view": [["", 0.0], ["fight", "ko", -0.9], ["", "ko", 1.6]]},
-	"parry": {"mark": "boss_arena", "at": Vector3(98, 6.1, -131), "ride": "_ride_parry", "foes": [["thug", "", -6.0, 11.0]], "anchor": "trick:Parry", "lead": 0.72, "keys": ["attack"], "limit": 14.0, "view": [["fight"]]},
-	"dodge": {"mark": "boss_arena", "at": Vector3(98, 6.1, -131), "ride": "_ride_dodge", "foes": [["thug", "brute", 7.5]], "anchor": "trick:Matador", "lead": 0.7, "keys": ["ollie"], "limit": 16.0, "view": [["", 0.0], ["fight", "ollie", -0.3]]},
-	"blaster": {"mark": "boss_arena", "at": Vector3(98, 6.1, -127), "ride": "_ride_blast", "foes": [["thug", "", 15.0], ["thug", "pistol", 17.0], ["thug", "", 19.0]], "run": 0.5, "keys": ["blast"], "view": [["low"], ["fight", 1.8]]},
+	"parry": {"mark": "hq", "at": Vector3(100, 0.2, 60), "face": Vector3(-1, 0, 0), "home": Vector3(92, 0.2, 60), "ride": "_ride_parry", "foes": [["thug", "", -6.0, 11.0]], "anchor": "trick:Parry", "lead": 0.72, "keys": ["attack"], "limit": 14.0, "view": [["front"]]},
+	"dodge": {"mark": "hq", "at": Vector3(100, 0.2, 60), "face": Vector3(-1, 0, 0), "home": Vector3(92, 0.2, 60), "ride": "_ride_dodge", "foes": [["thug", "brute", 7.5]], "anchor": "trick:Matador", "lead": 0.3, "keys": ["ollie"], "limit": 16.0, "view": [["front"]]},
+	"blaster": {"mark": "hq", "at": Vector3(100, 0.2, 60), "face": Vector3(-1, 0, 0), "home": Vector3(92, 0.2, 60), "ride": "_ride_blast", "foes": [["thug", "", 15.0], ["thug", "pistol", 17.0], ["thug", "", 19.0]], "run": 0.5, "keys": ["blast"], "view": [["front"]]},
 	"refill": {"roll": 9.0, "mark": "plaza", "at": Vector3(-7, 0.2, 19), "ride": "_ride_crown", "anchor": "state:2", "lead": 0.12, "ammo": 1, "foes": [["thug", "", 34.0]], "keys": ["grind"], "view": [["side"]]},
-	"lightsout": {"mark": "yard", "face": Vector3(0, 0, 1), "crew": 4, "near": 13.0, "anchor": "trick:Lights Out", "lead": 0.6, "keys": ["attack"], "limit": 22.0, "view": [["", 0.0], ["fight", "ko", 0.3]]},
+	"lightsout": {"mark": "yard", "face": Vector3(0, 0, 1), "crew": 4, "near": 13.0, "anchor": "trick:Lights Out", "lead": 0.6, "keys": ["attack"], "limit": 22.0, "view": [["", 0.0]]},
 	"heat1": {"mark": "spawn", "roll": 6.0, "heat": 1.0, "foes": [["enforcer", "", 12.0], ["enforcer", "", 14.0]], "ride": "_ride_round", "run": 0.4, "fall": true, "view": [["quarter"]]},
-	"heat5": {"mark": "hq", "at": Vector3(-40, 0.2, 50.5), "face": Vector3(1, 0, 0), "heat": 5.0, "foes": [["enforcer", "shield", 14.0], ["enforcer", "shield", 17.0], ["drone", "", 20.0], ["drone", "heavy", 24.0]], "ride": "_ride_round", "run": 1.2, "view": [["", 0.0], ["front", 2.2]]},
+	"heat5": {"mark": "hq", "at": Vector3(-40, 0.2, 50.5), "face": Vector3(1, 0, 0), "heat": 5.0, "foes": [["enforcer", "shield", 14.0], ["enforcer", "shield", 17.0], ["drone", "", 20.0], ["drone", "heavy", 24.0]], "ride": "_ride_round", "run": 1.2, "view": [["", 0.0]]},
 	"hotmoney": {"roll": 9.0, "mark": "spawn", "heat": 3.0, "ride": "_ride_crown_home", "at": Vector3(-7, 0.2, 19), "anchor": "toast:Hot money", "lead": 0.5, "limit": 16.0, "fall": true, "view": [["front"], ["", "toast:Hot money", 0.2]]},
 	"dash": {"mark": "hq", "at": Vector3(100, 0.2, 60), "face": Vector3(-1, 0, 0), "roll": 6.0, "heat": 4.0, "foes": [["enforcer", "", -4.0], ["enforcer", "shield", -5.5], ["drone", "", -5.0], ["drone", "heavy", -10.0]], "ride": "_ride_dash", "run": 0.8, "keys": ["boost"], "view": [["front"], ["", 1.5], ["side", 3.2]]},
 	"getaway": {"mark": "cut", "at": Vector3(-125, -4.9, 40), "ride": "_ride_drain", "heat": 1.0, "pot": 640, "anchor": "toast:Clean getaway", "lead": 0.72, "limit": 26.0, "view": [["side"], ["", 2.6], ["front", 4.8]]},
 	"map": {"story": true, "before": "m3", "mark": "hq", "do": "_do_map", "ride": "_still", "run": 0.0, "keys": ["map", "nav"]},
 	"flood": {"story": true, "mark": "cut_south", "face": Vector3(0, 0, -1), "mission": "m3", "ride": "_ride_flood", "run": 3.0, "view": [["", 0.0], ["front", 1.8]]},
-	"phone": {"story": true, "mark": "hq", "ride": "_ride_phone", "phone": 0, "anchor": "mission:job", "lead": 0.6, "keys": ["interact"], "limit": 14.0, "view": [["quarter"], ["", "mission:job", 0.1]]},
+	"phone": {"story": true, "mark": "hq", "ride": "_ride_phone", "phone": 0, "anchor": "mission:job", "lead": 0.6, "keys": ["interact"], "limit": 14.0, "view": [["phone"]]},
 	"streak": {"story": true, "roll": 7.0, "mark": "plaza", "at": Vector3(0, 0.2, -9), "face": Vector3(0, 0, -1), "goals": ["plaza"], "run": 0.6, "do": "_do_streak", "view": [["quarter"], ["", 2.0]]},
 	"paint": {"story": true, "mark": "neon_row", "ride": "_ride_tag", "tag": "Neon Row", "own": 0.93, "anchor": "toast:Neon Row is yours", "lead": 0.35, "keys": ["interact"], "limit": 14.0, "view": [["", 0.0], ["quarter", "toast:Neon Row is yours", -0.6]]},
 	"rent": {"story": true, "mark": "hq", "at": Vector3(-14, 0.2, 136.5), "face": Vector3(1, 0, 0), "wait": 0.7, "till": 1000, "ride": "_ride_rent", "anchor": "toast:Rent collected", "lead": 0.6, "limit": 10.0, "view": [["heap"], ["quarter", "toast:Rent collected", 0.5]]},
-	"raid": {"story": true, "roll": 5.0, "mark": "spawn", "at": Vector3(0, 0.2, 40), "face": Vector3(0, 0, -1), "raid": "Diamond Plaza", "do": "_do_raid", "anchor": "ko", "lead": 0.5, "limit": 20.0, "keys": ["attack"], "view": [["", 0.0], ["fight", "ko", 0.0], ["", "ko", 2.2]]},
+	"raid": {"story": true, "roll": 5.0, "mark": "spawn", "at": Vector3(0, 0.2, 40), "face": Vector3(0, 0, -1), "raid": "Diamond Plaza", "do": "_do_raid", "anchor": "ko", "lead": 0.5, "limit": 20.0, "keys": ["attack"], "view": [["", 0.0], ["fight", "ko", 0.0]]},
 	"shop": {"story": true, "mark": "shop", "do": "_do_shop", "ride": "_still", "run": 0.0, "new_shop": true, "keys": ["nav", "accept"]},
 	"style": {"story": true, "mark": "shop", "do": "_do_style", "ride": "_still", "run": 0.0, "cash": 64000, "keys": ["tabs", "accept"]},
-	"gold": {"story": true, "roll": 5.5, "mark": "boss_arena", "at": Vector3(86, 6.1, -146), "face": Vector3(1, 0, 0.5), "wear": "gold", "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.4, "view": [["under"], ["side", "trick:Kickflip", 0.5]]},
+	"gold": {"story": true, "roll": 5.5, "mark": "hq", "at": Vector3(0, 0.2, 118), "face": Vector3(0, 0, -1), "home": Vector3(0, 0.2, 110), "wear": "gold", "ride": "_ride_flip", "anchor": "trick:Kickflip", "lead": 0.4, "view": [["under"], ["side", "trick:Kickflip", 0.5]]},
 	"star": {"mark": "plaza", "bare": true, "do": "_do_star", "at": Vector3(-14, 0.2, -4)},
 	"crosstown": {"story": true, "roll": 9.0, "mark": "roof_east", "at": Vector3(36, 6.1, -86.2), "face": Vector3(1, 0, 0), "ride": "_ride_wire", "anchor": "toast:Secret", "lead": 0.72, "limit": 12.0, "keys": ["grind"], "view": [["", 0.0], ["side", "state:2", 1.0], ["", "state:2", 3.0]]},
 	"diamond": {"mark": "loop_b", "kicker": true, "story": true, "ride": "_ride_loop", "anchor": "got:logo", "lead": 0.35, "limit": 14.0, "view": [["quarter"]]},
@@ -142,6 +143,12 @@ var _rolled := -99.0 ## when he last went up on two wheels
 
 
 func _run() -> void:
+	await process_frame
+	_full_frame()
+	process_frame.connect(_full_frame) # macOS may shrink it again, later than any one look
+	if OS.has_feature("movie"): # a covered window repeats frames without this
+		root.add_child((load("res://tests/always_draw.gd") as GDScript).new())
+		process_frame.connect(_count_unseen)
 	var data: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(ProjectSettings.globalize_path(SCRIPT)))
 	for pair in OS.get_environment("TIMING").split(",", false):
 		secs_of[pair.get_slice(":", 0)] = float(pair.get_slice(":", 1))
@@ -198,6 +205,31 @@ func _run() -> void:
 			missed.append(id)
 	print("WALK done, missed: %s" % (", ".join(missed) if not missed.is_empty() else "none"))
 	quit()
+
+
+## A screen no larger than the film (a Mac Studio's 1080p) opens the window shorter than asked, 1920x940 (as tests/film_intro.gd).
+func _full_frame() -> void:
+	var size := root.size
+	if DisplayServer.get_name() == "headless" or absi(size.x * 9 - size.y * 16) <= 16:
+		return
+	print("FILM window was %s at picture %d" % [size, Engine.get_process_frames()])
+	root.borderless = true
+	root.position = Vector2i.ZERO
+	root.size = Vector2i(size.x, size.x * 9 / 16)
+
+
+## The studio logo stays black until it has counted two pictures of its own, and the engine counts none for a covered window.
+func _count_unseen() -> void:
+	if DisplayServer.window_can_draw():
+		return
+	var logos: Array = []
+	if is_instance_valid(_studio):
+		logos.append_array(_studio.get_children())
+	if is_instance_valid(_intro) and "_studio" in _intro:
+		logos.append(_intro.get("_studio"))
+	for logo: Variant in logos:
+		if is_instance_valid(logo) and "_since" in logo:
+			logo.set("_since", int(logo.get("_since")) - 1)
 
 
 func _wire() -> void:
@@ -379,6 +411,7 @@ func _set_up(c: Dictionary) -> void:
 	Engine.time_scale = 1.0
 	stats = {"bails": 0, "tricks": {}, "banked": 0, "best": 0, "lost": 0, "kills": 0, "worst_ms": 0.0, "worst_at": 0.0}
 	var marks: Dictionary = city.get("marks")
+	center = c.get("home", marks["boss_arena"])
 	var at: Vector3 = c.get("at", marks[c.mark])
 	var face: Vector3 = (c.get("face", Vector3.FORWARD) as Vector3).normalized()
 	if c.get("kicker", false):
@@ -391,9 +424,9 @@ func _set_up(c: Dictionary) -> void:
 	bossing = c.get("boss", false)
 	if c.has("phone"): # roll up to a ringing phone from the open side
 		var phone: Vector3 = missions.call("phone_pos", c.phone)
-		goals_at.assign([phone])
+		goals_at.assign([phone + PHONE_SIDE])
 		face = Vector3(-1, 0, 0)
-		at = phone - face * 11.0
+		at = phone + PHONE_SIDE - face * 5.0
 	if c.has("tag"):
 		var spot := _tag_spot(c.tag)
 		var wall: Vector3 = spot.normal
@@ -604,6 +637,17 @@ func _ride_flip(t_: float) -> Dictionary:
 
 func _ride_tre(t_: float) -> Dictionary:
 	return _pop_flip(t_, "fwd")
+
+
+## A full ollie, and the board in his hand while he is up there.
+func _ride_grab(t_: float) -> Dictionary:
+	if st() == AIR:
+		var up := float(s.get("air_time"))
+		return {"grab": 1.0} if up > 0.05 and up < 0.45 else {}
+	var v := {"fwd": 1.0}
+	if t_ > 1.0 and t_ < 1.75:
+		v["ollie"] = 1.0
+	return v
 
 
 ## Up the kicker onto The Loop, and round it.
@@ -852,7 +896,7 @@ func _ride_clock(t_: float) -> Dictionary:
 	# until then he keeps his distance, so that nothing throws him just before
 	var v := _circle(boss, 10.0)
 	# and he waits until nothing is on its way to him
-	if t_ > 3.5 and _heard("bail", _film_time() - 3.0) < 0.0 and st() == GROUND and int(boss.get("mode")) in [M_IDLE, M_STUNNED] and float(boss.get("limo_p")) < 0.0:
+	if t_ > 3.5 and _heard("bail", _film_time() - 2.0 - shot_secs * 0.2) < 0.0 and st() == GROUND and int(boss.get("mode")) in [M_IDLE, M_STUNNED] and float(boss.get("limo_p")) < 0.0:
 		v["overclock"] = 1.0 if fmod(t_, 0.2) < 0.1 else 0.0
 	return v
 
@@ -1210,6 +1254,12 @@ func _follow() -> void:
 					tripod = at + flat(vel()) * 0.9 + right * 2.8 + Vector3.UP * 0.75
 				eye = tripod
 				fov = 52.0
+			"phone": # the ringing phone large in front, and he rides up to it
+				var booth := goals_at[0] - PHONE_SIDE
+				booth.y = 0.2 # phone_pos() probes down and lands on the top of the post itself
+				eye = booth + Vector3(3.3, 1.5, 0.1)
+				look = booth + PHONE_SIDE * 0.5 + Vector3.UP * 1.3
+				fov = 46.0
 			"heap": # the rent, and he rides up to it
 				eye = Vector3(10.5, 1.8, 135.2)
 				look = at.lerp(Vector3(5.6, 0.0, 138.7), 0.6) + Vector3.UP * 0.6
@@ -1217,11 +1267,11 @@ func _follow() -> void:
 		var chest := at + Vector3.UP * 1.0
 		var ray := (eye - chest).normalized()
 		var hit := cast(chest + ray * 0.7, eye + ray * 0.3) # what touches him does not count
-		if first and not hit.is_empty() and name_ not in ["tripod", "heap"] and (hit.position as Vector3).distance_to(chest) < 2.4:
+		if first and not hit.is_empty() and name_ not in ["tripod", "heap", "phone"] and (hit.position as Vector3).distance_to(chest) < 2.4:
 			hand = -hand # a wall on this side: from the other one
 			first = false
 			continue
-		if not hit.is_empty() and name_ != "heap":
+		if not hit.is_empty() and name_ not in ["heap", "phone"]:
 			eye = chest.lerp(hit.position, 0.88)
 			if eye.distance_to(chest) < 2.2 and name_ != "tripod":
 				# no room here. From the other side, or, when that is no better, over his shoulder; cut, do not glide through him

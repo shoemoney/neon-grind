@@ -12,6 +12,7 @@ var hover_h := 3.4
 var dash_to := Vector3.ZERO
 var _model: Node3D
 var _cone: MeshInstance3D
+var _spot: MeshInstance3D ## where the searchlight lands
 var _lamp: SpotLight3D
 var _laser: MeshInstance3D
 var _mark: MeshInstance3D
@@ -56,15 +57,7 @@ func make_visual() -> Node3D:
 	U.mesh_node(U.sphere(0.09), U.glow(Color(1, 0.15, 0.1), 2.0), root, Vector3(0, 0.02, -0.74) * s)
 	for x: float in [-0.66, 0.66]:
 		U.mesh_node(U.box(Vector3(0.3, 0.03, 0.1)), U.glow(U.AMBER, 1.6), root, Vector3(x, 0.14, 0.1) * s)
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.12 * s
-	cone.bottom_radius = 1.5 * s
-	cone.height = hover_h
-	cone.radial_segments = 24
-	cone.rings = 0
-	cone.cap_top = false
-	cone.cap_bottom = false
-	_cone = U.mesh_node(cone, U.glow(Color(1.0, 0.85, 0.55, 0.035), 1.0, true), root, Vector3(0, -hover_h * 0.5, 0))
+	_cone = _beam(root, s)
 	_lamp = SpotLight3D.new()
 	_lamp.light_color = Color(1.0, 0.85, 0.55)
 	_lamp.light_energy = 6.0 if heavy else 3.0
@@ -75,6 +68,51 @@ func make_visual() -> Node3D:
 	_lamp.distance_fade_begin = 50.0
 	root.add_child(_lamp)
 	return root
+
+
+## The searchlight: light in the air (assets/tex/vfx/beam.gdshader), not a solid cone, and its round on the ground.
+func _beam(root: Node3D, s: float) -> MeshInstance3D:
+	var cone := CylinderMesh.new()
+	cone.top_radius = 0.1 * s
+	cone.bottom_radius = 1.5 * s
+	cone.height = hover_h
+	cone.radial_segments = 40
+	cone.rings = 4
+	cone.cap_top = false
+	cone.cap_bottom = false
+	var air := ShaderMaterial.new()
+	air.shader = load("res://assets/tex/vfx/beam.gdshader")
+	air.set_shader_parameter("noise_tex", Look.texture("noise.png"))
+	air.set_shader_parameter("tall", hover_h)
+	var mi: MeshInstance3D = U.mesh_node(cone, air, root, Vector3(0, -hover_h * 0.5, 0))
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var round_ := PlaneMesh.new()
+	round_.size = Vector2.ONE * 3.3 * s
+	var ground := ShaderMaterial.new()
+	ground.shader = load("res://assets/tex/vfx/spot.gdshader")
+	ground.set_shader_parameter("noise_tex", Look.texture("noise.png"))
+	_spot = U.mesh_node(round_, ground, root)
+	_spot.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_spot.top_level = true
+	_spot.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	_spot.visible = false
+	return mi
+
+
+## The beam reaches the ground it falls on, however high he is, and its round lies there.
+func _aim_beam(on: bool) -> void:
+	_cone.visible = on
+	_lamp.visible = on
+	var root := _cone.get_parent() as Node3D
+	var from := root.global_position
+	var floor_y := U.ground_y(self, from - Vector3.UP * 1.0)
+	var reach := clampf(from.y - floor_y, 0.6, 22.0)
+	_cone.scale = Vector3(1.0, reach / hover_h, 1.0)
+	_cone.position.y = -reach * 0.5
+	_spot.visible = on and from.y - floor_y < 22.0
+	var down := -root.global_basis.y.normalized()
+	var at := from + down * (reach / maxf(0.5, -down.y))
+	_spot.global_position = Vector3(at.x, floor_y + 0.04, at.z)
 
 
 func aim_point() -> Vector3:
@@ -150,9 +188,7 @@ func step(delta: float) -> void:
 	global_position += knock * delta
 	vis.position.y = height * 0.5 + sin(U.clock * 4.0 + orbit) * 0.08
 	vis.rotation.z = lerpf(vis.rotation.z, -cos(orbit) * 0.12, 1.0 - exp(-4.0 * delta))
-	var hovering := mode != DASH
-	_cone.visible = hovering
-	_lamp.visible = hovering
+	_aim_beam(mode != DASH)
 
 
 func _finish_dash() -> void:
@@ -167,6 +203,7 @@ func die(impulse: Vector3, source: String) -> void:
 	knock = impulse * 0.5 + Vector3.UP * 3.0
 	_fall_spin = randf_range(6.0, 12.0)
 	_cone.visible = false
+	_spot.visible = false
 	_lamp.visible = false
 	_laser.visible = false
 	_mark.visible = false
@@ -183,7 +220,7 @@ func _fly(delta: float) -> void:
 	vis.rotation.z += _fall_spin * delta
 	vis.rotation.x += _fall_spin * 0.6 * delta
 	if dead_t > 0.9 or (dead_t > 0.15 and global_position.y <= U.ground_y(self, global_position)):
-		U.burst(global_position, "explosion")
+		load("res://ai/blast.gd").call("at", global_position, 1.15 if heavy else 0.75)
 		U.sfx_at("explosion", global_position, -2.0)
 		Juice.shake(0.35)
 		G.add_money(60 if heavy else 25)

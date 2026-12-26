@@ -47,7 +47,7 @@ func _run() -> void:
 	for i in 4:
 		await physics_frame
 
-	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_carve, t_glance, t_step, t_snap, t_flip_sense, t_flip_capture, t_new_tricks, t_highlight, t_moment, t_props, t_combo, t_overclock, t_slow_names, t_upgrades, t_wall_brawl, t_fuzz]:
+	for test: Callable in [t_speed, t_ollie, t_kickflip, t_grind, t_vert, t_vert_edge, t_spin, t_wall, t_stairs_and_bank, t_bad_landing, t_tap_bash, t_scout, t_skitch, t_kerb, t_stumble, t_over_floor, t_manual_revert, t_main_api, t_framing, t_scoring, t_flip_tricks, t_manuals, t_lip, t_spine_acid, t_rail_tricks, t_posts, t_flow, t_camera, t_grind_camera, t_company, t_bails, t_weight, t_weight_air, t_carve, t_glance, t_step, t_snap, t_flip_sense, t_flip_capture, t_new_tricks, t_highlight, t_moment, t_props, t_combo, t_overclock, t_slow_names, t_upgrades, t_wall_brawl, t_head_on, t_corner, t_fuzz]:
 		if OS.has_environment("ONLY") and not test.get_method() in OS.get_environment("ONLY").split(","):
 			continue
 		var before := fails
@@ -370,6 +370,91 @@ func t_wall_brawl() -> void:
 			check(st() == GROUND and said == ["wall"] and left.size() == 1 and is_equal_approx(left[0].points, had * 0.5), "%s: one stumble and half the line (state %d, %s, %s of %.0f)" % [what, st(), said, left.map(func(e: Variant) -> float: return e.points), had])
 	s.disconnect("stumbled", hear)
 	combat.free()
+	reset(Vector3(0, 0.1, 100))
+
+
+## Dropped out of an air almost square into a flat wall he stumbles off it; at a slant he is turned along it and rolls on.
+func t_head_on() -> void:
+	var said := []
+	var hear := func(why: String) -> void: said.append(why)
+	s.connect("stumbled", hear)
+	# degrees off head-on, m/s, height of the air, metres short of the wall
+	for row: Array in [[0, 9.0, 0.6, 2.6], [15, 11.0, 0.6, 2.6], [-25, 10.0, 0.6, 2.6], [10, 9.0, 1.8, 2.4], [0, 14.0, 0.4, 2.0], [20, 9.0, 0.1, 1.6]]:
+		var dir := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(row[0]))
+		reset(Vector3(Fixture.WALL_X - row[3], row[2], 0), dir)
+		said.clear()
+		s.set("_stumble_at", -9.0)
+		s.call("launch", dir * float(row[1]))
+		tricks().call("add", "Line", 1000)
+		var had: float = tricks().get("entries")[0].points
+		until(func() -> bool: return said.size() > 0 or st() == BAIL, 1.2, {"fwd": 1.0})
+		var kept: Array = tricks().get("entries")
+		var cost: bool = kept.size() == 1 and is_equal_approx(kept[0].points, had * 0.5)
+		run(0.7, {"fwd": 1.0})
+		var what := "%d off square at %.0f m/s from %.1f m up" % [row[0], row[1], row[2]]
+		check(st() == GROUND and said == ["wall"] and cost, "%s: one stumble, half the line (state %d, %s, %d entries)" % [what, st(), said, kept.size()])
+		check(Fixture.WALL_X - pos().x > 1.0 and spd() > 2.5, "%s: off the wall and rolling 0.7 s later, not scraping it (%.2f m off, %.1f m/s)" % [what, Fixture.WALL_X - pos().x, spd()])
+	for off: int in [50, 65, -55]:
+		var dir := Vector3.RIGHT.rotated(Vector3.UP, deg_to_rad(off))
+		reset(Vector3(Fixture.WALL_X - 2.4, 0.6, 0), dir)
+		said.clear()
+		s.set("_stumble_at", -9.0)
+		s.call("launch", dir * 11.0)
+		run(1.2, {"fwd": 1.0})
+		check(st() == GROUND and said.is_empty() and spd() > 5.0 and pos().x < Fixture.WALL_X - 0.2, "%d off square: turned along it and rolls on, no stumble (state %d, %s, %.1f m/s)" % [off, st(), said, spd()])
+	# a gentle one costs nothing
+	reset(Vector3(Fixture.WALL_X - 2.0, 0.5, 0), Vector3.RIGHT)
+	said.clear()
+	s.set("_stumble_at", -9.0)
+	s.call("launch", Vector3(5, 0, 0))
+	run(1.0)
+	check(st() == GROUND and said.is_empty(), "5 m/s square is no stumble (%d, %s)" % [st(), said])
+	# and a wallride still starts as before, at a slant
+	var slant := Vector3(sin(deg_to_rad(35.0)), 0, -cos(deg_to_rad(35.0)))
+	reset(Vector3(Fixture.WALL_X - 3.0, 0.6, 0), slant)
+	said.clear()
+	s.call("launch", slant * 10.0 + Vector3.UP * 3.0)
+	var rode := until(func() -> bool: return st() == 4, 1.0, {"grind": 1.0})
+	check(rode >= 0.0 and said.is_empty(), "holding grind at a slant is a wallride (state %d, %s)" % [st(), said])
+	s.disconnect("stumbled", hear)
+	reset(Vector3(0, 0.1, 100))
+
+
+## A brick wall with a crate against it: run into the corner and left alone, he is not left standing there.
+func t_corner() -> void:
+	var nook := Node3D.new()
+	Fixture._box(nook, Vector3(0, 1.5, 30), Vector3(8, 3, 0.5))
+	Fixture._box(nook, Vector3(2.0, 0.6, 30.9), Vector3(1.2, 1.2, 1.2))
+	root.add_child(nook)
+	await physics_frame
+	await physics_frame
+	var stood := []
+	for row: Array in [[-1.0, -60, 2.0], [-1.0, 40, 2.0], [0.0, -40, 2.0], [0.0, 60, 2.0], [0.8, 40, 2.0], [0.8, 60, 2.0], [1.0, 40, 2.0], [1.4, 40, 2.0], [1.8, 40, 2.0], [2.4, 20, 2.0], [2.8, -40, 2.0], [2.8, 0, 2.0]]:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, deg_to_rad(row[1]))
+		reset(Vector3(row[0], 0, 30.6) - dir * 3.0, dir)
+		s.set("velocity", dir * float(row[2]))
+		input({})
+		var still := 0.0
+		var worst := 0.0
+		for i in 600:
+			s.call("step", DT)
+			var near := false
+			for k in 8:
+				var from := pos() + Vector3.UP * 0.4
+				near = near or not (s.call("_cast", from, from + Vector3.FORWARD.rotated(Vector3.UP, TAU * k / 8.0)) as Dictionary).is_empty()
+			still = still + DT if near and spd() < 1.2 else 0.0
+			worst = maxf(worst, still)
+		if worst > 1.0:
+			stood.append("x %.1f, %d deg: %.1f s" % [row[0], row[1], worst])
+	check(stood.is_empty(), "left standing at the corner: %s" % str(stood))
+	# who brakes to a stop beside it stays there
+	reset(Vector3(-1.0, 0, 33.0), Vector3.FORWARD)
+	s.set("velocity", Vector3.FORWARD * 4.0)
+	run(3.0, {"back": 1.0})
+	var at := pos()
+	run(1.0, {"back": 1.0})
+	check(pos().distance_to(at) < 0.3, "braking by the wall is left alone (%.2f m)" % pos().distance_to(at))
+	nook.free()
 	reset(Vector3(0, 0.1, 100))
 
 

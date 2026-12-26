@@ -3,7 +3,7 @@ extends Node3D
 
 const HEAL_AFTER := 4.0 ## seconds without a hit before he starts to recover
 const HEAL_RATE := 8.0
-const PUSH_GAP := 0.45 ## a little under Skater.PUSH_PERIOD
+const PUSH_GAP := 0.5 ## well under the shortest stroke of Skater._stride
 const LoadLog := preload("res://core/load_log.gd")
 const Swatches := preload("res://core/swatches.gd")
 const Preload := preload("res://core/preload.gd")
@@ -38,7 +38,9 @@ var _push_wait := 0.0
 var _foot_was_down := false
 var _shop_hint := false
 var _since_hit := 99.0
-var _floor := 0.0 ## where the bar stood after the batches of a first launch on a Mac: it never runs back
+var _first := false ## a launch with nothing built yet: the bar has its own marks then
+var _marks: Array[int] = [] ## tasks laid between the shaders of a first launch
+var _breathed := 0 ## ms, the last picture the builder let through
 var _city_share := 0.9 ## how much of the loading bar the building takes; the rest is the rehearsal
 
 func _ready() -> void:
@@ -54,48 +56,77 @@ func _ready() -> void:
 	# that stands still, and few pixels, for nobody sees them
 	DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 	Engine.max_physics_steps_per_frame = 1
+	_first = fresh and OS.get_environment("NG_SWATCH") != "0"
 	if DisplayServer.get_name() != "headless":
 		add_child(Prime.new())
 	menus = Menus.new()
 	menus.name = "Menus"
 	add_child(menus)
-	await _step(0.05, "Wiring the neon")
+	menus.loader.quit_asked.connect(leave)
+	await _step(0.05, "Wiring the neon", 0.02)
+	if _leaving:
+		return
 	look = Look.new()
 	look.name = "Look"
 	add_child(look)
 	get_viewport().scaling_3d_mode = Viewport.SCALING_3D_MODE_BILINEAR
 	get_viewport().scaling_3d_scale = 0.4
-	await _step(0.2, "Pouring wet asphalt") # draws the sky once, which settles what every material needs
+	await _step(0.2, "Pouring wet asphalt", 0.04) # draws the sky once, which settles what every material needs
+	if _leaving:
+		return
 	# not a frame earlier: core/prime.gd says what loader threads did to the first picture
 	if OS.get_environment("NG_PRELOAD") != "0":
 		Preload.request()
-	if fresh and OS.get_environment("NG_SWATCH") != "0":
+	if _first:
+		# All at once, so the threads have the whole line to work on. A Mac draws nothing until everything laid is ready,
+		# so there they come in small batches.
 		if OS.get_name() == "macOS" or OS.has_environment("NG_BATCH"):
 			swatches = await Swatches.lay_out(self, func(done: int, all: int) -> void:
-				menus.show_loading(lerpf(0.2, 0.6, float(done) / all) * _city_share, "First launch only: mixing the paint, %d of %d" % [done, all])
+				menus.show_loading(lerpf(0.06, 0.14, float(done) / all), "First start only: mixing the paint, %d of %d" % [done, all])
 				await get_tree().process_frame)
-			_floor = 0.6
 		else:
-			swatches = await Swatches.lay_out(self)
-		await _step(0.22, "Pouring wet asphalt")
+			menus.show_loading(0.06, "First start only: building shaders for your graphics card")
+			await get_tree().process_frame
+			# Four at a time, each with a mark behind it in the line of work. Where the package brings its shaders the laying is quick and the
+			# driver has the work, elsewhere it is the other way round: the bar goes by both. Laid all at once it is no quicker.
+			_marks.clear()
+			swatches = await Swatches.lay_out(self, func(done: int, all: int) -> void:
+				_show_shaders(float(done) / all, all / 4)
+				await get_tree().process_frame
+				_marks.append(WorkerThreadPool.add_task(OS.delay_usec.bind(1), true)), 4)
+		if _leaving:
+			return
+		# Two pictures through the little camera first: they ask for the shaders of the sky's light and the lamps. Without
+		# them a quarter is still missing when the line runs empty, and the city waits for it, standing still.
+		for i in 2:
+			await get_tree().process_frame
 		if swatches.has_node(^"eye"):
 			swatches.get_node(^"eye").queue_free()
+		await _wait_for_compilers()
+		if _leaving:
+			return
 	Preload.start_work()
 	city = City.new()
 	city.name = "City"
 	add_child(city)
 	G.city = city
-	city.build()
+	if DisplayServer.get_name() != "headless" and not rehearse:
+		city.set("breathe", _breathe) # pictures between the parts of the city, and somebody to hear the window's cross
+	await city.build()
+	if _leaving:
+		return
 	LoadLog.mark("city built")
 	var film := _wants_intro()
 	# straight to the title: it comes first, and he looks at it while the rest is made
-	var behind := not film and swatches == null and not rehearse and DisplayServer.get_name() != "headless" and OS.get_environment("NG_BEHIND") != "0" \
+	var behind := not film and not rehearse and DisplayServer.get_name() != "headless" and OS.get_environment("NG_BEHIND") != "0" \
 		and (OS.get_environment("NG_BEHIND") == "1" or not OS.has_environment("NG_NOSAVE")) \
 		and not OS.has_environment("NG_AUTOSTART") and not OS.has_environment("NG_BENCH")
 	if behind: # nobody sees the world yet, and its first picture costs seconds on a small card: paint it once, for the title
 		get_viewport().disable_3d = true
 	Preload.settle()
-	await _step(0.65, "Waxing every ledge in Dallas")
+	await _step(0.65, "Waxing every ledge in Dallas", 0.74)
+	if _leaving:
+		return
 	skater = Skater.new()
 	skater.name = "Skater"
 	add_child(skater)
@@ -111,7 +142,9 @@ func _ready() -> void:
 	add_child(rig)
 	if rig.has_method("setup"):
 		rig.call("setup", skater)
-	await _step(0.8, "Paying off the Razorbacks. Just kidding")
+	await _step(0.8, "Paying off the Razorbacks. Just kidding", 0.78)
+	if _leaving:
+		return
 	traffic = Traffic.new()
 	traffic.name = "Traffic"
 	add_child(traffic)
@@ -133,7 +166,9 @@ func _ready() -> void:
 	add_child(hud)
 	# the warm-up runs unseen: nothing to draw, and no waiting for what the swatches are still compiling
 	get_viewport().disable_3d = true
-	await _step(0.96 / _city_share, "Lacing up")
+	await _step(0.96 / _city_share, "Lacing up", 0.82)
+	if _leaving:
+		return
 	menus.start_game.connect(_on_start)
 	menus.resume.connect(func() -> void: G.set_state("play"))
 	menus.restart.connect(_respawn)
@@ -145,15 +180,21 @@ func _ready() -> void:
 	G.hp_changed.connect(_on_hp)
 	skater.teleport(_mark("spawn", Vector3(0, 0.3, 38)), Vector3.FORWARD)
 	await _warm_up(behind)
+	if _leaving:
+		return
+	await rig.learn_city()
+	if _leaving:
+		return
+	LoadLog.mark("city learned")
 	DisplayServer.window_set_vsync_mode(vsync)
 	Engine.max_physics_steps_per_frame = steps
 	get_viewport().disable_3d = false
-	if swatches:
+	if swatches and not behind: # behind the title it is laid one a picture, see _warm_behind()
 		_finish_swatches()
 		while Swatches.progress() < 1.0:
 			await get_tree().process_frame
-	if not film: # with the film, its first five seconds are a flat card: time enough for the compilers
-		await _wait_for_swatches()
+		if not film: # with the film, its first five seconds are a flat card: time enough for the compilers
+			await _wait_for_swatches()
 	look.apply_quality() # full resolution again
 	ready_to_play = true
 	LoadLog.mark("playable")
@@ -168,6 +209,8 @@ func _ready() -> void:
 	else:
 		if film:
 			await play_intro()
+			if _leaving:
+				return
 			if Swatches.busy: # he skipped it
 				await _wait_for_swatches()
 				menus.show_loading(1.0, "")
@@ -179,6 +222,11 @@ func _ready() -> void:
 func _warm_behind() -> void:
 	warming = true
 	await get_tree().create_timer(0.5, true, false, true).timeout # the page slides in first
+	if swatches: # fights and whatever turns see-through, one a picture: each may hold the main thread
+		await _finish_swatches(1)
+		if _leaving:
+			return
+		LoadLog.mark("paint dry")
 	await _warm_street(skater.global_position + Vector3(0, -60, -7), false)
 	warming = false
 	LoadLog.mark("all warm")
@@ -188,7 +236,7 @@ func _wait_warm() -> void:
 		return
 	get_viewport().disable_3d = true # nothing to look at now: the frames it is waiting for come faster
 	while warming:
-		menus.show_loading(0.96, "Lacing up")
+		menus.show_loading(0.9 + 0.09 * (Swatches.progress() if swatches else 1.0), "Lacing up")
 		await get_tree().process_frame
 	get_viewport().disable_3d = false
 	menus.show_loading(1.0, "")
@@ -200,10 +248,50 @@ func _wait_for_swatches() -> void:
 	while Swatches.busy:
 		await get_tree().process_frame
 
+func _show_shaders(laid: float, all: int) -> void:
+	var passed := 0
+	for mark in _marks:
+		if not WorkerThreadPool.is_task_completed(mark):
+			break
+		passed += 1
+	var part := 0.3 * laid + 0.7 * minf(1.0, float(passed) / maxi(1, all))
+	menus.show_loading(lerpf(0.06, 0.55, part * 0.98), "First start only: building shaders for your graphics card, %d %%" % roundi(part * 100.0))
+	LoadLog.mark("bar %d" % roundi(part * 100.0))
+
+## Every shader the swatches asked for is built on the other threads. A task of the lowest rank gets its turn when that line is
+## empty. Building the city before then would only mean the main thread standing still in it, waiting for one shader after the other.
+func _wait_for_compilers() -> void:
+	var last := WorkerThreadPool.add_task(OS.delay_usec.bind(1))
+	var began := Time.get_ticks_msec()
+	var fps := Engine.max_fps
+	Engine.max_fps = 20 # as fast as it can, the loading picture takes most of a thread, and on a small PC the compilers need it
+	var all := _marks.size()
+	while not WorkerThreadPool.is_task_completed(last) and Time.get_ticks_msec() < began + 240000 and not _leaving:
+		_show_shaders(1.0, all)
+		await get_tree().process_frame
+	Engine.max_fps = fps
+	if _leaving:
+		return
+	if WorkerThreadPool.is_task_completed(last):
+		WorkerThreadPool.wait_for_task_completion(last)
+	for mark in _marks:
+		WorkerThreadPool.wait_for_task_completion(mark)
+	_marks.clear()
+	LoadLog.mark("shaders built: %d" % Swatches.built())
+
+## The city calls this between its parts: a picture, if the last one is a while ago. A closing game builds no further.
+func _breathe() -> void:
+	if Time.get_ticks_msec() - _breathed < 50:
+		return
+	await get_tree().process_frame
+	if _leaving:
+		await intro_over # never comes: the builder rests until the game is gone
+	_breathed = Time.get_ticks_msec()
+
 ## What only later moments need is compiled while the intro is up. Quit before it is done and the next launch counts
 ## as a first one again.
-func _finish_swatches() -> void:
-	if await Swatches.lay_rest(swatches):
+func _finish_swatches(each := 4) -> void:
+	if await Swatches.lay_rest(swatches, each):
 		Swatches.done()
 
 func _wants_intro() -> bool:
@@ -240,9 +328,9 @@ func _warm_up(behind := false) -> void:
 	rig.follow()
 	for i in 3:
 		await get_tree().process_frame
-	Shelf.take()
-	Outfit.warm()
-	Shelf.put()
+	await _make_outfits()
+	if _leaving:
+		return
 	LoadLog.mark("outfits")
 	if behind:
 		for mood: String in ["chase", "overclock", "boss", "play"]:
@@ -253,6 +341,19 @@ func _warm_up(behind := false) -> void:
 	LoadLog.mark("moods, props")
 	await menus.warm_up()
 	LoadLog.mark("menus warm")
+
+## Outfit.warm() with a picture now and then; the second call on a first start finds everything made.
+func _make_outfits() -> void:
+	Shelf.take()
+	var outfits: Script = Outfit
+	if DisplayServer.get_name() != "headless":
+		outfits.set("breathe", _breathe)
+	await outfits.call("warm")
+	outfits.set("breathe", Callable())
+	if DisplayServer.get_name() != "headless":
+		await (load("res://ai/gear.gd") as GDScript).call("warm", _breathe) # what the crew carries, or it costs a frame when a man walks in
+	if not _leaving:
+		Shelf.put()
 
 func _warm_street(ahead: Vector3, moods: bool) -> void:
 	var held: Array = []
@@ -277,6 +378,7 @@ func _warm_street(ahead: Vector3, moods: bool) -> void:
 			await get_tree().process_frame
 	for kind in VFX.KINDS:
 		VFX.burst(ahead + Vector3.UP, kind)
+	(load("res://ai/fx.gd") as GDScript).call("warm", ahead + Vector3.UP)
 	combat.fire_enemy(ahead + Vector3(-3, 1, 0), ahead + Vector3(3, 1, -20), 0.0, 40.0, Color("ff2e88"))
 	LoadLog.mark("crowd warm")
 	var props := missions.warm_up(ahead)
@@ -293,12 +395,13 @@ func _warm_street(ahead: Vector3, moods: bool) -> void:
 	props.queue_free()
 	crowd.clear("warm")
 	VFX.clear()
+	(load("res://ai/fx.gd") as GDScript).call("clear")
 	for i in 3:
 		await get_tree().process_frame
 
-func _step(p: float, tip: String) -> void:
+func _step(p: float, tip: String, first: float) -> void:
 	LoadLog.mark("before: " + tip)
-	menus.show_loading(lerpf(_floor, 1.0, p) * _city_share if _floor > 0.0 else p * _city_share, tip)
+	menus.show_loading(first if _first else p * _city_share, tip)
 	await get_tree().process_frame
 	await get_tree().process_frame
 	LoadLog.mark("drawn")
@@ -398,9 +501,29 @@ func _on_player_down() -> void:
 		return
 	if G.hp > 0.0:
 		return # the tutorial, or a restart from the pause menu, has him up already
-	G.add_money(-int(G.money * 0.05))
+	if missions.lost_down:
+		missions.lost_down = false
+		_up_for_results()
+		return
+	G.add_money(-int(G.money * Missions.HOSPITAL))
 	skater.set_input_enabled(false)
 	menus.show_down()
+
+## Down and the mission lost for good: no page of his own, MISSION FAILED is the one he gets and RETRY is on it. He is
+## up where he last rolled before it opens. No change of state here: "play" would read as turning the retry down.
+func _up_for_results() -> void:
+	missions.hot.lose()
+	G.hp = G.max_hp
+	G.hp_changed.emit(G.hp, G.max_hp)
+	G.last_hit_by = ""
+	var ground: Variant = skater.get("_safe_pos")
+	skater.teleport(ground if ground is Vector3 else _mark("spawn", Vector3(0, 0.3, 38)), skater.heading)
+	skater.set_input_enabled(true)
+	missions.disarm_ring()
+	var waiting: Dictionary = menus.get("_queued_results")
+	if not waiting.is_empty(): # it was ready while he lay there
+		menus.set("_queued_results", {})
+		menus.show_results(waiting)
 
 func _on_overclock(on: bool) -> void:
 	look.set_mood("overclock" if on else ("chase" if G.heat >= 2.0 else "play"))
@@ -428,8 +551,7 @@ func _physics_process(delta: float) -> void:
 	if at_shop and Input.is_action_just_pressed("interact"):
 		menus.open_shop()
 
-## One scuff each time the pushing foot meets the ground. push_phase itself restarts many times a second
-## while he hovers at cruising speed, and a leg cannot come round faster than PUSH_GAP.
+## One scuff each time the pushing foot meets the ground; a leg cannot come round faster than PUSH_GAP.
 func _foot_down(delta: float) -> void:
 	_push_wait = maxf(0.0, _push_wait - delta)
 	var down: bool = G.state == "play" and visual.is_push_planted()
@@ -445,6 +567,7 @@ func _process(delta: float) -> void:
 	var outside := 1.0 if G.state == "play" else (0.8 if G.state == "title" else 0.35)
 	Sfx.set_loop("rain", 0.32 * outside)
 	Sfx.set_loop("city", 0.28 * outside)
+	Sfx.set_loop("riot_crowd", 0.3 if G.state == "play" and G.heat >= 3.0 else 0.0)
 	Sfx.set_loop("boost_loop", 0.5 if G.state == "play" and skater.boosting else 0.0)
 	_foot_down(delta)
 	var fighting := G.state != "play" or G.heat >= 3.0 or (combat != null and not combat.threats.is_empty())
@@ -458,6 +581,8 @@ func leave() -> void:
 		return
 	_leaving = true
 	G.save_game()
+	if menus and menus.loader.visible:
+		menus.loader.closing()
 	get_viewport().disable_3d = true # nothing new to compile
 	Swatches.drop()
 	Preload.drop()

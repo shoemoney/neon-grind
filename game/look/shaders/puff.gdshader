@@ -6,6 +6,7 @@ uniform float glow = 0.12;
 uniform float volume = 0.0; // 1: a ball with a lit and a dark side (smoke); 0: vapour, bright from any side
 uniform float dense = 1.0; // smoke: how much one cloud covers at its thickest
 uniform vec4 clear_of = vec4(0.0); // smoke: view-space centre and radius of the man behind it who has to be seen (Voss)
+uniform vec4 hero = vec4(0.0); // view-space centre and radius of the rider
 varying float seed;
 
 void vertex() {
@@ -37,6 +38,10 @@ void fragment() {
 		}
 	}
 	ALPHA = body * dense * smoothstep(1.0, 0.7, length(UV - 0.5) * 2.0) * smoothstep(0.6, 2.4, -VERTEX.z);
+	if (hero.w > 0.0 && VERTEX.z > hero.z - 0.4) { // nearer the lens than his back: it opens round him
+		vec2 near_him = VERTEX.xy * (hero.z / VERTEX.z) - hero.xy;
+		ALPHA *= smoothstep(0.7, 1.4, length(near_him * vec2(1.0, 0.72)) / hero.w);
+	}
 }
 
 void light() {

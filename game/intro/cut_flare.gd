@@ -21,6 +21,7 @@ const SEEN := 5.0 ## metres before he is under one, it catches
 const LANDS_AT := 2.0 * BEAT ## seconds into the flip shot that the wheels are down again
 const HOOP := Vector3(95.0, 5.0, RAMP_Z) ## the ring of light before the throne
 const HOOP_SIZE := 4.0
+const SHINE_AT := Vector3(106.84, 6.7, RAMP_Z) ## the gold hoop over the gap, world/parks/heights.gd _halo()
 
 var bursts: Array[float] = [] ## seconds at which light fills the picture. Never more than three in one second: tests/test_intro.gd
 var _calm := false
@@ -31,6 +32,7 @@ var _frames: Array[MeshInstance3D] = []
 var _tubes: Array[Material] = [] ## the colours of the frames, then the dark one
 var _ring := MultiMeshInstance3D.new() ## a neon ring with three gaps: what the board draws, and what hangs before the throne
 var _tails: Array[Node3D] = [] ## the light his board leaves in the air
+var _shine := Node3D.new() ## its own shine: by itself the gold reads as brown against the night
 var _nova: MeshInstance3D ## a star as large as a house
 var _dust: GPUParticles3D ## what the name breaks into
 var _shower: GPUParticles3D ## gold, off the horn
@@ -120,6 +122,7 @@ func _build() -> void:
 	titles.set("slam", 0.0 if G.settings.get("reduce_motion", false) else 0.55)
 	_build_name()
 	_build_street()
+	_build_shine()
 	var dash := MultiMesh.new()
 	dash.transform_format = MultiMesh.TRANSFORM_3D
 	dash.mesh = _pipe(_arc_points(TAU / 24.0, 4), 0.026, false)
@@ -244,6 +247,30 @@ func _from_the_letters(pm: ParticleProcessMaterial) -> void:
 	pm.emission_point_count = MANY
 
 
+## Lit skins over the three hoops of the Halo, a hair thicker than the metal.
+func _build_shine() -> void:
+	var gold := StandardMaterial3D.new()
+	gold.albedo_color = Color(0.95, 0.66, 0.25)
+	gold.metallic = 0.8
+	gold.roughness = 0.25
+	gold.emission_enabled = true
+	gold.emission = Color(1.0, 0.72, 0.18)
+	gold.emission_energy_multiplier = 0.1
+	gold = Plain.tidy(gold)
+	# aside, how wide, how thick: six flat sides have to clear the round metal they skin
+	for ring: Vector3 in [Vector3(0.0, 6.75, 0.245), Vector3(0.42, 7.3, 0.1), Vector3(-0.42, 7.3, 0.1)]:
+		var line: PackedVector3Array = []
+		for p: Vector3 in _arc_points(TAU, 72):
+			line.append(Vector3(ring.x, p.x * ring.y, p.y * ring.y))
+		var mi := MeshInstance3D.new()
+		mi.mesh = _pipe(line, ring.z, true)
+		mi.material_override = gold
+		mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		_shine.add_child(mi)
+	_shine.position = SHINE_AT
+	add_child(_shine)
+
+
 ## Frames of neon over the avenue: dark until he comes.
 func _build_street() -> void:
 	for c: Color in [CYAN, PINK, GOLD]:
@@ -350,7 +377,7 @@ func _beam() -> Node3D:
 
 
 func _away_with_it() -> void:
-	for n: Node3D in [_name, _ring, _nova, _bat]:
+	for n: Node3D in [_name, _ring, _nova, _bat, _shine]:
 		n.visible = false
 	for b in _beams:
 		b.visible = false
@@ -390,6 +417,7 @@ func _parade(t: float) -> void:
 	_name.visible = on
 	_ring.visible = on
 	_nova.visible = on
+	_shine.visible = on
 	_bat.visible = on
 	_beams[0].visible = on
 	_frames[0].visible = on
@@ -806,6 +834,7 @@ const SKY_CATCH := 0.48 ## seconds into the shot that his feet have the board
 
 
 func _enter_sky() -> void:
+	_shine.visible = true
 	_seat_voss(180.0)
 	voss.get("hands").set("rest_r", 1.0)
 	_ready_hero("kickflip", GRAB_FROM, 0.0, true)

@@ -1,5 +1,7 @@
-extends SceneTree
-## Cast sheet: front, side, back, face and three stress poses per character, straight from the GLB
+extends "res://tests/play_boss.gd"
+## VIEW=yard: each gang role and Nova in the yard's own light, faces from 2 m, all of him from 6 and 20 m (NG_FIGHTERS=0: as
+## they are without the fighters).   tools/shot.sh res://tests/shot_cast.gd out.png VIEW=yard
+## Else the cast sheet: front, side, back, face and three stress poses per character, straight from the GLB
 ## (no Humanoid, so it judges the mesh, the maps and the skin weights alone).
 ## tools/shot.sh res://tests/shot_cast.gd out.png [ONLY=brute,boss] [ROWS=dir]
 
@@ -17,11 +19,10 @@ var _view: SubViewport
 var _camera: Camera3D
 
 
-func _initialize() -> void:
-	_run.call_deferred()
-
-
 func _run() -> void:
+	if OS.get_environment("VIEW") == "yard":
+		await _yard()
+		return
 	_build_studio()
 	# FACES=1: large head-on and three-quarter face cells only
 	var faces := OS.get_environment("FACES") != ""
@@ -178,3 +179,117 @@ func _build_studio() -> void:
 	_camera.fov = 24.0
 	_camera.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_view.add_child(_camera)
+
+
+## One man of each role: his face from 2 m, all of him from 6 and 20 m (a longer lens for the face, the game's for the others).
+## Run twice, with NG_FIGHTERS=0 and without, and lay the sheets side by side: the crowd keeps bodies made while it loaded, so one
+## run cannot show both. <base>_line.png: a mixed wave as the game deals it, from 6 and 20 m; <base>_faces.png: their faces.
+func _yard() -> void:
+	if not await boot():
+		quit(1)
+		return
+	crowd.set("auto_populate", false)
+	crowd.set("ambient_gangs", false)
+	crowd.call("clear", "")
+	for layer: Node in root.find_children("*", "CanvasLayer", true, false):
+		(layer as CanvasLayer).visible = false
+	var cam := Camera3D.new()
+	cam.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	root.add_child(cam)
+	var at: Vector3 = (city.get("marks") as Dictionary)["yard"]
+	put(at + Vector3(0, 0.2, 40.0))
+	s.visible = false
+	await wait(1.5)
+	var people: GDScript = load("res://player/people.gd")
+	var cell := Vector2i(360, 640)
+	# who, and whether to wait for one on a bought body (only the fighters' run has any)
+	var rows: Array = [["brawler", true], ["thug", false], ["gunner", true], ["rider", true], ["enforcer", true], ["heavy", false]]
+	var sheet := Image.create_empty(cell.x * 3, cell.y * rows.size(), false, Image.FORMAT_RGB8)
+	for row in rows.size():
+		var kind: String = "enforcer" if rows[row][0] == "heavy" else rows[row][0]
+		var a: Node3D = null
+		for attempt in 16:
+			a = crowd.call("spawn", kind, at + Vector3(0, 0.1, -3.0), {"tag": "cast", "shield": rows[row][0] == "heavy"})
+			var bought: bool = (a.get("vis") as Humanoid).model_kind in people.get("GANG") or (a.get("vis") as Humanoid).model_kind in people.get("NOVA")
+			if bought == rows[row][1] or not bool(people.call("fighters")):
+				break
+			a.set_physics_process(false)
+			a.set("tag", "gone")
+			a.position.y -= 30.0 # he keeps his look, so the next one is dealt another
+		await _stand(a)
+		for col in 3:
+			sheet.blit_rect(await _frame_of(cam, a, col, cell), Rect2i(Vector2i.ZERO, cell), Vector2i(col, row) * cell)
+		a.set("tag", "gone")
+		a.position.y -= 30.0
+	var base := OS.get_environment("SHOT").get_basename()
+	sheet.save_png(OS.get_environment("SHOT"))
+	crowd.call("clear", "")
+	await wait(0.5)
+	var wave: Array[Node3D] = []
+	var kinds: PackedStringArray = ["brawler", "gunner", "thug", "rider", "brawler", "gunner", "thug", "brawler", "enforcer", "enforcer"]
+	for i in kinds.size():
+		var a: Node3D = crowd.call("spawn", kinds[i], at + Vector3((i % 5 - 2) * 1.35 + (i / 5) * 0.6, 0.1, -3.0 - (i / 5) * 1.7), {"tag": "line", "shield": i == 9})
+		wave.append(a)
+		a.rotation.y = PI + sin(i * 2.3) * 0.4
+		a.set_physics_process(false)
+		_ground(a)
+	await wait(1.6)
+	var line := Image.create_empty(1600, 900 * 2, false, Image.FORMAT_RGB8)
+	for row in 2:
+		var middle := at + Vector3(0.3, 1.0, -3.8)
+		cam.fov = 62.0
+		cam.look_at_from_position(middle + Vector3(0, 1.0, [5.6, 20.0][row]), middle)
+		cam.current = true
+		for a in wave:
+			a.set_process(false)
+			a.call("_set_fade", 0.0)
+		await wait(0.3)
+		await RenderingServer.frame_post_draw
+		var shot := root.get_texture().get_image()
+		shot.convert(Image.FORMAT_RGB8)
+		shot.resize(1600, 900)
+		line.blit_rect(shot, Rect2i(0, 0, 1600, 900), Vector2i(0, row * 900))
+	line.save_png(base + "_line.png")
+	var faces := Image.create_empty(cell.x * 5, cell.y / 2 * 2, false, Image.FORMAT_RGB8)
+	for i in wave.size():
+		for other in wave.size(): # one at a time: nobody's shoulder in the next one's face
+			wave[other].visible = other == i
+		var face := await _frame_of(cam, wave[i], 0, cell)
+		faces.blit_rect(face, Rect2i(0, cell.y / 4, cell.x, cell.y / 2), Vector2i(i % 5 * cell.x, i / 5 * cell.y / 2))
+	faces.save_png(base + "_faces.png")
+	quit()
+
+
+## On his feet on the ground: actors are stood up here a little above it, and without their physics they would hang there.
+func _ground(a: Node3D) -> void:
+	a.global_position.y = (load("res://ai/ai_util.gd") as GDScript).call("ground_y", crowd, a.global_position)
+	a.reset_physics_interpolation()
+
+
+func _stand(a: Node3D) -> void:
+	a.rotation.y = PI + 0.15
+	a.set_physics_process(false)
+	_ground(a)
+	await wait(1.6)
+
+
+## Column 0 the face from 2 m, 1 all of him from 6 m, 2 from 20 m, pixel for pixel blown up.
+func _frame_of(cam: Camera3D, a: Node3D, col: int, cell: Vector2i) -> Image:
+	var h := a.get("vis") as Humanoid
+	var middle := a.global_position + Vector3.UP * (1.1 if a.get("variant") == "rider" else 0.95)
+	if col == 0:
+		middle = h.global_transform * h.bone_position("head") + Vector3.UP * 0.05
+	cam.fov = 24.0 if col == 0 else 62.0
+	cam.look_at_from_position(middle + Vector3(0, 0.1 if col == 0 else 0.45, [2.0, 6.0, 20.0][col]), middle)
+	cam.current = true
+	a.set_process(false) # in play he would melt this close to the lens (ai/actor.gd); here he is to be looked at
+	a.call("_set_fade", 0.0)
+	await wait(0.25)
+	await RenderingServer.frame_post_draw
+	var shot := root.get_texture().get_image()
+	shot.convert(Image.FORMAT_RGB8)
+	var cut: Vector2i = cell / int([1, 2, 4][col])
+	var on := cam.unproject_position(middle) * Vector2(shot.get_size()) / root.get_visible_rect().size # the window stretches its picture
+	var part := shot.get_region(Rect2i(Vector2i(on) - cut / 2, cut))
+	part.resize(cell.x, cell.y, Image.INTERPOLATE_NEAREST)
+	return part

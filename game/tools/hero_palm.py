@@ -288,6 +288,7 @@ def graft(hero, sculpt, work, dst):
     skin[idx] = skin[idx] * (1 - seam[idx]) + local * seam[idx]
     out = np.tile(tone_old, (size, size, 1))
     out[on] = np.clip(skin, 0, 1)
+    out = unline(out)
     orm = np.asarray(tex[2], float) / 255.0
     rough = orm[..., 1]
     rough = 0.52 + (rough - np.median(rough[on])) * 0.6
@@ -338,6 +339,192 @@ def graft(hero, sculpt, work, dst):
     hh.main(glb, dst, {"local": Q, "bone": old["bone"], "bind": old["bind"], "on": np.arange(len(Q)), "tris": tris_welded(Q, tris), "fingers": F, "row": row, "palm": palm, "prim": len(doc["meshes"][0]["primitives"]) - 1})
 
 
+def unline(art):
+    """The sculpt's picture has dark squiggles all over the hand, which read as scratches: a closing takes away what is
+    dark and thinner than nine texels, and a quarter of it comes back so the creases of the knuckles stay."""
+    from PIL import Image, ImageFilter
+    pic = Image.fromarray((np.clip(art, 0, 1) * 255).round().astype(np.uint8))
+    shut = np.asarray(pic.filter(ImageFilter.MaxFilter(9)).filter(ImageFilter.MinFilter(9)).filter(ImageFilter.GaussianBlur(1.2)), float) / 255.0
+    return shut + (art - shut) * 0.25
+
+
+def unline_model(path):
+    """The same on a model that is finished already: tools/hero_palm.py unline [hero.glb]"""
+    import hero_hands as hh
+    from PIL import Image
+    glb = hh.Glb(path)
+    i = next(i for i in glb.doc["images"] if i["name"] == "hero_hand_colour")
+    v = glb.doc["bufferViews"][i["bufferView"]]
+    at = v.get("byteOffset", 0)
+    art = np.asarray(Image.open(io.BytesIO(bytes(glb.bin[at:at + v["byteLength"]]))).convert("RGB"), float) / 255.0
+    raw = io.BytesIO()
+    Image.fromarray((np.clip(unline(art), 0, 1) * 255).round().astype(np.uint8)).save(raw, "WEBP", quality=92, method=6)
+    glb.bin += b"\0" * (-len(glb.bin) % 4)
+    glb.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(glb.bin), "byteLength": len(raw.getvalue())})
+    glb.bin += raw.getvalue()
+    i["bufferView"] = len(glb.doc["bufferViews"]) - 1
+    glb.compact()
+    glb.save(path)
+
+
+def chrome(path, bigger=1.08):
+    """The left hand as it came was a lump of fused plates. In its place: the right hand, mirrored, in steel, with a dark
+    plates painted on it (a black gap at every joint) and a sleeve over the wrist. tools/hero_palm.py chrome [hero.glb]     Once, after graft."""
+    import hero_hands as hh
+    from PIL import Image
+    from hero_skin import spread
+    glb = hh.Glb(path)
+    doc = glb.doc
+    # not "hero_...": humanoid.gd paints over the colour of anything so named
+    if any(m["name"] == "chrome" for m in doc["materials"]):
+        sys.exit("this file has the chrome hand already")
+    skin = doc["skins"][0]
+    names = [doc["nodes"][n]["name"] for n in skin["joints"]]
+    binds = glb.get(skin["inverseBindMatrices"]).reshape(-1, 4, 4).transpose(0, 2, 1).astype(float)
+    node = {n: doc["nodes"][j] for n, j in zip(names, skin["joints"])}
+    right, left = names.index("hand.R"), names.index("hand.L")
+    M = np.diag((-1.0, 1.0, 1.0, 1.0))  # across the hand, in the hand's own space
+    grow = np.diag((bigger, bigger, bigger, 1.0))
+
+    # --- the finger bones of the left hand, as the right one's in a mirror
+    for name in ("index", "middle", "ring", "pinky", "thumb"):
+        for part in "ab":
+            r = np.array(node["hand_%s_%s.R" % (name, part)]["matrix"]).reshape(4, 4).T
+            m = M @ r @ M
+            m[:3, 3] *= bigger
+            node["hand_%s_%s.L" % (name, part)]["matrix"] = m.T.ravel().round(7).tolist()
+        up = binds[left]
+        for part in "ab":
+            i = names.index("hand_%s_%s.L" % (name, part))
+            up = np.linalg.inv(np.array(doc["nodes"][skin["joints"][i]]["matrix"]).reshape(4, 4).T) @ up
+            binds[i] = up
+
+    # --- the old hand goes: every triangle wholly past the wrist
+    body = next(p for p in doc["meshes"][0]["primitives"] if doc["materials"][p["material"]]["name"] == "hero")
+    W, J = glb.get(body["attributes"]["WEIGHTS_0"]).astype(float), glb.get(body["attributes"]["JOINTS_0"]).astype(int)
+    P = glb.get(body["attributes"]["POSITION"]).astype(float)
+    mine = [i for i, n in enumerate(names) if n in ("hand.L", "forearm.L") or (n.startswith("hand_") and n.endswith(".L"))]
+    arm = (W * np.isin(J, mine)).sum(1) > 0.5
+    local = (np.c_[P, np.ones(len(P))] @ binds[left].T)[:, :3]
+    tris = glb.get(body["indices"]).reshape(-1, 3).astype(int)
+    gone = arm[tris].all(1) & (local[tris][:, :, 1] > SEAM + 0.002).any(1) & (local[tris][:, :, 1] > SEAM - 0.01).all(1)
+    body["indices"] = glb.add(tris[~gone].reshape(-1, 1), 5125, "SCALAR", 34963)
+
+    # --- the right hand, mirrored over
+    src = next(p for p in doc["meshes"][0]["primitives"] if doc["materials"][p["material"]]["name"] == "hero_hand_skin")
+    at = src["attributes"]
+    Q = glb.get(at["POSITION"]).astype(float)
+    N = glb.get(at["NORMAL"]).astype(float)
+    T = glb.get(src["indices"]).reshape(-1, 3).astype(int)[:, ::-1]
+    jj, ww = glb.get(at["JOINTS_0"]).astype(int), glb.get(at["WEIGHTS_0"]).astype(float)
+    over = np.linalg.inv(binds[left]) @ grow @ M @ binds[right]
+    Q = (np.c_[Q, np.ones(len(Q))] @ over.T)[:, :3]
+    N = unit(N @ over[:3, :3].T)
+    other = {i: names.index(n[:-1] + "L") if n.endswith(".R") else i for i, n in enumerate(names)}
+    jj = np.vectorize(other.get)(jj)
+
+    parts = {"chrome": [(Q, N, T, jj, ww)], "chrome_joint": []}
+
+    q = (np.c_[Q, np.ones(len(Q))] @ binds[left].T)[:, :3]
+    # his skin's picture does not fit steel: one of its own, painted on the hand itself
+    size = 1024
+    uv = glb.get(at["TEXCOORD_0"]).astype(float)
+    where = texels(q, uv, T, size)
+    on = ~np.isnan(where[..., 0])
+    spot = where[on].astype(float)
+    face_ = unit(texels(unit(N @ binds[left][:3, :3].T), uv, T, size)[on].astype(float))
+    tone = np.ones(len(spot))
+    fingerish = np.zeros(len(spot))
+    for name in ("index", "middle", "ring", "pinky", "thumb"):
+        a, b = ["hand_%s_%s.L" % (name, part) for part in "ab"]
+        held = sum((ww * (jj == names.index(n))).sum(1) for n in (a, b)) > 0.6
+        ia, ib = [binds[left] @ np.linalg.inv(binds[names.index(n)]) for n in (a, b)]  # bone -> hand
+        axis = unit(ib[:3, 1])
+        first, second = ia[:3, 3], ib[:3, 3]
+        long = ((q[held] - second) @ axis).max()
+        stations = [(b, second, 1.0), (b, second + axis * long * 0.52, 0.7)]
+        if name != "thumb":
+            stations.append((a, first + axis * np.linalg.norm(second - first) * 0.3, 1.0))
+        t = (spot - first) @ axis
+        d = np.linalg.norm((spot - first) - np.outer(t, axis), axis=1)
+        mine_ = (t > 0.0) & (d < 0.013)  # this finger's own texels: along its line from the knuckle on
+        fingerish[mine_] = 1.0
+        for _bone, c, wide in stations:
+            along = (spot - c) @ axis
+            here = mine_ & (d < 0.012)
+            tone[here & (abs(along) < 0.0058 * wide)] = 2.1  # the rim of each plate catches the light
+            tone[here & (abs(along) < 0.003 * wide)] = 0.06  # and the joint between two is a black gap
+    # the wrist: a cuff over the join, as wide as the steel arm is there
+    # fingers that touch stay two fingers: their flanks are dark, their backs bright; the palm is rubber
+    row_, palm_ = unit(np.array((-0.68, 0.0, 0.73))), unit(np.array((-0.73, 0.0, -0.68)))
+    tone *= 1.0 - 0.82 * smoothstep(0.55, 0.85, abs(face_ @ row_)) * fingerish
+    tone *= 1.0 - 0.7 * smoothstep(0.35, 0.75, face_ @ palm_)
+    tone *= 1.0 + 0.45 * smoothstep(0.5, 0.9, -(face_ @ palm_))
+    steel = np.array((0.46, 0.5, 0.58))
+    art = np.tile(steel, (size, size, 1))
+    art[on] = np.clip(steel * tone[:, None], 0, 1)
+    art = spread(art ** (1 / 2.2), on.astype(float))
+    raw = io.BytesIO()
+    Image.fromarray((np.clip(art, 0, 1) * 255).round().astype(np.uint8)).save(raw, "WEBP", quality=92, method=6)
+    glb.bin += b"\0" * (-len(glb.bin) % 4)
+    doc["bufferViews"].append({"buffer": 0, "byteOffset": len(glb.bin), "byteLength": len(raw.getvalue())})
+    glb.bin += raw.getvalue()
+    doc["images"].append({"name": "chrome_hand_colour", "mimeType": "image/webp", "bufferView": len(doc["bufferViews"]) - 1})
+    doc["textures"].append({"sampler": 0, "extensions": {"EXT_texture_webp": {"source": len(doc["images"]) - 1}}})
+    painted = len(doc["textures"]) - 1
+    parts["chrome"] = [(Q, N, T, jj, ww, uv)]
+    # the wrist: a sleeve from well up the arm to the heel of the hand, as wide as what it covers, so nothing floats
+    all_ = np.r_[local[arm], q]
+    heights, around = (-0.068, -0.06, -0.04, -0.015, 0.008, 0.014), 20
+    angle = np.arange(around) / around * 2 * np.pi
+    rings = []
+    for k, y in enumerate(heights):
+        band = all_[abs(all_[:, 1] - y) < 0.007]
+        lo, hi = np.percentile(band, 4, 0), np.percentile(band, 96, 0)
+        middle = np.array(((lo[0] + hi[0]) * 0.5, y, (lo[2] + hi[2]) * 0.5))
+        half = (hi - lo) * 0.5 * (0.86 if k in (0, len(heights) - 1) else 1.04)  # the ends tuck in
+        rings.append(middle + np.stack([np.cos(angle) * half[0], np.zeros(around), np.sin(angle) * half[2]], 1))
+    p = np.concatenate(rings)
+    t = []
+    for k in range(len(heights) - 1):
+        for i in range(around):
+            a, b = k * around + i, k * around + (i + 1) % around
+            t += [(a, b, b + around), (a, b + around, a + around)]
+    t = np.array(t)
+    out_ = np.stack([np.cos(angle), np.zeros(around), np.sin(angle)], 1)
+    n = np.tile(out_, (len(heights), 1))
+    face = np.cross(p[t[:, 1]] - p[t[:, 0]], p[t[:, 2]] - p[t[:, 0]])
+    flip = (face * n[t[:, 0]]).sum(1) < 0
+    t[flip] = t[flip][:, ::-1]
+    world = np.linalg.inv(binds[left])
+    p = (np.c_[p, np.ones(len(p))] @ world.T)[:, :3]
+    j, w = np.zeros((len(p), 4), int), np.zeros((len(p), 4))
+    j[:, 0], w[:, 0] = names.index("hand.L"), 1.0
+    j[:2 * around, 0] = names.index("forearm.L")  # the far end stays with the arm when the wrist bends
+    parts["chrome_joint"].append((p, unit(n @ world[:3, :3].T), t, j, w))
+
+    for title, colour, rough in (("chrome", (0.2, 0.22, 0.27), 0.34), ("chrome_joint", (0.1, 0.11, 0.14), 0.45)):
+        doc["materials"].append({"name": title, "doubleSided": False, "pbrMetallicRoughness": {"baseColorFactor": [*colour, 1.0], "metallicFactor": 1.0, "roughnessFactor": rough}})
+        if title == "chrome":
+            doc["materials"][-1]["pbrMetallicRoughness"].update(baseColorFactor=[1.0, 1.0, 1.0, 1.0], baseColorTexture={"index": painted})
+        base, got = 0, [[], [], [], [], [], []]
+        for piece in parts[title]:
+            p, n, t, j, w = piece[:5]
+            for k, v in enumerate((p, n, t + base, j, w, piece[5] if len(piece) > 5 else np.zeros((len(p), 2)))):
+                got[k].append(v)
+            base += len(p)
+        p, n, t, j, w, st = [np.concatenate(v) for v in got]
+        where = glb.add(p, 5126, "VEC3", 34962)
+        doc["accessors"][where]["min"], doc["accessors"][where]["max"] = np.float32(p).min(0).tolist(), np.float32(p).max(0).tolist()
+        doc["meshes"][0]["primitives"].append({"attributes": {"POSITION": where, "NORMAL": glb.add(n, 5126, "VEC3", 34962), "TEXCOORD_0": glb.add(st, 5126, "VEC2", 34962),
+            "JOINTS_0": glb.add(j, 5121, "VEC4", 34962), "WEIGHTS_0": glb.add(w, 5126, "VEC4", 34962)}, "indices": glb.add(t.reshape(-1, 1), 5123, "SCALAR", 34963), "material": len(doc["materials"]) - 1})
+        print(title, len(t), "triangles")
+    skin["inverseBindMatrices"] = glb.add(binds.transpose(0, 2, 1).reshape(-1, 16), 5126, "MAT4")
+    print("old hand: %d triangles out" % gone.sum())
+    glb.compact()
+    glb.save(path)
+
+
 def tris_welded(Q, tris):
     first = np.unique(Q.round(6), axis=0, return_index=True, return_inverse=True)
     return first[1][first[2].ravel()][tris]
@@ -345,4 +532,4 @@ def tris_welded(Q, tris):
 
 if __name__ == "__main__":
     a = sys.argv[sys.argv.index("--") + 1:] if "--" in sys.argv else sys.argv[1:]
-    {"cut": cut, "graft": graft}[a[0]](*a[1:])
+    {"cut": cut, "graft": graft, "unline": unline_model, "chrome": chrome}[a[0]](*a[1:])

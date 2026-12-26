@@ -18,6 +18,7 @@ const LEG_L := 0
 const LEG_R := 1
 const ARM_L := 2
 const ARM_R := 3
+const CLAP_WRIST := 0.016 ## metres from the middle to a wrist when the palms touch, on a body of 1.8 m
 const IK_CHAINS: Array = [[8, 9, 10], [14, 15, 16], [5, 6, 7], [11, 12, 13]]
 const EMISSION: Dictionary = {"hero": 1.2, "thug": 1.3, "enforcer": 2.0}
 ## Until a kind has its own sculpt it borrows one: [stand-in model, height scale].
@@ -30,9 +31,15 @@ const MOCAP_SCRIPT := "res://player/mocap.gd"
 ## Mocap clips list bones arm.L arm.R leg.L leg.R: where each lands in BONES.
 const FROM_CLIP: PackedInt32Array = [0, 1, 2, 3, 4, 5, 6, 7, 11, 12, 13, 8, 9, 10, 14, 15, 16]
 const IDLES: PackedStringArray = ["idle_a", "idle_b", "idle_c", "idle_d", "wait_a"]
+const READY: PackedStringArray = ["idle_a", "idle_c"] ## the gangs and Nova stand: nobody waits with his hands on his hips
+const ON_GUARD: PackedStringArray = ["brawler", "thug", "gunner", "rider", "enforcer"] ## who stands so: elbows out, a gunner reads as a brawler
 const WALKS: PackedStringArray = ["walk_a", "walk_b", "walk_c", "walk_d", "walk_f"]
 const RUNS: PackedStringArray = ["run_a", "run_b", "run_c"]
 const BLEND := 0.12
+const CADENCE := [0.8, 1.25] ## how much faster or slower than its take a walk may be played
+const HAND_SWING := 0.32 ## metres a free hand goes, front to back, at a walk
+const STANCE := [0.55, 0.26] ## the share of a stride a foot is on the ground, walking and running
+static var _own_bank: Dictionary = {} ## body and take -> own speed
 var blend_s := BLEND ## how long the change that is running takes; every change that does not ask for more gets BLEND
 
 signal anim_event(name: String)
@@ -90,6 +97,8 @@ var _speed_s := 0.0
 var _loco_age := 0.0
 var _cycles := 0
 var _stride := 1.6
+var _own_ms := 0.0 ## the ground speed of his walk in model space: what the planted foot of the take does under him
+var _gait_drop := 0.0 ## how far his hips are down so that the feet reach the ground they are put on
 var _w_move := 0.0
 var _w_run := 0.0
 var _clip: Dictionary = {} ## baked clip of the running action, empty = procedural keys
@@ -174,6 +183,16 @@ var _ik_has_end: Array[bool] = [false, false, false, false]
 var _speed := 0.0
 var _phase := 0.0
 var _clock := 0.0
+var cheap := false ## one far back in a crowd: coarse mesh, no shadow, moved every third frame
+var hands_up := 0 ## in a crowd: 1 holds a light up and waves it, 2 both arms in the air
+var _raise_w := [0.0, 0.0]
+var stand_as := -1 ## which of RESTS he stands in; a crowd deals them so that neighbours differ, else his own
+var drum := 0 ## what he does with a noise maker: 1 beats two together before his chest, 2 waves one there, 0 lets it hang
+var drum_w := 0.0
+var floor_feet := false ## he sits on something lower than the chair the take was made on: his feet come down to the floor
+var _clap_left := 0.0 ## seconds he still claps
+var _clap_w := 0.0 ## how far his arms are in it
+var _clap_wild := false
 var _pose_name := ""
 var _pose_blend := 0.0
 var _action := ""
@@ -234,6 +253,8 @@ func _build() -> void:
 	elif STAND_INS.has(kind) and not ResourceLoader.exists("res://assets/models/%s.glb" % kind):
 		model_kind = STAND_INS[kind][0]
 		grow = STAND_INS[kind][1]
+	if People.is_fighter(model_kind): # as tall as whoever played the part before him: hit boxes and takedowns were made to that
+		grow = float(Outfit.fit(kind).height) / float(Outfit.fit(model_kind).height)
 	var path := "res://assets/models/%s.glb" % model_kind
 	var scene: PackedScene = People.scene(model_kind) if People.has(model_kind) else (load(path) as PackedScene if ResourceLoader.exists(path) else null)
 	if scene == null and grow == 1.0 and STAND_INS.has(kind):
@@ -257,6 +278,10 @@ func _build() -> void:
 		push_warning("Humanoid: no skeleton in " + path)
 		return
 	skeleton = found[0]
+	skeleton.child_entered_tree.connect(func(c: Node) -> void: # the engine adds one each time the skeleton enters the tree, and the street people are moved after ready
+		if c is PhysicalBoneSimulator3D:
+			_drop_simulator.call_deferred())
+	ready.connect(_drop_simulator)
 	var meshes := model.find_children("*", "MeshInstance3D", true, false)
 	if not meshes.is_empty():
 		_mesh = meshes[0]
@@ -305,6 +330,14 @@ func _build() -> void:
 		_canon[base] = Quaternion(Vector3(sx * 0.13, -1.0, 0.0).normalized(), upper).inverse()
 		_canon[base + 1] = Quaternion(Vector3(sx * 0.05, -1.0, -0.07).normalized(), fore).inverse()
 		_canon[base + 2] = _canon[base + 1]
+
+
+## The engine gives every skeleton a simulator for physical bones, and runs it each time the body is posed. Nobody
+## here has physical bones: the falls are clips and fold.gd.
+func _drop_simulator() -> void:
+	for c: Node in skeleton.get_children(true):
+		if c is PhysicalBoneSimulator3D:
+			(c as PhysicalBoneSimulator3D).active = false
 
 
 ## Another sculpt's head on these shoulders; the shader hides the one that came with the body.
@@ -485,6 +518,13 @@ func locomotion(speed: float, delta: float) -> void:
 ## Unknown names are ignored, so callers may ask for actions this build does not have.
 ## An empty name ends whatever he is passing the time with.
 func play_action(action: String) -> void:
+	# clapping is a matter for the arms alone: it goes over whatever the rest of him is doing, standing or in a chair
+	if action == "clap" or action == "clap_wild":
+		if not (downed or ragdolling):
+			_clap_wild = action == "clap_wild"
+			_clap_left = 2.0 + fposmod(_seed * 0.427, 1.2)
+		return
+	stop_clap()
 	if action == "":
 		if _action != "" and (_spec.get("loop", false) or _data.get("loop", false)):
 			_end_action("")
@@ -591,6 +631,104 @@ func blink() -> void:
 func feel(mood: String, seconds: float = 1.2) -> void:
 	if face:
 		face.feel(mood, seconds)
+
+
+func clapping() -> bool:
+	return _clap_left > 0.0
+
+
+func stop_clap() -> void:
+	_clap_left = 0.0
+
+
+## How often his hands meet in a second.
+func clap_rate() -> float:
+	return 3.0 + fposmod(_seed * 0.373 + _pace * 7.31, 1.0)
+
+
+## The hands before the chest, apart and together again. Laid over the pose with the arm solver, after everything else has had
+## its say, so it works on every body over any clip; the chest carries them, so they go along when he leans or hunches.
+## Every seated take leaves the soles some 10 cm in the air on a body shorter in the shin than the actor. Each foot that is
+## near the floor goes down to it, the knee opening as it must; one that is held up high stays where it is.
+func _feet_down() -> void:
+	for limb in 2:
+		var chain: Array = IK_CHAINS[limb]
+		var hip := _pos[chain[0]]
+		var knee := _pos[chain[1]]
+		var foot := _pos[chain[2]]
+		var above := foot.y - _rest_p[chain[2]].y
+		var drop := above * (1.0 - smoothstep(0.16, 0.26, above))
+		if drop < 0.005:
+			continue
+		set_ik(limb, foot - Vector3(0.0, drop, 0.0), knee - (hip + foot) * 0.5, 1.0)
+		set_ik_end(limb, _delta[chain[2]])
+
+
+## An arm, or both, straight up over the head and swaying, over whatever the body does.
+func _raise(dt: float) -> void:
+	for n in 2:
+		var on := 1.0 if (hands_up == 2 or hands_up == 1 and n == 1) and not downed and not ragdolling and not (n == 0 and _holds[0]) and _clap_left <= 0.0 else 0.0
+		_raise_w[n] = 0.0 if _clap_w > 0.0 else move_toward(_raise_w[n], on, dt * 4.0) # clapping hands are not also in the air
+		if _raise_w[n] <= 0.0:
+			continue
+		var sign_ := -1.0 if n == 0 else 1.0
+		var limb := ARM_L if n == 0 else ARM_R
+		var k := height / 1.8
+		var frame := _delta[2]
+		var wave := sin(_clock * (5.0 + fposmod(_seed * 0.37, 1.5)) + _seed)
+		var high := 0.55 if hands_up == 2 else 0.1 # one light is waved before the chest, only both arms go up over the head
+		var at := _pos[2] + frame * (Vector3(sign_ * (0.25 + 0.05 * hands_up) + 0.19 * wave, high + 0.08 * absf(wave), -0.27) * k)
+		set_ik(limb, at, frame * Vector3(sign_, -0.2, 0.5), _raise_w[n])
+
+
+## Two thunder sticks knocked together before his chest, or one glow stick swung there from side to side.
+func _drum(dt: float) -> void:
+	var on := drum > 0 and not (downed or ragdolling or _holds[0]) and _action == ""
+	drum_w = move_toward(drum_w, 1.0 if on else 0.0, dt * 3.5)
+	if drum_w <= 0.0:
+		return
+	var k := height / 1.8
+	var frame := _delta[2]
+	var rate := 1.7 + 0.7 * fposmod(_seed * 0.373, 1.0)
+	var turn := _clock * rate + fposmod(_seed * 0.193, 1.0)
+	if drum == 2:
+		var sway := sin(TAU * turn * 0.7)
+		set_ik(ARM_R, _pos[2] + frame * (Vector3(0.17 + 0.17 * sway, 0.08 + 0.05 * absf(sway), -0.3) * k), frame * Vector3(1.0, -1.0, 0.3), drum_w)
+		return
+	var open := smoothstep(0.15, 1.0, absf(sin(PI * turn)))
+	for n in 2:
+		var sign_ := -1.0 if n == 0 else 1.0
+		set_ik(ARM_L if n == 0 else ARM_R, _pos[2] + frame * (Vector3(sign_ * (0.085 + 0.13 * open), 0.02, -0.29) * k), frame * Vector3(sign_, -1.0, 0.25), drum_w)
+
+
+func _clap(dt: float) -> void:
+	if _clap_left <= 0.0 and _clap_w <= 0.0:
+		return
+	if downed or ragdolling or _holds[0]: # nobody claps with one hand: the umbrella stays where it is
+		_clap_left = 0.0
+		_clap_w = 0.0
+		return
+	_clap_left = maxf(0.0, _clap_left - dt)
+	_clap_w = move_toward(_clap_w, 1.0 if _clap_left > 0.0 else 0.0, dt * 6.0)
+	var k := height / 1.8
+	var rate := clap_rate()
+	var swing := (0.17 if _clap_wild else 0.075) * (0.8 + fposmod(_seed * 0.731, 0.4))
+	# flat at the bottom, so that the hands rest together for a frame or two and are seen to touch
+	var open := smoothstep(0.22, 1.0, absf(sin(PI * (rate * _clock + fposmod(_seed * 0.193, 1.0)))))
+	# the wrists, not the palms: those are half a hand further on, and meet when the wrists are this far from the middle
+	var side := CLAP_WRIST * k + swing * open * k
+	var up := (0.19 if _clap_wild else 0.03) + (0.03 * open if _clap_wild else 0.0)
+	var frame := _delta[2]
+	var at := _pos[2] + frame * (Vector3(0.0, up, -0.27) * k)
+	for n in 2:
+		var sign_ := -1.0 if n == 0 else 1.0
+		var limb := ARM_L if n == 0 else ARM_R
+		set_ik(limb, at + frame * Vector3(sign_ * side, 0.0, 0.0), frame * Vector3(sign_, -1.0, 0.25), _clap_w)
+		# fingers up and forward, the palm toward the other one
+		var chain: Array = IK_CHAINS[limb]
+		var along: Vector3 = _rest_q[chain[2]] * Vector3.UP # the way his own hand bone lies: not quite the forearm's
+		var hand := _frame_of(frame * Vector3(0.0, 0.57, -0.82), frame * Vector3(-sign_, 0.0, 0.0)) * _frame_of(along, Vector3.DOWN).inverse()
+		set_ik_end(limb, hand.get_rotation_quaternion())
 
 
 func current_action() -> String:
@@ -752,6 +890,9 @@ func solve(delta: float) -> void:
 	_fk()
 	if kind != "hero":
 		_guard_arms()
+	_clap(dt)
+	_raise(dt)
+	_drum(dt)
 	for limb in 4:
 		if _ik_weight[limb] > 0.001:
 			_solve_ik(limb)
@@ -798,6 +939,13 @@ func _solve_direct(delta: float, plant: bool) -> void:
 		if not ragdolling:
 			_above_floor(downed)
 		_go_limp(dt)
+		if floor_feet:
+			_feet_down()
+	_clap(dt)
+	_raise(dt)
+	_drum(dt)
+	if plant and kind.begins_with("ped"):
+		_swing_arms()
 	for limb in 4:
 		if _ik_weight[limb] > 0.001:
 			_solve_ik(limb)
@@ -967,6 +1115,8 @@ func _write() -> void:
 		else:
 			local = _rest_q[p].inverse() * _delta[p].inverse() * (_delta[i] * face.nod if i == 4 and face else _delta[i]) * _rest_q[i]
 		skeleton.set_bone_pose_rotation(_idx[i], local.normalized())
+		if (i == 5 or i == 11) and kind.begins_with("ped"):
+			_shrug(i)
 	if joints:
 		joints.apply(skeleton)
 	if detail > 0:
@@ -977,6 +1127,16 @@ func _write() -> void:
 		_swing_bones(_strand_dt)
 	if _curls[0] >= 0:
 		_close_hands(_strand_dt)
+
+
+## There is no collar bone in this skeleton: with the arm up, the joint itself goes up and in, or the shoulder folds shut.
+func _shrug(i: int) -> void:
+	if skeleton.get_bone_parent(_idx[i]) != _idx[2]:
+		return
+	var side := -1.0 if i == 5 else 1.0
+	var up := clampf(((_pos[i + 1] - _pos[i]).normalized().y + 0.3) / 1.1, 0.0, 1.0)
+	var lift := _delta[2] * Vector3(-side * 0.022, 0.045, 0.0) * up * (height / 1.8)
+	skeleton.set_bone_pose_position(_idx[i], skeleton.get_bone_rest(_idx[i]).origin + _rest_q[2].inverse() * (_delta[2].inverse() * lift))
 
 
 # ---------------------------------------------------------------- loose parts
@@ -1020,6 +1180,7 @@ func solved(i: int) -> Vector3:
 
 ## Hats, bags and the class shape: stiff things ride one bone, the rest bends with the trunk.
 func _wear() -> void:
+	(load("res://ai/gear.gd") as GDScript).call("kit", self) # what the crew carries over its clothes
 	if not Outfit.WORN.has(kind) and not outfit.has("crew"):
 		return
 	for item: Array in Outfit.worn(model_kind if People.has(model_kind) else kind, outfit):
@@ -1084,7 +1245,7 @@ func _strand(bone: int, at: Vector3, segments: int, length: float, width: float,
 			band.material = trim
 			var edge := MeshInstance3D.new()
 			edge.mesh = band
-			edge.position.y = length * 0.55
+			edge.position.y = -length * 0.55 # +y runs up to the pin: the trim is on the loose end
 			mi.add_child(edge)
 	_strands.append({"bone": _idx[bone], "offset": rest.affine_inverse() * at, "back": rest.basis.inverse() * Vector3.BACK,
 		"side": rest.basis.inverse() * Vector3.RIGHT, "length": length, "parts": parts,
@@ -1110,12 +1271,16 @@ func _swing_strands(dt: float) -> void:
 			for i in parts.size() + 1:
 				now.append(pin + Vector3.DOWN * length * i)
 			was = now.duplicate()
+		# they go where he goes; what the air does to them is its own, gentle push: nine metres a second lifts them by
+		# a third of a right angle. Damped against the world instead, they stood out behind him like planks
+		var carry := pin - now[0]
+		var lift := (-carry / step).limit_length(9.0) * 0.55
 		now[0] = pin
 		var flutter := sin(Time.get_ticks_msec() * 0.011 + parts.size())
 		for i in range(1, now.size()):
-			var drift := (now[i] - was[i]) * 0.9
+			var drift := (now[i] - was[i] - carry) * 0.9
 			was[i] = now[i]
-			now[i] += drift + (Vector3.DOWN * 9.8 + back * (1.6 + flutter)) * step * step
+			now[i] += carry + drift + (Vector3.DOWN * 9.8 + lift + back * (1.6 + flutter)) * step * step
 		for n in 5:
 			for i in range(1, now.size()):
 				# both ends give, except at the pin: pulling only the lower one along feeds it energy
@@ -1161,10 +1326,24 @@ func _process(delta: float) -> void:
 		# outside a generous view cone: keep time, skip the body
 		_visible_now = ragdolling or (depth > -2.0 and absf(seen.x) < maxf(depth, 0.0) * 1.7 + 2.5 and absf(seen.y) < maxf(depth, 0.0) * 1.2 + 3.0)
 		var far := seen.length_squared()
-		set_detail(detail_for(sqrt(far)))
+		set_detail(2 if cheap else detail_for(sqrt(far)))
+		if _bought_face and detail == 0 and _mesh: # within a few paces the decimated mesh shows in shoulders and faces
+			var fine := 2.0 if far < 64.0 else 0.7
+			if not is_equal_approx(_mesh.lod_bias, fine):
+				_mesh.lod_bias = fine
+				if _head:
+					_head.lod_bias = fine
+		if cheap and _mesh:
+			_mesh.lod_bias = 0.8 * (0.7 if _bought_face else 1.0) # coarser than that and sleeves open up
+		if cheap:
+			rate = maxi(rate, 3)
+		# past eighteen metres of street thirty poses a second are all he can be told by, past thirty twenty, and
+		# half a hundred metres off he is a finger high and ten will do
 		if far > 45.0 * 45.0:
-			rate = maxi(rate, 4)
-		elif far > 25.0 * 25.0:
+			rate = maxi(rate, 6)
+		elif far > 30.0 * 30.0:
+			rate = maxi(rate, 3)
+		elif far > DETAIL[0] * DETAIL[0]:
 			rate = maxi(rate, 2)
 		if not _visible_now:
 			rate = 8
@@ -1391,8 +1570,8 @@ func add_pose_bone(key: String, value: Vector3, weight: float) -> void:
 	_tgt[i] = _tgt[i].slerp(pose_quat(i, value), weight)
 
 
-## What people do with their hands while they stand: a habit of the person, [left hand, right hand].
-const STANCES: Array = [["pocket", "pocket"], ["", "hip"], ["pocket", ""], ["front", "front"], ["", "strap"], ["back", "back"], ["", "pocket"], ["hip", ""]]
+## How people stand: what his hands do [left, right]. Every other one has his weight on the other leg.
+const RESTS: Array = [["", ""], ["", "hip"], ["cross", "cross"], ["front", "front"], ["back", "back"], ["pocket", "pocket"], ["hip", "hip"], ["", "elbow"], ["cross", "chin"], ["pocket", ""]]
 
 ## Nobody stands to attention: the weight goes from one leg to the other, the shoulders tilt against the hips, the head
 ## wanders, and the hands have a place of their own. Only while he stands and has nothing else to do.
@@ -1406,17 +1585,27 @@ func _stand_about(delta: float) -> void:
 	_arms_down = move_toward(_arms_down, 1.0 if idle else 0.0, delta * 4.0)
 	if _arms_down > 0.0 and detail < 2:
 		_let_arms_hang(smoothstep(0.0, 1.0, _arms_down))
-	if w <= 0.001 or detail > 1: # nobody sees it from 34 metres on
+	# only while he does nothing: under a captured move the shifted hips drag its planted feet. And square on both while he turns,
+	# or the weighted stance picks the wrong foot to step round with
+	var body := w * (1.0 - smoothstep(0.15, 0.7, absf(_turn)))
+	if body <= 0.001 or detail > 1: # nobody sees it from 34 metres on
 		return
-	var period := 6.5 + 5.0 * fposmod(_seed * 0.618, 1.0)
-	var leg := clampf(2.6 * sin(_clock * TAU / period), -1.0, 1.0) * w
-	add_hips(Vector3(0.037 * leg, -0.011 * absf(leg), 0.0) * (height / 1.8))
-	add_rotation(0, Vector3(0, leg * 4.0, leg * 4.5))
-	add_rotation(1, Vector3(0, -leg * 3.0, -leg * 5.0))
-	add_rotation(2, Vector3(0, -leg * 2.0, -leg * 3.0))
+	var rest := stand_as if stand_as >= 0 else posmod(_seed * 5 + _seed / 8, RESTS.size())
+	# he stays on one leg for a long while and changes over in a second or so
+	var period := 17.0 + 9.0 * fposmod(_seed * 0.618, 1.0)
+	var on := (1.0 if rest % 2 == 0 else -1.0) * clampf(7.0 * sin(_clock * TAU / period + 1.0 + fposmod(_seed * 0.317, 1.0)), -1.0, 1.0)
+	var leg := (on + 0.12 * sin(_clock * 0.9 + _seed)) * body
+	add_hips(Vector3(0.052 * leg, -0.018 * absf(leg), 0.0) * (height / 1.8))
+	add_rotation(0, Vector3(0, leg * 5.0, leg * 7.0))
+	add_rotation(1, Vector3(0, -leg * 3.5, -leg * 7.5))
+	add_rotation(2, Vector3(0, -leg * 2.5, -leg * 4.5))
 	var glance := sin(_clock * 0.31 + _seed) * sin(_clock * 0.173 + _seed * 2.0)
-	add_rotation(4, Vector3((2.0 if _bought_face else -3.0) - 5.0 * sin(_clock * 0.21 + _seed), signf(glance) * smoothstep(0.2, 0.55, absf(glance)) * 34.0, leg * 3.0) * w * (1.0 - _look_weight))
-	var hands: Array = People.hands(model_kind, _seed) if People.has(model_kind) else STANCES[posmod(_seed * 5 + _seed / 8, STANCES.size())]
+	add_rotation(4, Vector3((2.0 if _bought_face else -3.0) - 5.0 * sin(_clock * 0.21 + _seed), signf(glance) * smoothstep(0.2, 0.55, absf(glance)) * 34.0, leg * 3.0) * body * (1.0 - _look_weight))
+	if w <= 0.001 or drum_w > 0.0:
+		return
+	var hands: Array = RESTS[rest]
+	if hands.has("pocket") and model_kind in People.NO_POCKETS:
+		hands = ["", ""]
 	var trunk: Dictionary = Outfit.fit(model_kind).get("torso", {})
 	if trunk.is_empty():
 		return
@@ -1447,6 +1636,15 @@ func _stand_about(delta: float) -> void:
 			"strap":
 				at = Vector3(s * 0.10, float(mid.y) + 0.07, float(mid.front) - 0.05)
 				pole = Vector3(s * 0.7, -0.6, 0.3)
+			"cross": # each hand to the other side of his ribs, one forearm over the other
+				at = Vector3(-s * 0.11, float(mid.y) - 0.03 + 0.04 * side, float(mid.front) - 0.05 - 0.02 * side)
+				pole = Vector3(s, -0.7, 0.1)
+			"elbow": # across the small of his front, holding the other arm
+				at = Vector3(-s * (float(low.w) + 0.02), hip + 0.17, float(low.front) - 0.015)
+				pole = Vector3(s, -0.2, 0.7)
+			"chin":
+				at = Vector3(s * 0.025, _rest_p[4].y - 0.05, float(mid.front) - 0.035)
+				pole = Vector3(s * 0.35, -1.0, -0.1)
 			_:
 				continue
 		set_ik(ARM_L + side, at + _hips_tgt, pole, w)
@@ -1802,7 +2000,7 @@ func _slant(baked: Dictionary) -> float:
 func _load_base() -> void:
 	_base_done = true
 	_base.clear()
-	for set_: Array in [[IDLES, 0], [WALKS, 1], [RUNS, 2]]:
+	for set_: Array in [[READY if kind in ON_GUARD else IDLES, 0], [WALKS, 1], [RUNS, 2]]:
 		var baked := _pick(set_[0], set_[1])
 		if baked.is_empty():
 			_base.clear()
@@ -1885,9 +2083,12 @@ func _base_pose(delta: float) -> void:
 	_w_move = smoothstep(0.05, 0.6, _speed_s)
 	_w_run = smoothstep(2.2, 3.8, _speed_s)
 	var size := height / 1.8 * scale.y * _build_scale.y
-	var walk_len := (float(walk.speed) if float(walk.speed) > 0.3 else 1.4) * float(walk.period)
+	var long := scale.z * _build_scale.z # a broad build is a long stride too: the ground is crossed along z
+	var walk_len := _own_speed() * float(walk.period)
+	# faster than his legs go at their briskest (he overtakes somebody): longer steps, not quicker ones
+	walk_len = maxf(walk_len, _speed_s / long / float(CADENCE[1]) * float(walk.period))
 	var run_len := (float(run.speed) if float(run.speed) > 1.0 else 4.2) * float(run.period)
-	_stride = lerpf(walk_len, run_len, _w_run) * size
+	_stride = lerpf(walk_len * long, run_len * size, _w_run)
 	if _speed_s > 0.05:
 		var before := _phase
 		var next := _phase + delta * _speed_s / maxf(_stride, 0.3) * (-1.0 if _backward else 1.0)
@@ -1935,6 +2136,143 @@ func _base_pose(delta: float) -> void:
 		var turn := Quaternion(Vector3.UP, _heading * _w_move)
 		_tgt[0] = turn * _tgt[0]
 		_tgt[1] = turn.inverse() * _tgt[1]
+
+
+## The speed he would walk at, as near to `want` as his take can be played without scurrying or wading.
+func own_pace(want: float) -> float:
+	if kind == "hero" or manual:
+		return want
+	if not _base_done:
+		_load_base()
+	if _base.is_empty():
+		return want
+	var own := _own_speed() * scale.z * _build_scale.z
+	return clampf(want, own * float(CADENCE[0]), own * float(CADENCE[1]))
+
+
+## How fast the ground goes by under the planted foot of his walk take, on his legs, before his build and size.
+func _own_speed() -> float:
+	if _own_ms > 0.0:
+		return _own_ms
+	var walk: Dictionary = _base[1]
+	var key := "%s %s" % [model_kind, walk.id]
+	if _own_bank.has(key):
+		_own_ms = _own_bank[key]
+		return _own_ms
+	var was := _cur.duplicate()
+	var off := _hips_off
+	var frames := int(walk.frames)
+	var q: Array[Quaternion] = walk.q
+	var hips: PackedVector3Array = walk.hips
+	var feet: Array = [PackedVector3Array(), PackedVector3Array()]
+	for f in frames:
+		for i in 17:
+			_cur[i] = q[f * 17 + i]
+		_hips_off = hips[f] * (height / 1.8)
+		_fk()
+		feet[0].append(_pos[10] - _pos[0])
+		feet[1].append(_pos[16] - _pos[0])
+	_cur = was
+	_hips_off = off
+	var sum := 0.0
+	var n := 0
+	for at: PackedVector3Array in feet:
+		var low := 9.0
+		for p in at:
+			low = minf(low, p.y)
+		for f in frames:
+			var next := (f + 1) % frames
+			var back := (at[next].z - at[f].z) * float(walk.rate) # -Z is ahead: a planted foot goes back, to +Z
+			if at[f].y < low + 0.03 and back > 0.0:
+				sum += back
+				n += 1
+	_own_ms = clampf(sum / maxi(n, 1), 0.6, 1.8)
+	_own_bank[key] = _own_ms
+	return _own_ms
+
+
+## Where a foot is `t` of the way through its stride, from the moment its heel lands: [ankle from where it stands, pitch].
+## On the ground it goes back exactly as fast as he goes on, heel first, then flat, then up over the toe.
+func _foot_path(t: float, stride: float, run: float) -> Array:
+	var stance := lerpf(STANCE[0], STANCE[1], run)
+	var half := stride * stance * 0.5
+	var high := _rest_p[10].y
+	if t < stance:
+		var k := t / stance
+		var pitch := lerpf(0.32, 0.06, run) * (1.0 - smoothstep(0.0, 0.18, k)) - lerpf(0.5, 0.8, run) * smoothstep(0.72, 1.0, k)
+		# the point on the ground is what goes back: the heel while the toes are up, the toes once the heel is off
+		var on := 0.07 if pitch > 0.0 else -0.13
+		var from := Vector3(0, -high, on)
+		var turned := from.rotated(Vector3.RIGHT, pitch)
+		return [Vector3(0, high + from.y - turned.y, -half + stride * stance * k + from.z - turned.z), pitch]
+	var k := (t - stance) / (1.0 - stance)
+	var lifted: Array = _foot_path(stance - 0.0001, stride, run)
+	var landing: Array = _foot_path(0.0, stride, run)
+	var from_: Vector3 = lifted[0]
+	var to: Vector3 = landing[0]
+	# leaves and meets the ground at its speed, so that nothing drags at either end
+	var speed := stride * (1.0 - stance)
+	var z := cubic_interpolate(from_.z, to.z, from_.z - speed, to.z + speed, k)
+	z = (2.0 * k * k * k - 3.0 * k * k + 1.0) * from_.z + (k * k * k - 2.0 * k * k + k) * speed + (-2.0 * k * k * k + 3.0 * k * k) * to.z + (k * k * k - k * k) * speed
+	var y := lerpf(from_.y, to.y, k) + lerpf(0.045, 0.2, run) * pow(maxf(sin(PI * k), 0.0), 0.6)
+	return [Vector3(0, y, z), lerpf(float(lifted[1]), float(landing[1]), smoothstep(0.0, 0.8, k))]
+
+
+## Both feet on their way: the take carries the trunk and the arms, the legs are put where this body's own stride has them.
+func _gait_feet(dt: float) -> void:
+	var w := smoothstep(0.15, 0.7, _w_move)
+	var run := _w_run
+	var stride := _stride / maxf(scale.z * _build_scale.z, 0.3) # in model space
+	var ahead := Vector3.FORWARD.rotated(Vector3.UP, _heading) # walking backwards the phase runs backwards, and that does the rest
+	var turn := Basis(Vector3.UP, _heading)
+	var goals: Array[Vector3] = [Vector3.ZERO, Vector3.ZERO]
+	var pitches: Array[float] = [0.0, 0.0]
+	var need := 0.0
+	var reach := leg_length() * 0.995
+	for i in 2:
+		var hip := 8 if i == 0 else 14
+		var path := _foot_path(fposmod(_phase + 0.5 * i, 1.0), stride, run)
+		var at: Vector3 = path[0]
+		var base := Vector3(_rest_p[hip + 2].x * 0.65, 0.0, _rest_p[hip + 2].z)
+		var goal := turn * base + ahead * -at.z + Vector3.UP * at.y
+		goals[i] = _pos[hip + 2].lerp(goal, w)
+		pitches[i] = float(path[1]) * w
+		var flat := Vector2(goals[i].x - _pos[hip].x, goals[i].z - _pos[hip].z).length()
+		need = maxf(need, _pos[hip].y - (goals[i].y + sqrt(maxf(reach * reach - flat * flat, 0.04))))
+	need = clampf(need, 0.0, 0.25 * height / 1.8)
+	_gait_drop = maxf(need, move_toward(_gait_drop, need, dt * 0.6))
+	for i in 17:
+		_pos[i].y -= _gait_drop
+	for i in 2:
+		var hip := 8 if i == 0 else 14
+		var end := _delta[hip + 2]
+		_ground_leg(hip, goals[i])
+		var flat_foot := Quaternion(Vector3.UP, _heading) * Quaternion(Vector3.RIGHT, pitches[i])
+		_delta[hip + 2] = end.slerp(flat_foot, w)
+		_locked[i] = false
+		_lock_w[i] = 0.0
+		_foot_yaw[i] = atan2(_xf.basis.z.x, _xf.basis.z.z)
+
+
+## The takes hardly move their arms, and each its own way: at a walk each hand goes HAND_SWING metres, against the leg on
+## its side, whatever the body. Only a free arm: one that carries, holds up or does something is left to it.
+func _swing_arms() -> void:
+	var w := smoothstep(0.15, 0.7, _w_move) * (1.0 - _w_run)
+	if w <= 0.001 or _action != "" or not sits.is_empty() or downed or ragdolling:
+		return
+	var drive := cos(TAU * _phase) # 1 as the left heel lands: the right hand is ahead
+	var size := maxf(scale.z * _build_scale.z, 0.3)
+	for n in 2:
+		if _holds[n] or (n == 1 and (_shown > 0.0 or not _strands.is_empty() and shows)):
+			continue
+		var s := -1.0 if n == 0 else 1.0
+		var arm := 5 if n == 0 else 11
+		var reach := (_rest_p[arm].distance_to(_rest_p[arm + 1]) + _rest_p[arm + 1].distance_to(_rest_p[arm + 2])) * 0.95
+		var ahead := 0.02 + HAND_SWING * 0.5 * drive * s / size
+		var at := Vector3(_pos[arm].x + s * 0.06, 0.0, _pos[2].z - ahead)
+		var off := Vector2(at.x - _pos[arm].x, at.z - _pos[arm].z).length()
+		at.y = _pos[arm].y - sqrt(maxf(reach * reach - off * off, 0.05))
+		set_ik(ARM_L + n, at, Vector3(s * 0.3, 0.0, 1.0), w)
 
 
 func _gait_time(baked: Dictionary) -> float:
@@ -2055,6 +2393,10 @@ func _plant_feet(dt: float) -> void:
 	if absf(_ground) > 0.001:
 		for i in 17:
 			_pos[i].y += _ground
+	if _w_move > 0.15 and _stagger[0] == Vector3.ZERO and _stagger[1] == Vector3.ZERO and _heel[0] <= 0.0 and _heel[1] <= 0.0:
+		_gait_feet(dt)
+		return
+	_gait_drop = 0.0
 	var inv := _xf.affine_inverse()
 	var facing := atan2(_xf.basis.z.x, _xf.basis.z.z)
 	var standing := _w_move < 0.3 and _speed_s < 0.4 and detail < 2

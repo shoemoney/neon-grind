@@ -36,7 +36,42 @@ static func build(k: Kit) -> void:
 	_hatch(k, Rect2(92, -101, 12, 4))
 	for p: Vector2 in [Vector2(84, -90), Vector2(120, -92), Vector2(146, -134)]:
 		_arrow(k, p, Vector2(-1, 0))
+	_runout(k)
 	k.commit()
+
+
+## The wide slabs beside and under the big drop: a marked run-out, spectators' line, skids, spills, paint thrown by
+## whoever landed it first, and drains. Everything paint-thin, and none of it lit, so rails and lips stay the bright things.
+static func _runout(k: Kit) -> void:
+	var rng := RandomNumberGenerator.new()
+	rng.seed = 505
+	for z: float in [-92.5, -106.5]:
+		var x := 91.0
+		while x < 140.0:
+			_stripe(k, Vector2(x, z), Vector2(x + 2.4, z), 0.22, "tint_yellow", 0.0112)
+			x += 3.6
+	_hatch(k, Rect2(112, -100, 9, 5))
+	for i in 4:
+		_arrow(k, Vector2(128.0 - i * 9.0, -103.5), Vector2(-1, 0))
+	for spot: Array in [["DROP ZONE", 104.0, -96.5, 0.022], ["KEEP CLEAR", 126.0, -96.0, 0.014], ["30 FT", 137.0, -101.0, 0.016]]:
+		k.label(spot[0], Vector3(spot[1], Y + 0.0125, spot[2]), Vector3(-PI / 2, PI / 2, 0), spot[3], Color(0.82, 0.72, 0.42, 0.75))
+	for area: Rect2 in [Rect2(90, -108, 56, 17), Rect2(96, -79, 52, 6)]:
+		for i in int(area.get_area() / 11.0):
+			var at := Vector3(rng.randf_range(area.position.x, area.end.x), Y + 0.0062 + i * 0.000004, rng.randf_range(area.position.y, area.end.y))
+			var up := Vector3(0, 0, -1).rotated(Vector3.UP, rng.randf() * TAU)
+			match i % 5:
+				0, 1: # skids from the landing run west
+					k.decal("px:tyre", at, Vector3.UP, Vector3(0, 0, -1).rotated(Vector3.UP, rng.randf_range(-0.35, 0.35)), rng.randf_range(4.0, 7.0), rng.randf_range(0.9, 1.6))
+				2:
+					k.decal("px:stain", at, Vector3.UP, up, rng.randf_range(2.0, 4.5), rng.randf_range(2.0, 4.5))
+				3:
+					k.decal("px:cracks", at, Vector3.UP, up, rng.randf_range(2.0, 4.0), rng.randf_range(2.0, 4.0))
+				4:
+					k.decal("px:patch", at, Vector3.UP, Vector3(0, 0, -1), rng.randf_range(1.4, 3.2), rng.randf_range(1.2, 2.8))
+	for p: Array in [[108.0, -102.0, "tag:tag_shoe", 5.0], [131.0, -106.0, "tag:tag_rival", 4.0], [96.0, -94.0, "tag:tag_rival", 3.2]]:
+		k.decal(p[2], Vector3(p[0], Y + 0.0118, p[1]), Vector3.UP, Vector3(1, 0, 0), p[3], p[3] * 0.43)
+	for p: Vector2 in [Vector2(100, -100), Vector2(118, -105), Vector2(134, -94)]:
+		_drain(k, Vector3(p.x, Y, p.y))
 
 
 static func _skipped(p: Vector2, more: Array = []) -> bool:
@@ -167,4 +202,4 @@ static func _arrow(k: Kit, p: Vector2, d: Vector2) -> void:
 		return Vector3(q.x, Y + 0.0101, q.y)
 	var tris: Array = [[-1.6, -0.14, 0.3, -0.14, 0.3, 0.14], [-1.6, -0.14, 0.3, 0.14, -1.6, 0.14], [0.3, -0.72, 1.6, 0.0, 0.3, 0.72]]
 	for t: Array in tris:
-		k.tri("tint_paint", at.call(t[0], t[1]), at.call(t[2], t[3]), at.call(t[4], t[5]), Vector3.UP, Vector3.UP, Vector3.UP, false)
+		k.tri("tint_yellow", at.call(t[0], t[1]), at.call(t[2], t[3]), at.call(t[4], t[5]), Vector3.UP, Vector3.UP, Vector3.UP, false)

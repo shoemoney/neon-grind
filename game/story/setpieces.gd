@@ -53,12 +53,12 @@ func setup(g: Dictionary) -> void:
 			var from := G.player.position if G.player else m.mark("neon_row")
 			var start: float = lane.closest(from)["dist"]
 			for i in int(g["count"]):
-				var car := _vehicle(lane, start + 14.0 + 13.0 * i, 6.0)
+				var car := _vehicle(lane, start + 14.0 + 13.0 * i, 6.0, "convoy")
 				car.name = "Convoy%d" % i
 		"chase":
 			var lane := m.limo_lane()
 			var from := G.player.position if G.player else m.mark("neon_row")
-			var car := _vehicle(lane, lane.closest(from)["dist"] + 30.0, COURIER)
+			var car := _vehicle(lane, lane.closest(from)["dist"] + 30.0, COURIER, "courier")
 			var tag := Label3D.new()
 			tag.text = str(g.get("tag", "COURIER"))
 			tag.font_size = 96
@@ -389,6 +389,11 @@ func _look_back(at: Vector3, fire: Vector3, ends := true) -> void: ## `ends`: th
 		var t := (Time.get_ticks_msec() - began) / 1000.0
 		if t >= LOOK_BACK:
 			break
+		if ends: # he cannot see where he is going: he pulls up instead of riding into a wall as the page arrives
+			var v: Variant = G.player.get("velocity")
+			if v is Vector3:
+				var flat := (v as Vector3) * Vector3(1, 0, 1)
+				G.player.set("velocity", flat.move_toward(Vector3.ZERO, 22.0 * tree.root.get_process_delta_time()) + Vector3(0, (v as Vector3).y, 0))
 		var here := G.player.global_position
 		var u := t / LOOK_BACK
 		m._rig().call("cinematic", here + out * lerpf(4.4, 2.9, u) + side * lerpf(1.3, 0.5, u) + Vector3.UP * lerpf(0.5, 0.75, u), here + Vector3.UP * lerpf(1.5, 1.25, u), 0.2)
@@ -435,12 +440,19 @@ func tick(g: Dictionary, p: Node3D, pos: Vector3, state: int, moved: float, delt
 			var seen: Array = g["seen"]
 			if on == null or seen.has(on.get_instance_id()):
 				g["ride"] = 0.0
+				# hanging on a car that has counted: say so once, or he waits for a number that will not move
+				if on != null and seen.has(on.get_instance_id()) and on.get_instance_id() != int(g.get("told_on", 0)):
+					if float(g.get("counted_t", 0.0)) <= 0.0:
+						g["told_on"] = on.get_instance_id()
+						G.toast.emit("That one already counts. Let go and grab the next", "info")
+				g["counted_t"] = maxf(0.0, float(g.get("counted_t", 0.0)) - delta)
 				return
 			g["ride"] = float(g["ride"]) + delta
 			var roof := state != Missions.SKITCH
 			if roof or float(g["ride"]) >= RIDE_TIME:
 				seen.append(on.get_instance_id())
 				g["ride"] = 0.0
+				g["counted_t"] = 2.5 # the pickup sound and the number say it first
 				m.play_sfx("pickup")
 				m.advance(g, 1.0)
 		"chase":
@@ -507,6 +519,11 @@ func targets(g: Dictionary, out: PackedVector3Array) -> void:
 			if out.is_empty():
 				out.append(g["door_pos"])
 
+## He is on a mission vehicle, skitching it or standing on it: whatever he is told now must not say to get on one.
+func riding() -> bool:
+	var p := G.player
+	return p != null and _riding(p, p.position, int(m._pget(p, &"state", 0))) != null
+
 ## The car the player is skitching, or standing on top of.
 func _riding(p: Node3D, pos: Vector3, state: int) -> Node:
 	if state == Missions.SKITCH:
@@ -520,8 +537,8 @@ func _riding(p: Node3D, pos: Vector3, state: int) -> Node:
 			return v
 	return null
 
-func _vehicle(lane: Rail, dist: float, speed: float) -> MissionTargets.Limo:
-	var car := MissionTargets.Limo.new(lane)
+func _vehicle(lane: Rail, dist: float, speed: float, look: String) -> MissionTargets.Limo:
+	var car := MissionTargets.Limo.new(lane, look)
 	car.dist = lane.wrap_dist(dist)
 	car.speed = speed
 	m.add_child(car)
@@ -584,12 +601,9 @@ func warm_door() -> Node3D:
 
 func _drone() -> Node3D:
 	var n := Node3D.new()
-	var body := MeshInstance3D.new()
-	var box := BoxMesh.new()
-	box.size = Vector3(0.8, 0.22, 0.8)
-	body.mesh = box
+	var body := (load("res://assets/models/cars/drone.glb") as PackedScene).instantiate() as Node3D
 	body.position.y = 5.0
-	body.material_override = Look.mat("metal_dark")
+	body.scale = Vector3.ONE * 0.9
 	n.add_child(body)
 	var cone := MeshInstance3D.new()
 	var cm := CylinderMesh.new()
@@ -638,24 +652,53 @@ func _tick_stealth(g: Dictionary, pos: Vector3, delta: float) -> void:
 		G.boss_hp.emit("", -1.0)
 		m.fail("The drones spotted you.")
 
+## The HQ's roller shutter: slats that catch the light, guides at both sides, a housing over it, a hazard foot with a
+## lock and handles, and the light from inside showing under its edge.
 func _shutter() -> Node3D:
 	var n := Node3D.new()
-	var door := MeshInstance3D.new()
-	var bm := BoxMesh.new()
-	bm.size = Vector3(5.0, 3.0, 0.15)
-	door.mesh = bm
-	door.position.y = 1.5
-	door.material_override = Look.mat("metal_dark")
-	n.add_child(door)
-	for i in 4:
-		var strip := MeshInstance3D.new()
-		var sm := BoxMesh.new()
-		sm.size = Vector3(5.0, 0.04, 0.18)
-		strip.mesh = sm
-		strip.position.y = 0.5 + 0.7 * i
-		strip.material_override = Markers.holo(BLUE, 1.0)
-		n.add_child(strip)
+	var slat := CylinderMesh.new()
+	slat.top_radius = 0.11
+	slat.bottom_radius = 0.11
+	slat.height = 5.0
+	slat.radial_segments = 8
+	slat.rings = 0
+	var ribs := SurfaceTool.new()
+	for i in 13: # flattened front to back, so each is a rounded rib
+		ribs.append_from(slat, 0, Transform3D(Basis.from_scale(Vector3(1.0, 1.0, 0.7)) * Basis(Vector3.BACK, PI * 0.5), Vector3(0, 0.36 + 0.2 * i, 0)))
+	var steel := StandardMaterial3D.new() # its own: the park's steels all come out black at night
+	steel.albedo_color = Color(0.42, 0.48, 0.56)
+	steel.metallic = 0.4
+	steel.roughness = 0.32
+	steel.emission_enabled = true
+	steel.emission = Color(0.035, 0.05, 0.075)
+	Plain.tidy(steel)
+	_piece(n, ribs.commit(), steel, Vector3.ZERO)
+	_piece(n, _bar_of(Vector3(5.5, 0.34, 0.42)), Look.mat("metal_dark"), Vector3(0, 3.02, 0)) # the drum's housing
+	for x: float in [-2.6, 2.6]:
+		_piece(n, _bar_of(Vector3(0.2, 3.0, 0.3)), steel, Vector3(x, 1.5, 0))
+		_piece(n, _bar_of(Vector3(0.05, 2.9, 0.32)), Markers.holo(BLUE, 1.4), Vector3(x, 1.45, 0))
+	_piece(n, _bar_of(Vector3(5.0, 0.2, 0.2)), Look.mat("hazard"), Vector3(0, 0.2, 0))
+	var light := Markers.holo(Color("#FFD9A0"), 2.6)
+	_piece(n, _bar_of(Vector3(4.9, 0.05, 0.12)), light, Vector3(0, 0.06, 0))
+	var chrome := Look.mat("chrome")
+	for face: float in [-1.0, 1.0]:
+		_piece(n, _bar_of(Vector3(0.34, 0.26, 0.08)), chrome, Vector3(0, 0.55, face * 0.11)) # lock plate
+		_piece(n, _bar_of(Vector3(0.05, 0.11, 0.02)), Markers.holo(AMBER, 2.0), Vector3(0, 0.55, face * 0.16))
+		for x: float in [-1.5, 1.5]:
+			_piece(n, _bar_of(Vector3(0.5, 0.07, 0.07)), chrome, Vector3(x, 0.4, face * 0.13))
 	return n
+
+static func _bar_of(size: Vector3) -> BoxMesh:
+	var b := BoxMesh.new()
+	b.size = size
+	return b
+
+static func _piece(parent: Node3D, mesh: Mesh, mat: Material, at: Vector3) -> void:
+	var mi := MeshInstance3D.new()
+	mi.mesh = mesh
+	mi.material_override = mat
+	mi.position = at
+	parent.add_child(mi)
 
 ## Skating in front of the door patches it up.
 func on_banked(g: Dictionary, total: int) -> void:

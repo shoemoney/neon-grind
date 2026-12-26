@@ -32,21 +32,25 @@ float soak(vec3 p) {
 vec3 bank_light(vec3 p, vec3 nrm) {
 	float side = p.x > -125.0 ? 1.0 : -1.0;
 	float out_ = abs(p.x + 125.0);
-	if (out_ < 5.0 || out_ > 16.0 || p.y > 1.2 || abs(p.z) > 156.0) {
+	if (out_ > 16.0 || p.y > 1.2 || abs(p.z) > 156.0) {
 		return vec3(0.0);
+	}
+	if (out_ < 6.0) { // down the middle: a lamp on a wire every 17 m, its pool on floor and mound alike
+		float dz = (fract(p.z / 17.0 + 0.5) - 0.5) * 17.0;
+		return vec3(0.5, 0.75, 0.95) * 2.2 * (1.0 - smoothstep(0.5, 5.0, length(vec2((p.x + 125.0) * 1.2, dz)))) * max(nrm.y, 0.0);
 	}
 	float open = smoothstep(9.0, 14.0, abs(abs(p.z) - 60.0)); // the bridges have tubes of their own
 	float bay = (p.z + 141.0) / 25.5;
 	float k = round(bay);
 	vec3 l = vec3(-125.0 + side * 10.4, -0.9, k * 25.5 - 141.0) - p;
-	float far = length(l);
-	vec3 sum = vec3(0.7, 0.86, 1.0) * 3.0 * max(dot(nrm, l / far), 0.0) * pow(max(1.0 - far / 9.0, 0.0), 1.3);
+	float far = length(l * vec3(1.0, 1.0, 1.9)); // a hood over the lamp: its pool is narrow along the wall, dark before the next
+	vec3 sum = vec3(0.7, 0.86, 1.0) * 20.0 * max(dot(nrm, normalize(l)), 0.0) * pow(max(1.0 - far / 10.0, 0.0), 1.8);
 	k = floor(bay);
 	l = vec3(-125.0 + side * 9.2, -2.6, (k + 0.5) * 25.5 - 141.0) - p;
-	far = length(l);
+	far = length(l * vec3(1.0, 1.0, 1.6));
 	float which = mod(k + (side > 0.0 ? 1.0 : 0.0), 3.0);
 	vec3 tint = which < 0.5 ? vec3(0.2, 0.85, 0.8) : (which < 1.5 ? vec3(0.62, 0.3, 1.0) : vec3(0.18, 0.5, 1.0));
-	sum += tint * 3.2 * max(dot(nrm, l / far), 0.0) * pow(max(1.0 - far / 9.5, 0.0), 1.3);
+	sum += tint * 9.0 * max(dot(nrm, normalize(l)), 0.0) * pow(max(1.0 - far / 10.0, 0.0), 1.5);
 	return sum * open;
 }
 // x: open water, y: damp margin around it. amount 0..1 is how much of the floor is flooded.
@@ -58,26 +62,4 @@ vec2 pooling(vec2 uv, float amount) {
 // Slow swell that smears a mirror into the long vertical streaks of a wet street.
 vec2 swell(vec2 uv) {
 	return (texture(soft_tex, uv * vec2(0.9, 0.35) + TIME * 0.015).rg - 0.5) * 0.12 + (texture(soft_tex, uv * 0.13).rg - 0.5) * 0.03;
-}
-
-// Mirror images of the nearest signs (look/mirror.gd): where the ray thrown back by the water passes one. Rain pulls
-// them out along the line of sight. Row 0: middle and size, row 1: light.
-uniform sampler2D signs_tex : hint_default_black, filter_nearest, repeat_disable;
-vec3 sign_streaks(vec3 p, vec3 nrm, vec3 eye) {
-	vec3 v = normalize(p - eye);
-	vec3 r = reflect(v, nrm);
-	vec3 sum = vec3(0.0);
-	for (int i = 0; i < 8; i++) {
-		vec4 s = texelFetch(signs_tex, ivec2(i, 0), 0);
-		vec3 l = s.xyz - p;
-		float along = dot(l, r);
-		if (s.w <= 0.0 || along <= 0.0) {
-			continue;
-		}
-		vec3 off = l - r * along;
-		off.y *= 0.3;
-		sum += texelFetch(signs_tex, ivec2(i, 1), 0).rgb * exp(-dot(off, off) / (s.w * s.w));
-	}
-	float skim = 1.0 - clamp(-dot(v, nrm), 0.0, 1.0);
-	return sum * (0.32 + 0.68 * skim * skim * skim);
 }

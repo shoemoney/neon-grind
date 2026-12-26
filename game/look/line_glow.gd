@@ -61,7 +61,9 @@ func _process(delta: float) -> void:
 		var at: Vector3 = _rail.call("sample", d)
 		var along: Vector3 = _rail.call("tangent", d)
 		at.y += 0.05
-		var side := along.cross(eye - at).normalized() * 0.055
+		# never thinner than a pixel and a half either way, or it boils at the far end
+		var pixel := 2.0 * eye.distance_to(at) / (cam.get_camera_projection().y.y * get_viewport().get_visible_rect().size.y)
+		var side := along.cross(eye - at).normalized() * maxf(0.055, pixel * 0.75)
 		var fade := smoothstep(from, 0.0, run) * smoothstep(REACH, 5.0, run) * _strength * lerpf(1.0, 0.25, Look.fight) # with men about, the lines on the floor are theirs
 		_mesh.surface_set_color(Color(0.42, 0.82, 1.0, fade * 0.6))
 		for v in 2:

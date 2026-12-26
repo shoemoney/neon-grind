@@ -4,6 +4,7 @@
 #   ON=<ssh host>   run it there instead: copies the package over, runs, deletes everything again
 #   HEADLESS=1      no window, no graphics card
 #   PAR=3           that many side by side, each with a save folder of its own
+#   LOCK=<file>   for a shared card: hold this lock for HOLD=1 runs at a time, then let others in. Waiting for it is not counted (LOCK_WAIT=3600 s at most).
 #   SECS=15  LIMIT=300 (seconds one run may take)  SOUND=1 (real sound instead of silence)  KEEP=<dir> (copy the logs here)
 #   SHOTS=1         keep four pictures of every run (needs KEEP). A run with a window fails anyway when its picture is empty.
 #   COLD=1          every run is a first launch: empty save folder, and on a Mac an app identity of its own, because macOS keeps
@@ -111,7 +112,8 @@ faults() { # <log>
       if (many && many !~ /uniform_set" is null|Uniforms were never supplied/) out = out (out ? "; " : "") n[many] " times " substr(many, 1, 110)
       print out }'; }
 one() { # <lane> <run>
-  local from up="" bye="" pid save
+  local from up="" title="" bye="" pid save
+  if [ -n "${LOCK:-}" ] && [ "${held:-0}" = 0 ]; then exec 7> "$LOCK"; flock -w "${LOCK_WAIT:-3600}" 7 || { echo "run $2 BAD: $LOCK stayed busy"; touch "$t/logs/run$2.bad"; return; }; fi
   local home="$t/home$1"; [ "$COLD" = 0 ] || home="$t/cold$2"
   local start=("${cmd[@]}"); local log="$t/logs/run$2.log" rc why=""; mkdir -p "$home/Library/Application Support" "$home/Library/Caches" # macOS does not make these itself
   mkdir -p "$t/logs/pictures$2"
@@ -136,8 +138,11 @@ one() { # <lane> <run>
     exec ${GATE:-} perl -e 'alarm shift; exec @ARGV or exit 127' "$LIMIT" "${start[@]}" "${args[@]}" ) > "$log" 2>&1 & pid=$!; from=$(now)
   { while kill -0 $pid; do sleep 0.1
     [ -n "$up" ] || ! grep -q 'SMOKE loaded' "$log" || up=$(now)
+    [ -n "$title" ] || ! grep -qE '^SMOKE title.?$' "$log" || title=$(now)
     [ -n "$bye" ] || ! grep -qE "^SMOKE $([ -n "$QUIT" ] && echo leaving || echo bye)" "$log" || bye=$(now); done
     wait $pid; } 2>/dev/null; rc=$? # the shell would tell at length that the process was killed
+  if [ -n "${LOCK:-}" ]; then held=$((${held:-0} + 1)); [ "$held" -lt "${HOLD:-1}" ] || { held=0; exec 7>&-; }; fi
+  [ -z "$title" ] || title=$(minus "$title" "$from")
   [ -z "$bye" ] || bye=$(minus "$(now)" "$bye"); [ -z "$up" ] || up=$(minus "$up" "$from")
   rm -rf "$home/cold.app"
   # a Windows program without a console may keep its words to itself; the game's own log has them as well
@@ -155,7 +160,7 @@ one() { # <lane> <run>
   local hit; hit="$(grep -m1 -E 'SCRIPT ERROR|Parse Error|handle_crash|Program crashed|corrupted|double free|Failed loading [^c]|Unable to load shader library|Condition .*ERR_FILE' "$log")"
   [ -z "$hit" ] || why="${why:+$why; }$hit"
   hit="$(faults "$log")"; [ -z "$hit" ] || why="${why:+$why; }$hit"
-  if [ -n "$why" ]; then echo "run $2 BAD (exit $rc): $why"; touch "$t/logs/run$2.bad"; else echo "run $2 ok   $(tr -d '\r' < "$log" | grep -oE 'skated .* fps' | head -1), start to playable ${up:-?} s, quit to end ${bye:-?} s"; fi
+  if [ -n "$why" ]; then echo "run $2 BAD (exit $rc): $why"; touch "$t/logs/run$2.bad"; else echo "run $2 ok   $(tr -d '\r' < "$log" | grep -oE 'skated .* fps' | head -1), start to playable ${up:-?} s, to title ${title:-?} s, quit to end ${bye:-?} s"; fi
   [ "$COLD" = 0 ] || tr -d '\r' < "$log" | grep '^LOAD' | sed 's/^LOAD/     /' | cut -c1-150
 }
 for lane in $(seq 1 "$PAR"); do ( n=$lane; while [ "$n" -le "$runs" ]; do one "$lane" "$n"; n=$((n + PAR)); done ) & done; wait

@@ -32,6 +32,8 @@ func _ready() -> void:
 	G.city = self
 	(load("res://world/tags.gd") as GDScript).call("reset")
 
+var breathe := Callable() ## main.gd sets it on a start with a window: awaited between the parts
+
 func build() -> void:
 	G.city = self
 	var script: GDScript = load(BLOCKS)
@@ -55,11 +57,13 @@ func build() -> void:
 				if beside.start(parks.call.bind("lay", lent)) != OK:
 					beside = null
 			if beside == null:
-				parks.call("lay", lent)
+				await parks.call("lay", lent, breathe)
 	_blocks = script.new()
 	_blocks.name = "CityBlocks"
 	add_child(_blocks)
-	_blocks.call("build", self)
+	if parks:
+		_blocks.set("beside", lent.rails)
+	await _blocks.call("build", self)
 	if parks:
 		if beside:
 			beside.wait_to_finish()

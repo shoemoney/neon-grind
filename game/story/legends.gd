@@ -45,6 +45,7 @@ var _armed := -1 ## line whose start we are standing in, so it cannot re-trigger
 var _hud_t := 0.0
 var _last := Vector3.ZERO
 var _trying := -1 ## the line being counted, announced or not
+static var on_the_pipe := false ## counting a line that is all swings at one spot: the yard's crew lets him ride it (Combat.hurt)
 var _offered := -1 ## the start he has just rolled over
 var _offer_left := 0.0
 var _was_held := true
@@ -86,6 +87,7 @@ static func next_target(index: int) -> String:
 
 func stop(why: String) -> void:
 	_trying = -1
+	on_the_pipe = false
 	_show_offer(-1)
 	if active < 0:
 		return
@@ -244,6 +246,7 @@ static func _to_and_fro(i: int) -> bool:
 ## Start counting line `i` from here; -1 counts nothing.
 func _count(i: int) -> void:
 	_trying = i
+	on_the_pipe = i >= 0 and _to_and_fro(i)
 	score = 0.0
 	_grind = 0.0
 	_air = 0.0

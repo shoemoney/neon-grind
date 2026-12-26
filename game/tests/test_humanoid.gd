@@ -163,6 +163,7 @@ func _run() -> void:
 	_test_brolly()
 	_test_street()
 	_test_people()
+	_test_fighters()
 	_test_hero_hands()
 	_test_phone()
 	await _test_detail()
@@ -917,6 +918,90 @@ func _test_people() -> void:
 	check(hired >= 8, "only %d of the bought people are in the crew" % hired)
 	print("  bought people: %d, %.0f MB of textures" % [People.WHO.size(), bytes / 1048576.0])
 	check(bytes < 300 * 1048576, "their textures take %.0f MB" % (bytes / 1048576.0))
+	People.off = true
+
+
+## The gangs and Nova: who they replace, that the gang wears its own dark colours and marks over its own cloth, that half of each
+## role stays as it was, that everybody is as tall as before, that the second set of clothes is there, that the heavy one keeps the
+## old armour; and without their files (or with People.no_fighters) the enforcer and the crew are who they were.
+func _test_fighters() -> void:
+	People.off = false
+	People.no_fighters = true
+	check(People.cast("enforcer", 0) == "", "an enforcer is played by somebody who is switched off")
+	for i in Crew.size("brawler"):
+		check(not Crew.look("brawler", i).body in People.GANG, "brawler %d: a gang body although they are switched off" % i)
+	var old := _person("enforcer")
+	check(old.model_kind == "enforcer", "without the fighters Nova is %s" % old.model_kind)
+	old.free()
+	People.no_fighters = false
+	if not People.fighters():
+		print("  the gangs and Nova are not installed: everybody as before")
+		People.off = true
+		return
+	check((load("res://player/people.gdshader") as Shader).get_shader_uniform_list().size() > 0, "people.gdshader does not compile: everybody bought is a white figure")
+	var bytes := 0
+	var seen := {}
+	var line: Array = [] # [kind, person]
+	for i in People.NOVA.size():
+		line.append(["enforcer", i])
+	for kind: String in ["brawler", "gunner", "rider"]:
+		var hired := 0
+		for i in Crew.size(kind):
+			if Crew.look(kind, i).body in People.GANG:
+				line.append([kind, i])
+				hired += 1
+		check(hired >= Crew.size(kind) * 0.4 and hired <= Crew.size(kind) * 0.6, "%s: %d of %d are bought bodies, not about half" % [kind, hired, Crew.size(kind)])
+	for who: Array in line:
+		var h := _person(who[0], who[1])
+		var body := h.model_kind
+		var title := "%s %d (%s)" % [who[0], who[1], body]
+		check(body in (People.NOVA if who[0] == "enforcer" else People.GANG), title + ": not one of the fighters")
+		var marks: Variant = h._mesh.get_instance_shader_parameter("gang")
+		check(marks != null and marks.x < -0.5, title + ": carries no sign of his gang")
+		for part: String in ["top_tint", "legs_tint"]:
+			var dyed: Variant = h._mesh.get_instance_shader_parameter(part)
+			if who[0] == "enforcer":
+				check(dyed == null or (dyed as Color).a == 0.0, title + ": Nova's kit is dyed")
+			else: # near-black, oxblood, rust, worn leather
+				check(dyed != null and (dyed as Color).a > 0.9 and (dyed as Color).v < 0.45, "%s: %s is not of the gang's colours (%s)" % [title, part, dyed])
+		var made := h.height * h._build_scale.y / float(h.outfit.tall)
+		var before := float(Outfit.fit(who[0]).height) * 0.98
+		check(made > before * 0.95 and made < before * 1.07, "%s stands %.2f, the part was %.2f" % [title, made, before])
+		var m := h._mesh.mesh.surface_get_material(0) as ShaderMaterial
+		if marks != null and marks.z > 0.5:
+			check(m.get_shader_parameter("alt_tex") != null, title + ": his second clothes are missing, he would be white")
+		if not seen.has(body):
+			seen[body] = true
+			check(h.skeleton != null and h.height > 1.5 and h.height < 2.0, "%s is %.2f m tall before scaling" % [title, h.height])
+			check(int(RenderingServer.mesh_get_surface(h._mesh.mesh.get_rid(), 0).index_count) / 3 < 19000, title + ": too many triangles")
+			for f in 4:
+				check((h._mesh.mesh.surface_get_arrays(0)[Mesh.ARRAY_CUSTOM0 + f] as PackedByteArray).size() > 0, "%s: face %d is missing" % [title, f])
+			for map: String in ["albedo_tex", "alt_tex", "normal_tex", "orm_tex", "zone_tex"]:
+				var t := m.get_shader_parameter(map) as Texture2D
+				if t != null:
+					bytes += t.get_image().get_data_size()
+			for n in 30:
+				h.locomotion(0.0, 1.0 / 60.0)
+				h.advance(1.0 / 60.0)
+			var lowest := minf(h.bone_position("foot.L").y, h.bone_position("foot.R").y) - h.ankle_height()
+			check(absf(lowest) < 0.04, "%s: stands %.2f m off the ground" % [title, lowest])
+			h.play_action("punch")
+			_step(h, 0.4)
+			_finite(h, title)
+			check((h._mesh.get_meta("mood", Vector4.ZERO) as Vector4).z > 0.6, title + ": strikes with a calm face")
+			check(who[0] == "enforcer" or int(-marks.x + 0.5) & People.SIGN.ARMS, title + ": no band on both arms, he shows nothing from one side")
+		h.free()
+	check(seen.size() == People.GANG.size() + People.NOVA.size(), "%d of %d fighters ever turn up" % [seen.size(), People.GANG.size() + People.NOVA.size()])
+	var actor := Node3D.new() # the one with the shield
+	root.add_child(actor)
+	People.heavy = true
+	var heavy := _person("enforcer", 0)
+	People.heavy = false
+	check(heavy.model_kind == "enforcer", "the heavy one is %s, not in the old armour" % heavy.model_kind)
+	heavy.free()
+	actor.free()
+	print("  gangs and Nova: %d bodies, %.0f MB of textures" % [seen.size(), bytes / 1048576.0])
+	check(bytes < 150 * 1048576, "their textures take %.0f MB" % (bytes / 1048576.0))
 	People.off = true
 
 

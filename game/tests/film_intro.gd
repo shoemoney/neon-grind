@@ -9,6 +9,8 @@ extends SceneTree
 ## Logo:    LOGO=1 with either of the two: only the studio opening, intro/studio.tscn.
 ## Scout:   tools/shot.sh res://tests/film_intro.gd out/x.png CAMS="x,y,z,x,y,z,fov;..." [MOOD=skyline]   the city from anywhere: from, to, lens
 
+var _holder: Object ## the logo, or the film that has one in it
+
 const LEAD := 0.6 ## seconds played before each still, so springs, smoke and light have settled
 
 
@@ -20,6 +22,11 @@ func _initialize() -> void:
 
 func _run() -> void:
 	await process_frame
+	_full_frame()
+	process_frame.connect(_full_frame) # macOS may shrink it again, later than any one look
+	if OS.has_feature("movie"):
+		root.add_child((load("res://tests/always_draw.gd") as GDScript).new())
+		process_frame.connect(_count_unseen)
 	seed(2089)
 	if OS.has_environment("LOGO"):
 		await _logo()
@@ -29,6 +36,7 @@ func _run() -> void:
 	current_scene = main
 	while not main.get("ready_to_play"):
 		await process_frame
+	_say_size()
 	var out := OS.get_environment("SHOT").get_base_dir()
 	if OS.has_environment("CAMS"):
 		await _scout(main, out)
@@ -42,6 +50,7 @@ func _run() -> void:
 	var intro: Node = (load(("res://intro/cut_%s.gd" % OS.get_environment("CUT")) if OS.has_environment("CUT") else "res://intro/intro.gd") as GDScript).new()
 	main.add_child(intro)
 	intro.connect("finished", func() -> void: main.call("_to_title"))
+	_holder = intro
 	if OS.has_environment("STILLS"):
 		intro.call("play")
 		var times: Array[Array] = [] # [second, whether to jump there]
@@ -70,13 +79,40 @@ func _run() -> void:
 	if OS.has_environment("REAL"):
 		await _real(intro)
 		return
-	print("FILM cut=%.3f" % (Engine.get_frames_drawn() / 60.0))
+	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
 	await intro.call("play")
 	var tail := 4.0 if not OS.has_environment("TAIL") else OS.get_environment("TAIL").to_float()
 	for i in int(tail * 60.0):
 		await process_frame
+	_say_size()
 	print("FILM done")
 	quit()
+
+
+func _say_size() -> void:
+	print("FILM size=%s canvas=%s" % [root.size, root.get_visible_rect().size])
+
+
+## A screen no larger than the film (a Mac Studio's 1080p) opens the window shorter than asked, 1920x940: the canvas then
+## grows sideways and the film file cuts the wordmark off at the left. Without its frame the window gets its full height.
+func _full_frame() -> void:
+	var size := root.size
+	if DisplayServer.get_name() == "headless" or absi(size.x * 9 - size.y * 16) <= 16:
+		return
+	print("FILM window was %s at picture %d" % [size, Engine.get_process_frames()])
+	root.borderless = true
+	root.position = Vector2i.ZERO
+	root.size = Vector2i(size.x, size.x * 9 / 16)
+
+
+## tests/always_draw.gd draws the pictures of a covered window. The studio logo stays black until it has counted two of
+## its own, and the engine counts none of those, so it is told (as tests/test_intro.gd does).
+func _count_unseen() -> void:
+	if DisplayServer.window_can_draw() or not is_instance_valid(_holder):
+		return
+	var logo: Object = _holder.get("_studio") if "_studio" in _holder else _holder
+	if is_instance_valid(logo) and "_since" in logo:
+		logo.set("_since", int(logo.get("_since")) - 1)
 
 
 ## REAL=1 with shot.sh: plays it live. For every shot: average and longest frame, when that one came, what the processor and
@@ -125,6 +161,7 @@ func _logo() -> void:
 	var logo := (load("res://intro/studio.tscn") as PackedScene).instantiate() as Control
 	logo.set("alone", false)
 	root.add_child(logo)
+	_holder = logo
 	if OS.has_environment("STILLS"):
 		for s in OS.get_environment("STILLS").split(","):
 			for i in 24: # drops and sparks need the time before it
@@ -141,7 +178,7 @@ func _logo() -> void:
 		await process_frame
 	logo.call("pose", 0.0)
 	await process_frame
-	print("FILM cut=%.3f" % (Engine.get_frames_drawn() / 60.0))
+	print("FILM cut=%.3f" % (Engine.get_process_frames() / 60.0))
 	logo.set("alone", true)
 	logo.call("play")
 	await Signal(logo, "finished")

@@ -59,7 +59,11 @@ func _reach() -> float:
 func _lie_flat(delta: float) -> void:
 	var thin := 0 if half.x <= half.y and half.x <= half.z else (1 if half.y <= half.z else 2)
 	var up := global_basis[thin].normalized()
-	var want := Vector3.UP * (1.0 if up.y >= 0.0 else -1.0)
+	var side := 1.0 if up.y >= 0.0 else -1.0
+	# a thing held by one face (a shield on its grip) comes down on that face, or it lies propped a hand above the floor
+	if absf(middle[thin]) > half[thin] * 0.3:
+		side = signf(middle[thin])
+	var want := Vector3.UP * side
 	var axis := up.cross(want)
 	if axis.length() > 0.001:
 		global_basis = (Basis(axis.normalized(), up.angle_to(want) * (1.0 - exp(-14.0 * delta))) * global_basis).orthonormalized()

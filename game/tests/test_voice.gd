@@ -61,6 +61,76 @@ func _run() -> void:
 	var hero: Dictionary = tables.get("HERO", {})
 	for kind: String in EFFORTS:
 		check(hero.has(kind), "audio/sfx.gd HERO does not know " + kind)
+	await _together(sfx_node(), known)
 	print("test_voice: %d lines, %d recordings, %d kinds of effort" % [known.size(), clips, EFFORTS.size()])
 	print("test_voice: OK" if failures == 0 else "test_voice: %d FAILURES" % failures)
 	quit(1 if failures else 0)
+
+func sfx_node() -> Node:
+	return root.get_node("Sfx")
+
+## A played stretch, on a clock wound by hand: chatter, orders into it, story behind story, a radio tip sent as bare text.
+## Every subtitle has its voice within a tenth of a second, and every voice its subtitle.
+func _together(sfx: Node, known: Dictionary) -> void:
+	const STEP := 1.0 / 60.0
+	var g := root.get_node("G")
+	g.set("save_enabled", false)
+	g.set("state", "play")
+	sfx.set_process(false)
+	sfx.set("fixed_step", STEP)
+	var missions: Node = (load("res://story/missions.gd") as GDScript).new()
+	root.add_child(missions)
+	missions.set_process(false)
+	missions.set_physics_process(false)
+	var util: GDScript = load("res://ai/ai_util.gd")
+	var now := [0.0]
+	var texts: Array = [] ## [time, line id]
+	var voices: Array = [] ## [time, line id]
+	var hear := func(_who: String, words: String, _s: float) -> void:
+		for id: String in known:
+			if known[id] == words:
+				texts.append([now[0], id])
+				return
+	g.connect("subtitle", hear)
+	var tip: String = (sfx.get_script() as GDScript).get_script_constant_map()["RADIO_TIPS"].keys()[0]
+	var plan: Array = [ ## [time, call]
+		[0.0, func() -> void: missions.call("say", "combo_1")],
+		[1.0, func() -> void: missions.call("say", "m1_push")],
+		[1.5, func() -> void: missions.call("say", "m1_ollie")],
+		[2.0, func() -> void: missions.call("say", "combo_2")],
+		[9.0, func() -> void: missions.call("say", "bail_1")],
+		[14.0, func() -> void: missions.call("say", "m8_intro")],
+		[14.5, func() -> void: missions.call("say", "m8_reply")],
+		[26.0, func() -> void: missions.call("say", "heat_1")],
+		[28.0, func() -> void: g.emit_signal("subtitle", "DELLA", tip, 4.0)],
+		[29.0, func() -> void: util.call("voice", "taunt_1", known["taunt_1"], Vector3.INF, 3)],
+		[45.0, func() -> void: util.call("voice", "taunt_2", known["taunt_2"], Vector3.INF, 1)],
+	]
+	var was: AudioStream = null
+	var mouth: AudioStreamPlayer = sfx.get("_voice")
+	var shout: AudioStreamPlayer3D = sfx.get("_voice_3d")
+	while now[0] < 60.0:
+		while not plan.is_empty() and now[0] >= float(plan[0][0]):
+			(plan.pop_front()[1] as Callable).call()
+		sfx.call("_process", STEP)
+		now[0] += STEP
+		var said: AudioStream = mouth.stream if mouth.playing else (shout.stream if shout.playing else null)
+		if said != null and said != was:
+			voices.append([now[0], said.resource_path.get_file().get_basename()])
+			was = said
+		if float(sfx.get("_voice_left")) <= 0.0 and float(sfx.get("_shout_left")) <= 0.0:
+			mouth.stop() # the wound clock runs ahead of the player
+			shout.stop()
+			was = null
+	var apart := func(a: Array, b: Array) -> void:
+		for row: Array in a:
+			check(b.any(func(o: Array) -> bool: return o[1] == row[1] and absf(float(o[0]) - float(row[0])) <= 0.1),
+				"%s at %.2f s has no partner within 0.1 s (%s)" % [row[1], row[0], b.filter(func(o: Array) -> bool: return o[1] == row[1])])
+	apart.call(texts, voices)
+	apart.call(voices, texts)
+	var order: Array = texts.map(func(r: Array) -> String: return r[1])
+	check(order.has("m1_push") and order.has("m1_ollie") and order.has("boss_1") and texts.size() >= 7, "the stretch was not played: %s" % [order])
+	check(texts.any(func(r: Array) -> bool: return r[1] == "m1_push" and float(r[0]) < 1.3), "a tutorial order waits for idle talk")
+	g.disconnect("subtitle", hear)
+	missions.free()
+	print("  %d lines heard and read together: %s" % [texts.size(), ", ".join(order)])

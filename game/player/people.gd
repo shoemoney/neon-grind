@@ -43,6 +43,15 @@ const COATS: Dictionary = {
 const PHOTO: Dictionary = {"ped20": "5a4632", "ped21": "d88a8c", "ped22": "4a4a30", "ped23": "3d5570", "ped24": "24304a", "ped25": "1e1f24", "ped26": "5a78a8",
 	"ped27": "c89aa0", "ped28": "8a6c44", "ped29": "2a2c30", "ped30": "b03038", "ped31": "5a7898", "ped32": "a08a4a", "ped33": "d8d4cc", "ped34": "4a4e58", "ped35": "dcd8d0",
 	"ped36": "4c5058", "ped37": "d0ccc4", "ped38": "d8d4cc"}
+## The gangs and Nova Security (reallusion-swat-gangsters, tools/people.py FIGHT): masked, photographed, never dyed. Who belongs to
+## which gang shows in small neon marks drawn on the clothes (SIGN). gang1 .. gang7 ride for the Razorbacks (player/crew.gd says
+## in which role); nova1 .. nova8 play the "enforcer". Without their files everybody looks as before.
+const GANG: PackedStringArray = ["gang1", "gang2", "gang3", "gang4", "gang5", "gang6", "gang7"]
+const NOVA: PackedStringArray = ["nova1", "nova2", "nova3", "nova4", "nova5", "nova6", "nova7", "nova8"]
+## The marks, added up: a band round the left arm or both, a sash across the body, the boar on the back, lit lenses, a band over
+## the right knee, a stripe across chest and back.
+enum SIGN { ARM = 1, SASH = 2, BOAR = 4, LENSES = 8, ARMS = 16, KNEE = 32, STRIPE = 64, FACE = 128, INK = 256, LIT = 512 } ## LIT: the stripe is a lamp, not paint
+const NOVA_BLUE := Color("4fb4ff") ## the cold light of Nova's suit
 const STAFF: PackedStringArray = ["ped6", "ped7", "ped10"]
 const OWN := Color(1, 1, 1, 0) ## as he was photographed
 ## Per body: colours of the top, of the trousers, of the hair; what he may carry; and for bare arms, chest and legs
@@ -82,7 +91,17 @@ const FACE: Dictionary = {
 	"idle_phone": [0.1, 0.0, 0.0, 0.3], "drink": [0.0, 0.1, 0.1, 0.2],
 }
 
+## The same while they fight: the third is the snarl, the second an open mouth.
+const FIGHT_FACE: Dictionary = {
+	"punch": [0.0, 0.5, 1.0, 0.0], "kick": [0.0, 0.6, 1.0, 0.0], "swing_a": [0.0, 0.7, 1.0, 0.0], "shoot": [0.0, 0.05, 0.7, 0.2], "block": [0.0, 0.1, 0.8, 0.3],
+	"flinch": [0.0, 0.6, 0.9, 0.8], "stagger": [0.0, 0.8, 0.8, 0.6], "fall": [0.0, 0.7, 0.9, 0.7], "taunt": [0.3, -0.7, 0.8, 0.0], "crouch": [0.0, 0.2, 0.7, 0.0],
+	"startle_hop": [0.0, 0.5, 0.8, 0.0], "cower": [0.0, 0.5, 1.0, 0.8],
+}
+
 static var off := OS.get_environment("NG_PEOPLE") == "0" ## tests that measure our own sculpts set this
+static var no_fighters := OS.get_environment("NG_FIGHTERS") == "0" ## gangs and Nova as before: for comparing
+static var _fighting := -1
+static var heavy := false ## the next enforcer is the heavy one and wears the old blue armour (ai/gear.gd riot)
 static var _sizes: Dictionary = {}
 static var _scenes: Dictionary = {}
 static var _heads: Dictionary = {}
@@ -101,12 +120,27 @@ static func ready() -> bool:
 	return _there == 1 and not off
 
 
+## The gangs and Nova are installed, all of them.
+static func fighters() -> bool:
+	if _fighting < 0:
+		_fighting = 1
+		for who: String in GANG + NOVA:
+			_fighting = mini(_fighting, int(ResourceLoader.exists(DIR + who + ".scn")))
+	return _fighting == 1 and not no_fighters and ready()
+
+
+static func is_fighter(who: String) -> bool:
+	return (who in GANG or who in NOVA) and fighters()
+
+
 static func has(who: String) -> bool:
-	return WHO.has(who) and ready()
+	return WHO.has(who) and ready() or is_fighter(who)
 
 
 ## Who plays this passer-by (a key of WHO or COATS); "" when he is one of our own.
 static func cast(kind: String, person: int) -> String:
+	if kind == "enforcer" and fighters() and not heavy:
+		return NOVA[posmod(person, NOVA.size())]
 	if not CAST.has(kind) or not ready():
 		return ""
 	var bodies: Array = CAST[kind]
@@ -175,13 +209,15 @@ static func scene(who: String) -> PackedScene:
 		_scenes[who] = load(DIR + who + ".scn")
 		# he melts before the lens dot by dot, like everybody else (look/shaders/sight.gdshaderinc)
 		var top := (_scenes[who] as PackedScene).instantiate()
-		_heads[who] = top.get_meta("head")
-		_facts[who] = top.get_meta("facts")
+		var lends := top.has_meta("head") # the masked ones lend theirs to no coat
+		_heads[who] = top.get_meta("head") if lends else null
+		_facts[who] = top.get_meta("facts") if lends else {"chin": float(fit(who).eye.y) - 0.11, "depth": 0.0, "face": [0.3, 0.2, 0.15], "arms": []}
 		for mi: MeshInstance3D in top.find_children("*", "MeshInstance3D", true, false):
 			_settle(mi.mesh.surface_get_material(0) as ShaderMaterial)
 			(mi.mesh.surface_get_material(0) as ShaderMaterial).set_shader_parameter("eye_y", float(fit(who).eye.y))
 			(load("res://look/look.gd") as GDScript).call("cut_away_material", mi.mesh.surface_get_material(0))
-			(_heads[who] as ArrayMesh).surface_set_material(0, mi.mesh.surface_get_material(0))
+			if lends:
+				(_heads[who] as ArrayMesh).surface_set_material(0, mi.mesh.surface_get_material(0))
 		top.free()
 	return _scenes[who]
 
@@ -227,7 +263,7 @@ static func request() -> void:
 	if ready() and DisplayServer.get_name() != "headless":
 		if _shared.is_empty(): # what all of them use is there before the threads begin, and stays
 			_shared = [load("res://player/people.gdshader"), load("res://assets/models/chars/grain.png"), load("res://assets/models/chars/boar.png")]
-		for who: String in WHO:
+		for who: String in Array(WHO.keys()) + (Array(GANG + NOVA) if fighters() else []):
 			if not _scenes.has(who) and not ResourceLoader.has_cached(DIR + who + ".scn"):
 				if ResourceLoader.load_threaded_request(DIR + who + ".scn") == OK:
 					asked.append(DIR + who + ".scn")
@@ -241,8 +277,11 @@ static func fit(who: String) -> Dictionary:
 
 ## Same shape as Outfit.own().
 static func pick(who: String, person: int) -> Dictionary:
-	var sets: Array = WHO[who]
 	var n := absi(person)
+	if who in GANG or who in NOVA:
+		return {"top": 0, "legs": 0, "hair": 0, "skin": 0, "worn": "", "beat": 3.0 + 61.0 * fposmod(n * 0.618034, 1.0),
+			"tall": 0.975 + 0.05 * fposmod(n * 0.618034 + 0.2, 1.0), "wide": 0.99 + 0.02 * fposmod(n * 0.754878 + 0.5, 1.0)}
+	var sets: Array = WHO[who]
 	var tops: int = (sets[0] as Array).size()
 	return {
 		"top": n % tops,
@@ -257,6 +296,13 @@ static func pick(who: String, person: int) -> Dictionary:
 
 
 static func colour(mesh: MeshInstance3D, who: String, look: Dictionary) -> void:
+	if who in NOVA:
+		_mark(mesh, who, float(look.get("beat", 0.0)), SIGN.STRIPE | SIGN.LIT | SIGN.LENSES, NOVA_BLUE, 0, [])
+		return
+	if who in GANG:
+		var l: Dictionary = look.get("crew", {})
+		_mark(mesh, who, float(look.get("beat", 0.0)), int(l.get("sign", SIGN.ARMS)), l.get("second", Crew.PINK), int(l.get("set", 0)), l.get("paint", []))
+		return
 	var sets: Array = WHO[who]
 	if look.has("crew"):
 		_enlist(mesh, who, look)
@@ -270,6 +316,17 @@ static func colour(mesh: MeshInstance3D, who: String, look: Dictionary) -> void:
 	if not bare.is_empty():
 		mesh.set_instance_shader_parameter("under", UNDER[int(look.get("skin", 0)) % UNDER.size()])
 		mesh.set_instance_shader_parameter("cover", Vector4(bare[0], bare[1], bare[2], 0.3))
+
+
+## A fighter: one of two sets of clothes, the gang's colours over them (not Nova's) and the marks.
+static func _mark(mesh: MeshInstance3D, who: String, beat: float, marks: int, accent: Color, second_set: int, paint: Array) -> void:
+	if paint.size() > 1: # the gang's wardrobe: the cloth keeps its folds and weave, only its colour is theirs
+		mesh.set_instance_shader_parameter("top_tint", paint[0])
+		mesh.set_instance_shader_parameter("legs_tint", paint[1])
+	mesh.set_instance_shader_parameter("gang", Vector4(-marks, 0.0, second_set, 0.0))
+	mesh.set_instance_shader_parameter("second", accent)
+	mesh.set_instance_shader_parameter("beat", beat)
+	_expose(mesh, who)
 
 
 ## Photographed in two studios: the paler set would burn out under our lamps.
@@ -310,6 +367,8 @@ static func _dye(c: Color, print_: bool = false) -> Color:
 
 
 static func hands(who: String, person: int) -> Array:
+	if who in GANG or who in NOVA: # nobody in a fight stands with his hands in his pockets
+		return ["", ""]
 	var h: Array = HANDS[posmod(person * 5 + person / 8, HANDS.size())]
 	return ["", ""] if h.has("pocket") and who in NO_POCKETS else h
 
@@ -318,9 +377,10 @@ static func hands(who: String, person: int) -> Array:
 static func live(h: Humanoid, delta: float) -> void:
 	var mesh := h._head if h._head else h._mesh
 	var now: Vector4 = mesh.get_meta("mood", Vector4.ZERO)
-	var own := 0.12 * (h._seed % 4) if not h.outfit.has("crew") or h.outfit.crew.has("civil") else 0.0 # some people look friendly
-	var want := Vector4(own, 0.0, 0.0, 0.0)
-	var f: Array = FACE.get(h._action, [])
+	var fights := h.model_kind in GANG or h.model_kind in NOVA # their "brows" are a snarl (tools/people.py FIGHT_FACES)
+	var own := 0.12 * (h._seed % 4) if not fights and (not h.outfit.has("crew") or h.outfit.crew.has("civil")) else 0.0 # some people look friendly
+	var want := Vector4(own, 0.0, 0.3 if fights else 0.0, 0.0)
+	var f: Array = FIGHT_FACE.get(h._action, FACE.get(h._action, [])) if fights else FACE.get(h._action, [])
 	if h.ragdolling or h.downed:
 		f = FACE.fall
 	if not f.is_empty():

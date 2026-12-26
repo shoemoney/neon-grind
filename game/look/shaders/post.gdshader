@@ -30,7 +30,7 @@ void fragment() {
 	float ca = boost * 0.0028 + overclock * 0.0012 + kick * 0.012 + damage * 0.012;
 	vec2 off = dir * ca * (0.3 + r2 * 3.0);
 	vec3 col = vec3(texture(screen_tex, uv - off).r, texture(screen_tex, uv).g, texture(screen_tex, uv + off).b);
-	float blur = (max(speed - 0.5, 0.0) * 0.06 + kick * 0.09) * smear;
+	float blur = (max(speed - 0.5, 0.0) * 0.03 + kick * 0.09) * smear; // (half of what it was flat out: the coping must read)
 	if (blur > 0.001) {
 		float mask = smoothstep(0.03, 0.3, r2);
 		for (int i = 0; i < 8; i++) { // people stay sharp, and the air round them

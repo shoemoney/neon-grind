@@ -2,6 +2,7 @@
 
 blender -b --factory-startup --python-exit-code 1 --python tools/hero_collar.py -- [in.glb] [out.glb]
 
+soften() needs no Blender; tools/hero_garments.py runs it on the finished file.
 Only the three collar surfaces are rebuilt, and the jacket's own torn stand collar is folded away inside
 them. Head, body, textures and UVs stay byte for byte the same, so the maps from hero_detail.py still fit.
 Run it after tools/rig.py -- hero. Model space here is glTF's: y up, he faces -z.
@@ -12,8 +13,6 @@ import struct
 import sys
 
 import numpy as np
-from mathutils import Vector
-from mathutils.bvhtree import BVHTree
 
 GAME = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 AXIS_Z = 0.0191  # centre line of the neck
@@ -100,7 +99,125 @@ def grid(rows, closed_ends=False):
     return pts, n / np.maximum(np.linalg.norm(n, axis=1), 1e-9)[:, None], tri
 
 
+def picture(g, name, rgb):
+    """A PNG into the file, as a texture; its sampler repeats. Returns the texture's number."""
+    import io
+
+    from PIL import Image
+    raw = io.BytesIO()
+    Image.fromarray((np.clip(rgb, 0, 1) * 255).round().astype(np.uint8)).save(raw, "PNG", optimize=True)
+    while len(g.bin) % 4:
+        g.bin.append(0)
+    g.doc["bufferViews"].append({"buffer": 0, "byteOffset": len(g.bin), "byteLength": len(raw.getvalue())})
+    g.bin += raw.getvalue()
+    g.doc["images"].append({"name": name, "mimeType": "image/png", "bufferView": len(g.doc["bufferViews"]) - 1})
+    g.doc["textures"].append({"source": len(g.doc["images"]) - 1})
+    return len(g.doc["textures"]) - 1
+
+
+def bumps(height):
+    """Normal map of a tiling height field given in texels."""
+    gx = (np.roll(height, -1, 1) - np.roll(height, 1, 1)) * 0.5
+    gy = (np.roll(height, -1, 0) - np.roll(height, 1, 0)) * 0.5
+    n = np.stack((-gx, gy, np.ones_like(height)), 2)
+    return n / np.linalg.norm(n, axis=2, keepdims=True) * 0.5 + 0.5
+
+
+def cloth_pictures(g, materials):
+    """Grain, stitching and a rubbed edge for the collar; fine ribs for the neck of the shirt."""
+    rng = np.random.default_rng(7)
+    h, w = 512, 256
+    grain = rng.random((h // 4, w // 4))
+    for axis in (0, 1):
+        grain = (grain * 2 + np.roll(grain, 1, axis) + np.roll(grain, -1, axis)) / 4
+    grain = np.kron(grain - grain.mean(), np.ones((4, 4)))
+    for axis in (0, 1):
+        grain = (grain * 2 + np.roll(grain, 2, axis) + np.roll(grain, -2, axis)) / 4
+    v = np.linspace(0, 1, h)[:, None] * np.ones((1, w))
+    u = np.linspace(0, 1, w, endpoint=False)[None, :] * np.ones((h, 1))
+    colour = np.array((0.105, 0.108, 0.125)) * (1 + 0.6 * grain)[..., None]
+    height = grain * 3.5
+    for row in (0.12, 0.84):
+        groove = np.exp(-((v - row) / 0.012) ** 2)
+        dash = (np.abs(v - row) < 0.010) & (np.mod(u * 10, 1.0) < 0.68)
+        colour[dash] = (0.36, 0.34, 0.31)
+        height += dash * 2.0 - groove * 3.0
+    rub = smoothstep(0.90, 0.99, v) * smoothstep(-0.03, 0.10, grain)
+    colour = colour + (np.array((0.34, 0.33, 0.32)) - colour) * (0.6 * rub)[..., None]
+    leather = materials["collar_leather"]
+    leather["pbrMetallicRoughness"].update(baseColorFactor=[1.0, 1.0, 1.0, 1.0], roughnessFactor=0.55,
+        baseColorTexture={"index": picture(g, "collar_colour", colour)})
+    leather["normalTexture"] = {"index": picture(g, "collar_normal", bumps(height))}
+    rib = np.ones((8, 1)) * np.cos(2 * np.pi * np.arange(32) / 32)[None, :]
+    materials["collar_tee"]["normalTexture"] = {"index": picture(g, "collar_rib", bumps(rib * 3.0))}
+
+
+def soften(g):
+    """The collar as worn leather sits, not as a ring turned on a lathe: points folded open at the throat, a wavy edge
+    that sags on one side and soft creases. Its skin weights stay as they are."""
+    extras = g.doc["asset"].setdefault("extras", {})
+    if extras.get("collar_soft"):
+        return
+    materials = {m["name"]: m for m in g.doc["materials"]}
+    prims = {g.doc["materials"][p["material"]]["name"]: p for p in g.doc["meshes"][0]["primitives"]}
+    whole = np.concatenate([g.get(prims[n]["attributes"]["POSITION"]) for n in ("collar_leather", "collar_glow")])
+
+    def turn(p):
+        return np.arctan2(p[:, 0], AXIS_Z - p[:, 2])
+
+    bins = np.linspace(-np.pi, np.pi, 49)
+    mid = (bins[1:] + bins[:-1]) * 0.5
+    t = turn(whole)
+    low, high = np.full(48, np.nan), np.full(48, np.nan)
+    for i in range(48):
+        y = whole[(t >= bins[i]) & (t < bins[i + 1]), 1]
+        if len(y):
+            low[i], high[i] = y.min(), y.max()
+    have = ~np.isnan(low)
+    low, high = smooth(np.interp(mid, mid[have], low[have]), 2), smooth(np.interp(mid, mid[have], high[have]), 2)
+
+    def bend(p):
+        t = turn(p)
+        s = np.clip((p[:, 1] - np.interp(t, mid, low)) / np.maximum(np.interp(t, mid, high - low), 0.02), 0, 1)
+        r = np.hypot(p[:, 0], p[:, 2] - AXIS_Z)
+        point = np.exp(-((np.abs(t) - 0.70) / 0.34) ** 2) * s ** 1.5
+        wave = 0.0055 * np.sin(t * 3 + 0.7) + 0.0028 * np.sin(t * 7 + 2.0)
+        y = p[:, 1] + s * wave - 0.024 * point - 0.010 * s * np.maximum(0, np.sin(t)) * (1 - point)
+        r = r + 0.024 * point + 0.0045 * s * np.sin(t * 5 + 2.0) + 0.0028 * np.sin(s * 4 * np.pi + t * 3) * 4 * s * (1 - s)
+        return np.stack((np.sin(t) * r, y, AXIS_Z - np.cos(t) * r), 1), s, t
+
+    for name in ("collar_leather", "collar_glow", "collar_tee"):
+        attr = prims[name]["attributes"]
+        p = g.get(attr["POSITION"]).astype(float)
+        index = g.get(prims[name]["indices"]).reshape(-1, 3)
+        moved, s, t = bend(p) if name != "collar_tee" else (p, np.zeros(len(p)), turn(p))
+
+        def faces(v):
+            f = np.cross(v[index[:, 1]] - v[index[:, 0]], v[index[:, 2]] - v[index[:, 0]])
+            n = np.zeros_like(v)
+            for k in range(3):
+                np.add.at(n, index[:, k], f)
+            return n / (np.linalg.norm(n, axis=1)[:, None] + 1e-12)
+
+        nrm = g.get(attr["NORMAL"]) + faces(moved) - faces(p)
+        nrm /= np.linalg.norm(nrm, axis=1)[:, None] + 1e-9
+        attr["POSITION"] = g.add(moved.astype(np.float32), 5126, "VEC3", 34962)
+        g.doc["accessors"][attr["POSITION"]].update(min=moved.min(0).tolist(), max=moved.max(0).tolist())
+        attr["NORMAL"] = g.add(nrm.astype(np.float32), 5126, "VEC3", 34962)
+        arc = t * 0.09
+        if name == "collar_leather":
+            uv = np.stack((arc / 0.07, s), 1)
+        else:
+            uv = np.stack((t * 0.065 / 0.0042, p[:, 1] / 0.02), 1)
+        attr["TEXCOORD_0"] = g.add(uv.astype(np.float32), 5126, "VEC2", 34962)
+    cloth_pictures(g, materials)
+    extras["collar_soft"] = 1
+
+
 def build(path, out):
+    from mathutils import Vector
+    from mathutils.bvhtree import BVHTree
+
     g = Glb(path)
     prims = {g.doc["materials"][p["material"]]["name"]: p for p in g.doc["meshes"][0]["primitives"]}
     if g.doc["accessors"][prims["collar_leather"]["indices"]]["count"] > 3000:
@@ -247,6 +364,7 @@ def build(path, out):
     g.set(body["JOINTS_0"], joints)
     g.set(body["WEIGHTS_0"], weights)
     print("  folded %d torn vertices, stiffened %d" % (torn.sum(), len(ids)))
+    soften(g)
     g.save(out)
 
 

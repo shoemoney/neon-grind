@@ -1411,6 +1411,18 @@ func _show_game() -> void:
 	_hid.clear()
 
 
+## The lit end of what the cowboy carries on his back looks down the lens: a pink dot by his ear that reads as a fault
+## in the film. His own copy only; in play it stays as it is.
+func _dim_kit(man: Humanoid) -> void:
+	for kit: MeshInstance3D in man.find_children("Worn_kit", "MeshInstance3D", true, false):
+		for i in kit.mesh.get_surface_count():
+			var m := kit.get_active_material(i) as StandardMaterial3D
+			if m and m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED:
+				var dim := m.duplicate() as StandardMaterial3D
+				dim.albedo_color = m.albedo_color.darkened(0.85)
+				kit.set_surface_override_material(i, dim)
+
+
 func _build() -> void:
 	cam.name = "IntroCamera"
 	cam.far = 1200.0
@@ -1429,6 +1441,8 @@ func _build() -> void:
 		add_child(g)
 		gang.append(g)
 		g.advance(0.01) # he has his clips from here on; now give him a walk nobody else has
+		if i == 1:
+			_dim_kit(g)
 		var walk := Humanoid._baked(CREW[i][5]) if g._base.size() == 3 else {}
 		var legs := Humanoid._baked("walk_a") if not walk.is_empty() else {}
 		if not legs.is_empty() and not walk.get("crooked", false):

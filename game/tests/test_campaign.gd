@@ -274,7 +274,7 @@ func _run() -> void:
 	main.call("_on_start", true)
 	await play(3.0, func() -> Dictionary: return {}, func() -> bool: return m.get("active") == "m1")
 	var only := OS.get_environment("ONLY")
-	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_boss_checkpoint, c_phones, c_leaks, c_quit_down, c_fuse_quit, c_side_markers, c_paused_start, c_abort_crew, c_secret, c_ending, c_legends, c_jobs, c_turf, c_ring, c_second_wall, c_drain, c_lent, c_clock, c_steer, c_first_wall, c_quiet, c_voss_again]:
+	for part: Callable in [c_m1, c_m2, c_m3, c_m4, c_m9, c_m5, c_m6, c_m10, c_m7, c_m11, c_m12, c_m8, c_restart, c_push, c_spot, c_shop_door, c_heal, c_flyover, c_boss_checkpoint, c_phones, c_leaks, c_quit_down, c_one_page, c_fuse_quit, c_side_markers, c_paused_start, c_abort_crew, c_secret, c_ending, c_legends, c_jobs, c_turf, c_ring, c_second_wall, c_drain, c_lent, c_clock, c_steer, c_first_wall, c_quiet, c_voss_again]:
 		var name := String(part.get_method()).trim_prefix("c_")
 		if only != "" and name != only:
 			continue
@@ -543,6 +543,13 @@ func c_m8() -> void:
 			break
 		smack(boss[0], "coin")
 		await wait(0.15)
+	check(not is_won("m8"), "m8 his fall is seen before the page comes")
+	g.emit_signal("player_down")
+	check(m.get("active") == "m8", "m8 going down after him does not lose it")
+	for i in 40:
+		if is_won("m8"):
+			break
+		await create_timer(0.1, true, false, true).timeout
 	check(is_won("m8"), "m8 complete: Voss down")
 
 func c_legends() -> void:
@@ -754,12 +761,15 @@ func c_boss_checkpoint() -> void:
 
 ## The camera knows every job phone, as a slim box and not as the ring on the floor.
 func c_phones() -> void:
+	crowd.call("clear", "") # a phone with enemies after him is folded away (test_missions has that)
 	put((m.get("phones")[0] as Node3D).global_position + Vector3(3, 0.3, 3))
-	await wait(0.5)
+	await wait(2.5)
 	var known := 0
-	for phone: Node3D in m.get("phones"):
+	for i in (m.get("phones") as Array).size(): # where it stands, folded away or not
 		for box: AABB in main.get("rig").get("_props"):
-			if box.has_point(phone.global_position + Vector3.UP * 1.2) and box.size.x < 0.8 and box.size.z < 0.8:
+			var at: Vector3 = m.call("phone_pos", i)
+			var mid := box.get_center()
+			if box.has_point(Vector3(at.x, mid.y, at.z)) and absf(mid.y - at.y) < 3.0 and box.size.x < 0.8 and box.size.z < 0.8:
 				known += 1
 				break
 	check(known == (m.get("phones") as Array).size() and known > 0, "the camera avoids all %d job phones" % known)
@@ -852,6 +862,43 @@ func c_leaks() -> void:
 	await wait(3.0)
 	check(m.get("active") == "", "and standing up on a marker starts nothing")
 	crowd.call("clear", "raid")
+
+## Dropped a third time in a mission: one page, MISSION FAILED with RETRY on it, and the bill is written there.
+func c_one_page() -> void:
+	if main.get("menus").get("page") == "down": # the part before leaves its page up
+		main.get("menus").call("_get_up")
+		await wait(0.3)
+	await begin("m2")
+	g.set("money", 1000)
+	var menus: Node = main.get("menus")
+	var hear := Callable(menus, "_on_mission_finished")
+	g.connect("mission_finished", hear) # this run has the pages switched off; this check is about them
+	var pages: Array = []
+	for i in 3:
+		for k in 600:
+			if m.get("active") == "m2" and g.get("hp") > 0.0:
+				break
+			await physics_frame
+		if i == 2: # (a coin that flies to him, or a passer-by he falls over, leaves him a few dollars: that is not the bill)
+			check(int(g.get("money")) >= 1000, "the first two cost nothing ($%d)" % g.get("money"))
+			g.set("money", 1000)
+		s.set("_invuln", 0.0)
+		main.get("combat").set("_immune", 0.0)
+		g.set("hp", 1.0)
+		g.call("damage_player", 50.0, pos() + Vector3.RIGHT)
+		for k in 300:
+			await process_frame
+			var page: String = menus.get("page")
+			if page != "" and not pages.has(page):
+				pages.append(page)
+			if page == "results":
+				break
+	check(pages == ["results"] and g.get("hp") > 0.0, "three knock-outs, one page: %s" % [pages])
+	check(g.get("money") == 950 and str(m.get("fail_reason")).contains("Hospital bill -$50"), "the bill is on it ($%d, %s)" % [g.get("money"), m.get("fail_reason")])
+	menus.call("_retry")
+	await wait(0.5)
+	check(m.get("active") == "m2", "and RETRY starts it again")
+	g.disconnect("mission_finished", hear)
 
 ## Slammed, then straight to the title: no page and no bill over it.
 func c_quit_down() -> void:

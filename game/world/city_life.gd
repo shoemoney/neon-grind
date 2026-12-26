@@ -1,12 +1,15 @@
 class_name CityLife
 extends Node3D
 ## What moves when you ride past: cloth, litter, steam and puddles answer the rider's wake, pigeons take off ahead of him.
+## The people and machines at work beside the routes are street_life.gd.
 ## Everything but the birds is moved in shaders from one short trail of where he has been, so it costs a few uniforms a frame.
 
 const SignKit := preload("res://world/signs.gd")
+const StreetLifeT := preload("res://world/street_life.gd")
 const TRAIL := 10 ## must match WAKE in signs.gd
 const STEP := 0.18 ## seconds between trail points
 const FLOCK := 9
+const BIRD := 1.35 ## size: at riding speed a life-size pigeon was a speck
 const SCARE := 9.0 ## metres
 const AWAY := 6.5 ## seconds in the air
 
@@ -24,6 +27,7 @@ var _columns: Array[Transform3D] = []
 var _column_tint: PackedColorArray = []
 var flocks: Array[Dictionary] = [] ## home, t (< 0 on the ground), from, seeds
 var _birds: MultiMesh
+var street: Node3D ## the ten scenes
 var _time := 0.0
 
 func _init(signs: SignKit) -> void:
@@ -56,6 +60,10 @@ func flock(home: Vector3) -> void:
 	flocks.append({"home": home, "t": -1.0, "away": Vector3.FORWARD, "seeds": seeds})
 
 func commit() -> void:
+	street = StreetLifeT.new(self) # first: the scenes add their steam and their birds
+	street.build()
+	add_child(street)
+	street.cast_all() # behind the loading screen: nothing new is made under the city once play or the film runs
 	_many(_papers, _paper_tint, _sheet(), "paper", "Litter")
 	_many(_columns, _column_tint, _column(), "steam", "Steam")
 	_papers.clear()
@@ -229,7 +237,7 @@ func _place(i: int) -> void:
 			var way := soon - now
 			xf = Transform3D(Basis.looking_at(way.normalized() if way.length() > 0.001 else away, Vector3.UP), now)
 			flap = 1.0 if late < 1.6 or fmod(late + s.y, 1.4) < 0.8 else 0.25
-		_birds.set_instance_transform(i * FLOCK + k, xf)
+		_birds.set_instance_transform(i * FLOCK + k, xf.scaled_local(Vector3.ONE * BIRD))
 		_birds.set_instance_custom_data(i * FLOCK + k, Color(flap, s.y, 0, 0))
 
 ## Up and out, one wide turn over the roofs, and home on the way back.

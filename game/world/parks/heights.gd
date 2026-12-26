@@ -10,7 +10,11 @@ const RED := Color("e0183c")
 static func build(k: Kit) -> void:
 	k.begin("Heights")
 	# white stone with gold joints up at the money end, worn asphalt and steel under the mega ramp
-	k.floor_plan(Rect2(72, -160, 88, 88), Y, "concrete", [[Rect2(86, -109, 24, 17), "terrazzo"], [Rect2(132, -160, 28, 58), "terrazzo"], [Rect2(72, -92, 88, 16), "asphalt"]])
+	k.floor_plan(Rect2(72, -160, 88, 88), Y, "onyx", [[Rect2(86, -109, 24, 17), "terrazzo"], [Rect2(132, -160, 28, 58), "terrazzo"], [Rect2(72, -92, 88, 16), "asphalt"]])
+	# brass let into the black stone, both ways: the one floor in the city with a gold grid
+	for i in 10:
+		k.ribbon(PackedVector3Array([Vector3(72, Y + 0.007, -156.0 + i * 8.0), Vector3(160, Y + 0.007, -156.0 + i * 8.0)]), 0.05, "brass")
+		k.ribbon(PackedVector3Array([Vector3(76.0 + i * 8.0, Y + 0.0075, -160), Vector3(76.0 + i * 8.0, Y + 0.0075, -72)]), 0.05, "brass")
 	for z: float in [-102.0, -92.0]:
 		k.ribbon(PackedVector3Array([Vector3(86, Y + 0.009, z), Vector3(110, Y + 0.009, z)]), 0.07, "brass")
 	for x: float in [93.6, 102.4]:
@@ -29,7 +33,7 @@ static func build(k: Kit) -> void:
 
 static func _slab(k: Kit, x0: float, z0: float, x1: float, z1: float, top: float) -> void:
 	var c := Vector3((x0 + x1) * 0.5, (top + Y) * 0.5, (z0 + z1) * 0.5)
-	k.box(c, Vector3(x1 - x0, top - Y, z1 - z0), 0.0, "concrete_dark")
+	k.box(c, Vector3(x1 - x0, top - Y, z1 - z0), 0.0, "concrete_dark", true, false) # the tile is its top
 	k.floor_rect(x0, z0, x1, z1, top + 0.001, "plaza_tile")
 
 
@@ -154,9 +158,6 @@ static func _halo(k: Kit, x: float, z: float) -> void:
 			horn.append(crown + Vector3(0, -0.5 + 1.9 * t * t, s * (0.9 + 3.6 * sin(t * 1.45))))
 		k.tube(horn, 0.11, "terrazzo", false, 7)
 		k.tube(PackedVector3Array([horn[10], horn[11] + (horn[11] - horn[10]) * 0.4]), 0.06, "neon_red", false, 6)
-		# stays down to the floodlight side, out of the flight line
-		k.tube(PackedVector3Array([c + Vector3(0, 1.5, s * (rad + 0.3)), Vector3(x + 1.6, Y, z + s * 7.6)]), 0.07, "metal_dark", false, 6)
-		k.tube(PackedVector3Array([c + Vector3(0, 1.5, s * (rad + 0.3)), Vector3(x - 1.6, Y, z + s * 7.6)]), 0.07, "metal_dark", false, 6)
 
 
 static func _tower(k: Kit) -> void:

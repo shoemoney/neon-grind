@@ -12,6 +12,8 @@ const NEAR_STEP := 1.0 / 60.0 ## close by he thinks every other tick, half of th
 const LESSON_GAP := 9.0 ## metres every driver keeps from him while he is being taught
 const LESSON_AFTER := 10.0 ## seconds they still wait when it is over: he is standing between them
 const SCAN := 0.1 ## how often each driver looks round for who might get in his way
+const BEHIND := 14.0 ## metres behind the lens's plane, past the reach of his beams and his shadow, he is not drawn
+const STEPPED := 45.0 ## beyond this a car placed at the physics' own steps looks the same
 
 var cars: Array = [] ## all Car nodes, cruisers included
 var car_count := 27
@@ -32,6 +34,7 @@ var _on_lane: Array[Vector2] = [] ## per lane: where the skater is along it and 
 
 func _ready() -> void:
 	add_to_group("traffic")
+	process_priority = 60 # after the camera: what is behind it is decided for this very picture
 	for i in 3:
 		var l := OmniLight3D.new()
 		l.omni_range = 5.5
@@ -105,6 +108,7 @@ func spawn_cop(pos: Vector3, facing: Vector3) -> CarT:
 		_stock_cruiser()
 	var c := _spare
 	_spare = null
+	c.in_view(false, false)
 	c.visible = true
 	c.collision_layer = 2
 	c.add_to_group("vehicles")
@@ -162,7 +166,7 @@ func _physics_process(delta: float) -> void:
 				var lead: CarT = list[(i + 1) % list.size()]
 				gap = fposmod(lead.dist - c.dist, rail.length) - c.half_length() - lead.half_length()
 			c.owed += delta
-			var off_ := _is_far(c, p)
+			var off_ := _is_far(c, p) or c.unseen
 			if c.owed < (FAR_STEP if off_ else NEAR_STEP) - 0.0005:
 				# roll on along the nose; the next thought puts him exactly on the lane again
 				if c.speed > 0.0 and not c.wreck:
@@ -326,6 +330,9 @@ func _drive(c: CarT, rail: Rail, gap: float, p: Vector3, delta: float) -> void:
 			move = room
 			c.speed = 0.0
 	c.dist = rail.wrap_dist(c.dist + move)
+	# the indicator comes on before the bend, as a driver's would
+	var bend := c.forward.signed_angle_to(rail.tangent(rail.wrap_dist(c.dist + 14.0)) * Vector3(1, 0, 1), Vector3.UP)
+	c.blink = 0 if absf(bend) < 0.2 else int(signf(bend))
 	var front := rail.sample(c.dist + c.half_length() * 0.7)
 	var back := rail.sample(c.dist - c.half_length() * 0.7)
 	var f := front - back
@@ -375,6 +382,7 @@ func _chase(c: CarT, p: Vector3, delta: float) -> void:
 	c.speed = move_toward(c.speed, target, (BRAKE if target < c.speed else 7.0) * delta)
 	var turn := clampf(c.forward.signed_angle_to(want, Vector3.UP), -1.9 * delta, 1.9 * delta)
 	var f := c.forward.rotated(Vector3.UP, turn)
+	c.blink = 0
 	var move := c.speed * delta
 	if move > 0.0 and _ray(from, f, c.half_length() + move + 0.2) < c.half_length() + move + 0.2:
 		move = 0.0
@@ -440,6 +448,8 @@ func _near_miss(c: CarT, local: Vector3, closing: float) -> void:
 func _process(delta: float) -> void:
 	var cam := get_viewport().get_camera_3d()
 	var at := cam.global_position if cam else U.player_pos()
+	if cam:
+		_put_away(at, -cam.global_basis.z, U.player_pos())
 	_light_t -= delta
 	if _light_t <= 0.0:
 		_light_t = 0.3
@@ -457,3 +467,12 @@ func _process(delta: float) -> void:
 		var c: CarT = _near[0]
 		var near := clampf(1.0 - c.global_position.distance_to(at) / 25.0, 0.0, 1.0)
 		U.loop("engine", near * 0.6, 0.6 + c.speed * 0.05)
+
+
+## Cars the picture cannot show are not drawn. Never one close to him, whatever the lens does.
+func _put_away(eye: Vector3, ahead: Vector3, p: Vector3) -> void:
+	for c: CarT in cars:
+		var to := c.global_position - eye
+		var far := to.length_squared() > STEPPED * STEPPED
+		var behind := to.dot(ahead) < -BEHIND and c.global_position.distance_squared_to(p) > 400.0
+		c.in_view(behind, behind or far and c.global_position.distance_squared_to(p) > STEPPED * STEPPED)

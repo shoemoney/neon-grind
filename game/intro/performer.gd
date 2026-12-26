@@ -17,6 +17,8 @@ var extra: Dictionary = {} ## bone index -> degrees, on top of everything
 
 func setup(skater_node: Node3D) -> void:
 	super(skater_node)
+	_rng.seed = 2089 # the same film every time: in play each run rolls its own arms and wobbles
+	_save_rng.seed = 2089
 	board._light.light_energy *= BRIGHT
 	board._glow_materials[2].emission_energy_multiplier *= BRIGHT
 
@@ -82,3 +84,62 @@ func _lower(bone: int, weight: float) -> void:
 		flat = parent * Vector3(signf(hero.rest_position(bone).x), 0, 0)
 	var want := (flat.normalized() * sqrt(1.0 - most * most) + Vector3.UP * most).normalized()
 	hero._tgt[bone] = (hero._tgt[bone] as Quaternion).slerp(parent.inverse() * Quaternion(now, want) * parent * hero._tgt[bone], weight)
+
+
+## The film's shots are staged to the centimetre on the poses as they are. The body work of play (knees, back, arms, the
+## settling after a trick) takes his fist out of the throne, leaves a foot beside the board and stops a kickflip short, so
+## none of it runs here. A new pass of that kind in RiderVisual.step() needs its line here too.
+func _body_work(_from: Transform3D, _state: int, _s: float, _front_left: bool) -> void:
+	pass
+
+
+func _load_up(_front_left: bool) -> void:
+	pass
+
+
+func _arm_line(_free: float, _front_left: bool) -> void:
+	pass
+
+
+func _touch_down(_from: Transform3D, _state: int, _s: float, _front_left: bool) -> void:
+	pass
+
+
+func _over_the_board(_from: Transform3D, _state: int, _s: float, _front_left: bool) -> void:
+	pass
+
+
+func _carry_swap(_from: Transform3D, _delta: float) -> void:
+	pass
+
+
+func _between_tricks(_from: Transform3D, _state: int, _s: float, _front_left: bool, _delta: float) -> void:
+	pass
+
+
+func _body_talk(_from: Transform3D, _state: int, _s: float, _front_left: bool, _delta: float) -> void:
+	pass
+
+
+func _skater_arms(_from: Transform3D, _state: int, _delta: float) -> void:
+	pass
+
+
+func _on_the_rail(_from: Transform3D, _state: int, _s: float, _front_left: bool, _delta: float) -> void:
+	pass
+
+
+func _in_the_air(_from: Transform3D, _state: int, _delta: float) -> void:
+	pass
+
+
+func _over_a_flip(_from: Transform3D, _state: int, _front_left: bool, _delta: float) -> void:
+	pass
+
+
+func _steady_legs(_delta: float) -> void:
+	pass
+
+
+func _even_hips(_state: int, _delta: float) -> void:
+	pass

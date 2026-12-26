@@ -10,6 +10,7 @@ const HERO_LAYER := 1 << 10
 
 var _player: Node3D
 var _sparks: GPUParticles3D
+var _scrape: GPUParticles3D ## off the chrome hand where it drags a wall
 var _spray: GPUParticles3D
 var _slide: GPUParticles3D
 var _tail: Node3D
@@ -29,6 +30,7 @@ var _carved := 0.0
 func _ready() -> void:
 	physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
 	_sparks = VFX.sparks(self, Color(1.0, 0.52, 0.1))
+	_scrape = VFX.sparks(self, Color(1.0, 0.62, 0.18))
 	_spray = VFX.spray_emitter(self, 220, 0.36, 0.3)
 	_slide = VFX.spray_emitter(self, 420, 0.5, 0.55)
 	_mist = _make_mist()
@@ -209,6 +211,12 @@ func _process(_delta: float) -> void:
 	var touching: bool = not (visual is Node and is_instance_valid(visual)) or visual.get("on_rail") != false
 	_sparks.emitting = state == GRIND and speed > 1.5 and touching
 
+	var drag: Variant = visual.get("drag_hand") if visual is Node and is_instance_valid(visual) else null
+	var scraping: bool = drag is Vector3 and (drag as Vector3).is_finite()
+	if scraping:
+		_scrape.global_transform = Transform3D(aim, drag as Vector3)
+	_scrape.emitting = scraping
+
 	var rolling := (state == GROUND or state == MANUAL) and speed > 3.0
 	# in a hard carve the wheels scrub: more water, thrown to the outside of the turn
 	var carve := clampf(float(_player.get("carve_load")), 0.0, 1.0) if _player.get("carve_load") != null else 0.0
@@ -267,7 +275,7 @@ func _process(_delta: float) -> void:
 		_rush.global_transform = cam.global_transform.translated_local(Vector3(0.0, 0.0, -11.0))
 
 	if _warm:
-		for emitter: GPUParticles3D in [_sparks, _spray, _slide, _mist, _rush, _glints]:
+		for emitter: GPUParticles3D in [_sparks, _scrape, _spray, _slide, _mist, _rush, _glints]:
 			emitter.emitting = true
 		_ribbon.set("active", true)
 

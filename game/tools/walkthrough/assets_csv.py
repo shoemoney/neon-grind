@@ -14,7 +14,7 @@ from pathlib import Path
 GAME = Path(__file__).resolve().parents[2]
 SRC = Path(os.environ.get("LICENSED_DIR", ""))
 BOARD, PARK = "reallusion-skateboard", "reallusion-skatepark"
-PICS = "docs/images/v11/"
+PICS = "docs/images/v15/"
 
 # clip -> (where it plays, picture). Checked against the code below: an id the rider never asks for is not "used".
 WHERE = {

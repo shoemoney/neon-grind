@@ -79,8 +79,8 @@ static func _wire(k: Kit, a: Vector3, b: Vector3, neon: String) -> void:
 static func _heights(k: Kit) -> void:
 	k.begin("LayersHeights")
 	# skybridge east off the mid terrace, over the pool, ramping down by the ledge
-	_walkway(k, Vector3(132, 3.0, -109.6), Vector3(151.4, 3.0, -109.6), 2.8, "neon_amber")
-	_up(k, Vector3(150, 3.0, -108.2), Vector3(0, 0, 1), 2.8, "neon_amber")
+	_walkway(k, Vector3(132, 3.0, -109.6), Vector3(149.4, 3.0, -109.6), 2.8, "neon_amber", [0.46, 0.8])
+	_up(k, Vector3(148.0, 3.0, -108.2), Vector3(0, 0, 1), 2.8, "neon_amber")
 	# west gallery beside the terraces
 	_walkway(k, Vector3(74.4, 3.0, -126), Vector3(74.4, 3.0, -108), 3.2, "neon_red", [], [1.0]) # legs on the street side only: the other pair made a pocket with the wall
 	_up(k, Vector3(74.4, 3.0, -108), Vector3(0, 0, 1), 3.2, "neon_red")
@@ -88,7 +88,7 @@ static func _heights(k: Kit) -> void:
 	_hip(k, Vector3(140, Y, -82), Vector2(1.4, 0.8), 0.7, "neon_amber")
 	k.bank(Vector3(130, Y, -156.6), 0.0, 14.0, 2.8, 1.5, "concrete", "neon_amber")
 	_wire(k, Vector3(120, 6.6, -126), Vector3(146, 3.9, -110.9), "neon_amber")
-	_wire(k, Vector3(146, 3.9, -108.3), Vector3(146, 6.0, -89), "neon_red")
+	_wire(k, Vector3(146, 3.9, -108.3), Vector3(146, 5.5, -93.8), "neon_red")
 	_wire(k, Vector3(76, 6.6, -138), Vector3(74.4, 3.9, -125.6), "neon_red")
 	# stacked combos on the lower level
 	k.mesa(Rect2(121.6, -77.1, 5.0, 1.9), Y, Y + 0.7, {"w": "bank", "e": "bank", "n": "ledge", "s": "ledge"}, "poured", "poured", "neon_amber")
@@ -99,8 +99,8 @@ static func _heights(k: Kit) -> void:
 static func _yard(k: Kit) -> void:
 	k.begin("LayersYard")
 	# high route: warehouse roof -> halfpipe deck -> across the flat and along the other deck -> freight line
-	_walkway(k, Vector3(123.6, 4.35, 136), Vector3(123.6, 4.15, 124), 2.8, "neon_magenta")
-	_walkway(k, Vector3(140.8, 4.15, 98.7), Vector3(151.75, 2.76, 98.7), 2.6, "neon_magenta", [0.12, 0.62])
+	_walkway(k, Vector3(123.6, 4.35, 136), Vector3(123.6, 4.15, 124), 2.8, "neon_magenta", [0.12])
+	_walkway(k, Vector3(140.8, 4.15, 98.7), Vector3(151.75, 2.76, 98.7), 2.6, "neon_magenta", [0.3, 0.83])
 	# wall banks on the fence
 	k.bank(Vector3(156.8, Y, 86), -PI / 2, 14.0, 2.4, 1.4, "concrete", "neon_magenta")
 	k.bank(Vector3(84, Y, 156.8), PI, 18.0, 2.4, 1.4, "concrete", "neon_magenta")
@@ -137,11 +137,11 @@ static func _plaza(k: Kit) -> void:
 	k.begin("LayersPlaza")
 	for s: float in [-1.0, 1.0]:
 		# corner galleries, up from the quarter-pipe end
-		_walkway(k, Vector3(s * 42.6, 3.0, -31), Vector3(s * 42.6, 3.0, -45), 2.8, "neon_blue")
+		_walkway(k, Vector3(s * 42.6, 3.0, -31), Vector3(s * 42.6, 3.0, -45), 2.8, "neon_blue", [0.25, 0.93])
 		_up(k, Vector3(s * 42.6, 3.0, -31), Vector3(0, 0, 1), 2.8, "neon_blue")
 		_hip(k, Vector3(s * 8.5, Y, -44), Vector2(1.6, 0.6), 0.65, "neon_teal")
-		_wire(k, Vector3(s * 41.3, 3.9, -40), Vector3(s * 22, 3.2, -46.6), "neon_blue")
-	_wire(k, Vector3(-22, 3.2, -46.6), Vector3(22, 3.2, -46.6), "neon_teal")
+		_wire(k, Vector3(s * 41.3, 3.9, -40), Vector3(s * 22, 3.2, -47.85), "neon_blue")
+	_wire(k, Vector3(-22, 3.2, -47.85), Vector3(22, 3.2, -47.85), "neon_teal")
 	for x: float in [-22.0, 22.0]:
-		k.box(Vector3(x, 1.65, -46.85), Vector3(0.22, 3.1, 0.22), 0.0, "metal_dark")
+		k.box(Vector3(x, 1.65, -47.9), Vector3(0.22, 3.1, 0.22), 0.0, "metal_dark")
 	k.commit()

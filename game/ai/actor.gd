@@ -5,7 +5,6 @@ extends CharacterBody3D
 const U := preload("ai_util.gd")
 const Fx := preload("fx.gd")
 const Recoil := preload("recoil.gd")
-const Slump := preload("slump.gd")
 const Fold := preload("fold.gd")
 const GRAVITY := 22.0
 const LIE := 0.75 ## seconds a beaten man stays on the floor before he clears away
@@ -13,6 +12,7 @@ const GONE := 0.45 ## and how long that takes
 const OURS := Color("7fd4ff") ## a blow of the skater's
 const UNSEEN := 0.93 ## faded this far he is not drawn at all: a ghost at the lens hides as much as a man
 const ELBOW := 1.4 ## bodies come to rest at least this far apart
+const OFF_LINE := 0.87 ## radians a throw at speed keeps off the skater's line, at least
 
 static var _fallen: Array[Actor] = []
 static var _last_falls: PackedStringArray = [] ## the two used last: nobody goes down like the man before him
@@ -38,6 +38,7 @@ var _landed := false
 var _squashed := false
 var _size := 1.0
 var _slammed := false
+var _air_drag := 0.0 ## per second off the throw while he is in the air
 var _fade := 0.0
 var _melt := 0.0 ## the fade he is on his way to, before _set_fade() takes it in steps
 var _meshes: Array = []
@@ -47,6 +48,7 @@ var _lain := 0.0 ## seconds on the floor
 var _fall := "" ## the captured fall he was given: fall_back, fall_front, fall_side, "_m" = mirrored
 var _fall_yaw := INF ## the way he has to face for that fall to run along the blow
 var _blow := ""
+var _brake := 48.0 ## how fast the floor stops him
 var _whirl := 0.0 ## radians he still has to turn while he flies: somebody hit round the side goes round
 var beside := false ## the blow was for the man next to him: he is swept along, without a flash of his own
 var caught := 0.0 ## until then the blow that is coming at him decides where he stands
@@ -143,6 +145,7 @@ func step(_delta: float) -> void:
 func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
+	unpair("hit") # no man is held in a paired move against the skater's blow
 	hp -= damage
 	caught = U.clock + 0.05 # the fist stays on him for as long as a beaten man's fall waits, then nothing holds him
 	_seen_until = U.clock + 0.7
@@ -156,7 +159,12 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		if arm and not beside:
 			fist = arm.call("contact", self)
 		if fist is Vector3:
-			Fx.impact(fist, impulse, OURS, 0.8 if damage >= 40.0 else 0.6)
+			# (not Voss, who barely gives, nor a rider, whose feet are on his board)
+			var hit_: SkeletonModifier3D = Recoil.on(vis) if kind != "boss" and get("mounted") != true else null
+			if hit_:
+				var bone: String = {"jaw": "head", "belly": "hips", "knee": "shin.L"}.get(arm.get("hitting"), "chest")
+				hit_.call("pin", fist, bone)
+			Fx.impact(fist, impulse, OURS, clampf(0.45 + damage / 160.0, 0.55, 1.0))
 		else:
 			Fx.debris(at, impulse, OURS, 0.3)
 	elif source == "coin":
@@ -174,6 +182,9 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 		_lean = Vector2(local.z, -local.x) * 0.35
 		flinch(impulse, damage >= 40.0)
 		_squash()
+		var r: SkeletonModifier3D = Recoil.on(vis) if not far and get("mounted") != true and kind != "boss" else null
+		if r:
+			r.call("catch_feet")
 
 
 ## His body gives way along the blow in the very frame it lands (recoil.gd). A mate falling on him folds nobody.
@@ -261,7 +272,15 @@ func hit_color() -> Color:
 
 ## Knocked out: a beat of reeling, then the captured fall along the blow's arc. The clip does all the
 ## turning; the body only pitches a little with its flight, slams into walls and bowls mates over.
+## Out of whatever two-man move he is in, now.
+func unpair(why: String) -> void:
+	var duet := Duet.of(self)
+	if duet:
+		duet.cancel(why)
+
+
 func die(impulse: Vector3, source: String) -> void:
+	unpair("dead")
 	alive = false
 	hp = 0.0
 	collision_layer = 0
@@ -286,10 +305,27 @@ func die(impulse: Vector3, source: String) -> void:
 	if kind != "boss" and not far:
 		var fist := get_tree().get_first_node_in_group("combat")
 		var where: Variant = fist.get("hitting") if fist and _on_fist else ""
-		Fold.on(vis, self, Vector3(knock.x, 0, knock.z), where in ["jaw", "heavy"] and _blow != "folded", smoothstep(0.35, 0.5, radius))
+		Fold.on(vis, self, Vector3(knock.x, 0, knock.z), where == "jaw" and _blow != "folded", smoothstep(0.35, 0.5, radius))
+		if source == "bash" and not beside:
+			_launch_body(_between(impulse, knock), true)
 	_on_death(source)
 	if crowd:
 		crowd.call("notify_down", self, source)
+
+
+## A heavy blow, or one from the air's equal, takes a man of ordinary size off his feet, folded round it (recoil.gd).
+## The pose goes between the way the board came and the way he is sent: his back to the one, his flight along the other.
+static func _between(blow: Vector3, sent: Vector3) -> Vector3:
+	return (blow * Vector3(1, 0, 1)).normalized() + (sent * Vector3(1, 0, 1)).normalized()
+
+
+func _launch_body(push: Vector3, final := false) -> void:
+	var combat := get_tree().get_first_node_in_group("combat")
+	if combat == null or radius >= 0.5 or combat.get("strike") != "heavy":
+		return
+	var r: SkeletonModifier3D = Recoil.on(vis)
+	if r:
+		r.call("launch", push, global_position.y, final)
 
 
 ## Seconds until the floor stops him, and how high that floor is under him, for fold.gd. From far up (a ledge, a roof) he
@@ -337,7 +373,7 @@ func _launch_for(impulse: Vector3, source: String) -> Vector3:
 		# three ways to go, never the same one twice running: off his feet, round and round, or down where he stands
 		var ways: Array[String] = ["thrown", "spun"]
 		var v := U.player_vel()
-		if Vector2(v.x, v.z).length() < 5.0 and Vector2(fling.x, fling.z).length() < 11.0 and kind != "boss": # at speed he would lie under the wheels
+		if Vector2(v.x, v.z).length() < 5.0 and Vector2(fling.x, fling.z).length() < 11.0 and kind != "boss" and not _mate_near(fling * Vector3(1, 0, 1)): # among mates he goes into them, not down at their feet # at speed he would lie under the wheels
 			ways.append("dropped")
 		ways.erase(_last_blow)
 		_blow = ways.pick_random() if kind != "boss" else "thrown"
@@ -354,10 +390,65 @@ func _launch_for(impulse: Vector3, source: String) -> Vector3:
 			_:
 				_whirl = randf_range(-0.9, 0.9)
 				fling.y = 3.2 if kind != "boss" else maxf(fling.y, 4.0 + fling.length() * 0.14) # low and far: high up he would hang there on his back
+	_brake = 22.0 if kind == "boss" else 48.0
+	if kind != "boss":
+		# a man is heavy: he is put down, not sent away. Thrown at a mate, though, he keeps enough to reach him
+		var v := U.player_vel() * Vector3(1, 0, 1)
+		# (no man is shot out of a gun, or the camera loses him)
+		var flat := Vector3(fling.x, 0, fling.z).limit_length(maxf(9.5, v.length() * 0.85))
+		if _mate_near(flat) or _drop_ahead(flat):
+			_brake = 24.0 # the whole throw stays: there is somebody or a drop for him to reach
+			_air_drag = 0.0
+		else:
+			# at speed he has to get out of the skater's way, or be rolled through: to the side of it, where the lens sees
+			# him go, and no further along it than he must
+			flat = _off_the_line(flat) if v.length() > 5.0 else flat * 0.55
+			_brake = 40.0 if v.length() > 5.0 else 48.0
+			_air_drag = 1.2
+			if v.length() > 11.0: # flat out the board is on him again at once: the whole throw stays
+				_brake = 24.0
+				_air_drag = 0.0
+		fling = Vector3(flat.x, minf(fling.y, 2.8), flat.z) # not up: both feet leaving the floor is what made him float
 	if radius >= 0.5 and kind != "boss": # that much man is not thrown, he is felled
 		fling = Vector3(fling.x * 0.9, minf(fling.y, 2.0), fling.z * 0.9)
 	_fold *= randf_range(0.85, 1.2) # nobody goes down in step with the next man
 	return fling
+
+
+## A throw made at speed leaves the skater's line: nearer it than this he hangs before the board and seems to slide for
+## ever. He is no slower than gets him out of the way and no faster than the lens can follow.
+func _off_the_line(flat: Vector3) -> Vector3:
+	var v := U.player_vel() * Vector3(1, 0, 1)
+	var fast := v.length()
+	if fast < 5.0 or flat.length() < 0.5:
+		return flat
+	var turned := v.signed_angle_to(flat, Vector3.UP)
+	if absf(turned) < OFF_LINE:
+		turned = OFF_LINE * (1.0 if turned >= 0.0 else -1.0)
+	return v.normalized().rotated(Vector3.UP, turned) * clampf(flat.length(), fast * 0.68, maxf(9.0, fast * 0.85))
+
+
+## Somebody on his feet close by, or where this one is about to go? Then he keeps what it takes to reach him.
+func _mate_near(push: Vector3) -> bool:
+	if crowd == null or push.length_squared() < 1.0:
+		return false
+	for a: Variant in crowd.get("actors"):
+		if a != self and is_instance_valid(a) and (a as Actor).alive and (a as Actor).hostile:
+			var to: Vector3 = ((a as Actor).global_position - global_position) * Vector3(1, 0, 1)
+			if to.length() < 2.6 or to.length() < 6.0 and push.angle_to(to) < 0.45:
+				return true
+	return false
+
+
+## An edge within his fall: he goes over it, not down across it with half of him on nothing.
+func _drop_ahead(push: Vector3) -> bool:
+	if not is_inside_tree() or push.length_squared() < 1.0:
+		return false
+	var under := U.ground_y(self, global_position)
+	for d: float in [1.2, 2.4, 3.6]:
+		if U.ground_y(self, global_position + push.normalized() * d) < under - 0.7:
+			return true
+	return false
 
 
 func _on_death(_source: String) -> void:
@@ -369,7 +460,8 @@ func _physics_process(delta: float) -> void:
 		die(Vector3.ZERO, "fall")
 		visible = false
 	elif alive:
-		step(delta)
+		if not Duet.busy(self): # two on one clock: the pair moves them (duet.gd)
+			step(delta)
 	else:
 		_fly(delta)
 
@@ -396,9 +488,12 @@ func _fly(delta: float) -> void:
 	if _lain < 0.3:
 		_make_room(delta)
 		if kind != "boss":
-			_keep_off(0.9 + radius - 0.35, delta)
+			_keep_off(0.65 + radius - 0.35, delta)
 	if not _landed:
 		knock.y -= GRAVITY * delta
+		var held := exp(-_air_drag * delta)
+		knock.x *= held
+		knock.z *= held
 		velocity = knock
 		move_and_slide()
 		_no_ramp()
@@ -442,8 +537,6 @@ func _fly(delta: float) -> void:
 					add_collision_exception_with(under.get_collider())
 				else:
 					_landed = true
-					if kind != "boss" and not far:
-						Slump.on(vis)
 					vis.set("_rate", 1.0)
 					# the floor gets its dust when he meets it, not when he leaves it
 					U.sfx_at("land_hard", global_position, -5.0, 0.75)
@@ -452,7 +545,7 @@ func _fly(delta: float) -> void:
 	else:
 		if kind != "boss" and not far:
 			vis.set("_rate", maxf(4.0, fall_late() / 0.08) if fall_late() > 0.0 else 1.0)
-		knock = knock.move_toward(Vector3.ZERO, (18.0 if kind != "boss" else 22.0) * delta) # he slides on, and takes the feet from under whoever stands there
+		knock = knock.move_toward(Vector3.ZERO, _brake * delta) # weight: he stops where he lands, give or take a hand
 		knock.y = 0.0
 		if crowd and Vector2(knock.x, knock.z).length() > 5.0:
 			crowd.call("bowl", self, knock)
@@ -743,6 +836,24 @@ func _clear_of_lens(delta: float) -> void:
 	global_position += step_
 
 
+## A shield man square between the lens and the skater hides all of him, whoever's turn it is.
+func _covers(eye: Vector3) -> bool:
+	if radius < 0.5 or kind == "boss" or not alive or not is_instance_valid(G.player):
+		return false
+	var line := U.player_pos() + Vector3.UP - eye
+	var reach := Vector2(line.x, line.z).length()
+	if reach < 1.0:
+		return false
+	var way := Vector2(line.x, line.z) / reach
+	var rel := Vector2(global_position.x - eye.x, global_position.z - eye.z)
+	var along := rel.dot(way)
+	if along < 0.3 or along > reach - 0.4 or absf(rel.cross(way)) > radius + 0.4:
+		return false
+	# and only if the sight really passes through him, not over his head
+	var sight := eye.y + line.y * along / reach
+	return sight < global_position.y + height + 0.1
+
+
 ## Is this the man to look at just now?
 func stays() -> bool:
 	return U.clock < _seen_until
@@ -778,6 +889,8 @@ func _process(delta: float) -> void:
 		var voss: Node3D = crowd.call("boss")
 		if voss and _steer_off(at, voss.global_position, 0.6, 0.0) != Vector3.ZERO:
 			fade = maxf(fade, 0.65)
+	if _covers(at):
+		fade = 1.0
 	# by the real clock: he must be out of the way before the stop on impact shows the blow
-	_melt = move_toward(_melt, fade, delta / clampf(Engine.time_scale, 0.02, 1.0) * 6.0)
+	_melt = move_toward(_melt, fade, delta / clampf(Engine.time_scale, 0.02, 1.0) * 14.0)
 	_set_fade(_melt)

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Reads what is inside a finished build. Works on a .pck, on a Linux or Windows binary with the pack built in, and on the macOS .zip.
   pck.py list  <build> [n]             the n largest files (default 30), then the total per folder
+  pck.py names <build>                 every file in the pack, under the name of the project file it was made from, with its size
+  pck.py diff  <old build> <new build> what the new one holds more and less, by folder, then the largest changes file by file
   pck.py check <build> <version> <licensed: 1 or 0>   exit 1 if something is missing that must be there, or there that must not be
   pck.py deep  <build> <game folder it was made from> [engine template]   exit 1 on a private path, a key or a raw source file anywhere in it, packed
          parts opened as well, on a file that comes from nothing git or a bought folder holds, and on 2 GB or more. Needs Python 3.14."""
-import collections, hashlib, io, os, re, struct, subprocess, sys, zipfile
+import collections, hashlib, io, json, os, re, struct, subprocess, sys, zipfile
 
 LICENSED = {"assets/mocap_skate/": "assets/mocap_skate/index.json", "assets/props_skate/": "assets/props_skate/pieces.res",
-            "assets/people_bought/": "assets/people_bought/people.json"}
+            "assets/people_bought/": "assets/people_bought/people.json", "assets/sfx_bought/": "assets/sfx_bought/ollie_1.wav"}
 PRIVATE = re.compile(rb"/home/[a-z]\w+/|/data/Projects|/tmp/claude|/Users/[a-z]\w+/|\b192\.168\.\d+\.\d+")
 # [what to look for, the whole of it]: finding the short piece first is what makes this quick
 SECRETS = [(n, re.compile(r)) for n, r in [
@@ -75,6 +77,51 @@ def listing(path, n):
     print(f"\n{len(files)} files, {sum(s for _, s in files.values()) / 1e6:.1f} MB:  " + "  ".join(f"{k} {v / 1e6:.1f}" for k, v in kinds.most_common(12)))
 
 
+def sources(path):
+    """-> {project file: bytes it takes in the pack}: imported and remapped files count for the file they were made from"""
+    f, at, _ = open_pack(path)
+    files = entries(f, at)
+    owner = {}
+    for name, (off, size) in files.items():
+        if name.endswith((".import", ".remap")):
+            f.seek(off)
+            for target in re.findall(rb'res://([^"\n]+)"', f.read(size)):
+                owner.setdefault(target.decode(), name.rsplit(".", 1)[0])
+    out = collections.Counter()
+    for name, (_, size) in files.items():
+        base = name.rsplit(".", 1)[0] if name.endswith((".import", ".remap")) else name
+        base = owner.get(base, base)
+        if base.startswith(".godot/") and "shader" in base:
+            base = "(baked shaders)/" + base.split("/", 2)[-1]
+        out[base] += size
+    return out
+
+
+def names(path):
+    for name, size in sorted(sources(path).items()):
+        print(f"{size:>10}  {name}")
+
+
+def diff(old, new):
+    a, b = sources(old), sources(new)
+    def folder(n):
+        p = n.split("/")
+        return "/".join(p[:2]) if p[0] == "assets" and len(p) > 2 else p[0] if len(p) > 1 else "(top)"
+    groups = collections.defaultdict(lambda: [0, 0])
+    for side, files in enumerate((a, b)):
+        for n, size in files.items():
+            groups[folder(n)][side] += size
+    print(f"{'folder':32}{'old MB':>9}{'new MB':>9}{'change':>9}")
+    for k, (x, y) in sorted(groups.items(), key=lambda kv: kv[1][0] - kv[1][1]):
+        print(f"{k:32}{x / 1e6:9.1f}{y / 1e6:9.1f}{(y - x) / 1e6:+9.1f}")
+    print(f"{'all':32}{sum(a.values()) / 1e6:9.1f}{sum(b.values()) / 1e6:9.1f}{(sum(b.values()) - sum(a.values())) / 1e6:+9.1f}")
+    for title, rows in (("new", [(b[n], n) for n in b.keys() - a.keys()]), ("gone", [(a[n], n) for n in a.keys() - b.keys()]),
+                        ("grown or shrunk", [(b[n] - a[n], n) for n in a.keys() & b.keys() if b[n] != a[n]])):
+        print(f"\n{title}: {len(rows)} files, {sum(s for s, _ in rows) / 1e6:+.1f} MB")
+        for size, n in sorted(rows, key=lambda r: -abs(r[0]))[:40]:
+            print(f"{size / 1e6:+9.2f}  {n}")
+
+
 def check(path, version, licensed):
     f, at, outside = open_pack(path)
     files = entries(f, at)
@@ -93,14 +140,22 @@ def check(path, version, licensed):
             bad.append(f"{need} is missing")
     for folder, proof in LICENSED.items():
         inside = [n for n in files if n.startswith(folder)]
-        if licensed and proof not in files and proof + ".remap" not in files:
+        if licensed and not any(proof + end in files for end in ("", ".remap", ".import")):
             bad.append(f"{folder} is missing: this build would fall back to the public pieces")
         if not licensed and inside:
             bad.append(f"PUBLIC build holds licensed files: {inside[:3]}")
         loose = [n for n in outside if folder.split("/")[1] in n]
         if loose:
             bad.append(f"licensed files lie loose next to the game: {loose[:3]}")
+    cast = files.get("assets/people_bought/people.json")
+    if licensed and cast:
+        f.seek(cast[0])
+        for who in json.loads(f.read(cast[1])):
+            if f"assets/people_bought/{who}.scn" not in files and f"assets/people_bought/{who}.scn.remap" not in files:
+                bad.append(f"{who} is named in people.json but the body is not inside")
     for name in files:
+        if name.startswith("assets/sfx_bought/table"):
+            bad.append(f"{name}: the notes on the bought recordings do not belong in a release")
         if name.startswith(("tests/", "tools/")) or name.endswith((".fbx", ".bvh", ".npz", ".blend")):
             bad.append(f"{name} does not belong in a release")
     for name, (off, size) in files.items():
@@ -224,6 +279,10 @@ def deep(path, game, template):
 if __name__ == "__main__":
     if len(sys.argv) >= 3 and sys.argv[1] == "list":
         listing(sys.argv[2], int(sys.argv[3]) if len(sys.argv) > 3 else 30)
+    elif len(sys.argv) == 3 and sys.argv[1] == "names":
+        names(sys.argv[2])
+    elif len(sys.argv) == 4 and sys.argv[1] == "diff":
+        diff(sys.argv[2], sys.argv[3])
     elif len(sys.argv) == 5 and sys.argv[1] == "check":
         sys.exit(check(sys.argv[2], sys.argv[3], sys.argv[4] == "1"))
     elif len(sys.argv) in (4, 5) and sys.argv[1] == "deep":

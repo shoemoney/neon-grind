@@ -30,6 +30,7 @@ class MockSkater extends Node3D:
 	var grind_kind := ""
 	var push_phase := 0.0
 	var bail_t := 0.0
+	var step_lag := 0.0
 	var bail_reason := ""
 	var reach_t := 0.0
 	var reach_kind := ""
@@ -75,6 +76,7 @@ class MockSkater extends Node3D:
 		balance = 0.0
 		flip_t = 0.0
 		flip_kind = ""
+		step_lag = 0.0
 		flip_board = 1.0
 		plant_kind = ""
 		plant_t = 0.0

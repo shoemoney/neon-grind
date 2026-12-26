@@ -235,12 +235,14 @@ func _run() -> void:
 	await _test_goal()
 	await _test_cheer()
 	await _test_style()
+	await _test_one_voice()
 	await frames(5)
 	check(_strays().is_empty(), "nor after every page was opened and closed: %s" % str(_strays()))
 	menus.free()
 	hud.free()
 	await frames()
 	check(_strays().is_empty(), "nor once menus and HUD are gone: %s" % str(_strays()))
+	_test_overlap()
 	print("%d checks, %d failed" % [checks, fails])
 	quit(1 if fails > 0 else 0)
 
@@ -535,6 +537,13 @@ func _test_menus(missions: FakeMissions) -> void:
 		check(placed.size() > 5 and clash.is_empty(), "map labels keep clear at text size %d: %s" % [big, clash])
 	menus.set_value("text_size", 0)
 	await frames(2)
+	var map: Control = menus.view.map
+	var want: Dictionary = menus.next_mission()
+	check(map.has_method("next_row") and str(map.next_row().get("title", "-")) == str(want.get("title", "")), "the map says what to do next")
+	await frames(3)
+	var covered: Array = map._placed.filter(func(o: Rect2) -> bool: return o.size.x > 39.0 and o.intersects(map.get("next_plate")))
+	check(map.get("next_plate") != null and covered.is_empty(), "NEXT covers no district and not him: %s on %s" % [map.get("next_plate"), covered])
+	check(map.has_method("names_landmarks") and not map.names_landmarks(), "zoomed out the landmarks keep their names to themselves")
 	menus.view.map.zoom_by(2.0)
 	check(menus.view.map.zoom == 2.0, "map zooms")
 	await frames(120) # the glide to the chosen pin settles
@@ -960,6 +969,16 @@ func _test_cards() -> void:
 	var two: Dictionary = hud.parse_objective("Repo Men", "Smash crates  2/6\nDown gang members  8/8")
 	check(two.title == "Repo Men" and two.rows[0].count == "2 / 6" and two.rows[1].done, "two goals make two rows")
 	check(hud.parse_objective("X", "Push   [W]  /  (Left Stick Up)").rows[0].text.contains("[W]"), "button text stays whole")
+	# the score row has three states, each with its own words
+	var run := func(s_: String) -> Dictionary: return hud.parse_objective("", "Legend Line: Mega  grind 1/20 m  score " + s_).rows[1]
+	var open_: Dictionary = run.call("900/8500")
+	var held: Dictionary = run.call("9527/8500")
+	var done: Dictionary = held.duplicate()
+	done.done = true
+	check([hud.row_state(open_), hud.row_state(held), hud.row_state(done)] == ["open", "held", "done"], "the score row has no three states: %s %s %s" % [open_, held, done])
+	check([hud.row_label(open_), hud.row_label(held), hud.row_label(done)] == ["This run", "Not banked", "Banked"], "the score row does not say whether it is safe: %s %s %s" % [hud.row_label(open_), hud.row_label(held), hud.row_label(done)])
+	var owed := {"text": "Land a 2,500 combo", "count": "", "done": false}
+	check(hud.row_state(owed, {"now": 1834, "need": 2500}) == "open" and hud.row_state(owed, {"now": 2600, "need": 2500}) == "held", "a combo worth enough but not landed reads like one that is not")
 	var queued: int = hud.toasts.size()
 	G.toast.emit("Legend Line: Spawn Statement  best 0", "info")
 	check(hud.toasts.size() == queued and hud.card_note == "First run", "best score goes on the card, not in a toast")
@@ -1038,6 +1057,11 @@ func _test_toast_and_hints(skater: FakeSkater) -> void:
 	hud.hints._gap = 0.0
 	await create_timer(0.5).timeout
 	check(hud.hints.current != "boost", "a move already used gets no tip")
+	hud.hints.current = "map"
+	G.mission_started.emit("m2", "Paint the Town")
+	check(hud.hints.current == "", "the tip to pick a mission goes when one starts")
+	hud.mission_title = ""
+	hud.hints._mission = ""
 	G.settings.hints = false
 	await create_timer(0.3).timeout
 	check(hud.hints.current == "", "hints can be off")
@@ -1058,12 +1082,33 @@ func _test_combo_line() -> void:
 	c.set_combo("Indy + Melon", 300, 2, [{"name": "Indy", "decay": 0.6}, {"name": "Melon", "decay": 0.35, "special": true}])
 	check(c.rows()[0].share == 35 and c.rows()[0].special and c.rows()[1].share == 60, "and follow Tricks.entries: %s" % [c.rows()])
 	check(c.share_ink(100) != c.share_ink(60) and c.share_ink(60) != c.share_ink(35) and c.share_ink(35) != c.share_ink(15), "each step has its colour")
+	# A long line says how many it holds; a short one needs no number.
+	c.set_combo("A + B + C + D", 100, 1)
+	check(c.has_method("count_shown") and c.count_shown() == 0, "four tricks are all on the list: no count")
+	c.set_combo("A + B + C + D + E + F + G + H + I + J + K + L", 999999, 99)
+	check(c.has_method("count_shown") and c.count_shown() == 12, "a long line says how many")
+	c.queue_redraw()
+	await frames(20)
+	check(c.zone().encloses(c.bounds), "and the number stays in the score's corner: %s of %s" % [c.bounds, c.zone()])
+	c.mode = "idle"
 	# The ticker: a fifth trick pushes the first out, a repeat of the newest moves nothing.
+	c._room = float(c.ROWS) # whatever fight came before
 	c.mode = "idle"
 	c.set_combo("A + B + C + D", 100, 1)
 	c._snap = 1.0
 	c.set_combo("A + B + C + D + E", 100, 1)
 	check(c._rolls and c._gone.name == "A" and names.call() == ["E", "D", "C", "B"], "the oldest rolls away: %s" % [names.call()])
+	# While they ride up no two rows are printed over each other.
+	c.set_combo("A + B + C + D + E + F", 120, 1)
+	var over := 0
+	for n in 21:
+		c._snap = n / 20.0
+		for a in c.rows().size():
+			for b in range(a + 1, c.rows().size()):
+				var apart: float = absf((c.row_push(a) - c._step() * a) - (c.row_push(b) - c._step() * b))
+				over += int(apart < c._step() - 3.0 and c.row_ink(a) > 0.02 and c.row_ink(b) > 0.02)
+	check(over == 0 and is_equal_approx(c.row_ink(0), 1.0), "the list rides up without printing one row over another: %d" % over)
+	c.set_combo("A + B + C + D + E", 100, 1)
 	c._snap = 1.0
 	c.set_combo("A + B + C + D + E", 180, 1)
 	check(c._snap == 1.0, "points alone move nothing")
@@ -1075,6 +1120,13 @@ func _test_combo_line() -> void:
 		var room: float = c.list_width() - c.share_width() - 34.0
 		check(room >= Kit.text_size("360 Shove-It Late", c.ROW_SIZE, Kit.NUM).x, "usual names fit unsqueezed at %.2f: %d" % [text, room])
 		check(c.share_width() - 14.0 >= Kit.text_size("100%", c.ROW_SIZE, Kit.NUM).x, "100% fits its column")
+		# The card under the list of jobs: each of the daily tasks, whatever today's date picks.
+		for group: Array in load("res://story/dailies.gd").get("POOL"):
+			for d: Dictionary in group:
+				var full := 497.0
+				var pay: String = "PAYS " + Kit.money_str(int(d["reward"]))
+				var left: float = full if load("res://ui/menu_view.gd").card_split(d["text"], pay, full) else full - Kit.text_size(pay, 28, Kit.NUM).x - 24.0
+				check(float(Kit.text_size(d["text"], Kit.fit(d["text"], 32, left, Kit.NUM), Kit.NUM).x) <= left, "the daily task keeps off its pay at %.2f: %s" % [text, d["text"]])
 	Kit.text_k = 1.0
 	var sizes := {}
 	for n in 400:
@@ -1523,6 +1575,14 @@ func _test_banners() -> void:
 	check(hud.toast.is_empty() and hud.has_toast("AIR 2.0s   3.0 m"), "a third one waits")
 	G.toast.emit("Bail! -8 seconds", "bad")
 	check(hud.toast.get("text", "") == "Bail! -8 seconds", "a warning does not")
+	# No news comes up beside the word of praise.
+	hud.reset()
+	hud.callout_t = 1.0
+	hud.sub_time = 0.0
+	G.toast.emit("Turf income +$50", "money")
+	check(hud.toast.is_empty() and hud.has_toast("Turf income +$50"), "small talk waits while the praise is up")
+	hud.callout_t = 0.0
+	hud.combo.mode = "idle"
 	# Money or stars coming up over a note: the note moves first, and they never share a pixel.
 	hud.reset()
 	hud._cash_t = 0.0
@@ -1928,6 +1988,44 @@ func _test_layout(skater: FakeSkater) -> void:
 
 ## A fight leaves two tricks on screen, a trick that has been read goes, Voss speaks in one line under his bar and his words
 ## go when his voice does. The compact HUD keeps one trick and a smaller map.
+## In a brawl one voice at a time; the three bars read the same riding and fighting.
+func _test_one_voice() -> void:
+	menus.close_all()
+	G.set_state("play")
+	hud.reset()
+	var combat := get_first_node_in_group("combat")
+	G.hp = G.max_hp
+	G.hp_changed.emit(G.max_hp, G.max_hp)
+	hud._fight_t = 0.0
+	await frames(30)
+	check(hud.boxes.has("hp") and hud.boxes.has("special"), "health stands there riding, full or not")
+	var man := Node3D.new()
+	root.add_child(man)
+	combat.threats.append({"pos": Vector3(0, 0, -5), "urgency": 0.5})
+	await frames(2)
+	G.subtitle.emit("DELLA", "Behind you.", 3.0)
+	check(hud._sub_strip, "speech in a brawl is one small line")
+	hud.push_toast("BRUTE DOWN", "good")
+	await frames(2)
+	check(hud.toast.is_empty(), "news waits while somebody talks in a brawl: %s" % hud.toast)
+	hud.push_toast("Stumble: hit the wall", "bad")
+	check(str(hud.toast.get("text", "")) == "Stumble: hit the wall", "a warning does not")
+	combat.threats.clear()
+	man.free()
+	hud.reset()
+
+
+## The film bot plays two minutes and more with every word written down (tests/play_overlap.gd): none on another.
+func _test_overlap() -> void:
+	var out: Array = []
+	OS.set_environment("SECS", "8")
+	OS.execute(OS.get_executable_path(), ["--headless", "--fixed-fps", "120", "--path", ProjectSettings.globalize_path("res://"), "--script", "res://tests/play_overlap.gd"], out, true)
+	OS.unset_environment("SECS")
+	var said := str(out[0]) if not out.is_empty() else ""
+	var found := Array(said.split("\n")).filter(func(l: String) -> bool: return l.begins_with("OVERLAP ") or l.begins_with("LOOKED"))
+	check(said.contains("OVERLAP none") and not said.contains("SCRIPT ERROR"), "no two words on the screen lie on each other over the bot's run:\n%s" % "\n".join(PackedStringArray(found)))
+
+
 func _test_fight_calm() -> void:
 	menus.close_all()
 	G.set_state("play")
@@ -1943,16 +2041,33 @@ func _test_fight_calm() -> void:
 	await frames(30)
 	check(c.row_alpha(0) == 1.0 and c.row_alpha(2) == 1.0, "three fresh tricks are listed: %s" % [c._ages])
 	hud._fight_t = 9.0
-	await frames(30)
-	check(c.row_alpha(1) == 1.0 and c.row_alpha(2) == 0.0, "two in a fight: %s" % c._room)
+	await frames(45)
+	check(c.row_alpha(0) == 0.0 and c.row_alpha(1) == 0.0 and c._big_size() == 66, "no trick rows in a fight, the small score alone: %s" % c._room)
+	G.combo_banked.emit(900, "")
+	await frames(20)
+	check(c.bounds.size.x > 0.0 and c.bounds.size.y < 90.0, "and no bank plate, only the number and its word: %s" % c.bounds)
+	G.combo_updated.emit("Kickflip", 100, 1)
+	G.combo_updated.emit("Kickflip + Indy", 200, 2)
+	G.combo_updated.emit("Kickflip + Indy + Manual", 300, 3)
 	hud._fight_t = 0.0
+	await frames(60)
 	await create_timer(2.0).timeout
 	check(c.row_alpha(0) == 1.0 and c.row_alpha(1) == 0.0, "the newest stays, the others have been read: %s" % [c._ages])
 	G.combo_banked.emit(900, "")
 	check(c._sum == "300 × 3", "the bank says what it was made of: %s" % c._sum)
 	await frames(20)
 	check(c.zone().encloses(c.bounds), "inside its corner: %s of %s" % [c.bounds, c.zone()])
+	check(c.bounds.size.x <= c.list_width() + 40.0, "the bank plate is no wider than the trick list: %s" % c.bounds)
 	c.mode = "idle"
+	G.combo_updated.emit("Kickflip + Indy", 200, 2)
+	c._ages[1] = c.OLD_TIME + 0.1
+	c._snap = 1.0
+	check(c.row_ink(1) < 0.4, "a row on its way out is faint, never a full second line: %.2f" % c.row_ink(1))
+	c.mode = "idle"
+	var line: Dictionary = hud.parse_objective("", "Legend Line: Spawn Statement  grind 20/20 m  points 0/1  score 9100/8500  Best 6,240, gold needs 2,260 more")
+	var run: Dictionary = line.rows[-1]
+	check(run.text == "This run" and run.count == "9,100 / 8,500" and not run.done, "a running score is named and never ticked: %s" % run)
+	check(line.note == "Best 6,240  ·  Gold at 8,500", "best and target by name: " + str(line.note))
 	G.subtitle.emit("DELLA", "Three couplings feed the shield. Grind them. Red lane: get out of it.", 5.0)
 	check(not hud._sub_strip, "speech has its own plate as long as nobody has a bar")
 	G.boss_hp.emit("Baron Voss  //  The Throne", 0.7)
@@ -1962,6 +2077,16 @@ func _test_fight_calm() -> void:
 	await frames(20)
 	var strip: Rect2 = hud.boxes.speech
 	check(strip.position.y >= (hud.boxes.boss as Rect2).end.y and strip.end.y < 150.0 and hud._sub_pages.size() == 1, "one line under his bar: %s" % strip)
+	hud.toasts.clear()
+	hud.toast = {}
+	G.toast.emit("ONE MORE: THE OTHER RAMP", "good")
+	await frames(20)
+	var task: Rect2 = hud.boxes.toast
+	var talk: Rect2 = hud.boxes.speech
+	var bar_end: float = (hud.boxes.boss as Rect2).end.y
+	check(absf(task.get_center().x - hud.feed.size.x * 0.5) < 2.0 and task.position.y >= bar_end + 8.0, "the task of the boss fight stands in the middle under his bar: %s" % task)
+	check(talk.position.y >= task.end.y and talk.position.y >= bar_end + 8.0, "and his words hang below it: %s" % talk)
+	hud.toast = {}
 	G.subtitle.emit("BARON VOSS", "Unregistered skateboard detected. Dismount now and put your hands where every last drone can see them, boy.", 9.0)
 	check(hud._sub_pages.all(func(p: Array) -> bool: return p.size() == 1), "a long speech is cut into single lines")
 	var sfx := root.get_node_or_null(^"Sfx")
@@ -2097,7 +2222,7 @@ func _test_every_page(missions: FakeMissions) -> void:
 			shared += int(minf(old, now) > 0.0)
 			half += int(now < 0.5)
 		check(ran.is_empty(), "%s to %s: the bar stands on its row from the first frame: %s" % [way[0], way[1], ran])
-		check(both <= 0.4 and shared <= 5, "%s to %s: never two readable pages (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
+		check(both == 0.0 and shared == 0, "%s to %s: never two pages at once (%.2f, %d frames shared)" % [way[0], way[1], both, shared])
 		check(dark <= 1 and half <= 6, "%s to %s: dark for %d frames, readable after %d" % [way[0], way[1], dark, half])
 		check(view.shown(view._ui) == 1.0 and view._row_in(menus.items.size() - 1) == 1.0, "%s to %s: settled within a quarter of a second" % [way[0], way[1]])
 	# The logo is one thing on both title pages: it glides up and back, never twice on screen, never dimmer.

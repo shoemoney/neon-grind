@@ -7,7 +7,7 @@ release = 0.12
 
 [sub_resource type="AudioEffectLowPassFilter" id="lowpass"]
 cutoff_hz = 800.0
-resonance = 0.6
+resonance = 0.2
 
 [sub_resource type="AudioEffectEQ6" id="talk"]
 
@@ -17,18 +17,19 @@ cutoff_hz = 190.0
 [sub_resource type="AudioEffectEQ6" id="voice_distance"]
 band_db/320_hz = -9.0
 band_db/1000_hz = 2.0
-band_db/3200_hz = 6.0
-band_db/10000_hz = -3.0
+band_db/3200_hz = 3.0
+band_db/10000_hz = -5.0
 
 [sub_resource type="AudioEffectDelay" id="voice_street"]
-tap1_delay_ms = 105.0
-tap1_level_db = -8.0
-tap1_pan = -0.4
-tap2_delay_ms = 190.0
-tap2_pan = 0.5
+tap1_delay_ms = 20.0
+tap1_level_db = -10.0
+tap1_pan = -0.6
+tap2_delay_ms = 43.0
+tap2_level_db = -12.5
+tap2_pan = 0.65
 
 [sub_resource type="AudioEffectReverb" id="voice_room"]
-predelay_msec = 40.0
+predelay_msec = 24.0
 predelay_feedback = 0.0
 room_size = 0.55
 damping = 0.4
@@ -37,26 +38,26 @@ dry = 0.85
 wet = 0.4
 
 [sub_resource type="AudioEffectHighPassFilter" id="radio_low"]
-cutoff_hz = 300.0
+cutoff_hz = 430.0
 resonance = 0.5
-db = 1
+db = 3
 
 [sub_resource type="AudioEffectEQ6" id="radio_nose"]
 band_db/320_hz = -3.0
-band_db/1000_hz = 1.5
-band_db/3200_hz = 3.0
+band_db/1000_hz = 3.5
+band_db/3200_hz = 1.0
 
 [sub_resource type="AudioEffectDistortion" id="radio_drive"]
 mode = 3
-pre_gain = 1.5
-keep_hf_hz = 6000.0
-drive = 0.05
-post_gain = 0.0
+pre_gain = 3.0
+keep_hf_hz = 5000.0
+drive = 0.16
+post_gain = -1.0
 
 [sub_resource type="AudioEffectLowPassFilter" id="radio_high"]
-cutoff_hz = 5200.0
+cutoff_hz = 3400.0
 resonance = 0.5
-db = 1
+db = 3
 
 [sub_resource type="AudioEffectReverb" id="radio_room"]
 predelay_msec = 8.0
@@ -135,8 +136,29 @@ attack_us = 20000.0
 release_ms = 160.0
 
 [sub_resource type="AudioEffectEQ6" id="lead_combat"]
-band_db/1000_hz = -3.0
-band_db/3200_hz = -5.0
+band_db/1000_hz = -2.0
+band_db/3200_hz = -1.0
+
+[sub_resource type="AudioEffectHardLimiter" id="sfx_ceiling"]
+ceiling_db = -1.5
+release = 0.02
+
+[sub_resource type="AudioEffectDelay" id="pa_echo"]
+tap1_delay_ms = 135.0
+tap1_level_db = -13.0
+tap1_pan = -0.5
+tap2_delay_ms = 285.0
+tap2_level_db = -18.0
+tap2_pan = 0.55
+
+[sub_resource type="AudioEffectReverb" id="pa_room"]
+predelay_msec = 70.0
+predelay_feedback = 0.1
+room_size = 0.8
+damping = 0.55
+hipass = 0.35
+dry = 0.95
+wet = 0.13
 
 [resource]
 bus/0/effect/0/effect = SubResource("limiter")
@@ -159,6 +181,8 @@ bus/2/volume_db = 0.0
 bus/2/send = &"Master"
 bus/2/effect/0/effect = SubResource("reverb")
 bus/2/effect/0/enabled = true
+bus/2/effect/1/effect = SubResource("sfx_ceiling")
+bus/2/effect/1/enabled = true
 bus/3/name = &"Voice"
 bus/3/solo = false
 bus/3/mute = false
@@ -171,6 +195,10 @@ bus/3/effect/1/effect = SubResource("voice_level")
 bus/3/effect/1/enabled = true
 bus/3/effect/2/effect = SubResource("baron")
 bus/3/effect/2/enabled = false
+bus/3/effect/3/effect = SubResource("pa_echo")
+bus/3/effect/3/enabled = false
+bus/3/effect/4/effect = SubResource("pa_room")
+bus/3/effect/4/enabled = false
 bus/4/name = &"Ambient"
 bus/4/solo = false
 bus/4/mute = false
@@ -223,7 +251,7 @@ bus/10/name = &"VoiceNear"
 bus/10/solo = false
 bus/10/mute = false
 bus/10/bypass_fx = false
-bus/10/volume_db = 6.0
+bus/10/volume_db = 5.0
 bus/10/send = &"Voice"
 bus/10/effect/0/effect = SubResource("voice_off_mic")
 bus/10/effect/0/enabled = true
@@ -237,7 +265,7 @@ bus/11/name = &"VoiceComms"
 bus/11/solo = false
 bus/11/mute = false
 bus/11/bypass_fx = false
-bus/11/volume_db = 3.0
+bus/11/volume_db = 5.0
 bus/11/send = &"Voice"
 bus/11/effect/0/effect = SubResource("radio_low")
 bus/11/effect/0/enabled = true
@@ -275,3 +303,11 @@ bus/14/volume_db = 0.0
 bus/14/send = &"Music"
 bus/14/effect/0/effect = SubResource("music_throw")
 bus/14/effect/0/enabled = true
+bus/15/name = &"Blows"
+bus/15/solo = false
+bus/15/mute = false
+bus/15/bypass_fx = false
+bus/15/volume_db = 0.0
+bus/15/send = &"Sfx"
+bus/15/effect/0/effect = SubResource("lead_combat")
+bus/15/effect/0/enabled = false

@@ -16,6 +16,7 @@ const TAG_HOLD := 0.8
 const TAG_REACH := 3.8
 const QUIET := 5.0 ## seconds without anything before something is put in his way
 const PULL := 5.5 ## metres from which those coins fly to him
+const Weld := preload("res://core/weld.gd")
 const Secrets := preload("res://world/parks/secrets.gd")
 const Cut := preload("res://world/parks/cut.gd")
 const DRAIN_AFTER := 10.0 ## seconds down in The Cut before the marker shows the way out
@@ -27,6 +28,10 @@ const TRY_TIME := 8.0 ## this long without a combo worth the name counts as a tr
 const GOAL_STEPS: Array[float] = [0.8, 0.6, 0.4, 0.24] ## what is left of a combo goal after each miss; the last is one long grind
 const FAILS_BEFORE_MENU := 3 ## this many in a row at one checkpoint bring up the results page and its way out
 const HINT_AFTER := 16.0
+const HINT_TIMES := 2 ## then the same hint is left alone ...
+const HINT_REST := 200.0 ## ... for this many seconds of play
+const HIT_NEAR := 25.0 ## metres
+const BOSS_SEEN := 3.2 ## seconds between Voss going down and MISSION COMPLETE: the fall is watched first
 const REPLAY_SHARE := 0.15
 const MEDAL_PAY := 250 ## for each medal beyond the first
 const RING_REST := 4.0 ## seconds of play before a marker takes him again after a mission: the results page comes first
@@ -78,6 +83,8 @@ var _phone_near := -1
 var _coll_ref: Variant = null
 var _defs: Array[Dictionary] = MissionData.missions()
 var _def: Dictionary = {}
+var _beaten := false ## Voss is down and his fall is on show: nothing can lose this mission any more
+var _launches := 0
 var _step: Dictionary = {}
 var _goals: Array[Dictionary] = []
 var _step_nodes: Array[Node] = []
@@ -90,8 +97,10 @@ var _fails := 0 ## in a row at this checkpoint
 var _carry: Array = [] ## goal progress a retry keeps
 var _retrying := false
 var _stuck_t := 0.0
+var _told: Dictionary = {} ## hint text -> [times said, not before this]
 var _stuck_at := -1.0
 var _slammed := false
+var lost_down := false ## the last knock-out ended the mission for good: its results page is the only one he gets
 var _best_combo := 0
 var _run_t := 0.0 ## seconds on this mission, failures included, flyover not
 var _ring_from := Vector3.INF ## where the last mission ended: no marker starts the next one there
@@ -119,6 +128,8 @@ var _again_t := 0.0 ## how long he is still offered another go from the rail
 var _again_hold := 0.0
 var _trail: Node3D ## coins on the way to a mission
 var _ending_age := 0.0
+const FUSE_RUN := 30.0 ## metres
+const HOSPITAL := 0.05 ## of his money, for a knock-out
 var fail_reason := "" ## why the last mission failed, for the results page
 var _pin_label := ""
 var _pin_touched := false ## he has been at the pin
@@ -382,6 +393,8 @@ func _launch(def: Dictionary, from_step: int) -> void:
 	if turf.has_method("end_raid"):
 		turf.call("end_raid") # a raid does not follow him into a mission
 	_def = def
+	_beaten = false
+	_launches += 1
 	active = def["id"]
 	_ring_armed = false
 	_job_mult = 1
@@ -399,6 +412,9 @@ func abort() -> void:
 	_end_flyover()
 	_clear_step()
 	_clear_mission()
+	var sfx := get_node_or_null(^"/root/Sfx")
+	if sfx and sfx.has_method("drop_orders"): # nobody is told what to do in a mission that is over
+		sfx.call("drop_orders")
 	_failed_id = ""
 	_restart_in = -1.0
 	_carry = []
@@ -582,19 +598,22 @@ static func buy(id: String) -> bool:
 		return true
 	return false
 
+## The subtitle goes up when the mixer starts the line, not before; a line it drops is not written either.
 func say(id: String) -> void:
 	if not _lines.has(id):
 		return
 	var l: Dictionary = _lines[id]
-	var dur := 0.0
 	var sfx := get_node_or_null(^"/root/Sfx")
-	if sfx and sfx.has_method("say"):
-		var at := _speaker_at(l["speaker"])
-		dur = sfx.call("say", id, at) if at != Vector3.INF else sfx.call("say", id)
-	if dur <= 0.0:
-		dur = 1.2 + 0.28 * String(l["text"]).split(" ").size()
+	if sfx and sfx.has_method("say") and sfx.call("recorded", id):
+		var dur: float = sfx.call("say", id, _speaker_at(l["speaker"]), 1, _show_line.bind(String(l["speaker"]), String(l["text"])))
+		if dur > 0.0:
+			_voice_until = maxf(_voice_until, _clock + dur)
+		return
+	_show_line(1.2 + 0.28 * String(l["text"]).split(" ").size(), l["speaker"], l["text"])
+
+func _show_line(dur: float, speaker: String, text: String) -> void:
 	_voice_until = _clock + dur
-	G.subtitle.emit(l["speaker"], l["text"], dur)
+	G.subtitle.emit(speaker, text, dur)
 
 ## Razorbacks and Voss are in the street: their lines come from where they stand. Everyone else is on the radio.
 func _speaker_at(speaker: String) -> Vector3:
@@ -635,6 +654,19 @@ func mark(mark_name: String) -> Vector3:
 			return marks[mark_name]
 	return MissionData.MARKS.get(mark_name, Vector3.ZERO)
 
+## Still on the ground and not on the ramp: pointing at the top from here leads under the tower and no further.
+func _below(g: Dictionary) -> bool:
+	if not g.has("via") or G.player == null or G.player.position.y > 2.0:
+		return false
+	var foot := mark(g["via"])
+	var p := G.player.position
+	return absf(p.x - foot.x) > 3.5 or p.z < foot.z - 1.0 or p.z > foot.z + 48.0
+
+## How far from the Yard counts as out. Lighting the fuse near its edge must still leave a run, not two steps.
+func _way_out(g: Dictionary) -> float:
+	var from := (_step_origin - goal_pos(g)) * Vector3(1, 0, 1)
+	return clampf(from.length() + FUSE_RUN, float(g["metres_out"]), float(g["metres_out"]) + 16.0)
+
 ## Positions of the current step's unfinished targets (map pins, tests).
 func targets() -> PackedVector3Array:
 	var out := PackedVector3Array()
@@ -663,11 +695,14 @@ func targets() -> PackedVector3Array:
 					if is_instance_valid(n) and n.visible:
 						out.append(n.position)
 			"goto", "boss":
-				out.append(goal_pos(g))
+				out.append(mark(g["via"]) if _below(g) else goal_pos(g))
+			"survive":
+				if g.has("at") and G.player and not near_flat(G.player.position, goal_pos(g), g["radius"]):
+					out.append(goal_pos(g))
 			"leave": # any way out counts; the marker shows the one towards home
 				var from := goal_pos(g)
 				var home := ((mark("hq") - from) * Vector3(1, 0, 1)).normalized()
-				out.append(from + home * (float(g["metres_out"]) + 4.0))
+				out.append(from + home * (_way_out(g) + 4.0))
 			"hop", "chase", "power", "stealth", "defend", "line":
 				pieces.targets(g, out)
 			"bank":
@@ -706,9 +741,10 @@ func _nearest_ramp() -> Vector3:
 
 # ---------------------------------------------------------------- waypoint label
 
-## From the mark of the same row in StreetJobs.PHONE_MARKS: forecourt corner, planter, end of the crates, container,
+## From the mark of the same row in StreetJobs.PHONE_MARKS: forecourt corner, planter, clear of the yard and Heights fights,
 ## shop wall, street above the drain, beside the foot of the mega ramp's way up.
-const PHONE_SPOTS: Array[Vector3] = [Vector3(-16.6, 0, -0.6), Vector3(-8.5, 0, 8.5), Vector3(-1.7, 0, 9.5), Vector3(2.5, 0, 7.4), Vector3(-8.3, 0, 1.5), Vector3(18.2, 0, 8), Vector3(13, -16, -28)]
+const PHONE_SPOTS: Array[Vector3] = [Vector3(-16.6, 0, -0.6), Vector3(-8.5, 0, 8.5), Vector3(1, 0, -33), Vector3(-21, 0, 26), Vector3(-8.3, 0, 1.5), Vector3(18.2, 0, 8), Vector3(13, -16, -28)]
+const BOSS_FALL := 3.0 ## seconds on the wall clock, as long as ai/boss.gd shows his fall
 const PLACES: Dictionary = {"plaza": "Diamond Plaza", "yard": "The Yard", "heights": "Chrome Heights", "neon_row": "Neon Row", "hq": "Shoe HQ", "cut": "The Cut",
 	"shop": "Shop", "boss_arena": "Voss Terrace", "mega_top": "Mega Ramp"}
 const LABELS: Dictionary = {"tag": "Pink wall", "collect": "Money bag", "race": "Gate", "destroy": "Crate", "defeat": "Razorback", "takedown": "Target", "hop": "Convoy", "chase": "Courier", "leave": "Way out",
@@ -986,9 +1022,9 @@ func _begin_step(i: int) -> void:
 		if g["type"] == "bank" and _retrying and _lowered > 0:
 			g["score"] = _lowered
 			g["need"] = float(_lowered)
-		g["done"] = float(g["have"]) >= float(g["need"]) - 0.001
 		_goals.append(g)
-		_setup_goal(g)
+		_setup_goal(g) # waves and rails are only counted in here
+		g["done"] = float(g["have"]) >= float(g["need"]) - 0.001
 		if kept.has("left"):
 			_hide_finished(g, kept["left"])
 	if _step.has("spawn"):
@@ -1018,6 +1054,8 @@ func _begin_step(i: int) -> void:
 			_queued.push_front(_def["stakes"])
 		else:
 			say(_def["stakes"])
+	elif _step.get("fuse", false):
+		say(_step["say"]) # an order: the mixer fades out idle talk for it
 	elif _step.has("say"):
 		_step_line = _step["say"] # an older one still waiting is out of date by now
 	_line_up = _step.get("line_up", false) and not _goals.all(func(g: Dictionary) -> bool: return g["done"])
@@ -1238,13 +1276,16 @@ func _complete_step() -> void:
 	G.add_money(reward)
 	play_sfx("mission_win")
 	G.mission_finished.emit(id, def["title"], true, reward)
+	var menus := get_parent().get_node_or_null(^"Menus") if get_parent() else null
+	if menus and id == "m8":
+		menus.set("_pending_t", BOSS_SEEN)
 	var outro: Array = def.get("outro", [])
 	for i in outro.size():
 		_queued.append(outro[i])
 	if id == "m8":
 		G.toast.emit("You own the streets", "good")
 		ending_due = true
-		_ending_wait = 3.0
+		_ending_wait = 3.0 + BOSS_SEEN
 		_ending_age = 0.0
 		credits.emit()
 	G.save_game()
@@ -1276,15 +1317,37 @@ func fail(reason: String) -> void:
 	_failed_id = id
 	_failed_t = 15.0
 	play_sfx("mission_fail")
-	bark(["retry"], "retry", 25.0)
+	_drop_lines()
+	if _clock >= float(_bark_ready.get("retry", 0.0)):
+		_bark_ready["retry"] = _clock + 25.0
+		say("retry")
 	if quick:
 		_restart_in = RESTART_TIME
 		G.toast.emit("%s  Back to the checkpoint" % reason, "bad")
 	else:
 		_fails = 0
+		if _slammed and G.hp <= 0.0: # there is no SLAMMED page in front of this one, so the bill is on it
+			var bill := int(G.money * HOSPITAL)
+			if bill > 0:
+				G.add_money(-bill)
+				fail_reason += "  Hospital bill -$%s." % commas(bill)
 		G.toast.emit(reason, "bad")
 		G.mission_finished.emit(id, title, false, 0)
 	mission_failed.emit(id, title)
+
+## Whatever is being said or waits to be said was about a go that is over: words off the screen, voice faded out.
+func _drop_lines() -> void:
+	_queued.assign(_queued.filter(func(id: String) -> bool: return id.begins_with("voss_")))
+	_advice = ""
+	_voice_until = _clock
+	G.subtitle.emit("", "", 0.0)
+	var sfx := get_node_or_null(^"/root/Sfx")
+	if sfx and sfx.has_method("cut_lines"):
+		sfx.call("cut_lines")
+	elif sfx and sfx.get("_lines_waiting") != null: # the mixer has no call for this yet
+		(sfx.get("_lines_waiting") as Array).clear()
+		if float(sfx.get("_cut_left")) < 0.0:
+			sfx.set("_cut_left", 0.12)
 
 # ---------------------------------------------------------------- frame
 
@@ -1466,7 +1529,8 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 				if state == SKITCH and _pget(p, &"skitch_target", null) == _limo:
 					advance(g, moved)
 			"survive":
-				advance(g, delta)
+				if not g.has("at") or near_flat(pos, goal_pos(g), g["radius"]):
+					advance(g, delta)
 			"escape":
 				if G.heat < 1.0:
 					advance(g, 1.0)
@@ -1474,7 +1538,7 @@ func _tick_mission(p: Node3D, pos: Vector3, state: int, speed: float, delta: flo
 				if near(pos, goal_pos(g), g["radius"]) and state != BAIL:
 					advance(g, 1.0)
 			"leave":
-				if not near_flat(pos, goal_pos(g), g["metres_out"]):
+				if not near_flat(pos, goal_pos(g), _way_out(g)):
 					advance(g, 1.0)
 			"race":
 				var gates: PackedVector3Array = g["points"]
@@ -1583,10 +1647,26 @@ func _tick_hint(delta: float) -> void:
 	if total > _stuck_at + 0.01:
 		_stuck_at = total
 		_stuck_t = 0.0
+	if open == "hop" and pieces.riding(): # he is doing what the hint would tell him to
+		_stuck_t = 0.0
 	_stuck_t += delta
+	if open == "takedown" and not _near_target(HIT_NEAR): # "hit him fast" is for somebody who can see him
+		_stuck_t = minf(_stuck_t, HINT_AFTER * 0.5)
 	if _stuck_t >= HINT_AFTER and MissionData.HINTS.has(open) and _clock >= _voice_until:
 		_stuck_t = -HINT_AFTER
-		tip(MissionData.HINTS[open])
+		var text: String = MissionData.HINTS[open]
+		var told: Array = _told.get(text, [0, 0.0])
+		if _clock >= float(told[1]):
+			told[0] = int(told[0]) + 1
+			if int(told[0]) >= HINT_TIMES: # twice is help, three times is nagging
+				told = [0, _clock + HINT_REST]
+			_told[text] = told
+			tip(text)
+
+func _near_target(radius: float) -> bool:
+	if G.player == null:
+		return false
+	return Array(targets()).any(func(at: Vector3) -> bool: return G.player.position.distance_to(at) < radius)
 
 ## Text only: there is no recording of these.
 func tip(text: String) -> void:
@@ -2505,15 +2585,25 @@ func _on_enemy_downed(kind: String, position_: Vector3) -> void:
 		if district != "":
 			turf.add(district, 0.03)
 	elif kind == "boss":
+		_boss_fell()
+
+## The fight is won here; the page that says so waits until his fall has been seen.
+func _boss_fell() -> void:
+	_beaten = true
+	var go := _launches
+	await get_tree().create_timer(BOSS_FALL, true, false, true).timeout
+	if go == _launches and _beaten and active != "":
 		_event_goal("boss")
 
 func _on_player_down() -> void:
 	_slammed = true
 	_quiet = -4.0 # enough going on
-	if active != "" and _def.get("safe", false):
-		G.heal(G.max_hp)
+	lost_down = false
+	if active != "" and (_def.get("safe", false) or _beaten):
+		G.heal(G.max_hp) # a last blast cannot take back a win
 	elif active != "":
 		fail("You got dropped.")
+		lost_down = not restarting()
 	elif score_district != "":
 		time_left = 0.0 # what is banked so far counts
 
@@ -2556,6 +2646,7 @@ func _place_world() -> void:
 		_add_ring("sa:" + district, mark(DISTRICT_MARKS[district]) + Vector3(7, 0, 0), true)
 	for i in StreetJobs.PHONE_MARKS.size():
 		var ph := Markers.phone()
+		Weld.weld_children(ph.get_node(^"post")) # some forty keys and beads of cord: a handful of meshes
 		ph.position = phone_pos(i)
 		var to := mark(StreetJobs.PHONE_MARKS[i]) - ph.position
 		ph.rotation.y = atan2(to.x, to.z) # faces the middle of the place
@@ -2564,6 +2655,7 @@ func _place_world() -> void:
 	var rig: Node = G.camera.get_parent() if is_instance_valid(G.camera) else null
 	if rig:
 		rig.set("_props_city", null) # it gathered what to avoid before the phones stood there: look again
+		rig.call("_find_props") # at once: with enemies about, a phone is folded into the ground a moment later
 	var spots: Array = []
 	if city:
 		spots = city.get("tag_spots")

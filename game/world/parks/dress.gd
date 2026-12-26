@@ -67,7 +67,8 @@ static func patch(k: RefCounted, mat: String, origin: Vector3, yaw: float, profi
 
 
 ## What lies on the boards (joints, screws, tones and wheel marks are in the birch itself, solid.gdshader): a steel
-## threshold, bolted patches over soft spots, water, a few deep gouges.
+## threshold, bolted patches over soft spots, water. (Gouges drawn as loose black quads read
+## as slivers standing on the floor; the scrapes are in the shader.)
 static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profile: PackedVector2Array) -> void:
 	var total := length(profile)
 	var hw := width * 0.5
@@ -93,10 +94,6 @@ static func skin(k: RefCounted, origin: Vector3, yaw: float, width: float, profi
 			var w := minf(rng.randf_range(1.0, 2.4), hw - x)
 			patch(k, "px:stain", origin, yaw, profile, total * rng.randf_range(0.25, 0.5), total * rng.randf_range(0.86, 0.99), x, x + w, 0.014)
 			x += w + rng.randf_range(2.0, 5.5)
-	for i in int(width * 0.4):
-		var s0 := rng.randf_range(0.5, maxf(0.6, total - 0.9))
-		var lat := rng.randf_range(-hw + 0.2, hw - 0.3)
-		patch(k, "wax", origin, yaw, profile, s0, s0 + rng.randf_range(0.25, 0.9), lat, lat + 0.022, 0.0155)
 
 
 ## Dress a flat wall. centre = middle of the wall face, n = outward normal. Keeps art clear of tag spots.

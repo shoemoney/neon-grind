@@ -4,3 +4,4 @@ shots/
 *.import.tmp
 __pycache__/
 *.blend1
+game/assets/sfx_bought/

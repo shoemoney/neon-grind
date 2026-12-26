@@ -7,6 +7,7 @@ const BLUE := Color("19b5ff")
 
 static var _meshes: Dictionary = {}
 static var _smoke_mats: Dictionary = {} ## density -> material
+static var _vapour: ShaderMaterial ## of every vapour puff
 static var _fire_mats: Dictionary = {} ## shared, so Look can keep the rider clear of every fireball
 static var _kept: Dictionary = {} ## kind -> resources of its first burst
 const STRIKES := 6
@@ -73,13 +74,13 @@ static func burst(pos: Vector3, kind: String) -> void:
 			# water and dust kicked out in a low ring
 			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.2, 0.26, 0.3, 0.09)
 			_splash_crown(n, 80, 0.38, 3.6)
-			_puffs(n, 10, 0.42, Color(0.36, 0.37, 0.42, 0.26), 3.8, 85.0, 0.34, 0.18)
+			_puffs(n, 8, 0.32, Color(0.36, 0.37, 0.42, 0.13), 3.8, 85.0, 0.3, 0.18)
 		"shockwave":
 			life = 0.7
 			_ring(n, Color(0.55, 0.82, 1.0, 1.0), 4.4, 0.3, 0.42, 0.045)
 			_ring(n, Color(0.6, 0.72, 0.95, 1.0), 2.6, 0.22, 0.3, 0.1)
 			_splash_crown(n, 130, 0.45, 5.4)
-			_puffs(n, 14, 0.5, Color(0.36, 0.37, 0.42, 0.3), 5.0, 85.0, 0.4, 0.2)
+			_puffs(n, 12, 0.34, Color(0.36, 0.37, 0.42, 0.15), 5.0, 85.0, 0.36, 0.2)
 		"boost":
 			# kicked off the tail: ring behind the wheels, streaks and a wink of blue
 			life = 0.5
@@ -93,8 +94,11 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_streaks(n, 40, 0.45, Color(0.3, 0.8, 1.0, 1.0), 9.0, 28.0, 0.014, 0.5, 2.4)
 			_flash(n, Color(0.2, 0.72, 1.0), 3.0, 8.0, 0.35)
 		"bail_dust":
-			_splash_crown(n, 40, 0.55, 3.0)
-			_smoke(n, 10, 0.7, 2.6, 0.5, Color(0.28, 0.27, 0.28, 0.4), 0.22, 0.5)
+			_splash_crown(n, 24, 0.3, 2.4)
+			_puffs(n, 8, 0.32, Color(0.36, 0.34, 0.34, 0.16), 2.6, 85.0, 0.28, 0.18) # low round him
+		"scuff": # where a hand or a hip meets the street, and nowhere else
+			life = 0.4
+			_puffs(n, 4, 0.26, Color(0.36, 0.34, 0.34, 0.18), 0.9, 85.0, 0.18, 0.04)
 		"coin":
 			life = 1.0
 			_tumble(n, 4, 0, 2.6)
@@ -104,23 +108,12 @@ static func burst(pos: Vector3, kind: String) -> void:
 			_tumble(n, 3, 14, 3.8)
 			_flash(n, Color(0.6, 1.0, 0.65), 0.7, 3.0, 0.25)
 		"explosion":
-			life = 2.0
-			Look.impact(1.0)
-			_fire(n, 15, 0.55, 4.4, 1.5, 1.0, Color(0.05, 0.035, 0.04, 1.0), 0.55, 3.0)
-			_smoke(n, 14, 0.8, 3.6, 1.0, Color(0.16, 0.15, 0.18, 0.55), 0.5, 1.8)
-			_chips(n, 70, 1.3, Vector3(0.0, 0.8, 0.0), 0.95, 11.0, 1.8, -1.0)
-			_streaks(n, 24, 0.4, Color(1.0, 0.65, 0.2, 1.0), 16.0, 180.0, 0.03, 0.6, 3.0)
-			_quads(n, 16, 1.3, 0.13, 10.0, 80.0, _debris_mesh())
-			_ring(n, Color(1.0, 0.7, 0.4, 1.0), 12.0, 0.35)
-			var near := 1.0 - 0.5 * Look.fight # with enemies about the floor carries their warnings: no orange wash over them
-			_flash(n, Color(1.0, 0.62, 0.3), 7.0 * near, 14.0 * near, 0.35)
-			_flash(n, Color(1.0, 0.52, 0.24), 3.0 * near, 9.0 * near, 1.5) # the fire inside lights the smoke from below while it climbs
+			load("res://ai/blast.gd").call("at", pos, 1.0)
 		"hit":
 			Look.impact(0.3)
 			life = 0.7
 			_star(n, 0.45, 0.05)
 			_chips(n, 22, 0.55, Vector3.UP * 0.6, 0.9, 6.0, 1.0, -1.2)
-			_smoke(n, 4, 0.45, 1.2, 0.3, Color(0.3, 0.3, 0.34, 0.32), 0.08, 0.5)
 			_flash(n, Color(1.0, 0.9, 0.76), 1.8, 3.4, 0.12)
 		"smash": # something big and hard is struck: a mast, the throne
 			Look.impact(0.5)
@@ -143,16 +136,20 @@ static func burst(pos: Vector3, kind: String) -> void:
 	_keep(kind, n)
 	tree.create_timer(life + 0.3, false).timeout.connect(n.queue_free)
 
+## The pool of strike(), made at the start with the other effects (ai/fx.gd): people come to blows by themselves now.
+static func stock() -> void:
+	if _strikes.size() > 0 and not is_instance_valid(_strikes[0]):
+		_strikes.clear()
+	while _strikes.size() < STRIKES:
+		var fresh := Strike.new()
+		(Engine.get_main_loop() as SceneTree).root.add_child(fresh)
+		_strikes.append(fresh)
+
 ## A blow that lands: hot chips thrown along it that fall, bounce and cool, a wink of light on both men and the
 ## floor, and a breath of dust that takes that light. Warm white whoever is hit: blue is the skater's own, red the
 ## warning. From a pool, so a brawl builds nothing.
 static func strike(pos: Vector3, dir: Vector3, size := 1.0) -> void:
-	if _strikes.size() > 0 and not is_instance_valid(_strikes[0]):
-		_strikes.clear()
-	if _strikes.size() < STRIKES:
-		var fresh := Strike.new()
-		(Engine.get_main_loop() as SceneTree).root.add_child(fresh)
-		_strikes.append(fresh)
+	stock()
 	_strike_i = (_strike_i + 1) % _strikes.size()
 	(_strikes[_strike_i] as Strike).play(pos, dir, size)
 
@@ -170,20 +167,218 @@ static func _keep(kind: String, n: Node3D) -> void:
 			held.append(child.material_override)
 	_kept[kind] = held
 
-## View-space centre and radius of the rider, fed by the rain every frame; `behind`: the same for Voss, whom no smoke hides.
+## View-space centre and radius of the rider, fed by the rain every frame: no smoke or dust comes between him and the
+## lens; `behind`: the same for Voss, whom no smoke hides.
 static func shield(hero: Vector4, behind := Vector4.ZERO) -> void:
 	for m: ShaderMaterial in _smoke_mats.values():
 		m.set_shader_parameter("clear_of", behind)
+		m.set_shader_parameter("hero", hero)
 	for m: ShaderMaterial in _fire_mats.values():
 		m.set_shader_parameter("hero", hero)
+	if _vapour:
+		_vapour.set_shader_parameter("hero", hero)
+	var blasts: Dictionary = (load("res://ai/blast.gd") as GDScript).get("_mats")
+	for m: ShaderMaterial in blasts.values():
+		if m.shader.resource_path.ends_with("/smoke.gdshader"):
+			m.set_shader_parameter("hero", hero)
 
-## Every burst kind, for the warm-up.
+## Every burst kind, for the warm-up. Not "scuff": it is made of the same stuff as the puffs of "land".
 const KINDS: PackedStringArray = ["land", "shockwave", "boost", "overclock", "bail_dust", "coin", "cash", "explosion", "hit", "ricochet", "spray", "smash"]
 
 ## Drops every burst still in the air: warm-up smoke must not hang in front of the first frame of play.
 static func clear() -> void:
 	for n in (Engine.get_main_loop() as SceneTree).get_nodes_in_group("look_fx"):
 		n.queue_free()
+
+
+# ---------------------------------------------------------------- the big fight: a wall, a flare, a charge
+
+const WAVE_SHADER := """shader_type spatial;
+render_mode unshaded, blend_premul_alpha, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+instance uniform vec4 tint : source_color = vec4(1.0, 0.25, 0.04, 1.0);
+instance uniform float radius = 1.0;
+instance uniform float tall = 0.6;
+instance uniform float power = 1.0;
+varying float a;
+void vertex() {
+	// UV: round the circle, and across the profile: 0 the outer foot, 0.5 the crest, 1 the inner foot
+	a = UV.x * TAU;
+	float lick = sin(a * 23.0 + TIME * 19.0) * 0.5 + sin(a * 41.0 - TIME * 27.0) * 0.3 + sin(a * 9.0 + TIME * 7.0) * 0.2;
+	float crest = 1.0 - abs(UV.y - 0.5) * 2.0;
+	float out_ = UV.y < 0.25 ? 0.1 : (UV.y < 0.75 ? 0.0 : -0.7);
+	float r = max(0.02, radius + out_ * min(1.0, radius * 0.4));
+	VERTEX = vec3(sin(a) * r, tall * crest * (1.0 + 0.3 * lick), cos(a) * r);
+}
+void fragment() {
+	float h = 1.0 - abs(UV.y - 0.5) * 2.0;
+	float back = step(0.5, UV.y);
+	float crest = smoothstep(0.86, 0.98, h);
+	float foot = 1.0 - smoothstep(0.0, 0.22, h);
+	float streak = 0.5 + 0.5 * sin(a * 150.0 + sin(h * 9.0 - TIME * 22.0) * 2.0);
+	float body = mix(0.3, 0.18, h) + streak * h * 0.4;
+	vec3 hot = vec3(2.4, 1.7, 0.9);
+	vec3 c = tint.rgb * (body + foot * 0.7) * mix(1.0, 0.3, back) + hot * crest * mix(0.8, 0.5, back);
+	float al = clamp(mix(0.6, 0.25, h) + crest + foot * 0.3, 0.0, 1.0) * mix(1.0, 0.45, back);
+	ALBEDO = c * al * power;
+	ALPHA = al * power * 0.8;
+}
+"""
+
+const GLOW_SHADER := """shader_type spatial;
+render_mode unshaded, blend_add, depth_draw_never, cull_disabled, shadows_disabled, fog_disabled;
+instance uniform vec4 tint : source_color = vec4(1.0);
+instance uniform float power = 1.0;
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0] * length(MODEL_MATRIX[0].xyz), INV_VIEW_MATRIX[1] * length(MODEL_MATRIX[1].xyz), INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+}
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0;
+	float r = length(p);
+	float a = atan(p.y, p.x);
+	float spikes = pow(abs(sin(a * 5.0 + TIME * 9.0)) * abs(sin(a * 3.0 - TIME * 13.0)), 3.0);
+	float core = exp(-r * r * 22.0);
+	float halo = exp(-r * r * 5.0) * 0.5;
+	float ray = spikes * (1.0 - smoothstep(0.2, 1.0, r)) * 0.8;
+	ALBEDO = (tint.rgb * (halo + ray) + vec3(2.2, 2.0, 1.7) * core) * power * (1.0 - smoothstep(0.85, 1.0, r));
+}
+"""
+
+static var _wave_mat: ShaderMaterial
+static var _wave_mesh: ArrayMesh
+static var _glow_mat: ShaderMaterial
+static var _glow_quad: QuadMesh
+
+
+## A low wall of force running outward over the floor, with a back slope, a hot crest and a ragged top. Drive it
+## with set_wave().
+static func wave_wall(parent: Node) -> MeshInstance3D:
+	if _wave_mesh == null:
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		const SIDES := 128
+		const ROWS: PackedFloat32Array = [0.0, 0.3, 0.5, 0.7, 1.0]
+		for i in SIDES:
+			for j in ROWS.size() - 1:
+				for c: Vector2i in [Vector2i(0, 0), Vector2i(1, 0), Vector2i(1, 1), Vector2i(0, 0), Vector2i(1, 1), Vector2i(0, 1)]:
+					st.set_uv(Vector2(float(i + c.x) / SIDES, ROWS[j + c.y]))
+					st.add_vertex(Vector3.ZERO)
+		_wave_mesh = st.commit()
+		_wave_mesh.custom_aabb = AABB(Vector3(-40, -1, -40), Vector3(80, 4, 80))
+		var sh := Shader.new()
+		sh.code = WAVE_SHADER
+		_wave_mat = ShaderMaterial.new()
+		_wave_mat.shader = sh
+	var mi := MeshInstance3D.new()
+	mi.mesh = _wave_mesh
+	mi.material_override = _wave_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.top_level = true
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.visible = false
+	parent.add_child(mi)
+	return mi
+
+
+static func set_wave(mi: MeshInstance3D, at: Vector3, radius: float, tall: float, color: Color, power := 1.0) -> void:
+	mi.visible = true
+	mi.global_position = at
+	mi.set_instance_shader_parameter("radius", radius)
+	mi.set_instance_shader_parameter("tall", tall)
+	mi.set_instance_shader_parameter("tint", color)
+	mi.set_instance_shader_parameter("power", power)
+
+
+## Rubble thrown up along a circle: set the ring with debris_at() while the wall runs.
+static func ring_debris(parent: Node) -> GPUParticles3D:
+	var pm := ParticleProcessMaterial.new()
+	pm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_RING
+	pm.emission_ring_axis = Vector3.UP
+	pm.emission_ring_height = 0.1
+	pm.direction = Vector3.UP
+	pm.spread = 38.0
+	pm.initial_velocity_min = 2.0
+	pm.initial_velocity_max = 5.5
+	pm.gravity = Vector3(0, -13.0, 0)
+	pm.angle_min = -180.0
+	pm.angle_max = 180.0
+	pm.scale_min = 0.5
+	pm.scale_max = 1.5
+	var stone := StandardMaterial3D.new()
+	stone.albedo_color = Color(0.22, 0.2, 0.24)
+	stone.roughness = 0.5
+	stone.emission_enabled = true
+	stone.emission = Color(1.0, 0.36, 0.08)
+	stone.emission_energy_multiplier = 0.12
+	var chunk := PrismMesh.new() # a broken corner of paving, not a die
+	chunk.size = Vector3(0.13, 0.07, 0.09)
+	chunk.material = Plain.tidy(stone)
+	var p := GPUParticles3D.new()
+	p.process_material = pm
+	p.draw_pass_1 = chunk
+	p.amount = 110
+	p.lifetime = 0.75
+	p.local_coords = false
+	p.emitting = false
+	p.top_level = true
+	p.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	p.visibility_aabb = AABB(Vector3(-25, -2, -25), Vector3(50, 8, 50))
+	parent.add_child(p)
+	return p
+
+
+static func debris_at(p: GPUParticles3D, at: Vector3, radius: float) -> void:
+	var pm := p.process_material as ParticleProcessMaterial
+	pm.emission_ring_radius = radius
+	pm.emission_ring_inner_radius = maxf(0.0, radius - 0.4)
+	p.global_position = at
+	p.emitting = true
+
+
+## A ball of light that always faces the lens: a charge gathering, the heart of a flare.
+static func orb(parent: Node) -> MeshInstance3D:
+	if _glow_mat == null:
+		var sh := Shader.new()
+		sh.code = GLOW_SHADER
+		_glow_mat = ShaderMaterial.new()
+		_glow_mat.shader = sh
+		_glow_quad = QuadMesh.new()
+		_glow_quad.size = Vector2.ONE
+	var mi := MeshInstance3D.new()
+	mi.mesh = _glow_quad
+	mi.material_override = _glow_mat
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	mi.top_level = true
+	mi.physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
+	mi.visible = false
+	parent.add_child(mi)
+	return mi
+
+
+static func set_orb(mi: MeshInstance3D, at: Vector3, size: float, color: Color, power := 1.0) -> void:
+	mi.visible = true
+	mi.global_transform = Transform3D(Basis.from_scale(Vector3.ONE * size), at)
+	mi.set_instance_shader_parameter("tint", color)
+	mi.set_instance_shader_parameter("power", power)
+
+
+## The burst of something that lands or is turned aside: a star, sparks every way, a ring and a wink of light.
+static func flare(pos: Vector3, color: Color, size := 1.0) -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var n := Node3D.new()
+	n.name = "Fx_flare"
+	n.add_to_group("look_fx")
+	(tree.current_scene if tree.current_scene else tree.root).add_child(n)
+	n.global_position = pos
+	_streaks(n, int(30 * size), 0.34, color, 11.0 * size, 180.0, 0.035, 0.6, 2.8)
+	_streaks(n, int(10 * size), 0.22, Color(1.0, 0.95, 0.85), 16.0 * size, 180.0, 0.02, 0.8, 3.0)
+	_ring(n, color, 3.6 * size, 0.28, 0.7, 0.07)
+	_flash(n, color.lerp(Color.WHITE, 0.35), 5.0 * size, 6.0 * size, 0.3)
+	var ball := orb(n)
+	set_orb(ball, pos, 0.6 * size, color, 0.4 if Look.gentle() else 1.6)
+	var t := ball.create_tween().set_ignore_time_scale(true)
+	t.tween_method(func(k: float) -> void: set_orb(ball, n.global_position, size * lerpf(1.2, 3.4, k), color, (0.4 if Look.gentle() else 1.7) * (1.0 - k * k)), 0.0, 1.0, 0.22)
+	t.tween_callback(ball.hide)
+	tree.create_timer(1.0, false).timeout.connect(n.queue_free)
 
 
 # ---------------------------------------------------------------- pieces
@@ -321,7 +516,10 @@ static func _puffs(n: Node3D, amount: int, life: float, color: Color, speed: flo
 	pm.color_ramp = _life_ramp()
 	var q := QuadMesh.new()
 	q.size = Vector2(size, size)
-	q.material = _shader("puff", {"noise_tex": Look.texture("noise.png")})
+	if _vapour == null:
+		_vapour = _shader("puff", {"noise_tex": Look.texture("noise.png")})
+		_vapour.render_priority = -4
+	q.material = _vapour
 	_one_shot(n, pm, q, amount, life)
 
 static func _streaks(n: Node3D, amount: int, life: float, color: Color, speed: float, spread: float, width: float, length: float, energy: float) -> void:
@@ -476,14 +674,12 @@ static func _debris_mesh() -> Mesh:
 
 class Strike extends Node3D:
 	var _sparks: GPUParticles3D
-	var _dust: GPUParticles3D
 	var _light: OmniLight3D
 	var _tween: Tween
 
 	func _ready() -> void:
 		physics_interpolation_mode = Node.PHYSICS_INTERPOLATION_MODE_OFF
-		_sparks = VFX._chips(self, 26, 0.5, Vector3.FORWARD, 0.5, 8.0, 1.0, -1.2)
-		_dust = VFX._smoke(self, 5, 0.5, 1.1, 0.32, Color(0.3, 0.3, 0.34, 0.32), 0.08, 0.5)
+		_sparks = VFX._chips(self, 26, 0.35, Vector3.FORWARD, 0.5, 8.0, 1.2, -1.2) # sparks alone: no cloud in front of a fight
 		_light = OmniLight3D.new()
 		_light.light_color = Color(1.0, 0.88, 0.72)
 		_light.omni_range = 3.6
@@ -501,9 +697,6 @@ class Strike extends Node3D:
 		pm.set_shader_parameter("floor_y", pos.y - 1.15)
 		_sparks.amount_ratio = clampf(0.35 + 0.65 * size, 0.2, 1.0)
 		_sparks.restart()
-		_dust.amount_ratio = clampf(size, 0.2, 1.0)
-		_dust.restart()
-		VFX.on_the_clock(_dust)
 		if _tween:
 			_tween.kill()
 		_light.position = -way * 0.25 + Vector3.UP * 0.15 # on the near side, so it lights the man who is hit

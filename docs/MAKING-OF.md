@@ -11,16 +11,16 @@ One prompt asked for skateboarding, gangsters and cyberpunk in one game, with Sh
 ## 📊 The numbers
 
 
-| What | In 1.0 | In 1.1 |
-|---|---|---|
-| Engine | Godot 4.7.2 | Godot 4.7.2 |
-| Code | 100 GDScript files, 32,700 lines | 274 files, more than 107,000 lines |
-| Models | 16 | 32 |
-| Captured moves | 0 | 85 free clips in this repo. In the downloads also 26 bought skate tricks and 45 moves for sitting, strolling and talking |
-| Test suites | 12 | 32 |
-| Voiced lines | 80 | 117. The hero is Jeremy himself on 18 of them, and his cloned voice on the rest |
-| Music | 6 tracks | The same 6, cut into 18 layers that follow the action, plus scores for the films |
-| Sound files | 88 | 509, cut from 202 real recordings and some synthesis |
+| What | In 1.0 | In 1.1 | In 1.5 |
+|---|---|---|---|
+| Engine | Godot 4.7.2 | The same | Still the same |
+| Code | 100 GDScript files, 32,700 lines | 274 files, more than 107,000 lines | 377 GDScript files, about 138,000 lines (tests included) |
+| Models | 16 | 32 | 34. The hero has a new left hand |
+| Captured moves | 0 | 85 free clips in this repo. In the downloads also 26 bought skate tricks and 45 moves for sitting, strolling and talking | The same, and 16 bought moves for the crowd |
+| Test suites | 12 | 32 | 50 |
+| Voiced lines | 80 | 117. The hero is Jeremy himself on 18 of them, and his cloned voice on the rest | 117 |
+| Music | 6 tracks | The same 6, cut into 18 layers that follow the action, plus scores for the films | The same |
+| Sound files | 88 | 509, cut from 202 real recordings and some synthesis | 547 in this repo, from the same recordings. The downloads swap many of them for bought ones |
 
 ## 🧩 How the work was split
 
@@ -58,6 +58,31 @@ The small print:
 - A second panel saw the film of round 1 too. It was harsher and gave it 6.5.
 - One of the nine comes from the same model family as the builders. Leave it out and round 8 is 7.05.
 
+### Then came 1.5
+
+The same kind of panel, nine judges, looked three more times. The target this time was **7.6**.
+
+| Round | 9 | 10 | 11 |
+|---|---|---|---|
+| Overall, out of 10 | 7.4 | 7.3 | 7.2 |
+
+We missed. The line went gently downhill while we were working very hard, which is a talent. All eleven rounds together cost about 14 dollars, so at least the bad news was cheap.
+
+Round 11, part by part:
+
+| Part | Score | Part | Score |
+|---|---|---|---|
+| Characters | 6.0 | On-screen display | 7.5 |
+| Animation | 6.5 | Ease of use | 7.5 |
+| Fights | 6.9 | Light | 7.6 |
+| Sound | 7.05 | Level design | 7.6 |
+| Music | 7.15 | Speed | 7.8 |
+| Movement | 7.4 | Originality | 7.8 |
+| World | 7.4 | Style | 7.9 |
+| Depth | 7.5 | Menus | 8.0 |
+
+What they still do not like: faces close up, gang members who look alike, and stiff falls and hits. The faults they named last were repaired afterwards and **not scored again**, so we do not get to claim a better number for them.
+
 ### The complaints
 
 The score tells you where you are. The list of complaints tells you what to do. Some favourites:
@@ -72,7 +97,7 @@ And on the villain's throne:
 
 He has a different throne now.
 
-These are machines looking at films. No person has played 1.1 from start to finish by hand yet. That is the next test, and the one that counts.
+These are machines looking at films. No person has played the game from start to finish by hand yet. That is the next test, and the one that counts.
 
 ## 🔨 What was rebuilt, and why
 
@@ -81,7 +106,7 @@ Every change below started as a complaint.
 | They said | So we |
 |---|---|
 | 🕺 "Stiff" | Swapped poses made by code for captured moves. First free clips for walking, fighting and falling, then a bought pack of real skate tricks |
-| 🧍 Characters like mannequins | Rebuilt the cast: new gang, new police, new people in the street. ShoeMoney got pores, stubble, separate fingers and eyes that move |
+| 🧍 Characters like mannequins | Rebuilt the cast: new gang, new police, new people in the street. ShoeMoney got fair skin, a new pair of arms, separate fingers and eyes that move |
 | 👯 The same thug six times | 36 Razorbacks in black leather and pink, dealt out like cards, so twins only turn up when the deck is empty |
 | 🤕 A fall like a falling plank | Eight kinds of fall with weight, picked by what hit him and how fast he was |
 | 🔊 "Grating sound design" | Threw out most of the computer-made sounds and cut new ones from field recordings |
@@ -89,13 +114,15 @@ Every change below started as a complaint.
 | 🏗️ Empty plazas | Rebuilt every park with more to hit on the way, and gave each district its own look |
 | 👊 Fights nobody can read | Enemies wait at a distance, the one whose turn it is gets an outline, and gold and red mean one thing each |
 | 💬 Dialogue sitting on the combo | Moved the talking to the top of the screen and wrote a test that fails if they touch again |
+| 👥 Nobody watches | People gather at five skate spots, and they have opinions |
+| 🐗 A gang of the same outline | A new cut for every role: hoods, long coats, tyre armour, crests |
 | 🎥 A camera inside a wall | Taught it to go round walls and people, and filmed test routes that fail when it does not |
 
 ## ⏱ Speed
 
-1.1 draws a lot more than 1.0, so the old numbers do not count any more. The finished 1.1 build has not been measured yet, and neither has an ordinary gaming PC. If yours stutters, go to Settings > Display > Quality and pick Medium.
+Every version draws more than the one before, so old numbers do not count. An ordinary gaming PC has not been measured yet. If yours stutters, go to Settings > Display > Quality and pick Medium.
 
-What did get quicker: a first start on a Mac took nearly three minutes, because macOS built every shader on the spot. Now most of that work is inside the download. That is also why the Mac file is so big. Expect 40 to 60 seconds for a first start, once.
+What did get quicker: a first start on a Mac took nearly three minutes, because macOS built every shader on the spot. Now most of that work is inside the download. That is also why the Mac file is so big. Expect about a minute for a first start, once.
 
 ## 💥 Things that went wrong
 
@@ -121,6 +148,16 @@ What did get quicker: a first start on a Mac took nearly three minutes, because 
 - **The first start could hang for ever** on a processor with few threads. The helpers that load models and the ones that build shaders were politely waiting for each other. Found the night before the release.
 - **Halfway through, every builder lost its memory.** A restart cut them all off in the middle of their work. The files survived, so the next ones read the notes and carried on.
 
+**On the way to 1.5**
+
+- **His back leg pushed nearly every frame.** At cruising speed a stroke began anew 676 times in twelve seconds, so the leg seemed to skip. The bots never said a word. The real ShoeMoney saw it in a video and asked if it was playing at double speed. Now it is seven calm strokes.
+- **The crowd was there all along, behind you.** The first version placed people neatly along the ramps and every test passed. Then somebody measured the picture: in the plaza they were in it 0 percent of the time.
+- **Nova Security arrived in cardboard boxes.** The new police gear came out square, with something like a top hat. It was sent back.
+- **His teeth were moustache.** The hairs hung over the lip and read as a set of teeth.
+- **The gunner grew an afro through his hood.**
+- **The city forgot its street lamps.** To keep the loading picture moving, the town is now built in small steps. The lamplighter came by after step one, saw a few streets, hung nothing and went home. All tests passed, because the tests build the town in one go. A picture for these pages showed it.
+- **Two builders swapped their work by accident.** Both put it on the same shelf for a moment, and each took the other's down again. That shelf is now forbidden.
+
 ## 🙏 Credits
 
 People and packs this game stands on. It would be standing on a T-pose otherwise.
@@ -131,7 +168,9 @@ People and packs this game stands on. It would be standing on a T-pose otherwise
 | 🥊 Punches, kicks and guards | "Open Motion Project by [ACCAD](https://accad.osu.edu/research/motion-lab/mocap-system-and-data)/The Ohio State University". Changed by us: put on our skeleton, cut and sped up | [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/) |
 | 🛹 Skate tricks | "Skateboard" motion pack by Reallusion | Bought. In the downloads, not in this repo |
 | 🧱 Ramps and rails | "Props Collection - Skateboard & Skatepark" by Reallusion | Bought. In the downloads, not in this repo |
-| 🧍 People in the street and their small talk | "Party People 1", "Party People 2" and "Catering Staff" by Reallusion ActorCore, and ActorCore motions | Bought. In the downloads, not in this repo |
+| 🧍 People in the street and the crowd | "Party People 1", "Party People 2" and "Catering Staff" by Reallusion ActorCore, ActorCore motions, and the chairs, flags and megaphone of its audience props | Bought. In the downloads, not in this repo |
+| 🐗 Gang and guards | "SWAT & Gangsters Crowd Set Vol.1" by Reallusion ActorCore | Bought. In the downloads, not in this repo |
+| 💥 Boards, blows, guns and glass | "Skate" by [BOOM Library](https://www.boomlibrary.com) and recordings from [AudioHero](https://www.audiohero.com) | Bought. In the downloads, not in this repo |
 | 🔊 Recordings | 202 clips from [Freesound](https://freesound.org), many by way of the [FSD50K](https://zenodo.org/records/4060432) dataset | CC0 |
 | 🔊 Sound layers | Impact Sounds, Sci-Fi Sounds and UI SFX Set by [Kenney](https://www.kenney.nl) | CC0 |
 | 🪑 Street props and wall textures | [Poly Haven](https://polyhaven.com) | CC0 |

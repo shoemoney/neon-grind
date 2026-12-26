@@ -1119,6 +1119,9 @@ func _std(color: Color, rough := 0.8, metal := 0.0) -> StandardMaterial3D:
 func tex(path: String) -> Texture2D:
 	return load(path) if ResourceLoader.exists(path) else null
 
+## Signs, trim and tubes against the edges you can ride: those stay the brightest thing near the rider.
+const DECO_GLOW := 0.72
+
 ## Folds tinted ids into shared vertex-coloured batches.
 func remap(id: String) -> Array:
 	var a := id.split(":")
@@ -1128,7 +1131,7 @@ func remap(id: String) -> Array:
 		"cloth":
 			return ["vcloth", Color(a[1])]
 		"g":
-			return ["vg", Color(Color(a[1]), float(a[2]) / 4.0)]
+			return ["vg", Color(Color(a[1]), float(a[2]) * DECO_GLOW / 4.0)]
 		"t":
 			return ["vc", Color(Color(a[2]), wall_code(a[1]))]
 		"gutter":
@@ -1148,14 +1151,14 @@ func remap(id: String) -> Array:
 		"y":
 			return ["vworks", Color(a[1])]
 		"b":
-			return ["vbeam", Color(Color(a[1]), float(a[2]) / 4.0)]
+			return ["vbeam", Color(Color(a[1]), float(a[2]) * DECO_GLOW / 4.0)]
 	if id == "metal_dark":
 		return ["vc", Color(0.14, 0.15, 0.18)]
 	if id == "concrete_dark":
 		return ["vc", Color(0.2, 0.205, 0.235)]
 	var neon_i := NEON_IDS.find(id)
 	if neon_i >= 0:
-		return ["vg", Color(NEONS[neon_i], 0.62)]
+		return ["vg", Color(NEONS[neon_i], 0.62 * DECO_GLOW)]
 	return [id, Color.WHITE]
 
 ## Only the big solids cast shadows; everything else would be drawn again for each shadow split.

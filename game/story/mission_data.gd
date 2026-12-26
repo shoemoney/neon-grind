@@ -7,7 +7,10 @@ const MARKS: Dictionary = {
 	"spawn": Vector3(0, 0.2, 38), "plaza": Vector3(0, 0.2, 20), "hq": Vector3(0, 0.2, 80), "shop": Vector3(14, 0.2, 80),
 	"yard": Vector3(100, 0.2, 100), "heights": Vector3(100, 0.2, -90), "boss_arena": Vector3(125, 6.0, -130),
 	"cut": Vector3(-125, -5, 0), "cut_north": Vector3(-125, -5, -150), "cut_south": Vector3(-125, -5, 150),
-	"neon_row": Vector3(0, 0.2, -100), "roof_west": Vector3(-28, 6, -115), "roof_east": Vector3(28, 6, -115),
+	"neon_row": Vector3(0, 0.2, -100),
+	"voss_step": Vector3(98, 6.1, -130), # on the terrace, a few metres short of where he stands
+	"mega_foot": Vector3(157, 0.2, -138), # the bottom of the way up the Mega Ramp
+	"roof_west": Vector3(-28, 6, -115), "roof_east": Vector3(28, 6, -115),
 	"north_gate": Vector3(6, 0.2, -50), # the edge of the Plaza: two pink walls stand open across the road
 	"loop_a": Vector3(0, 7.5, -60), "loop_b": Vector3(60, 7.5, 0), "loop_c": Vector3(0, 7.5, 60), "loop_d": Vector3(-60, 7.5, 0),
 }
@@ -122,7 +125,7 @@ static func missions() -> Array[Dictionary]:
 			{"say": "m11_mid", "goals": [{"type": "defend", "at": "hq", "text": "Hold the HQ shutter. Combos patch it"}], "finale": "party"},
 		], "outro": ["m11_outro"]},
 		{"id": "m12", "title": "The Long Way Down", "blurb": "Highest roof to The Cut in one unbroken combo.", "reward": 4500, "mark": "heights", "steps": [
-			{"goals": [{"type": "goto", "at": "mega_top", "radius": 6.0, "text": "Climb to the top of the Mega Ramp"}]},
+			{"goals": [{"type": "goto", "at": "mega_top", "via": "mega_foot", "radius": 6.0, "text": "Climb to the top of the Mega Ramp"}]},
 			{"say": "m12_intro", "start": "mega_top", "look": Vector3.LEFT, "goals": [{"type": "line", "pos": Vector3(92, 0.2, -66), "radius": 10.0, "text": "Drop in. Keep the combo alive to the street"}]},
 			{"goals": [{"type": "line", "pos": Vector3(20, 0.2, -60), "radius": 10.0, "text": "Manual west. Do not let it bank"}]},
 			{"say": "m12_mid", "goals": [{"type": "line", "pos": Vector3(-60, 0.2, -60), "radius": 10.0, "text": "Carry it across town"}]},
@@ -130,7 +133,7 @@ static func missions() -> Array[Dictionary]:
 		], "outro": ["m12_outro"]},
 		{"id": "m8", "title": "Hostile Takeover", "blurb": "Take the tower back from Baron Voss.", "reward": 8000, "combo": 15000, "replay": 0.05, "mark": "heights", "stakes": "s_m8", "steps": [
 			{"goals": [{"type": "goto", "at": "boss_arena", "radius": 12.0, "text": "Reach the top terrace"}]},
-			{"say": "m8_intro", "then": "m8_reply", "duel": true, "spawn": {"kind": "enforcer", "count": 3, "at": "boss_arena"}, "goals": [{"type": "survive", "seconds": 20.0, "text": "Survive Voss's bodyguards"}]},
-			{"duel": true, "goals": [{"type": "boss", "at": "boss_arena", "hp": 600.0, "text": "Take down Baron Voss"}], "finale": "party"},
+			{"say": "m8_intro", "then": "m8_reply", "duel": true, "spawn": {"kind": "enforcer", "count": 3, "at": "boss_arena"}, "goals": [{"type": "survive", "seconds": 20.0, "at": "boss_arena", "radius": 24.0, "text": "Survive Voss's bodyguards"}]},
+			{"duel": true, "start": "voss_step", "goals": [{"type": "boss", "at": "boss_arena", "hp": 600.0, "text": "Take down Baron Voss"}], "finale": "party"},
 		], "outro": ["m8_outro", "m8_free"]},
 	]

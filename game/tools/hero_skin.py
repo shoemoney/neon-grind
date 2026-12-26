@@ -290,6 +290,57 @@ def main():
     glb.save(MODEL)
 
 
+def retouch(path, orm_path=OUT / "head_orm.webp"):
+    """What the title showed of the finished head: brows a black bar over black sockets, one orange-brown all over.
+    Brows thinner and lighter, less shade baked round the eyes, redder nose, cheeks and ears, a paler scalp.
+    tools/hero_skin.py retouch [hero.glb]     Once, on a finished model (no originals needed)."""
+    glb = Glb(path)
+    if glb.doc["asset"].get("extras", {}).get("retouched"):
+        sys.exit("this file is retouched already")
+    names = [m["name"] for m in glb.doc["materials"]]
+    surfaces = [n for n, p in enumerate(glb.doc["meshes"][0]["primitives"]) if names[p["material"]] in ("hero_head", "face_eyes")]
+    found = [places(glb, s, SIZE) for s in surfaces]
+    rows, cols, p = (np.concatenate([f[k] for f in found]) for k in range(3))
+    x, y, z = p.T
+    side = np.abs(x)
+    image = next(i for i in glb.doc["images"] if i["name"] == PICTURE)
+    view = glb.doc["bufferViews"][image["bufferView"]]
+    at = view.get("byteOffset", 0)
+    picture = np.asarray(Image.open(io.BytesIO(bytes(glb.bin[at:at + view["byteLength"]]))).convert("RGB").resize((SIZE, SIZE)), np.float32) / 255.0
+    col = picture[rows, cols].astype(np.float64)
+    weights = np.array((0.3, 0.59, 0.11))
+    front = smoothstep(-0.045, -0.075, z)
+    brow = smoothstep(1.694, 1.699, y) * smoothstep(1.728, 1.718, y) * smoothstep(0.066, 0.056, side) * smoothstep(0.006, 0.014, side) * front
+    skin = np.median(col[(y > 1.735) & (y < 1.75) & (side < 0.04) & (z < -0.07)], axis=0)
+    dark = np.clip((skin @ weights - col @ weights) / (skin @ weights), 0, 1)
+    # the lower edge goes furthest: that is what makes them thinner and gets them off the eyes
+    lift = brow * smoothstep(0.08, 0.3, dark) * (0.26 + 0.42 * smoothstep(1.705, 1.699, y))
+    col += lift[:, None] * (skin * 0.94 - col)
+    socket = np.exp(-(((side - 0.033) / 0.024) ** 2 + ((y - 1.690) / 0.017) ** 2)) * front
+    col *= (1 + 0.16 * socket * (1 - brow))[:, None]
+    nose = np.exp(-(side / 0.019) ** 2) * smoothstep(1.625, 1.638, y) * smoothstep(1.672, 1.652, y) * front
+    cheek = np.exp(-(((side - 0.048) / 0.022) ** 2 + ((y - 1.642) / 0.022) ** 2)) * smoothstep(-0.03, -0.06, z)
+    ears = smoothstep(0.071, 0.078, side) * smoothstep(1.735, 1.715, y)
+    red = np.clip(nose + ears, 0, 1)  # his cheeks are pink enough in the picture
+    col *= 1 + red[:, None] * np.array((0.015, -0.03, -0.022))
+    scalp = smoothstep(1.728, 1.768, y)
+    col += (scalp * 0.22)[:, None] * ((col @ weights)[:, None] - col)
+    col *= (1 + 0.05 * scalp)[:, None]
+    out = picture.copy()
+    out[rows, cols] = np.clip(col, 0, 1)
+    on = np.zeros((SIZE, SIZE), np.float32)
+    on[rows, cols] = 1.0
+    put(glb, PICTURE, spread(out, on))
+    orm = np.asarray(Image.open(orm_path).convert("RGB"), np.float32).copy() / 255.0
+    r = rows * orm.shape[0] // SIZE, cols * orm.shape[1] // SIZE
+    open_ = np.clip(socket * 1.3 + brow, 0, 1) * 0.75
+    orm[r[0], r[1], 0] += open_ * (1.0 - orm[r[0], r[1], 0])
+    Image.fromarray((orm * 255).round().astype(np.uint8)).save(orm_path, quality=90, method=6)
+    glb.doc["asset"].setdefault("extras", {})["retouched"] = True
+    glb.compact()
+    glb.save(path)
+
+
 def put(glb, name, picture):
     raw = io.BytesIO()
     Image.fromarray((np.clip(picture, 0, 1) * 255).round().astype(np.uint8)).save(raw, "WEBP", quality=93, method=6)
@@ -326,6 +377,9 @@ def write(name, normal, height, folder, broad=0.0):
 
 
 if __name__ == "__main__":
+    if sys.argv[1:2] == ["retouch"]:
+        retouch(sys.argv[2] if len(sys.argv) > 2 else ROOT / "assets/models/hero.glb")
+        sys.exit()
     # with a folder, everything goes there and the game's files stay as they are
     OUT_DIR = Path(sys.argv[1]) if len(sys.argv) > 1 else OUT
     MODEL = OUT_DIR / "hero.glb" if len(sys.argv) > 1 else ROOT / "assets/models/hero.glb"

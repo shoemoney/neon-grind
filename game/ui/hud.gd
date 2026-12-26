@@ -18,6 +18,7 @@ const BEST_FROM := 5000 ## below this a new record is not news
 const CALLOUT_TIME := 1.5
 const TOAST_TOP := 40.0
 const MAP_SIZE := 268.0
+const BAR_W := 200.0 ## the bars at the top left; their names stand right of them, clear of the boss bar
 const FRESH_TIME := 5.0 ## the objective card is full for this long after it changes, then slims down
 const CASH_TIME := 4.0
 const AMMO_TIME := 3.0
@@ -27,7 +28,10 @@ const SPEECH_W := 800.0 ## between the left column and the toasts, the boss bar'
 const SPEECH_LINES := 2
 const SPEECH_MAX := 5.0 ## seconds a page of speech may stay
 const SPEECH_TAIL := 0.4 ## and this long after the voice has stopped
-const STRIP_H := 42.0 ## speech in a boss fight: one line, right under his bar
+const STRIP_H := 42.0 ## speech in a boss fight: one line, under his bar
+const TASK_Y := 102.0 ## the task of a boss fight, clear of his bar
+const TASK_SIZE := 36
+const TASK_TIME := 3.5
 const WAY_INSET := 60.0 ## a target this close to the rim of the screen counts as out of view
 const WAY_ARROW := 60.0
 const WAY_NEAR := 5.0 ## metres; he is there
@@ -376,9 +380,12 @@ func _hold_toast(entry: Dictionary) -> bool:
 	if entry.kind == "bad":
 		return false
 	if in_combat():
+		# One voice at a time: while men come at him and somebody talks, only a warning gets a word in.
+		if not threats.is_empty() and sub_time > 0.0 and G.settings.get("subtitles", true) and not str(entry.text).begins_with("BLOCKED"):
+			return true
 		# Fight cues are written in capitals; the daily list, turf income and turf won can wait.
 		return entry.text != str(entry.text).to_upper() and not str(entry.text).begins_with("BLOCKED") or str(entry.text).ends_with("% YOURS")
-	return combo.mode == "live" or banners("toast") >= banner_max
+	return combo.mode == "live" or callout_t > 0.0 or banners("toast") >= banner_max
 
 
 ## How many announcements are up, not counting `but`.
@@ -393,6 +400,10 @@ static func _best_note(s: String) -> String:
 	var score := s.get_slice(", ", 0).strip_edges().replace(",", "")
 	var next := s.substr(s.find(", ") + 2).strip_edges() if s.contains(", ") else ""
 	var out := "First run" if score == "0" else "Best " + (Kit.num_str(int(score)) if score.is_valid_int() else score)
+	# "gold needs 2,260 more" reads as if this run were that far: name the mark itself.
+	var words := next.split(" ", false)
+	if words.size() == 4 and words[1] == "needs" and words[3] == "more" and score.is_valid_int():
+		next = "%s at %s" % [words[0], Kit.num_str(int(score) + int(words[2].replace(",", "")))]
 	return out if next.is_empty() else out + "  ·  " + next.left(1).to_upper() + next.substr(1)
 
 
@@ -414,6 +425,8 @@ static func parse_objective(title: String, s: String) -> Dictionary:
 				continue
 			var row := _count_row(str(labels.get(words[0], words[0].capitalize())), words[1], words[2] if words.size() > 2 else "")
 			open += 0 if row.done else 1
+			if words[0] == "score":
+				row = _run_row(words[1])
 			rows.append(row)
 		if open == 0:
 			rows.append({"text": "Land it clean to bank the line", "count": "", "done": false})
@@ -433,6 +446,29 @@ static func _count_row(label: String, count: String, unit: String) -> Dictionary
 	var done := need > 0.0 and have >= need
 	var shown := count.get_slice("/", 1) if done else count.get_slice("/", 0) + " / " + count.get_slice("/", 1)
 	return {"text": label, "count": shown + (" " + unit if not unit.is_empty() else ""), "done": done}
+
+
+## The score of a Legend Line counts the seconds still left, so it sinks again while he rides: shown as what it is,
+## never ticked. `count` is "now/target".
+static func _run_row(count: String) -> Dictionary:
+	var have := int(count.get_slice("/", 0))
+	var need := int(count.get_slice("/", 1))
+	return {"text": "This run", "count": "%s / %s" % [Kit.num_str(have), Kit.num_str(need)], "done": false, "reached": have >= need}
+
+
+## A goal row is "open", "held" (enough right now, and a fall still takes it away) or "done" (his for good).
+## `bank` is the combo goal the row stands for, if any.
+static func row_state(row: Dictionary, bank: Dictionary = {}) -> String:
+	if row.done:
+		return "done"
+	return "held" if row.get("reached", false) or not bank.is_empty() and bank.now >= bank.need else "open"
+
+
+## The score of a run says in words which of the two it is: a number over its target looked finished.
+static func row_label(row: Dictionary) -> String:
+	if row.text == "This run":
+		return {"held": "Not banked", "done": "Banked"}.get(row_state(row), row.text)
+	return row.text
 
 
 func _split_objective() -> void:
@@ -582,6 +618,7 @@ func _process(delta: float) -> void:
 	_due.clear()
 	# Kept apart from `visible`, which the game toggles: any open menu page hides the widgets.
 	var m := get_tree().get_first_node_in_group("menus")
+	var view: Variant = m.get("view") if m else null
 	root.visible = m == null or not m.call("is_open")
 	if not visible or get_tree().paused:
 		return
@@ -589,9 +626,13 @@ func _process(delta: float) -> void:
 	_time += dt
 	_dt = dt
 	_follow_device()
-	root.modulate.a = move_toward(root.modulate.a, 1.0, dt * 7.0) if root.visible else 0.0
+	# It waits out of sight until the page just left is gone: no words of both on the screen.
+	var card: Variant = m.get("loader") if m else null
+	var going := view != null and float(view.call("leftover")) > 0.05 or card != null and (card as CanvasItem).visible
+	root.modulate.a = move_toward(root.modulate.a, 1.0, dt * 7.0) if root.visible and not going else 0.0
 	combo.small = compact()
-	combo.most = 1 if combo.small else (2 if in_combat() else combo.ROWS)
+	combo.fight = in_combat()
+	combo.most = 0 if combo.fight else (1 if combo.small else combo.ROWS)
 	combo.tick(dt)
 	# The score never moves, but it goes glassy while the camera has him behind it.
 	combo.self_modulate.a = move_toward(combo.self_modulate.a, 0.4 if combo.mode != "idle" and _behind(combo.bounds) else 1.0, dt * 5.0)
@@ -603,9 +644,9 @@ func _process(delta: float) -> void:
 		_name_t = 0.3
 		waypoint_name = _place_name(minimap.waypoint)
 	_tick_calm(dt)
-	hints.tick(dt, in_combat(), banners("tip") >= banner_max)
+	hints.tick(dt, in_combat(), banners("tip") >= (1 if in_combat() else banner_max))
 	var quiet: bool = combo.mode == "idle" and not in_combat()
-	var free := banners("district") < banner_max
+	var free := callout_t <= 0.0 and banners("district") < banner_max
 	_district_on = minimap.district_t > 0.0 and quiet and (_district_on or free)
 	minimap.tick(dt, combo.mode != "idle" or _fresh > FRESH_TIME - 2.5 and not card_rows.is_empty() or quiet and not _district_on and not free)
 	overlay.queue_redraw()
@@ -642,6 +683,8 @@ func _process(delta: float) -> void:
 		_heat_flash = maxf(0.0, _heat_flash - dt)
 		_redraw(cash)
 	var feed_dirty: bool = callout_t > 0.0 or minimap.district_t > 0.0
+	if in_combat():
+		callout_t = minf(callout_t, 0.12) # praise steps back the moment they come at him
 	callout_t = maxf(0.0, callout_t - dt)
 	if not _praise.is_empty():
 		_praise.t -= dt
@@ -668,6 +711,8 @@ func _process(delta: float) -> void:
 		feed_dirty = true
 	_speech_y = Kit.glide(_speech_y, 24.0 + 82.0 * _boss_a, 22.0, dt) if sub_time > 0.0 else 24.0 + 82.0 * _boss_a
 	_tick_card(dt)
+	if in_combat() and not _sub_strip and sub_time > SPEECH_TAIL: # a fight starts in the middle of a line: it shrinks to the strip
+		_page_speech(sub_time - SPEECH_TAIL)
 	if boss_frac >= 0.0 or _boss_a > 0.0:
 		_boss_a = move_toward(_boss_a, 1.0 if boss_frac >= 0.0 else 0.0, dt * 6.0)
 		_boss_shown = move_toward(_boss_shown, maxf(0.0, boss_frac), dt * 0.35)
@@ -915,36 +960,50 @@ func _draw_vitals() -> void:
 	var x := 124.0
 	for id: String in ["special", "key", "hp", "row3"]:
 		boxes.erase(id)
-	# Three rows on one left edge: special, health, then flow and coins. Each has its own height, and text sits right of its bar.
+	# Three rows that never move or go: overclock, health, then coins and flow. Riding and fighting read the same.
 	var full := special >= 0.999
 	var glow := 0.5 + 0.5 * sin(_time * 7.0) * Kit.flash
-	var bar := Rect2(x, 10, 250, 16)
+	var bar := Rect2(x, 10, BAR_W, 16)
+	var label_x := x + BAR_W + 20.0
 	if full and not overclock:
 		# Full: the bar turns into the button and says what the key does.
 		var gw := Kit.glyph(ci, Vector2(x, 18), "overclock", 32)
 		_box("key", vitals, Rect2(x, 2, gw, 32))
-		bar = Rect2(x + gw + 10.0, 3, maxf(160.0, 240.0 - gw), 30)
+		bar = Rect2(x + gw + 10.0, 3, BAR_W - 10.0 - gw, 30)
 		ci.draw_colored_polygon(Kit.bar_points(bar), Kit.BLUE.lerp(Kit.WHITE, 0.1 + 0.35 * glow))
-		var word := Kit.fit("OVERCLOCK", 24, bar.size.x - 24.0, Kit.NUM)
-		Kit.text(ci, Vector2(bar.get_center().x + 3, 18 + Kit.fs(word) * 0.35), "OVERCLOCK", word, Kit.INK, Kit.NUM, 1, 0.0)
+		var word := Kit.fit("READY", 24, bar.size.x - 24.0, Kit.NUM)
+		Kit.text(ci, Vector2(bar.get_center().x + 3, 18 + Kit.fs(word) * 0.35), "READY", word, Kit.INK, Kit.NUM, 1, 0.0)
 	else:
 		Kit.bar(ci, bar, special, Kit.BLUE.lerp(Kit.WHITE, 0.2 + 0.4 * glow) if overclock else Kit.BLUE, Color(0.02, 0.04, 0.08, 0.72), 3)
 		Kit.outline(ci, Kit.bar_points(bar), Color(1, 1, 1, 0.28), 1.0)
-	_box("special", vitals, bar)
-	if _hp_a > 0.01:
-		var low := hp_frac <= 0.3
-		var ink := Color(Kit.BAD if low else Kit.WHITE, _hp_a)
-		var hp := Rect2(x, 46, 250, 16)
-		Kit.bar(ci, hp, hp_shown, Color(Kit.BAD, 0.9 * _hp_a), Color(0.02, 0.04, 0.08, 0.75 * _hp_a))
-		ci.draw_colored_polygon(Kit.bar_points(Rect2(hp.position, Vector2(maxf(1.0, hp.size.x * minf(hp_frac, hp_shown)), hp.size.y))), ink)
-		for i in range(1, 5):
-			var sx := hp.position.x + hp.size.x * i / 5.0
-			ci.draw_line(Vector2(sx + hp.size.y * Kit.SLANT, hp.position.y), Vector2(sx, hp.end.y), Color(0.01, 0.02, 0.04, 0.9 * _hp_a), 2.0)
-		var tw := Kit.text(ci, Vector2(hp.end.x + 22, 54 + Kit.fs(22) * 0.36), "HP %d" % ceili(hp_frac * G.max_hp) + ("!" if low else ""), 22, ink, Kit.NUM, 0, 0.7 * _hp_a)
-		_box("hp", vitals, Rect2(x, 54 - Kit.fs(22) * 0.42, 250 + 22 + tw, Kit.fs(22) * 0.84))
-	var cy := lerpf(54.0, 90.0, _hp_a)
+	var ow := Kit.text(ci, Vector2(label_x, 18 + Kit.fs(20) * 0.36), "OVERCLOCK", 20, Kit.SKY, Kit.NUM)
+	_box("special", vitals, Rect2(bar.position, Vector2(label_x + ow - bar.position.x, bar.size.y)))
+	var low := hp_frac <= 0.3
+	var ink := Kit.BAD if low else Kit.WHITE
+	var hp := Rect2(x, 46, BAR_W, 16)
+	Kit.bar(ci, hp, hp_shown, Color(Kit.BAD, 0.9), Color(0.02, 0.04, 0.08, 0.75))
+	ci.draw_colored_polygon(Kit.bar_points(Rect2(hp.position, Vector2(maxf(1.0, hp.size.x * minf(hp_frac, hp_shown)), hp.size.y))), ink)
+	for i in range(1, 5):
+		var sx := hp.position.x + hp.size.x * i / 5.0
+		ci.draw_line(Vector2(sx + hp.size.y * Kit.SLANT, hp.position.y), Vector2(sx, hp.end.y), Color(0.01, 0.02, 0.04, 0.9), 2.0)
+	var tw := Kit.text(ci, Vector2(label_x, 54 + Kit.fs(22) * 0.36), "HP %d" % ceili(hp_frac * G.max_hp) + ("!" if low else ""), 22, ink, Kit.NUM, 0, 0.7)
+	_box("hp", vitals, Rect2(x, 54 - Kit.fs(22) * 0.42, label_x - x + tw, Kit.fs(22) * 0.84))
+	var cy := 90.0
 	var fx := x
-	if (flow > 0 or _flow_pulse > 0.0) and not in_combat() and not compact():
+	# Coin blaster: two shells and a count. No $: that sign is for money alone.
+	if max_ammo > 0:
+		var c := Vector2(fx + 13.0, cy)
+		var coin_ink := Kit.WHITE if ammo > 0 else Kit.BAD
+		for side: float in [-7.5, 7.5]:
+			var x0 := c.x + side - 5.0
+			var hull := PackedVector2Array([Vector2(x0, c.y + 6), Vector2(x0, c.y - 8), Vector2(x0 + 3, c.y - 14), Vector2(x0 + 7, c.y - 14), Vector2(x0 + 10, c.y - 8), Vector2(x0 + 10, c.y + 6)])
+			var foot := Rect2(x0 - 1.0, c.y + 7, 12, 6)
+			Kit.outline(ci, hull, Color(0.02, 0.04, 0.08, 0.85), 4.0)
+			ci.draw_rect(foot.grow(2.0), Color(0.02, 0.04, 0.08, 0.85))
+			ci.draw_colored_polygon(hull, Kit.BLUE if ammo > 0 else Kit.BAD)
+			ci.draw_rect(foot, coin_ink)
+		fx += 36.0 + Kit.text(ci, c + Vector2(23, Kit.fs(22) * 0.36), "%d / %d" % [ammo, max_ammo], 22, coin_ink, Kit.NUM, 0, 0.7) + 26.0
+	if (flow > 0 or _flow_pulse > 0.0) and not compact():
 		fx += Kit.text(ci, Vector2(fx, cy + Kit.fs(20) * 0.36), "FLOW", 20, Kit.WHITE, Kit.NUM) + 14.0
 		for i in 3:
 			var at := Vector2(fx + i * 21.0, cy)
@@ -954,20 +1013,7 @@ func _draw_vitals() -> void:
 			var pip := PackedVector2Array([at + Vector2(0, -rr), at + Vector2(rr * 0.85, -1), at + Vector2(0, rr), at + Vector2(-rr * 0.85, -1)])
 			ci.draw_colored_polygon(pip, Kit.BLUE.lerp(Kit.WHITE, fresh) if lit else Color(0.02, 0.04, 0.08, 0.75))
 			Kit.outline(ci, pip, Kit.WHITE if lit else Color(1, 1, 1, 0.3), 1.5)
-		fx += 72.0
-	# Coin blaster: two shells and a count, while it is in use. No $: that sign is for money alone.
-	if max_ammo > 0 and _ammo_a > 0.0:
-		var c := Vector2(fx + 13.0, cy)
-		var ink := Color(Kit.WHITE if ammo > 0 else Kit.BAD, _ammo_a)
-		for side: float in [-7.5, 7.5]:
-			var x0 := c.x + side - 5.0
-			var hull := PackedVector2Array([Vector2(x0, c.y + 6), Vector2(x0, c.y - 8), Vector2(x0 + 3, c.y - 14), Vector2(x0 + 7, c.y - 14), Vector2(x0 + 10, c.y - 8), Vector2(x0 + 10, c.y + 6)])
-			var foot := Rect2(x0 - 1.0, c.y + 7, 12, 6)
-			Kit.outline(ci, hull, Color(0.02, 0.04, 0.08, 0.85 * _ammo_a), 4.0)
-			ci.draw_rect(foot.grow(2.0), Color(0.02, 0.04, 0.08, 0.85 * _ammo_a))
-			ci.draw_colored_polygon(hull, Color(Kit.BLUE if ammo > 0 else Kit.BAD, _ammo_a))
-			ci.draw_rect(foot, ink)
-		fx += 36.0 + Kit.text(ci, c + Vector2(23, Kit.fs(22) * 0.36), "%d / %d" % [ammo, max_ammo], 22, ink, Kit.NUM, 0, 0.7 * _ammo_a)
+		fx += 60.0
 	if fx > x:
 		_box("row3", vitals, Rect2(x, cy - 14, fx - x, 28))
 
@@ -985,9 +1031,9 @@ func _draw_cash() -> void:
 		_box("money", cash, r)
 		Kit.panel(ci, r, Color(Kit.GLASS_SOFT, Kit.GLASS_SOFT.a * _cash_a), Color(Kit.BLUE, _cash_a), 16)
 	var k := 1.0 + _money_punch * 0.18
-	ci.draw_set_transform(Vector2(w - 28 - tw * 0.5, 34), 0.0, Vector2.ONE * k)
+	Kit.xform(ci, Vector2(w - 28 - tw * 0.5, 34), 0.0, Vector2.ONE * k)
 	Kit.digits(ci, Vector2(0, 18), s, fs, Color(Kit.WHITE.lerp(Kit.BLUE, _money_punch), _cash_a), 1, 0.7 * _cash_a)
-	ci.draw_set_transform(Vector2.ZERO)
+	Kit.xform(ci)
 	if _money_delta_t > 0.0 and money_delta != 0 and _cash_a > 0.0:
 		Kit.text(ci, Vector2(r.position.x - 14, 44), ("+" if money_delta > 0 else "") + Kit.money_str(money_delta), 26, Color(Kit.BLUE if money_delta > 0 else Kit.BAD, minf(_cash_a, _money_delta_t * 2.0)), Kit.NUM, 2)
 	if _heat_a <= 0.01:
@@ -1034,19 +1080,19 @@ func _draw_mission() -> void:
 	if _card_a <= 0.01 or (card_rows.is_empty() and card_title.is_empty()):
 		return
 	var ci := mission
-	var a := _card_a
+	var a := _card_a * (0.72 if in_combat() and _card_k < 0.5 else 1.0) # it steps back in a fight
 	var w := 470.0
 	var head := 40.0 * (_card_k if timer < 0.0 else 1.0)
 	var y := head
-	var step := Kit.fs(24) + 9.0
+	var step := Kit.fs(28) + 9.0
 	var blocks: Array[Dictionary] = []
 	for i in card_rows.size():
 		var row := card_rows[i]
 		if row.done and in_combat() and _card_k < 0.5 and not _row_flash.has(i):
 			continue # in a fight only what is left to do
 		var bank: bool = not goal.is_empty() and goal.row == i and not row.done
-		var cw := Kit.text_size(row.count, 24, Kit.NUM).x
-		var lines := Kit.wrap(Kit.rich_text(row.text), w - 74.0 - (cw + 16.0 if cw > 0.0 else 0.0), 24, Kit.BOLD)
+		var cw := Kit.text_size(row.count, 28, Kit.NUM).x
+		var lines := Kit.wrap(Kit.rich_text(row_label(row)), w - 74.0 - (cw + 16.0 if cw > 0.0 else 0.0), 28, Kit.BOLD)
 		blocks.append({"row": row, "lines": lines, "y": y, "i": i, "bank": bank})
 		y += maxi(1, lines.size()) * step + 5.0 + (GOAL_BAR + step if bank else 0.0)
 	var bar := objective_progress >= 0.0 and objective_progress < 1.0 and not (card_rows.size() == 1 and not goal.is_empty()) # one goal, one bar
@@ -1055,7 +1101,7 @@ func _draw_mission() -> void:
 	Kit.panel(ci, Rect2(0, 0, w, h), Color(Kit.GLASS, lerpf(0.5, 0.84, _card_k) * a), Color(Kit.BLUE, a), 16)
 	_box("card", mission, Rect2(0, 0, w, h))
 	if head > 20.0:
-		Kit.text(ci, Vector2(24, head - 9), (card_title if not card_title.is_empty() else "OBJECTIVE").to_upper(), 20, Color(Kit.BLUE, a * (_card_k if timer < 0.0 else 1.0)), Kit.NUM)
+		Kit.text(ci, Vector2(24, head - 9), (card_title if not card_title.is_empty() else "OBJECTIVE").to_upper(), 24, Color(Kit.BLUE, a * (_card_k if timer < 0.0 else 1.0)), Kit.NUM)
 	if timer >= 0.0:
 		var col := Kit.WHITE
 		if timer < 10.0:
@@ -1067,18 +1113,21 @@ func _draw_mission() -> void:
 		var fresh: float = _row_flash.get(b.i, 0.0)
 		if fresh > 0.0:
 			ci.draw_colored_polygon(Kit.bar_points(Rect2(10, b.y + 1, (w - 24) * Kit.ease_out((1.0 - fresh) * 4.0), step)), Color(Kit.BLUE, 0.5 * fresh * a))
-		if row.done:
+		var state := row_state(row, goal if b.bank else {})
+		if state == "done":
 			Kit.check_mark(ci, Vector2(32, cy), 9.0 + 5.0 * fresh, Color(Kit.BLUE, a))
+		elif state == "held": # solid and amber: he has it in his hands, not in the bank
+			ci.draw_colored_polygon(PackedVector2Array([Vector2(32, cy - 10), Vector2(41, cy), Vector2(32, cy + 10), Vector2(23, cy)]), Color(Kit.AMBER, a))
 		else:
 			var d := PackedVector2Array([Vector2(32, cy - 7), Vector2(38, cy), Vector2(32, cy + 7), Vector2(26, cy)])
 			Kit.outline(ci, d, Color(Kit.WHITE, 0.8 * a), 2.0)
-		var ink := Color(Kit.DIM if row.done else Kit.WHITE, a)
-		var ly: float = b.y + Kit.fs(24)
+		var ink := Color(Kit.DIM if row.done else (Kit.AMBER if state == "held" else Kit.WHITE), a)
+		var ly: float = b.y + Kit.fs(28)
 		for l: String in b.lines:
-			Kit.rich(ci, Vector2(54, ly), l, 24, ink, Kit.BOLD)
+			Kit.rich(ci, Vector2(54, ly), l, 28, ink, Kit.BOLD)
 			ly += step
 		if not str(row.count).is_empty():
-			Kit.text(ci, Vector2(w - 20, b.y + Kit.fs(24)), row.count, 24, Color(Kit.BLUE if row.done else Kit.WHITE, a), Kit.NUM, 2)
+			Kit.text(ci, Vector2(w - 20, b.y + Kit.fs(28)), row.count, 28, Color(Kit.BLUE if row.done else (Kit.AMBER if state == "held" else Kit.WHITE), a), Kit.NUM, 2)
 		if b.bank:
 			var by: float = ly - step + 14.0
 			var at := Rect2(54, by, w - 82, 9)
@@ -1089,11 +1138,11 @@ func _draw_mission() -> void:
 			# Down here, not beside the text: the number grows all the time and would keep breaking the lines anew.
 			var ty := by + 12.0 + Kit.fs(22)
 			var sum := goal_sum(goal)
-			Kit.text(ci, Vector2(w - 20, ty), sum, 24, Color(Kit.BLUE if goal.now >= goal.need else Kit.WHITE, a), Kit.NUM, 2)
+			Kit.text(ci, Vector2(w - 20, ty), sum, 24, Color(Kit.AMBER if state == "held" else Kit.WHITE, a), Kit.NUM, 2)
 			var say := goal_line(goal)
-			Kit.text(ci, Vector2(54, ty), say, Kit.fit(say, 22, w - 90.0 - Kit.text_size(sum, 24, Kit.NUM).x, Kit.BODY), Color(Kit.AMBER if goal.missed > 0 and goal.now <= 0 else Kit.WHITE, a), Kit.BODY)
+			Kit.text(ci, Vector2(54, ty), say, Kit.fit(say, 22, w - 90.0 - Kit.text_size(sum, 24, Kit.NUM).x, Kit.BODY), Color(Kit.AMBER if state == "held" or goal.missed > 0 and goal.now <= 0 else Kit.WHITE, a), Kit.BODY)
 	if not note.is_empty():
-		Kit.text(ci, Vector2(54, y + Kit.fs(20)), note, 20, Color(Kit.DIM, a * _card_k), Kit.BODY)
+		Kit.text(ci, Vector2(54, y + Kit.fs(22)), note, Kit.fit(note, 22, w - 70.0, Kit.BODY), Color(Kit.WHITE, 0.85 * a * _card_k), Kit.BODY)
 	if bar:
 		Kit.bar(ci, Rect2(22, h - 15, w - 60, 6), objective_progress, Color(Kit.BLUE, a), Color(1, 1, 1, 0.16 * a))
 
@@ -1124,7 +1173,34 @@ func _draw_boss() -> void:
 
 
 func _toast_life() -> float:
+	if boss_frac >= 0.0 and toasts.is_empty():
+		return TASK_TIME
 	return TOAST_TIME if toasts.is_empty() else TOAST_BUSY_TIME
+
+
+## In a boss fight what to do now is the biggest line on the screen, in the middle under his bar.
+func _draw_task(w: float) -> void:
+	var a := clampf(minf(toast_t / 0.1, (_toast_life() - toast_t) / 0.18), 0.0, 1.0)
+	var col := Kit.BAD if toast.kind == "bad" else Kit.GOLD
+	var words := Kit.rich_text(toast.text)
+	var size := TASK_SIZE
+	while size > 24 and Kit.rich_width(words, size, Kit.BOLD) > SPEECH_W - 80.0:
+		size -= 2
+	var wide := Kit.rich_width(words, size, Kit.BOLD) + 72.0
+	var drop := (1.0 - Kit.ease_out(toast_t / 0.14)) * -16.0 * Kit.motion
+	var r := Rect2((w - wide) * 0.5, TASK_Y + drop, wide, Kit.fs(size) + 26.0)
+	Kit.panel(feed, r, Color(Kit.GLASS, 0.94 * a), Color(col, a), 14)
+	feed.draw_colored_polygon(Kit.bar_points(Rect2(r.position.x + 18, r.end.y - 6, r.size.x - 36, 4)), Color(col, a))
+	_box("toast", feed, r)
+	Kit.rich(feed, Vector2(r.position.x + 36, r.get_center().y + Kit.fs(size) * 0.34), words, size, Color(Kit.WHITE, a), Kit.BOLD)
+
+
+## Where the speech strip hangs: under his bar, and under the task when there is one.
+func _strip_y() -> float:
+	var y := 22.0 + 84.0 * _boss_a
+	if boss_frac >= 0.0 and not toast.is_empty():
+		y = TASK_Y + Kit.fs(TASK_SIZE) + 26.0 + 10.0
+	return y
 
 
 ## Lines of near equal length, so a number or a short word is never left alone on the last one.
@@ -1146,7 +1222,9 @@ func _draw_feed() -> void:
 	var w := feed.size.x
 	for id: String in ["toast", "callout", "district", "speech"]:
 		boxes.erase(id)
-	if not toast.is_empty():
+	if not toast.is_empty() and boss_frac >= 0.0:
+		_draw_task(w)
+	elif not toast.is_empty():
 		var a := clampf(minf(toast_t / 0.1, (_toast_life() - toast_t) / 0.18), 0.0, 1.0)
 		var col := Kit.BLUE
 		if toast.kind == "bad":
@@ -1210,7 +1288,7 @@ func _page_speech(duration: float) -> void:
 	_sub_pages.clear()
 	_sub_age = 0.0
 	_sub_voiced = false
-	_sub_strip = boss_frac >= 0.0
+	_sub_strip = in_combat()
 	var lines := _strip_lines(Kit.rich_text(sub_text)) if _sub_strip else balanced(Kit.rich_text(sub_text), SPEECH_W - 142.0, _speech_size(), Kit.BODY)
 	var rows := 1 if _sub_strip else SPEECH_LINES
 	while not lines.is_empty():
@@ -1246,10 +1324,10 @@ func _strip_lines(words: String) -> PackedStringArray:
 		var said := part if words.ends_with(part) else part + "."
 		var longer := said if line.is_empty() else line + " " + said
 		if not line.is_empty() and Kit.rich_width(longer, _speech_size(), Kit.BODY) > _strip_room():
-			out.append_array(Kit.wrap(line, _strip_room(), _speech_size(), Kit.BODY))
+			out.append_array(balanced(line, _strip_room(), _speech_size(), Kit.BODY)) # no word left alone
 			longer = said
 		line = longer
-	out.append_array(Kit.wrap(line, _strip_room(), _speech_size(), Kit.BODY))
+	out.append_array(balanced(line, _strip_room(), _speech_size(), Kit.BODY)) # no word left alone
 	return out
 
 
@@ -1261,7 +1339,7 @@ func _draw_strip(w: float, words: String, a: float) -> void:
 	var name_w := Kit.text_size(sub_speaker, 22, Kit.NUM).x
 	var wide := name_w + 58.0 + Kit.rich_width(words, size, Kit.BODY)
 	var h := maxf(STRIP_H, Kit.fs(size) + 14.0)
-	var r := Rect2((w - wide) * 0.5, 22.0 + 66.0 + 6.0, wide, h)
+	var r := Rect2((w - wide) * 0.5, _strip_y(), wide, h)
 	_box("speech", feed, r)
 	feed.draw_colored_polygon(Kit.bar_points(r), Color(0.0, 0.008, 0.02, back * a))
 	Kit.text(feed, Vector2(r.position.x + 20, r.get_center().y + Kit.fs(22) * 0.36), sub_speaker, 22, Color(col, a), Kit.NUM)
@@ -1570,29 +1648,27 @@ func _draw_way_card(m: Dictionary, lines: PackedStringArray, hue: Color, a: floa
 	var r := _way_card(lines)
 	way = {"edge": true, "dir": m.dir, "at": r.get_center(), "behind": m.behind, "lines": lines, "drawn": r}
 	_box("waypoint", overlay, r)
-	# The plate opens first and is dark from its first frame on.
-	var wide := r.size.x * lerpf(0.3, 1.0, Kit.ease_out(a)) if Kit.motion > 0.0 else r.size.x
-	_way_plate_at(Rect2(r.position, Vector2(wide, r.size.y)), a)
+	_way_plate_at(r, a)
 	var c := Vector2(r.position.x + 14.0 + WAY_ARROW * 0.5, r.get_center().y)
 	var tip: Vector2 = m.dir * WAY_ARROW * 0.5
 	var side: Vector2 = (m.dir as Vector2).orthogonal() * WAY_ARROW * 0.33 # slim: nearly as wide as long, one cannot tell its point from its wings
 	var arrow := PackedVector2Array([c + tip, c - tip + side, c - tip * 0.3, c - tip - side])
-	overlay.draw_colored_polygon(arrow, Color(hue, minf(1.0, a * 2.0)))
-	Kit.outline(overlay, arrow, Color(Kit.WHITE, minf(1.0, a * 2.0)), 2.5)
+	overlay.draw_colored_polygon(arrow, Color(hue, a))
+	Kit.outline(overlay, arrow, Color(Kit.WHITE, a), 2.5)
 	_way_words(Rect2(c.x + WAY_ARROW * 0.5, r.position.y, r.end.x - c.x - WAY_ARROW * 0.5, r.size.y), lines, hue, a, false)
 
 
 func _way_plate_at(r: Rect2, a: float) -> void:
 	var pts := Kit.panel_points(r, 11)
-	overlay.draw_colored_polygon(pts, Color(PLATE, PLATE.a * minf(1.0, a * 4.0)))
-	Kit.outline(overlay, pts, Color(1, 1, 1, 0.3 * minf(1.0, a * 4.0)), 1.5)
+	overlay.draw_colored_polygon(pts, Color(PLATE, PLATE.a * a))
+	Kit.outline(overlay, pts, Color(1, 1, 1, 0.3 * a), 1.5)
 
 
-## Words come once their plate is dark, and go before it does.
+## Words, plate and arrow share one strength: none of them is ever there alone, so no frame shows an empty box.
 func _way_words(r: Rect2, lines: PackedStringArray, hue: Color, a: float, plated: bool) -> void:
 	if plated:
 		_way_plate_at(r, a)
-	var ink_a := clampf(a * 2.0 - 1.0, 0.0, 1.0)
+	var ink_a := a
 	var step := Kit.fs(24) + 3.0
 	var y := r.get_center().y - lines.size() * step * 0.5 + Kit.fs(24) - 2.0
 	for i in lines.size():

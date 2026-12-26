@@ -23,10 +23,12 @@ func build(city: Node3D) -> void:
 
 
 ## Geometry, collision, lamps, rails and marks. Not for a thread: many parts make materials and particles here.
-func lay(city: Node3D) -> void:
+func lay(city: Node3D, breathe := Callable()) -> void:
 	kit = Kit.new(self, city)
 	for part: GDScript in PARTS:
 		part.call("build", kit)
+		if breathe.is_valid():
+			await breathe.call()
 
 
 ## Materials and meshes: main thread only, Look keeps one cache for everybody.

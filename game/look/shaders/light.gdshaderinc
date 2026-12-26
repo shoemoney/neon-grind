@@ -60,7 +60,12 @@ void fragment() {
 		// one rim, from the back light's side only: it catches the head, shoulder and arm on that side and leaves
 		// every other edge to the real lights. A trace of fill keeps black cloth off black ground
 		vec3 n = normalize(NORMAL);
-		float edge = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), 3.6);
+		// all round him it is a thin line. How small he is on screen: 0 at the skating lens, 1 across a yard. There every
+		// fold is a few pixels, and a line of the same share of him lies on all of them and turns the black jacket white,
+		// so it draws in to the silhouette and steps back
+		float ring = clamp(around, 0.0, 1.0);
+		float far = ring * (1.0 - smoothstep(0.24, 0.52, PROJECTION_MATRIX[1][1] / max(-VERTEX.z, 0.1)));
+		float edge = pow(1.0 - clamp(dot(n, VIEW), 0.0, 1.0), mix(mix(3.6, 6.5, ring), 13.0, far)) * mix(1.0, 0.6, far);
 		float side = smoothstep(0.25, 0.95, n.x * 0.8 + n.y * 0.6);
 		float key = clamp(dot(n, normalize(vec3(-0.7, 0.55, 0.45))), 0.0, 1.0);
 		vec3 lit = (color * mix(side, 1.0, around * 0.7) + counter * smoothstep(0.5, 1.0, -n.x) * 0.12) * edge * strength + fill_color * fill * key;

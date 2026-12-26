@@ -26,6 +26,8 @@ var _rail_i := 0
 var _found := PackedVector3Array()
 var _hit_map: ImageTexture
 var _hit_img: Image
+var _flat_map: ImageTexture ## the same hits, level ones only: a ring lies on still water, not on a slope
+var _flat_img: Image
 var _hit_i := 0
 var _hit_wait := 0.0
 var _time := 0.0
@@ -58,8 +60,10 @@ func _ready() -> void:
 	_hit_img = Image.create_empty(HITS, 1, false, Image.FORMAT_RGBAF)
 	_hit_img.fill(Color(0.0, -50.0, 0.0))
 	_hit_map = ImageTexture.create_from_image(_hit_img)
+	_flat_img = _hit_img.duplicate()
+	_flat_map = ImageTexture.create_from_image(_flat_img)
 	sm.emission_shape = ParticleProcessMaterial.EMISSION_SHAPE_POINTS # a ring where the drop bursts, whatever that ground is
-	sm.emission_point_texture = _hit_map
+	sm.emission_point_texture = _flat_map
 	sm.emission_point_count = HITS
 	sm.gravity = Vector3.ZERO
 	sm.scale_min = 0.45
@@ -205,8 +209,11 @@ func _find_hits(at: Vector3) -> void:
 		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(top, top + Vector3.DOWN * 22.0, 1))
 		var p: Vector3 = (hit.position as Vector3) + (hit.normal as Vector3) * 0.015 if not hit.is_empty() else Vector3(0.0, -50.0, 0.0)
 		_hit_img.set_pixel(_hit_i, 0, Color(p.x, p.y, p.z))
+		var level := p if not hit.is_empty() and (hit.normal as Vector3).y > 0.985 else Vector3(0.0, -50.0, 0.0)
+		_flat_img.set_pixel(_hit_i, 0, Color(level.x, level.y, level.z))
 		_hit_i = (_hit_i + 1) % HITS
 	_hit_map.update(_hit_img)
+	_flat_map.update(_flat_img)
 
 ## Sample the rails near the camera so water can fall from their undersides.
 ## A share of the city's 630 rails each frame: all of them in one took 2 to 4 ms.

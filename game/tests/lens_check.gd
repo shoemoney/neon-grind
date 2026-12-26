@@ -54,6 +54,10 @@ static func air(cam: Camera3D, space: PhysicsDirectSpaceState3D, visual: Node3D,
 static func behind_throne(cam: Camera3D, throne: Node3D, pos: Vector3) -> bool:
 	if not is_instance_valid(throne) or not throne.is_visible_in_tree():
 		return false
+	# more than half given way: he is seen through it. In dots (boss.gd, _give_way) its meshes call themselves solid
+	var rider := throne.get_parent()
+	if rider and "_hull" in rider and float(rider.get("_hull")) >= 0.5:
+		return false
 	if not throne.has_meta("lens_parts"):
 		var made := []
 		for m: MeshInstance3D in throne.find_children("*", "MeshInstance3D", true, false):
