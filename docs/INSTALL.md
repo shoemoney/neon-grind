@@ -10,7 +10,7 @@ Four steps, whatever you have: download, unpack, start, wait a minute. There is 
 
 <p align="center">
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-windows.zip"><img src="images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 970 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, M1 or newer"></a>
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-linux.tar.xz"><img src="images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
