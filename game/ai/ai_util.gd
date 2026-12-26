@@ -43,10 +43,10 @@ static func sting(kind: String) -> void:
 
 
 ## Crowd voice: gasp | whoa | cheer | boo.
-static func react(kind: String, pos: Vector3) -> void:
+static func react(kind: String, pos: Vector3, mood: float = -1.0) -> void:
 	var s := _sfx_node()
 	if s and s.has_method("react"):
-		s.call("react", kind, pos)
+		s.call("react", kind, pos, mood)
 
 
 static func loop(id: String, volume: float, pitch: float = 1.0) -> void:
@@ -80,12 +80,12 @@ static func voice_free(priority: int = 0) -> bool:
 ## over, 0 when somebody more important was talking (then there is no subtitle either).
 static func voice(id: String, text: String, at: Vector3, priority: int) -> float:
 	var s := _sfx_node()
-	var left := 0.0
-	if s and s.has_method("say"):
-		left = s.call("say", id, at, priority)
-	if left > 0.0 or priority >= 3:
-		G.subtitle.emit("VOSS", text, maxf(left, 2.0))
-	return left
+	var show := func(secs: float) -> void: G.subtitle.emit("VOSS", text, maxf(secs, 2.0))
+	if s and s.has_method("say") and s.call("recorded", id):
+		return s.call("say", id, at, priority, show)
+	if priority >= 3: # nothing to hear: a phase change is still told
+		show.call(2.0)
+	return 0.0
 
 
 static func music(track: String) -> void:

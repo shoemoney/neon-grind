@@ -21,7 +21,7 @@ const POOL: Array = [
 	],
 	[
 		{"id": "job_2", "kind": "job", "need": 2, "reward": 500, "text": "Finish 2 street jobs"},
-		{"id": "medal_1", "kind": "medal", "need": 1, "reward": 500, "text": "Beat a Legend Line or a score attack"},
+		{"id": "medal_1", "kind": "medal", "need": 1, "reward": 500, "text": "Win a medal", "where": "On a Legend Line or in a score attack. "},
 		{"id": "tag_3", "kind": "tag", "need": 3, "reward": 400, "text": "Paint 3 walls, or beat off a raid"},
 	],
 ]
@@ -99,6 +99,6 @@ func rows() -> Array[Dictionary]:
 	for i in list.size():
 		var c := list[i]
 		var have := mini(int(s["have"][i]), int(c["need"]))
-		out.append({"id": "daily_%d" % i, "title": "Today: " + str(c["text"]), "blurb": "%s of %s. All three pay $%s more.%s" % [Missions.commas(have), Missions.commas(c["need"]), Missions.commas(BONUS), " Streak: %d days." % streak() if streak() > 0 else ""],
+		out.append({"id": "daily_%d" % i, "title": "Today: " + str(c["text"]), "blurb": "%s of %s. %sAll three pay $%s more.%s" % [Missions.commas(have), Missions.commas(c["need"]), c.get("where", ""), Missions.commas(BONUS), " Streak: %d days." % streak() if streak() > 0 else ""],
 			"reward": c["reward"], "done": s["done"][i], "unlocked": true, "active": false})
 	return out

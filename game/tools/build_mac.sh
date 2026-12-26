@@ -21,6 +21,7 @@ echo "  $h: $d, removed afterwards"
 run "cd $d && u=https://github.com/godotengine/godot/releases/download/$release && f=Godot_v${release}_macos.universal.zip && curl -fsSLO --retry 3 \$u/\$f && curl -fsSL --retry 3 \$u/SHA512-SUMS.txt | grep \" \$f\$\" > sum && shasum -a 512 -c sum >/dev/null && unzip -q \$f && xattr -cr Godot.app" || stop "the Godot editor did not arrive on $h, or its checksum is wrong"
 t="$d/home/Library/Application Support/Godot/export_templates/$version"
 run "mkdir -p '$t' $d/home/Library/Caches"; tar -C "$templates" -cf - version.txt macos.zip | run "tar -xf - -C '$t'"
+(cd "$game" && godot --headless --import --path . >/dev/null 2>&1) || exit 3 # a stale cache draws pale squares
 rsync -a --exclude .build_copy --exclude /.godot/exported "$game/" "$h:$d/game/"
 # Godot 4.7.2 crashes on its own baked shaders unless the package asks for macOS 14 (issue 123266) and nothing stale is in .godot/exported
 run "cd $d/game && perl -0pi -e 's/^(shader_baker.enabled|application.min_macos_version_arm64)=.*\n//mg; s/(name=\"macOS\".*?\[preset\.\d+\.options\]\n)/\$1shader_baker\/enabled=true\napplication\/min_macos_version_arm64=\"14.00\"\n/s' export_presets.cfg && grep -c '^shader_baker/enabled=true' export_presets.cfg" | grep -qx 1 || stop "could not switch the baker on"

@@ -3,6 +3,9 @@ extends "actor.gd"
 
 enum { WALK, DIVE, CHEER, FILM, FLEE }
 
+const Alive := preload("alive.gd")
+const Wand := preload("wand.gd")
+
 var walk: Rail
 var dist := 0.0
 var walk_dir := 1.0
@@ -55,6 +58,20 @@ var _haste := 1.0 ## overtaking is done briskly or not at all: nobody walks at a
 var _floor := 0.0 ## height of the ground above the line, eased
 var _rise := 0.0
 var _feel := 0.0
+var _alive: SkeletonModifier3D ## breath, sway and the rest, while the lens is near (alive.gd)
+var _quick := randf_range(0.1, 0.6) ## seconds between something happening and him turning to it
+var _noticed := 0.0 ## how long he has had something to look at
+var _go := 0.0 ## the speed he is walking at just now: nobody starts or stops in one frame
+var _pause_in := randf_range(8.0, 30.0) ## until he stops on his way for a look about
+var _pause := 0.0
+var _mark := Vector3.INF ## where he was a second ago
+var _mark_old := Vector3.INF ## and where he was a second before that
+var _mark_t := 0.0
+var _stalls := 0 ## seconds in a row without getting anywhere
+static var _body: PhysicsShapeQueryParameters3D
+var _check_t := 0.0 ## until he who stands still is looked at again: he may have been put inside something
+var _held_t := 0.0 ## and how long something solid has been giving him his step back
+var _balked := -100.0 ## when he last found no way on, by the clock
 
 const CLEAR := 0.8 ## metres between him and the skater
 const BODY := 0.62 ## two people never stand closer than this, middle to middle
@@ -95,6 +112,9 @@ func _ready() -> void:
 		if _held:
 			_phone_walker = false
 			(vis as Humanoid).shows = _held.what == "popcorn"
+			Wand.dress(_held, vis as Humanoid)
+	if vis is Humanoid: # nobody is made to scurry or to wade: who walks far off his legs' own pace takes another
+		pace = (vis as Humanoid).own_pace(pace)
 	dress(look_id if look_id >= 0 else (person if person >= 0 else randi()) % HUES.size())
 
 
@@ -127,11 +147,36 @@ func dress(id: int) -> void:
 		mi.set_instance_shader_parameter("value", 0.8 + 0.1 * (id % 3))
 
 
+## The same as for any actor, but a person in the street is watched: he goes on moving much further out and keeps his shape.
+func lod() -> void:
+	var cam := get_viewport().get_camera_3d()
+	var eye := cam.global_position if cam else U.player_pos()
+	var to := global_position - eye
+	var d := to.length()
+	var behind := cam != null and d > 10.0 and to.dot(-cam.global_basis.z) < 0.0
+	var off := d > 65.0 or behind
+	if off != far:
+		far = off
+		vis.process_mode = Node.PROCESS_MODE_DISABLED if far else Node.PROCESS_MODE_INHERIT
+	vis.visible = d < 80.0 and _fade < UNSEEN
+	vis.set("update_rate", 1 if d < 26.0 else (2 if d < 45.0 else 3))
+	var h := vis as Humanoid
+	if h == null:
+		return
+	var body: MeshInstance3D = h.get("_mesh")
+	if body and d < 55.0 and not h.cheap: # the coarsest mesh is for a dot on the horizon: nearer, sleeves open into flat flaps
+		body.lod_bias = maxf(body.lod_bias, 0.55)
+	if _alive == null and d < Alive.NEAR and not off:
+		_alive = Alive.give(vis)
+	if _alive:
+		_alive.active = d < Alive.NEAR and mode != DIVE and mode != FLEE and alive
+
+
 func think(dt: float) -> void:
 	var p := U.player_pos()
 	var d := global_position.distance_to(p)
 	lod()
-	_parked = d > 55.0
+	_parked = d > 55.0 and far # one the lens still sees walks on: put back on the middle of the line, two of them met inside each other
 	if _parked and walk:
 		# out of sight: keep them on the loop without paying for movement
 		U.place(self, walk.sample(dist))
@@ -150,8 +195,10 @@ func think(dt: float) -> void:
 				film()
 	if vis.has_method("set_look"):
 		if _look_t > 0.0 and mode != FLEE:
-			vis.call("set_look", p + Vector3.UP * 1.3)
-			_looking = true
+			_noticed += dt
+			if _noticed >= _quick: # eyes, then the head, a moment later for each
+				vis.call("set_look", p + Vector3.UP * 1.3)
+				_looking = true
 		elif _looking:
 			_looking = false
 			vis.call("clear_look")
@@ -318,7 +365,7 @@ func _tight() -> bool:
 
 ## There is pavement at that place, at the height he stands on.
 func _solid(at: Vector3) -> bool:
-	return absf(U.ground_y(self, at) - global_position.y) < STEP
+	return absf(U.ground_y(self, at) - global_position.y) < STEP and not _inside(at)
 
 
 ## The phone is in his hand while he uses it and in his pocket otherwise.
@@ -333,7 +380,102 @@ func _hold_phone(on: bool) -> void:
 		_phone.visible = on
 
 
+## A body's width at his waist and chest runs into something solid. The ground rays cannot tell: they start above head
+## height, which is inside a lamp post or a sign, and a ray sees nothing of what it starts in.
+func _inside(at: Vector3) -> bool:
+	if _body == null:
+		_body = PhysicsShapeQueryParameters3D.new()
+		var trunk := CapsuleShape3D.new() # a cylinder misses triangle meshes
+		trunk.radius = 0.22
+		trunk.height = 0.9
+		_body.shape = trunk
+		_body.collision_mask = 1
+	# at two heights: the engine can miss a thin triangle mesh (the loop's face) with a capsule that finds it 5 cm higher
+	for up: float in [1.05, 1.1]:
+		_body.transform.origin = at + Vector3.UP * up
+		if not get_world_3d().direct_space_state.intersect_shape(_body, 1).is_empty():
+			return true
+	return false
+
+
+## The nearest place round there with room for him.
+func _way_out(at: Vector3) -> Vector3:
+	for r: float in [0.3, 0.6, 0.9, 1.3]:
+		for k in 8:
+			var q := at + Vector3.FORWARD.rotated(Vector3.UP, k * TAU / 8.0) * r
+			if not _inside(q) and _solid(q):
+				return q
+	return at
+
+
+## Nothing he does takes him into a post, a sign or a shelter, and whoever finds himself in one steps out.
 func step(delta: float) -> void:
+	var from := global_position
+	_move(delta)
+	_check_t -= delta
+	if far or _parked or mode == DIVE or global_position.distance_squared_to(from) < 0.000001 and _check_t > 0.0:
+		return
+	_check_t = 0.25
+	if not _inside(global_position):
+		_held_t = 0.0
+		return
+	if _inside(from):
+		global_position = from.move_toward(_way_out(from), 1.5 * delta)
+	else:
+		# along it, if only one half of the step runs into it; else not at all
+		var to := global_position
+		global_position = from
+		for half: Vector3 in [Vector3(to.x, to.y, from.z), Vector3(from.x, to.y, to.z)]:
+			if Vector2(half.x - from.x, half.z - from.z).length() > 0.3 * delta and not _inside(half):
+				global_position = half
+				return
+	_held_t += delta
+	if _held_t > 0.5 and walk and not loiter and mode == WALK: # pressing on into it: back the way he came
+		_held_t = 0.0
+		_go = 0.0
+		turn_round()
+		_rejoin() # his place on the line has run on without him: back is back from where he really is
+		_balk()
+
+
+## Turned back again so soon: no way on and none back. He stands a while rather than pace a box a metre long.
+func _balk() -> void:
+	if U.clock - _balked < 4.0:
+		_pause = randf_range(3.0, 6.0)
+		_go = 0.0
+	_balked = U.clock
+
+
+## Whoever makes no ground for a second turns about, and if that does no good either he stands, like a person.
+func _getting_nowhere(delta: float) -> void:
+	if _pause > 0.0: # he stands because he wants to: the second starts when he sets off again, or he would turn back after every look
+		_mark_t = 0.0
+		_mark = global_position
+		_mark_old = Vector3.INF
+		return
+	_mark_t += delta
+	if _mark_t < 1.0:
+		return
+	_mark_t = 0.0
+	var made := Vector2(global_position.x - _mark.x, global_position.z - _mark.z).length()
+	var before := _mark_old
+	_mark_old = _mark
+	_mark = global_position
+	if made > 0.3:
+		_stalls = 0
+		if before.is_finite() and Vector2(global_position.x - before.x, global_position.z - before.z).length() < 0.3: # a second there, a second back: that is no way to go either
+			_pause = randf_range(3.0, 6.0)
+			_go = 0.0
+		return
+	_stalls += 1
+	if _stalls % 2 == 1:
+		turn_round()
+	else:
+		_pause = randf_range(3.0, 6.0)
+		_go = 0.0
+
+
+func _move(delta: float) -> void:
 	if far or _parked:
 		_awake = false
 	elif not _awake:
@@ -342,6 +484,9 @@ func step(delta: float) -> void:
 		dist += pace * walk_dir * delta
 		return
 	mode_t += delta
+	if _look_t <= 0.0:
+		_noticed = 0.0
+	_comes_round(U.player_pos())
 	var came := _was_mode
 	_was_mode = mode
 	if _news != "":
@@ -383,6 +528,7 @@ func step(delta: float) -> void:
 			anim("")
 	elif mode == WALK:
 		if came != WALK and not loiter:
+			_go = 0.0
 			_rejoin()
 		if loiter:
 			var back := post - global_position
@@ -405,14 +551,24 @@ func step(delta: float) -> void:
 					if next == "" and _solid(post + _shift):
 						_shuffle = 0.5
 		elif walk:
-			var going := 0.0 if _blocked and not far else pace * _haste
-			dist = walk.wrap_dist(dist + going * walk_dir * delta)
+			if not far:
+				_getting_nowhere(delta)
+			var going := 0.0 if (_blocked or _stops(delta)) and not far else pace * _haste
+			var was := _go
+			_go = going if far else move_toward(_go, going, (3.5 if going < _go or _haste > 1.0 else 1.6) * delta)
+			if _alive:
+				_alive.set("tip", lerpf(_alive.get("tip"), clampf((_go - was) / maxf(delta, 0.001) * 4.0, -7.0, 7.0), 0.08))
+			dist = walk.wrap_dist(dist + _go * walk_dir * delta)
 			var target := _path(delta)
 			var d := target - global_position
-			global_position = global_position.move_toward(target, (pace + 2.0) * delta)
+			if _pause > 0.0 and not far:
+				d = Vector3.ZERO # who stands, stands: a place that drifted sideways into something was refused for ever
+				_rejoin()
+			else:
+				global_position = global_position.move_toward(target, (pace + 2.0) * delta)
 			face(d if d.length() > 0.3 else walk.tangent(dist) * walk_dir, delta)
 			if not far:
-				pose_move(maxf(going, 0.7 if absf(_want - _aside) > 0.05 else 0.0), delta)
+				pose_move(0.0 if _stalls > 0 or _pause > 0.0 else maxf(_go, 0.7 if absf(_want - _aside) > 0.05 else 0.0), delta)
 				if _phone_walker and vis.has_method("current_action") and vis.call("current_action") == "":
 					_hold_phone(true)
 					(vis as Humanoid).shows = true # "idle_phone" is for those who stand: walking ends it
@@ -456,6 +612,34 @@ func step(delta: float) -> void:
 		face(p - global_position, delta, 3.2 if Moves.playing(vis) != "" else 10.0)
 		if mode_t > _seen_for:
 			mode = WALK
+
+
+## His chest follows his head, and only as far as a trunk goes; a man who has not noticed stays as he is.
+func _comes_round(p: Vector3) -> void:
+	if _alive == null or not _alive.active:
+		return
+	var turn := 0.0
+	if _looking and _noticed > _quick + 0.3:
+		var to := p - global_position
+		var off := angle_difference(rotation.y, atan2(-to.x, -to.z))
+		if absf(off) < 2.2:
+			turn = clampf(off * 0.45, -0.6, 0.6)
+	_alive.set("turn", turn)
+
+
+## Now and then somebody on his way stops: for his phone, or just to look. Never two who walk together.
+func _stops(delta: float) -> bool:
+	if _pause > 0.0:
+		_pause -= delta
+		if _pause <= 0.0:
+			anim("")
+		return true
+	_pause_in -= delta
+	if _pause_in > 0.0 or has_meta("pair") or _held or far or _haste != 1.0:
+		return false
+	_pause_in = randf_range(14.0, 40.0)
+	_pause = randf_range(1.8, 3.5)
+	return true
 
 
 ## Where he walks: on the right-hand side of the line, each at his own distance from it, further over where somebody
@@ -503,6 +687,7 @@ func _path(delta: float) -> Vector3:
 				turn_round()
 				_blocked = true
 				_feel = 0.5
+				_balk()
 				right = -right
 	_aside = move_toward(_aside, _want, (3.0 if mode == FLEE else 1.5) * delta)
 	_floor = move_toward(_floor, _rise, (1.5 if absf(_floor - _rise) < 0.15 else 4.0) * delta)
@@ -586,7 +771,9 @@ func _slope(from: Vector3, ahead: Vector3) -> bool:
 
 ## Room for both his shoulders, that far to the side of the line.
 func _clear(at: Vector3, right: Vector3, side: float) -> bool:
-	return absf(_height(at + right * (side - 0.24), at.y)) <= 0.22 and absf(_height(at + right * (side + 0.24), at.y)) <= 0.22
+	if absf(_height(at + right * (side - 0.24), at.y)) > 0.22 or absf(_height(at + right * (side + 0.24), at.y)) > 0.22:
+		return false
+	return not _inside(at + right * side + Vector3.UP * _floor)
 
 
 func _height(at: Vector3, line: float) -> float:
@@ -602,11 +789,14 @@ func _home() -> float:
 ## place. He starts from the nearest free one, on this side of the line or the other, a little ahead or behind.
 func _wake_up() -> void:
 	_awake = true
+	if loiter and mode == WALK and _inside(post): # his place was given to him in the middle of something
+		post = _way_out(post)
+		global_position = post
 	if walk == null or loiter or mode != WALK or crowd == null:
 		return
 	var others: Array[Vector3] = []
 	for a: Node3D in crowd.get("actors"):
-		if a != self and a.get_script() == get_script() and (a.get("_awake") or a.get("loiter")) and a.global_position.distance_squared_to(global_position) < 100.0:
+		if a != self and a.has_method("brolly") and (a.get("_awake") or a.get("loiter")) and a.global_position.distance_squared_to(global_position) < 100.0:
 			others.append(a.global_position)
 	for n in 9: # 0, 1, -1, 2, -2 ... steps along the line
 		var there := walk.wrap_dist(dist + PASS * ((n + 1) / 2) * (1 if n % 2 == 1 else -1))
@@ -622,7 +812,7 @@ func _wake_up() -> void:
 			_want = side
 			_off = Vector3.ZERO
 			var up := U.ground_y(self, q + Vector3.UP * 1.2) - at.y
-			if up < -STEP:
+			if up < -STEP or _inside(q + Vector3.UP * maxf(up, 0.0)):
 				continue
 			_rise = up if up < 1.0 else 0.0
 			_floor = _rise
@@ -635,7 +825,7 @@ func _look_round() -> void:
 	if crowd == null:
 		return
 	for a: Node3D in crowd.get("actors"):
-		if a != self and a.get_script() == get_script() and a.global_position.distance_squared_to(global_position) < 20.0:
+		if a != self and a.has_method("brolly") and a.global_position.distance_squared_to(global_position) < 20.0: # watchers too, seated or not
 			_near.append(a)
 
 
@@ -671,7 +861,10 @@ func _mind_others(at: Vector3, ahead: Vector3, right: Vector3) -> void:
 		var along: bool = a.get("walk") == walk and not a.get("loiter") and float(a.get("walk_dir")) == walk_dir and a.get("mode") == WALK
 		if along and absf(to.dot(right)) < 1.2 and front < 2.5:
 			# overtaking is brisk, and whoever is overtaken lets him
-			var faster: bool = pace > float(a.get("pace"))
+			# who is faster is who moves faster: past somebody who has stopped for a look he walks on briskly, instead of
+			# crawling by as if it were he who is being overtaken
+			var mine := 0.0 if _pause > 0.0 else pace
+			var faster: bool = mine > (0.0 if float(a.get("_pause")) > 0.0 else float(a.get("pace")))
 			_haste = 1.4 if faster else 0.8
 			if not faster:
 				continue

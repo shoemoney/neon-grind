@@ -504,6 +504,18 @@ func _lines() -> void:
 	put(Vector3(126, 0.25, 112), Vector3.RIGHT, 7.0)
 	await play(20.0, func() -> Dictionary: return {"fwd": 1.0}, func() -> bool: return C().has("legend_10"))
 	check(C().has("legend_10"), "Pipe Dream counts for somebody who just rides the pipe (%d)" % C().get("legend_10", 0))
+	# the yard's own crew stands beside that pipe: they let him ride it, and only while he does
+	L.call("stop", "")
+	put(Vector3(126, 0.25, 112), Vector3.RIGHT, 7.0)
+	var man: Node3D = crowd.call("spawn", "thug", Vector3(126, 0.2, 108), {"tag": "ambient"})
+	var fight: Node = get_first_node_in_group("combat")
+	await wait(1.2)
+	L.call("_count", 10)
+	var spared: bool = not fight.call("hurt", 30.0, man.global_position, "heavy")
+	L.call("stop", "")
+	check(spared and fight.call("hurt", 30.0, man.global_position, "heavy"), "on the pipe the yard's crew holds off, off it they do not")
+	man.queue_free()
+	await wait(2.5)
 
 func _goods() -> void:
 	C().erase("goods")

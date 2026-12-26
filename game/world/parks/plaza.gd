@@ -36,6 +36,20 @@ static func _floor_and_bowl(k: Kit) -> void:
 	var rim := k.bowl(BOWL, Vector2(11, 11), 11.0, 2.6, 3.0, "concrete", "concrete_dark")
 	k.floor_around(rim, Rect2(-14, -42, 28, 28), Y, "plaza_tile")
 	k.logo(BOWL + Vector3(0, -2.59, 0), Vector3.UP, Vector3(0, 0, -1), 7.0)
+	_inlays(k)
+
+
+## Lines let into the granite, the plaza's own drawing: brass along the axis and across it, two rings about the statue.
+static func _inlays(k: Kit) -> void:
+	for x: float in [-13.0, -4.8, 4.8, 13.0]:
+		k.ribbon(PackedVector3Array([Vector3(x, Y + 0.007, 6.0), Vector3(x, Y + 0.007, 47.5)]), 0.07, "brass")
+	for z: float in [-13.0, -9.8, 14.0, 17.2]:
+		for s: float in [-1.0, 1.0]:
+			k.ribbon(PackedVector3Array([Vector3(s * 13.0, Y + 0.0075, z), Vector3(s * 47.5, Y + 0.0075, z)]), 0.07, "brass")
+	for spec: Array in [[6.4, 0.12, "paint_white"], [7.0, 0.05, "brass"]]:
+		var ring := Kit.arc_points(Vector3(0, Y + 0.008, 0), spec[0], 0.0, TAU, 64)
+		ring.append(ring[0])
+		k.ribbon(ring, spec[1], spec[2])
 
 
 ## North-west: a shallow kidney pool to warm up in, with a hip between it and the big bowl.
@@ -142,7 +156,7 @@ static func _crown(k: Kit) -> void:
 		var rib: PackedVector3Array = []
 		for s in 9:
 			var t := s / 8.0
-			rib.append(flat * lerpf(5.05, CROWN_R, t * t) + Vector3.UP * lerpf(Y, p.y - 0.36, sqrt(t)))
+			rib.append(flat * lerpf(5.95, CROWN_R, t * t) + Vector3.UP * lerpf(Y, p.y - 0.36, sqrt(t)))
 		k.tube(rib, 0.075, "rail_metal", false, 6)
 		k.tube(PackedVector3Array([rib[2] + flat * 0.09, rib[5] + flat * 0.09]), 0.016, "neon_blue", false, 4)
 	for q: Vector3 in [Vector3(-CROWN_R, 0, 12.6), Vector3(-CROWN_R, 0, 7.0), Vector3(-5.8, 0, -9.0), Vector3(-4.35, 0, -14.4)]:
@@ -243,9 +257,6 @@ static func _edges(k: Kit) -> void:
 			k.joins.append({"foot": Vector3(s * 49.0, Y, seg[0]), "dir": Vector3(-s, 0, 0)})
 		for z: float in [-10.0, 10.0]:
 			k.box(Vector3(s * 47.425, Y + 0.9, z), Vector3(1.15, 1.8, 5.0), 0.0, "ramp_ply")
-		for z: float in [-15.0, 0.0, 15.0]:
-			k.box(Vector3(s * 46.7, 2.45, z), Vector3(0.12, 1.0, 0.12), 0.0, "metal_dark", false)
-		k.box(Vector3(s * 46.7, 2.95, 0), Vector3(0.14, 0.07, 30.2), 0.0, "neon_blue", false)
 		k.tag(Vector3(s * 48.02, 1.05, -10), Vector3(s, 0, 0), "Diamond Plaza")
 		k.tag(Vector3(s * 48.02, 1.05, 10), Vector3(s, 0, 0), "Diamond Plaza")
 		# north corner quarters

@@ -1156,6 +1156,9 @@ func _buy(id: String) -> void:
 
 func _on_mission_finished(id: String, title: String, success: bool, reward: int) -> void:
 	var data := {"id": id, "title": title, "success": success, "reward": reward, "slammed": _run.slammed, "combo": _run.combo}
+	var best: Variant = _missions().get("_best_combo") if _missions() else null
+	if best is int and not id.begins_with("score:"): # the line still running at the end counts, as it does for the medal
+		data["combo"] = maxi(int(_run.combo), best)
 	if id.begins_with("score:") and _missions():
 		var m := _missions()
 		var steps: Variant = m.call("medals_in", id.trim_prefix("score:")) if m.has_method("medals_in") else null

@@ -481,6 +481,9 @@ func _run() -> void:
 	_lamps(look)
 	await _sight(look_script)
 	await _contact()
+	_ground(look_script)
+	_smears()
+	_heights(look)
 	_reflections()
 	_places(look_script, look)
 	await _weather(vfx, look)
@@ -573,6 +576,105 @@ func _contact() -> void:
 	ground.free()
 
 ## Which signs a wet street shows, and how they are handed to it.
+## The floor of a terrace is not dimmed like the Yard's, and nothing sweeps a city that is still being built.
+func _heights(look: Node3D) -> void:
+	var text := FileAccess.get_file_as_string("res://look/shaders/ground.gdshaderinc")
+	var line := text.substr(text.find("float fight_ground(vec3 p)")).get_slice("return ", 1).get_slice(";", 0)
+	var e := Expression.new()
+	_check(e.parse(line, ["p"]) == OK, "fight_ground reads as one line: " + line)
+	var at := func(p: Vector3) -> float: return float(e.execute([p]))
+	_check(at.call(Vector3(110, 0.15, 110)) == 1.0 and at.call(Vector3(100, 0.15, -80)) == 1.0 and at.call(Vector3(0, 0.15, 0)) == 0.0, "the Yard and the Heights' street are fight ground, the plaza is not")
+	_check(at.call(Vector3(98, 6.0, -131)) == 0.0 and at.call(Vector3(128, 6.0, -126)) == 0.0, "a terrace is not dimmed like the Yard: %.2f" % at.call(Vector3(98, 6.0, -131)))
+	var city := Node3D.new()
+	var blocks := Node3D.new()
+	blocks.name = "CityBlocks"
+	city.add_child(blocks)
+	_check(look.half_built(city), "streets without their parks: still being built")
+	var parks := Node3D.new()
+	parks.name = "SkateParks"
+	city.add_child(parks)
+	_check(not look.half_built(city), "with them: built")
+	city.free()
+
+class FightStub extends Node3D:
+	var kind := "thug"
+	var hp := 10.0
+
+## Every sign worth seeing lies in the wet floor, below where its mirror image is, the far big ones too.
+func _smears() -> void:
+	var mirror: GDScript = load("res://look/mirror.gd")
+	var men: Array = []
+	for x: float in [3.0, -4.0, 20.0]:
+		var man: Node3D = (load("res://player/humanoid.gd") as GDScript).create("thug")
+		var actor := FightStub.new()
+		actor.add_child(man)
+		root.add_child(actor)
+		actor.position = Vector3(x, 0, 0)
+		men.append(actor)
+	_check(mirror.brawl(Vector3.ZERO, men) and not mirror.brawl(Vector3.ZERO, [men[0], men[2]]), "two hostile men within ten metres are a brawl, one is not")
+	men[1].hp = 0.0
+	_check(not mirror.brawl(Vector3.ZERO, men), "a man down does not count")
+	for man: Node in men:
+		man.free()
+	var list: Array = [[Vector3(0, 4, -20), Color.RED, 1.0], [Vector3(0, 4, 20), Color.GREEN, 1.0], [Vector3(0, 40, -200), Color.CYAN, 3.0], [Vector3(0, -3, -10), Color.BLUE, 3.0]]
+	for i in 60:
+		list.append([Vector3(i - 30, 3, -30), Color.WHITE, 1.8])
+	var got: PackedInt32Array = mirror.brightest(list, Vector3(0, 2, 0), 0.0)
+	_check(got.has(0) and got.has(1) and got.has(2) and not got.has(3) and got.size() <= 56, "behind the lens too, far big ones too, nothing under the floor: %d" % got.size())
+	var near: Array = mirror.smear_of(list[0], Vector3(0, 2, 0), 0.0)
+	var east: Array = mirror.smear_of([Vector3(20, 4, 0), Color.RED, 1.0], Vector3(0, 2, 0), 0.0)
+	var box: Rect2 = near[0]
+	var size: Vector2i = mirror.get_script_constant_map()["SMEAR"]
+	var row := (6.0 / 20.0) / (6.0 / 20.0 + 0.3) * size.y # where the mirror image of that sign is
+	_check(box.position.y < row and box.end.y > row + 20.0 and box.size.y > box.size.x * 2.0, "a long smear from the image towards the viewer: %s, image at %.0f" % [box, row])
+	var shown: Dictionary = {}
+	mirror.fade(shown, PackedInt32Array([0, 1]), 0.1)
+	mirror.fade(shown, PackedInt32Array([1, 2]), 0.1)
+	_check(absf(shown[0] - 0.9) < 0.001 and shown[1] == 1.0 and absf(shown[2] - 0.1) < 0.001, "a sign fades in and out of the floor, none pops: %s" % shown)
+	_check(absf((east[0] as Rect2).get_center().x - box.get_center().x) > size.x * 0.2, "each in its own direction")
+
+## The floors know what stands on them and where water gathers, and no tube of light says nothing about how thin it is.
+func _ground(look_script: GDScript) -> void:
+	var mirror: GDScript = load("res://look/mirror.gd")
+	for id: String in ["asphalt_wet", "concrete", "brick"]:
+		var m := look_script.mat(id) as ShaderMaterial
+		_check(m.get_shader_parameter("contacts_tex") == mirror.contacts() and m.get_shader_parameter("kerb_tex") == mirror.kerbs(), "%s takes contact shade and kerb water" % id)
+	var person: Node3D = (load("res://player/humanoid.gd") as GDScript).create("thug")
+	root.add_child(person)
+	person.global_position = Vector3(20, 3, 20)
+	var rows: Array = mirror.shade_of(person)
+	var a := Vector3(rows[1].r, rows[1].g, rows[1].b)
+	var b := Vector3(rows[2].r, rows[2].g, rows[2].b)
+	_check(rows[0].a > 1.0 and absf(a.y - 3.0) < 0.12 and absf(b.y - 3.0) < 0.12 and a.distance_to(b) > 0.08, "a patch of shade under each sole, on his ground: %s %s" % [a, b])
+	person.free()
+	var t0 := Time.get_ticks_msec()
+	mirror.kerb([[Vector3(10, 0.15, 10), Vector3(14, 0.15, 10)]])
+	var img: Image = mirror.get("_kerb_image")
+	var at := func(x: float, z: float) -> Color:
+		var from: Vector2 = mirror.get_script_constant_map()["KERB_FROM"]
+		return img.get_pixel(int((x - from.x) * 2.0), int((z - from.y) * 2.0))
+	_check(at.call(12.2, 10.2).r > 0.9 and absf(at.call(12.2, 10.2).g - 0.15) < 0.01 and at.call(12.2, 13.0).r == 0.0, "water stands along the kerb and nowhere else (%d ms)" % (Time.get_ticks_msec() - t0))
+	var holder := Node3D.new()
+	root.add_child(holder)
+	var kit: RefCounted = (load("res://world/skate_kit.gd") as GDScript).new(holder, null)
+	kit.call("begin", "Plaza")
+	kit.call("tube", PackedVector3Array([Vector3(0, 1, 0), Vector3(4, 1, 0)]), 0.011, "neon_blue", false, 4)
+	kit.call("ribbon", PackedVector3Array([Vector3(0, 0, 2), Vector3(4, 0, 2)]), 0.03, "neon_blue")
+	kit.call("strip", "neon_blue", Vector3(0, 1, 4), Vector3(4, 1, 4), 0.022, Vector3.BACK)
+	kit.call("commit")
+	kit.call("flush")
+	var arrays: Array = (holder.find_child("Plaza_neon_v", false, false) as MeshInstance3D).mesh.surface_get_arrays(0)
+	var uv: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV]
+	var uv2: PackedVector2Array = arrays[Mesh.ARRAY_TEX_UV2]
+	var wrong := 0
+	for i in uv.size():
+		var out := Vector3(uv[i].x, uv[i].y, uv2[i].x).length()
+		var v: Vector3 = arrays[Mesh.ARRAY_VERTEX][i]
+		var want := 0.011 if v.y > 0.5 and v.z < 1.0 else (0.015 if v.y < 0.5 else 0.011)
+		wrong += int(absf(out - want) > 0.0005)
+	_check(uv.size() == 4 * 6 + 6 + 6 and wrong == 0, "every corner of a neon line says how far it lies from its middle: %d of %d wrong" % [wrong, uv.size()])
+	holder.free()
+
 func _reflections() -> void:
 	var fx: GDScript = load("res://look/rider_fx.gd")
 	_check(fx.under_him(0.0) > 0.6 and fx.under_him(0.6) < 0.2 and fx.under_him(1.5) < 0.2 and fx.under_him(4.0) > 0.25, "his own shadow pales as he jumps: no dark disc between him and the lens")
@@ -746,6 +848,33 @@ func _behaviours(look_script: GDScript, vfx: GDScript, look: Node3D) -> void:
 	(load("res://look/city_pass.gd") as GDScript).run(park)
 	_check(park.find_children("*", "OmniLight3D", true, false).size() == 1, "the parks' neon spills light as well")
 	park.free()
+	var tubes := Node3D.new()
+	root.add_child(tubes)
+	var arrays: Array = BoxMesh.new().get_mesh_arrays()
+	var reds: PackedColorArray = []
+	reds.resize((arrays[Mesh.ARRAY_VERTEX] as PackedVector3Array).size())
+	reds.fill(Color(1, 0, 0, 0.7))
+	arrays[Mesh.ARRAY_COLOR] = reds
+	var flat: Array = []
+	flat.resize(Mesh.ARRAY_MAX)
+	for k: int in [Mesh.ARRAY_VERTEX, Mesh.ARRAY_COLOR]:
+		flat[k] = arrays[k].duplicate()
+		flat[k].clear()
+		for i: int in arrays[Mesh.ARRAY_INDEX]:
+			flat[k].append(arrays[k][i])
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, flat)
+	var line := MeshInstance3D.new()
+	line.mesh = mesh
+	var thin := ShaderMaterial.new()
+	thin.shader = load("res://look/shaders/neon_line.gdshader")
+	line.material_override = thin
+	line.position = Vector3(3.5, 3.5, 3.5)
+	tubes.add_child(line)
+	(load("res://look/city_pass.gd") as GDScript).run(tubes)
+	var lit := tubes.find_children("*", "OmniLight3D", true, false)
+	_check(lit.size() == 1 and (lit[0] as OmniLight3D).light_color.r > (lit[0] as OmniLight3D).light_color.b + 0.4, "and in the colour of their own vertices")
+	tubes.free()
 	city.queue_free()
 
 ## Peak of every full-screen flash, with the setting off and on.
@@ -767,9 +896,11 @@ func _flashes(vfx: GDScript, look: Node3D) -> void:
 		var peak := {"damage": look._damage, "lightning": 0.0, "jump": 0.0, "lamp": 0.0}
 		vfx.burst(Vector3.ZERO, "explosion")
 		peak["punch"] = look._punch
-		for n in get_nodes_in_group("look_fx"):
-			for l in n.find_children("*", "OmniLight3D", true, false):
-				peak["lamp"] = maxf(peak["lamp"], (l as OmniLight3D).light_energy)
+		for i in 4: # the blast lights the street from its first frame on
+			await process_frame
+			for boom: Node3D in load("res://ai/blast.gd").get("_near"):
+				if boom.visible:
+					peak["lamp"] = maxf(peak["lamp"], (boom.get("_light") as OmniLight3D).light_energy)
 		look._bolt_power = 1.0
 		look._bolt_t = 0.0
 		var last := 0.0
@@ -790,7 +921,7 @@ func _flashes(vfx: GDScript, look: Node3D) -> void:
 	_check(peaks[0]["lightning"] > 0.6 and peaks[1]["lightning"] < 0.2 and peaks[1]["jump"] < 0.02, "reduce_flash: lightning is one slow glow %s" % peaks[1])
 	_check(peaks[0]["punch"] > 0.9 and peaks[1]["punch"] == 0.0, "reduce_flash: no impact frame")
 	_check(peaks[0]["kick"] > 0.8 and peaks[1]["kick"] == 0.0, "reduce_flash: Overclock fades in without a punch")
-	_check(peaks[1]["lamp"] < peaks[0]["lamp"] * 0.3, "reduce_flash: explosion light")
+	_check(peaks[1]["lamp"] < peaks[0]["lamp"] * 0.3, "reduce_flash: explosion light %s" % [[peaks[0]["lamp"], peaks[1]["lamp"]]])
 	_check(peaks[0]["strobe"] == 1.0 and peaks[1]["strobe"] == 0.0, "reduce_flash: Overclock and siren stop pulsing")
 	if before == null:
 		settings.erase("reduce_flash")
@@ -1377,7 +1508,10 @@ func _behaviours_live(vfx: GDScript, look: Node3D) -> void:
 	await _flashes(vfx, look)
 	vfx.burst(Vector3.ZERO, "explosion")
 	vfx.clear()
+	_check(is_instance_valid(load("res://ai/blast.gd").get("_near")[0]), "the blast pool stays, and its shaders with it")
 	for kind: String in vfx.KINDS:
+		if kind == "explosion":
+			continue # ai/blast.gd keeps its own
 		_check(vfx._kept.has(kind) and (kind == "cash" or not (vfx._kept[kind] as Array).is_empty()), "shaders of %s stay loaded" % kind)
 	await process_frame
 	await process_frame

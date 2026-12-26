@@ -2,28 +2,34 @@ extends Node
 ## Autoload "Sfx": one-shots, loops, music and voice. Missing files are silent, unknown ids warn once.
 
 const SFX_DIR := "res://assets/sfx/"
+## Sounds cut from bought recordings (tools/sfx_bought.py), not in the public repo: an id found here is played instead of its own.
+const BOUGHT_DIR := "res://assets/sfx_bought/"
+## Sounds that exist only bought: what is heard in their place without them.
+const STAND_IN: Dictionary = {"rifle": "gunshot", "fire_bottle": "break_glass", "explosion_far": "explosion", "arrest": "siren_blip",
+	"shell_casing": "joint_click", "bullet_hit": "coin_hit", "bat_hit": "hit", "riot_crowd": "crowd_boo"}
+const FAR_BLAST := 40.0 ## m from the camera: beyond it a blast is the rumble that arrives
 const MUSIC_DIR := "res://assets/music/"
 const VO_DIR := "res://assets/vo/"
 const BUS_LAYOUT := "res://audio/buses.tres"
 
-const ONE_SHOTS: PackedStringArray = ["ollie", "land", "land_hard", "flip", "catch", "grind_start", "grind_end", "bail", "bash", "hit", "coin_shot", "coin_hit", "money", "combo_tick", "combo_bank", "combo_big", "special_ready", "overclock_on", "overclock_off", "ui_move", "ui_ok", "ui_back", "mission_start", "mission_win", "mission_fail", "siren_blip", "gunshot", "laser", "explosion", "drone_down", "glass", "spray", "pickup", "push", "wallride", "heat_up", "boost", "horn", "joint_click", "whoosh", "punch_light", "punch_heavy", "punch_arm", "body_wall", "body_container", "ko", "shield_clang", "board_clang", "rampage_1", "rampage_2", "rampage_3", "rampage_4", "couple_short", "gauntlet_slam", "crowd_gasp", "crowd_cheer", "crowd_whoa", "crowd_boo", "thunder", "car_pass", "sting_bank", "sting_ko", "sting_win", "land_wood", "land_metal", "grind_ledge_start", "powerslide", "turn_hit", "turn_rise", "comms_open", "comms_close", "grind_neon_start", "splash", "break_wood", "break_metal", "break_plastic", "break_glass", "grunt", "combo_lost", "lock_on", "land_hard_wood", "land_hard_metal", "grind_ledge_end", "grind_tick", "grind_tick_ledge", "step", "board_wood", "fall_body", "fall_hands", "fall_drag", "fall_knees", "board_drop", "armor_hit", "armor_guard", "force_hit", "iron_body", "coupling_blast", "heavy_fall", "grind_wood_start", "grind_wood_end", "grind_neon_end", "grain_rail", "grain_ledge", "grain_wood", "grain_neon", "grind_spark"]
-const LOOPS: PackedStringArray = ["roll_asphalt", "grind", "wind", "boost_loop", "rain", "city", "siren", "drone_hum", "spray_loop", "engine", "roll_tile", "roll_concrete", "roll_wood", "roll_metal", "roll_wet", "throne_loop", "beam", "roll_spin", "slide", "grind_ledge", "grind_neon", "grind_wood", "grind_ring", "comms_bed", "rain_drops", "rain_metal"]
+const ONE_SHOTS: PackedStringArray = ["ollie", "land", "land_hard", "flip", "catch", "grind_start", "grind_end", "bail", "bash", "hit", "coin_shot", "coin_hit", "money", "combo_tick", "combo_bank", "combo_big", "special_ready", "overclock_on", "overclock_off", "ui_move", "ui_ok", "ui_back", "mission_start", "mission_win", "mission_fail", "siren_blip", "gunshot", "laser", "explosion", "drone_down", "glass", "spray", "pickup", "push", "wallride", "heat_up", "boost", "horn", "joint_click", "whoosh", "punch_light", "punch_heavy", "punch_arm", "body_wall", "body_container", "ko", "shield_clang", "board_clang", "rampage_1", "rampage_2", "rampage_3", "rampage_4", "couple_short", "gauntlet_slam", "crowd_gasp", "crowd_cheer", "crowd_whoa", "crowd_boo", "crowd_claps", "crowd_whistle", "thunder", "car_pass", "sting_bank", "sting_ko", "sting_win", "land_wood", "land_metal", "grind_ledge_start", "powerslide", "turn_hit", "turn_rise", "comms_open", "comms_close", "grind_neon_start", "splash", "break_wood", "break_metal", "break_plastic", "break_glass", "grunt", "combo_lost", "lock_on", "land_hard_wood", "land_hard_metal", "grind_ledge_end", "grind_tick", "grind_tick_ledge", "step", "board_wood", "fall_body", "fall_hands", "fall_drag", "fall_knees", "board_drop", "armor_hit", "armor_guard", "force_hit", "iron_body", "coupling_blast", "heavy_fall", "grind_wood_start", "grind_wood_end", "grind_neon_end", "grain_rail", "grain_ledge", "grain_wood", "grain_neon", "grind_spark", "rifle", "shell_casing", "bullet_hit", "bat_hit", "fire_bottle", "explosion_far", "arrest"]
+const LOOPS: PackedStringArray = ["roll_asphalt", "grind", "wind", "boost_loop", "rain", "city", "siren", "drone_hum", "spray_loop", "engine", "roll_tile", "roll_concrete", "roll_wood", "roll_metal", "roll_wet", "throne_loop", "beam", "roll_spin", "slide", "grind_ledge", "grind_neon", "grind_wood", "grind_ring", "comms_bed", "rain_drops", "rain_metal", "riot_crowd"]
 ## Loops with their own bus and speed of change: [up, down] in 1/s.
 const ROLLING: PackedStringArray = ["roll_asphalt", "roll_tile", "roll_concrete", "roll_wood", "roll_metal", "roll_wet", "roll_spin", "slide"]
-const LOOP_RATE: Dictionary = {"rain_drops": [2.5, 2.5], "rain_metal": [2.0, 2.0], "roll_spin": [40.0, 3.0], "slide": [18.0, 9.0], "comms_bed": [40.0, 25.0], "grind": [22.0, 12.0], "grind_ledge": [22.0, 12.0], "grind_neon": [22.0, 12.0], "grind_wood": [22.0, 12.0], "grind_ring": [12.0, 4.0], "rain": [2.5, 2.5], "city": [2.5, 2.5]}
+const LOOP_RATE: Dictionary = {"riot_crowd": [2.5, 2.5], "rain_drops": [2.5, 2.5], "rain_metal": [2.0, 2.0], "roll_spin": [40.0, 3.0], "slide": [18.0, 9.0], "comms_bed": [40.0, 25.0], "grind": [22.0, 12.0], "grind_ledge": [22.0, 12.0], "grind_neon": [22.0, 12.0], "grind_wood": [22.0, 12.0], "grind_ring": [12.0, 4.0], "rain": [2.5, 2.5], "city": [2.5, 2.5]}
 ## Levels the callers do not know about, set against the music by the mix render.
-const LOOP_TRIM_DB: Dictionary = {"roll_asphalt": 1.5, "roll_tile": 1.5, "roll_concrete": 1.5, "roll_wood": 1.0, "roll_metal": 0.0, "roll_wet": -11.0, "roll_spin": -9.0, "rain": 4.0, "rain_drops": 6.0, "rain_metal": 6.0, "comms_bed": -9.0, "city": 1.0, "throne_loop": -10.0, "siren": -4.0, "grind_ring": 1.0, "grind": -4.0, "grind_ledge": -4.0, "grind_neon": -4.0, "grind_wood": 6.0, "wind": -13.0, "drone_hum": 11.0, "engine": 5.0}
-const AMBIENT: PackedStringArray = ["rain", "rain_drops", "rain_metal", "city", "siren"]
+const LOOP_TRIM_DB: Dictionary = {"riot_crowd": -2.0, "grind_ring": -11.0, "roll_asphalt": 1.5, "roll_tile": 1.5, "roll_concrete": 1.5, "roll_wood": 1.0, "roll_metal": 0.0, "roll_wet": -11.0, "roll_spin": -9.0, "rain": 4.0, "rain_drops": 6.0, "rain_metal": 6.0, "comms_bed": -9.0, "city": 1.0, "throne_loop": -10.0, "siren": -4.0, "grind": 7.2, "grind_ledge": 0.7, "grind_neon": -1.0, "grind_wood": 3.0, "wind": -13.0, "drone_hum": 11.0, "engine": 5.0}
+const AMBIENT: PackedStringArray = ["riot_crowd", "rain", "rain_drops", "rain_metal", "city", "siren"]
 ## Ids whose pitch must stay exact (musical cues).
-const TUNED: PackedStringArray = ["money", "combo_bank", "combo_big", "special_ready", "ui_move", "ui_ok", "ui_back", "mission_start", "mission_win", "mission_fail", "heat_up", "horn", "rampage_1", "rampage_2", "rampage_3", "rampage_4", "sting_bank", "sting_ko", "sting_win"]
-const POLYPHONY: Dictionary = {"step": 5, "ui_move": 2, "ui_ok": 2, "ui_back": 2, "combo_tick": 2, "money": 3, "coin_shot": 4, "coin_hit": 4, "coupling_blast": 2, "gauntlet_slam": 2, "gunshot": 6, "laser": 4, "explosion": 3, "glass": 3, "mission_start": 1, "mission_win": 1, "mission_fail": 1, "combo_bank": 1, "combo_big": 1, "horn": 2, "siren_blip": 1, "crowd_gasp": 2, "crowd_cheer": 2, "crowd_whoa": 2, "crowd_boo": 1, "thunder": 2, "car_pass": 2, "sting_bank": 1, "sting_ko": 1, "sting_win": 1, "rampage_1": 1, "rampage_2": 1, "rampage_3": 1, "rampage_4": 1}
+const TUNED: PackedStringArray = ["money", "combo_bank", "combo_big", "special_ready", "ui_move", "ui_ok", "ui_back", "mission_start", "mission_win", "mission_fail", "heat_up", "horn", "rampage_1", "rampage_2", "rampage_3", "rampage_4", "sting_bank", "sting_ko", "sting_win", "arrest"]
+const POLYPHONY: Dictionary = {"blow_layer": 8, "blow_tail": 4, "rifle": 4, "shell_casing": 3, "bullet_hit": 4, "fire_bottle": 2, "explosion_far": 2, "arrest": 1, "step": 5, "ui_move": 2, "ui_ok": 2, "ui_back": 2, "combo_tick": 2, "money": 3, "coin_shot": 4, "coin_hit": 4, "coupling_blast": 2, "gauntlet_slam": 2, "gunshot": 6, "laser": 4, "explosion": 3, "glass": 3, "mission_start": 1, "mission_win": 1, "mission_fail": 1, "combo_bank": 1, "combo_big": 1, "horn": 2, "siren_blip": 1, "crowd_gasp": 2, "crowd_cheer": 2, "crowd_whoa": 2, "crowd_boo": 1, "crowd_claps": 2, "crowd_whistle": 1, "thunder": 2, "car_pass": 2, "sting_bank": 1, "sting_ko": 1, "sting_win": 1, "rampage_1": 1, "rampage_2": 1, "rampage_3": 1, "rampage_4": 1}
 const DEFAULT_POLYPHONY := 3
 const POOL_2D := 24
 const POOL_3D := 24
 const PITCH_SPREAD := 0.04
 const RETRIGGER_MS := 25
 ## Shortest honest gap for sounds that callers may ask for every few frames.
-const GAP_MS: Dictionary = {"joint_click": 8, "push": 560, "car_pass": 3500, "horn": 1800, "thunder": 14000, "grunt": 1100, "grind_tick": 45, "grind_tick_ledge": 45, "step": 60, "crowd_whoa": 5000, "crowd_boo": 5000, "crowd_gasp": 2500, "crowd_cheer": 3000, "combo_tick": 120, "land": 80, "bash": 90, "powerslide": 350}
+const GAP_MS: Dictionary = {"shell_casing": 70, "bullet_hit": 40, "arrest": 3000, "explosion_far": 250, "joint_click": 8, "push": 560, "car_pass": 3500, "horn": 1800, "thunder": 14000, "grunt": 1100, "grind_tick": 45, "grind_tick_ledge": 45, "step": 60, "crowd_whoa": 5000, "crowd_boo": 5000, "crowd_gasp": 2500, "crowd_cheer": 3000, "crowd_claps": 2000, "crowd_whistle": 1500, "combo_tick": 120, "land": 80, "bash": 90, "powerslide": 350}
 ## Voice lines push music, effects and ambience back.
 ## The step back is light, and most of the room is cut where speech lives (TALK_EQ): pushed down whole, the track simply went away.
 const DUCK_DB := -5.0
@@ -37,8 +43,15 @@ const SHOUT_ROOM := 0.6 ## and mostly walls and wet street
 const SHOUT_DB := -14.0 ## the gang is part of the street, not of the story
 const SHOUT_MOST_DB := -11.0 ## however close he stands
 ## Decibels taken out of the music under a voice, by band of the "talk" equaliser on its bus. The Baron is all chest: he needs the bass too.
-const TALK_EQ: Array[float] = [-14.0, -14.0, -6.0, -5.0, -7.0, -2.0]
-const BARON_EQ: Array[float] = [-15.0, -15.0, -8.0, -5.0, -7.0, -2.0]
+const TALK_EQ: Array[float] = [0.0, -8.2, -1.0, -2.0, -5.2, 0.0]
+const BARON_EQ: Array[float] = [-5.0, -8.5, -7.5, -5.0, -6.0, -1.0]
+## The level itself steps back three to four dB and no more, comes and goes softly, and waits between two lines.
+const TALK_MUSIC_SHARE := 0.62 ## of the duck the street gets
+const TALK_MUSIC_MOST_DB := -3.8
+const RADIO_MUSIC_DB := -4.2 ## and no less under a radio or story line, so it is 3 dB or more even with only bed and bass
+const TALK_DOWN := 14.0 ## dB/s
+const TALK_UP := 4.5
+const TALK_HOLD := 0.5 ## s
 const EQ_THIN := 0.8 ## and share of these when only bed and bass play
 const BARON_TRIM_DB := -3.0 ## over the loudspeakers: as loud as Della, no louder
 const BARON_ROOM := 0.2 ## and less of the street around him, or his words run together
@@ -49,6 +62,21 @@ const DUCK_GRIND_DB := -6.0 ## a long scrape is noise in the very band he speaks
 const COMBAT_TRIM_DB := 3.5
 const DUCK_COMBAT_DB := -7.0 ## on top of DUCK_SFX_DB
 ## Who talks through what: a radio, or out loud in the street. Anyone else (ShoeMoney) is close to the camera.
+## While he talks out loud the street steps back only this far of the way: it is the room he stands in.
+const STREET_DUCK := 0.4
+## A short hole before the big moment, so that it is heard without anybody being louder.
+const DIP_DB := -8.0
+const DIP_HOLD := 0.18 ## s
+const DIP_LEAD := 0.12 ## s a big chime waits for its hole
+const DIP_REST := 1.5 ## swing after swing at the boss is one dip
+const DIPPED: PackedStringArray = ["combo_big", "sting_bank"]
+const BOSS_REACH := 5.0
+const STRIP_SECS := 8.0 ## after he changes phase: no drums, the bass back, so that the next part starts somewhere
+const STRIP_BASS_DB := -4.0
+const HINT_GAP := 2.5 ## seconds of quiet after an order over the radio; only another order breaks it
+const LATE := 4.0 ## s: a line that would start later than this is dropped, unless it is an order
+const CROWD_WARM := 0.34 ## what each shout adds to a crowd nobody measures for us
+const CROWD_COOL := 0.12 ## per second
 const ON_COMMS: PackedStringArray = ["DELLA", "NOVA"]
 const IN_WORLD: PackedStringArray = ["RAZORBACK", "VOSS"]
 const LINES := "res://story/lines.json"
@@ -61,24 +89,46 @@ const CUT_FADE := 0.12 ## seconds a line takes to give way
 const PATIENCE: Array[float] = [0.0, 1.5, 1.5, INF] ## how long a line of each level waits for its turn
 ## Levels for lines whose caller gives none: story (missions, side jobs, turf speeches), then warnings.
 const RANKS: Dictionary = {"m1": 3, "m2": 3, "m3": 3, "m4": 3, "m5": 3, "m6": 3, "m7": 3, "m8": 3, "m9": 3, "s_m": 3, "voss_turf": 3, "yard_hey": 3, "yard_block": 2, "boss_": 2, "heat_": 2, "hp_low": 2, "fail": 2, "retry": 2, "medal": 1}
-const COMMS_LEAD := 0.13 ## the click of the radio comes first
+const COMMS_LEAD := 0.05 ## the click of the radio comes first; under 0.1 s, or the subtitle runs ahead of her
 ## The music layers add up to about -14 LUFS and the voice sits around -17.
 ## Heard in play, not on the file meter: skating runs on fewer layers than a chase, so it needs the lift.
-const MUSIC_LEVEL_DB: Dictionary = {"menu": 4.0, "cruise": 1.0, "skate": 4.0, "street": 1.0, "chase": 1.5, "boss": 3.0}
+const MUSIC_LEVEL_DB: Dictionary = {"menu": 4.0, "cruise": 1.0, "skate": 4.0, "street": 1.0, "chase": 1.5, "boss": 7.0}
 const CALM_DROP_DB := -5.0 ## rolling belongs to the wheels: a fight has to be a step up from it
 ## The arrangement follows the run, not the speedometer: bed and bass while he cruises, drums from a multiplier of 3,
 ## everything from 8 or in a fight. The bed alone is for standing still: under wheels and rain it was no music at all.
 const COMBO_ENERGY: Array[float] = [0.36, 0.4, 0.47, 0.56, 0.64, 0.72, 0.8, 0.88, 0.95]
 const STILL := 1.0 ## m/s
-const STILL_ENERGY := 0.1
+const STILL_ENERGY := 0.24 ## the bed and a little bass under it
+const THIN_LIFT_DB := 2.5 ## and the whole of it forward while no drums play, except in the breath after a fight
 const CALM_WORLD_DB := -1.0
 const FIGHT_WORLD_DB := -7.0
 const CALM_ROLL_DB := 1.5
 const FIGHT_ROLL_DB := -3.5
 const FIGHT_LIFT_DB := 1.5 ## the band leans in once fists fly
+## The calm after it: a real fight (blows landed) that is over takes the drums away and sets the band back, so that the ride
+## sounds like a breath. A new fight ends it at once; a bank, a grind or a x3 after CALM_HOLD brings the band back early.
+const CALM_AFTER := 10.0 ## s
+const CALM_HOLD := 6.0 ## s it lasts whatever he does
+const CALM_WAIT := 1.2 ## s without a fight before it counts as over
+const BRAWL_REACH := 30.0 ## m: blows have landed and one of them still stands this near, so it is still the same fight,
+const BRAWL_MEMORY := 8.0 ## s after the last blow. The threats main.gd counts come and go from one step to the next.
+const CALM_BLOWS := 3
+const CALM_ENERGY := 0.24 ## the bed, and the bass only just
+const AFTER_DB := -1.5 ## on top of CALM_DROP_DB
+## The first blow of a fight has the air: music, street and any shout step back for it, and it lands a little harder.
+const FIRST_AFTER := 4.0 ## s without a blow before the next one is a first
+const FIRST_HOLD := 0.45
+const FIRST_MUSIC_DB := -6.0
+const FIRST_SHOUT_DB := -8.0
+const FIRST_BLOW_DB := 2.0
+const MUFFLE_SWEEP := 7.0 ## per second: the wall between him and the band closes in 0.15 s, it does not click on
 ## What a track never falls below while he plays: main.gd reports a fight only with a thug at his elbow, and circling the
 ## boss is no cruise.
 const TRACK_FLOOR: Dictionary = {"boss": 1.0, "chase": 0.8}
+## The share of the voice duck (not of the cut middle) on the boss track for Della, who talks all the way through that fight: at full
+## measure his own theme was 14 LU under the street fight before it.
+const BOSS_UNDER := 0.4
+const BOSS_SPEECH := 0.65 ## and for Voss and for ShoeMoney answering him, whose words have to stand clear of his own theme
 const BANK_HOLD := 2.5 ## seconds the band plays on after a combo is banked
 ## Big air: music and city fall away for the hang and are back, whole, on the frame he lands.
 const AIR_MUSIC_DB := -4.0
@@ -92,18 +142,21 @@ const OVERCLOCK_HZ := 5000.0
 const CHASE_BOARD_DB := 3.0 ## the board stays in front of the loud tracks
 const VOICE_TRIM_DB := 3.6
 ## Hits that side-chain the music for a moment.
-const DENT: Dictionary = {"punch_heavy": -4.0, "punch_arm": -4.0, "ko": -8.0, "armor_hit": -6.0, "iron_body": -4.0, "force_hit": -6.0, "gauntlet_slam": -9.0, "explosion": -9.0, "coupling_blast": -9.0, "land_hard": -5.0, "land_hard_wood": -5.0, "land_hard_metal": -5.0, "heavy_fall": -4.0} ## what a blow takes out of the music at 320 Hz, where both have their body
-const BIG_HITS: Dictionary = {"land_hard": -1.5, "land_hard_wood": -1.5, "land_hard_metal": -1.5, "bail": -3.0, "explosion": -8.0, "coupling_blast": -7.0, "armor_hit": -2.0, "force_hit": -2.0, "heavy_fall": -1.5, "shield_clang": -3.0, "punch_heavy": -1.0, "punch_arm": -1.0, "body_wall": -1.5, "body_container": -2.0, "ko": -5.0, "gauntlet_slam": -3.0, "rampage_4": -2.0}
+const DENT: Dictionary = {"punch_light": -3.0, "punch_heavy": -5.0, "punch_arm": -5.0, "shield_clang": -4.0, "ko": -7.0, "armor_hit": -6.0, "iron_body": -4.0, "force_hit": -6.0, "gauntlet_slam": -9.0, "explosion": -9.0, "coupling_blast": -9.0, "land_hard": -5.0, "land_hard_wood": -5.0, "land_hard_metal": -5.0, "heavy_fall": -4.0} ## what a blow takes out of the music at 320 Hz and 1 kHz, where both have their body and snap; the rest of the band plays on
+const BIG_HITS: Dictionary = {"land_hard": -1.5, "land_hard_wood": -1.5, "land_hard_metal": -1.5, "bail": -3.0, "explosion": -8.0, "coupling_blast": -7.0, "heavy_fall": -1.5, "coin_shot": -2.0, "body_wall": -1.5, "body_container": -2.0, "ko": -4.0, "gauntlet_slam": -3.0, "rampage_4": -2.0}
 const HIT_RECOVERY_DB := 20.0 ## per second
 ## The board in front, the city behind it. Without this listeners took a skate session for a gunfight:
 ## thunder, horns and crowds over the pops and landings.
-const EVENT_TRIM_DB: Dictionary = {"break_wood": 5.0, "break_metal": 8.0, "body_container": 5.0, "break_plastic": 5.0, "break_glass": 4.0, "ollie": 4.0, "land": 3.0, "land_wood": 3.0, "land_metal": 3.0, "land_hard": 1.0, "land_hard_wood": 1.0, "land_hard_metal": 1.0, "step": 2.0, "grind_ledge_end": 2.0, "board_wood": -5.0, "fall_body": 6.0, "fall_hands": 3.0, "fall_drag": 2.0, "fall_knees": 5.0, "board_drop": 2.0, "catch": 1.0, "flip": 2.0, "push": 2.0, "powerslide": 2.0, "wallride": 2.0, "splash": 3.0, "explosion": 9.0, "coupling_blast": 6.0, "armor_hit": 10.0, "iron_body": 5.0, "armor_guard": 6.0, "force_hit": 8.0, "heavy_fall": 3.0, "coin_shot": 5.0, "coin_hit": 3.0, "grind_wood_start": 3.0, "grind_wood_end": 3.0, "grind_neon_end": 3.0, "shield_clang": 10.0, "laser": 10.0, "bail": 4.0, "hit": 2.0, "siren_blip": 2.0, "grind_start": 4.0, "grind_ledge_start": 2.0, "grind_neon_start": 2.0, "grind_end": 2.0, "thunder": -12.0, "horn": -6.0, "car_pass": 0.0, "crowd_whoa": -7.0, "crowd_boo": -8.0, "crowd_gasp": -5.0, "crowd_cheer": -4.0, "bash": 3.0, "punch_heavy": 5.0, "punch_arm": 4.0, "punch_light": 3.0, "ko": 9.0, "grunt": 1.0, "combo_bank": 5.0, "combo_big": 4.0, "money": 2.0, "combo_lost": 3.0}
+const EVENT_TRIM_DB: Dictionary = {"rifle": 6.0, "shell_casing": -5.0, "bullet_hit": 3.0, "bat_hit": 5.0, "fire_bottle": 6.0, "explosion_far": 2.0, "arrest": 2.0, "break_wood": 5.0, "break_metal": 8.0, "body_container": 5.0, "break_plastic": 5.0, "break_glass": 4.0, "ollie": 4.0, "land": 3.0, "land_wood": 3.0, "land_metal": 3.0, "land_hard": 1.0, "land_hard_wood": 1.0, "land_hard_metal": 1.0, "step": 2.0, "grind_ledge_end": 2.0, "board_wood": -5.0, "fall_body": 6.0, "fall_hands": 3.0, "fall_drag": 2.0, "fall_knees": 5.0, "board_drop": 2.0, "catch": 1.0, "flip": 2.0, "push": 2.0, "powerslide": 2.0, "wallride": 2.0, "splash": 3.0, "explosion": 9.0, "coupling_blast": 6.0, "armor_hit": 10.0, "iron_body": 5.0, "armor_guard": 6.0, "force_hit": 8.0, "heavy_fall": 3.0, "coin_shot": 8.0, "coin_hit": 5.0, "grind_wood_start": 3.0, "grind_wood_end": 3.0, "grind_neon_end": 3.0, "shield_clang": 10.0, "laser": 10.0, "bail": 4.0, "hit": 2.0, "siren_blip": 2.0, "grind_start": 4.0, "grind_ledge_start": 2.0, "grind_neon_start": 2.0, "grind_end": 2.0, "thunder": -12.0, "horn": -6.0, "car_pass": 0.0, "crowd_whoa": -7.0, "crowd_boo": -8.0, "crowd_gasp": -5.0, "crowd_cheer": -4.0, "crowd_claps": -5.0, "crowd_whistle": -9.0, "bash": 3.0, "punch_heavy": 8.0, "punch_arm": 6.0, "punch_light": 4.0, "ko": 10.0, "grunt": 1.0, "combo_bank": 5.0, "combo_big": 4.0, "money": 2.0, "combo_lost": 3.0}
+## The chase camera is near enough that a blow ran into the ceiling of its player and its trim above did nothing: these get more.
+const UPFRONT: Dictionary = {"punch_light": 8.0, "punch_heavy": 8.0, "punch_arm": 8.0, "ko": 9.0, "coin_shot": 8.0, "coin_hit": 6.0}
 ## Blows that knock a sound out of whoever takes them.
 const HURTS: Dictionary = {"punch_light": 0.12, "punch_heavy": 0.3, "punch_arm": 0.3, "body_wall": 0.4, "body_container": 0.4, "ko": 0.7}
-## The hero's own breath and voice for what his body does: assets/vo/hero_<kind>_<n>.wav. Kind -> [chance, least gap in seconds].
+## The hero's own breath and voice for what happens to his body (he grunts when something hurts, never for effort): assets/vo/hero_<kind>_<n>.wav. Kind -> [chance, least gap in seconds].
 ## One mouth: never over his own words, one at a time, and only pain (HERO_FIRST) breaks off a softer one.
 const HERO: Dictionary = {"ollie": [0.04, 30.0], "pop_big": [0.2, 20.0], "land": [0.25, 15.0], "hurt": [0.75, 3.0], "bail": [1.0, 1.5], "punch": [0.06, 20.0],
 	"swing": [0.15, 12.0], "slam": [1.0, 2.5], "breath": [1.0, 13.0], "win": [0.8, 15.0], "laugh": [0.5, 20.0]}
+const BREATH_AFTER := 8.0 ## s after a blow in which a man on his last legs is heard to breathe
 const HERO_REST := 8.0 ## seconds of quiet after any sound of his before the next one that is not pain
 const HERO_FIRST: PackedStringArray = ["bail", "slam", "hurt"]
 const HERO_SPACE := 0.35
@@ -112,13 +165,56 @@ const HERO_TRIM_DB := -4.0 ## a breath beside a spoken line
 const HERO_DB: Dictionary = {"ollie": -5.0, "punch": -5.0, "land": 2.0, "bail": 3.0, "win": 2.0, "breath": 5.0}
 const HERO_UNDER_DB := -9.0 ## and his pain, while somebody else has the word
 ## Sound id -> what comes out of him with it, when it is his own (2D) sound.
-const HERO_ON: Dictionary = {"ollie": "ollie", "land_hard": "land", "land_hard_wood": "land", "land_hard_metal": "land", "bail": "bail", "sting_win": "win", "rampage_3": "laugh", "rampage_4": "laugh"}
-const BIG_POP := 7.0 ## m/s upwards at the pop
+const HERO_ON: Dictionary = {"bail": "bail", "sting_win": "win", "rampage_3": "laugh", "rampage_4": "laugh"}
 ## Extra pitch and level spread so fights never machine-gun.
-const COMBAT: PackedStringArray = ["board_wood", "break_wood", "break_metal", "break_plastic", "break_glass", "hit", "bash", "punch_light", "punch_heavy", "punch_arm", "body_wall", "body_container", "ko", "shield_clang", "board_clang", "whoosh", "armor_hit", "armor_guard", "force_hit", "iron_body"]
+const COMBAT: PackedStringArray = ["board_wood", "break_wood", "break_metal", "break_plastic", "break_glass", "hit", "bash", "punch_light", "punch_heavy", "punch_arm", "body_wall", "body_container", "ko", "shield_clang", "board_clang", "whoosh", "armor_hit", "armor_guard", "force_hit", "iron_body", "bat_hit"]
 ## Takes of a blow stay out of the draw until this many others have been heard.
 const BLOW_MEMORY := 8
-const FEW: PackedStringArray = ["break_wood", "break_metal", "break_plastic", "break_glass", "whoosh", "bash", "hit"] ## COMBAT ids that are no blow
+const FEW: PackedStringArray = ["break_wood", "break_metal", "break_plastic", "break_glass", "whoosh"] ## COMBAT ids that need no long memory
+## A blow is built from layers: the body (the take of its own id), cloth or metal on it, and for some a tail.
+## id -> recipes (found by searching against the meter); a recipe: [pitch of the body, dB on the body, layers]; a layer: [sound, dB against the blow, pitch,
+## seconds late, is a tail]. Jab, heavy, shield and KO have four recipes or more each, never one of the last two again: with one
+## recipe and a little jitter every blow was the same pile. Each layer goes through its own takes as well.
+## A parry is the deck's steel the frame the trick says so (combat.gd). Jab: short, high, cloth. Heavy: tight and dry,
+## no tail. Shield: iron that rings. Parry: a bright ting. KO: a crack on top, and the man comes down long and low.
+const STACK: Dictionary = {
+	"punch_light": [
+		[1.56, -4.1, [["bash", -5.5, 1.02, 0.007, false], ["punch_arm", -9.3, 1.07, 0.019, false], ["punch_light", -8.0, 0.85, 0.045, false]]],
+		[1.20, -1.5, [["bash", -3.4, 1.56, 0.005, false], ["punch_light", -8.0, 1.40, 0.045, false]]],
+		[1.00, -2.6, [["fall_drag", -4.5, 1.22, 0.008, false], ["punch_arm", -12.4, 0.90, 0.018, false]]],
+		[1.48, -1.5, [["fall_hands", -13.7, 1.46, 0.004, false]]],
+	],
+	"punch_heavy": [
+		[0.91, -3.8, [["body_container", -5.0, 0.93, 0.008, false], ["fall_drag", -7.5, 1.60, 0.018, false]]],
+		[1.14, -6.5, [["fall_hands", -9.0, 1.30, 0.000, false]]],
+		[0.94, -3.8, [["body_container", -2.4, 0.65, 0.001, false], ["fall_drag", -7.6, 1.28, 0.016, false]]],
+		[1.19, -2.3, [["bat_hit", -0.5, 1.77, 0.003, false]]],
+		[0.91, -3.1, [["fall_hands", -10.4, 1.80, 0.004, false]]],
+	],
+	"shield_clang": [
+		[1.04, -0.7, [["armor_guard", -7.6, 1.32, 0.001, false], ["shell_casing", -5.8, 1.55, 0.007, false], ["body_container", -10.0, 0.65, 0.017, false]]],
+		[1.86, -6.1, [["armor_hit", -2.9, 1.12, 0.006, false], ["shell_casing", -0.8, 0.67, 0.019, false]]],
+		[1.51, -0.8, [["punch_heavy", -6.3, 1.07, 0.006, false]]],
+		[0.61, -4.1, [["iron_body", -8.3, 0.78, 0.001, false], ["force_hit", -0.9, 0.66, 0.034, false], ["body_container", -3.5, 0.50, 0.016, false], ["armor_guard", -11.8, 1.19, 0.095, true]]],
+		[1.54, -2.5, [["punch_light", -9.0, 1.30, 0.000, false]]],
+	],
+	"ko": [
+		[0.53, -1.4, [["break_wood", 3.2, 0.76, 0.005, false], ["body_container", 1.4, 0.79, 0.083, false], ["heavy_fall", -11.7, 0.57, 0.142, true], ["fall_body", -0.5, 0.77, 0.239, true]]],
+		[0.55, -0.5, [["break_metal", -0.7, 1.71, 0.005, false], ["body_wall", -0.7, 0.96, 0.045, false], ["heavy_fall", 1.0, 0.99, 0.115, true], ["fall_knees", -1.7, 0.90, 0.233, true]]],
+		[1.49, -13.8, [["bat_hit", -3.9, 1.75, 0.002, false], ["hit", -12.0, 1.17, 0.028, false], ["board_drop", 1.6, 1.04, 0.098, true]]],
+		[0.82, -4.0, [["break_metal", -12.5, 1.62, 0.010, false], ["body_container", 0.5, 0.62, 0.051, false], ["fall_body", 1.3, 0.49, 0.218, true], ["fall_body", -8.8, 1.24, 0.211, true]]],
+	],
+	"punch_arm": [[1.0, 0.0, [["armor_guard", -13.0, 1.25, 0.000, false], ["fall_hands", -13.0, 1.10, 0.010, false]]]],
+	"parry": [[1.0, 0.0, [["armor_guard", -5.0, 1.55, 0.000, false], ["coin_hit", -9.0, 1.90, 0.012, false], ["shield_clang", -15.0, 1.70, 0.070, true]]]],
+}
+const BLOW_PITCH: Dictionary = {"parry": 1.35} ## the others take theirs from the recipe
+## dB on the whole of a blow, body and layers: layers and lower pitches had cost the blows their
+## weight. The ceiling of the sound bus stays where it is and catches the peaks; two dB less than the meter asked for, so that a blow keeps its snap. Layers keep their own ceiling.
+const BLOW_GAIN: Dictionary = {"punch_light": 4.5, "punch_heavy": 4.6, "shield_clang": 4.3, "ko": 3.0, "parry": 3.0}
+const DENSE := 3 ## this many blows within DENSE_SPAN: the tails are dropped and the ones ringing are cut back
+const DENSE_SPAN := 0.8
+const TAIL_CUT_DB := -10.0
+
 ## Surface kind -> loop that carries it. set_loop("roll_asphalt") is spread over these.
 const SURFACES: Dictionary = {"asphalt": "roll_asphalt", "tile": "roll_tile", "concrete": "roll_concrete", "wood": "roll_wood", "metal": "roll_metal"}
 const WETNESS: Dictionary = {"asphalt": 0.55, "tile": 0.45, "concrete": 0.3, "wood": 0.12, "metal": 0.25}
@@ -128,9 +224,9 @@ const NEON: PackedStringArray = ["neon", "wire"]
 const LEDGES: PackedStringArray = ["ledge", "curb"] ## Rail.kind made of stone
 ## Reward and warning sounds: quiet, never stacked, and out of the way of the music's lead.
 const CUES: PackedStringArray = ["money", "combo_bank", "combo_big", "special_ready", "pickup", "heat_up", "siren_blip", "rampage_1", "rampage_2", "rampage_3", "rampage_4", "sting_bank", "sting_ko", "sting_win", "overclock_off", "combo_lost"]
-const WEAPONS: PackedStringArray = ["lock_on", "gunshot", "laser", "explosion", "coupling_blast", "coin_shot", "coin_hit", "glass", "drone_down", "shield_clang", "couple_short", "boost"]
+const WEAPONS: PackedStringArray = ["rifle", "bullet_hit", "fire_bottle", "explosion_far", "lock_on", "gunshot", "laser", "explosion", "coupling_blast", "coin_shot", "coin_hit", "glass", "drone_down", "shield_clang", "couple_short", "boost"]
 ## How much room a sound takes; once several have just played, the next ones step back.
-const WEIGHT: Dictionary = {"break_wood": 0.4, "break_metal": 0.4, "break_plastic": 0.3, "break_glass": 0.5, "explosion": 1.0, "coupling_blast": 1.0, "armor_hit": 0.4, "iron_body": 0.35, "armor_guard": 0.3, "force_hit": 0.4, "gunshot": 0.45, "laser": 0.4, "coin_shot": 0.3, "coin_hit": 0.3, "glass": 0.5, "drone_down": 0.6, "shield_clang": 0.4, "money": 0.4, "combo_bank": 0.5, "combo_big": 0.6, "special_ready": 0.5, "heat_up": 0.5, "siren_blip": 0.4, "pickup": 0.3, "horn": 0.4, "punch_light": 0.25, "punch_heavy": 0.4, "punch_arm": 0.4, "board_clang": 0.35, "bash": 0.35, "hit": 0.25, "couple_short": 0.5, "body_wall": 0.5, "body_container": 0.6, "gauntlet_slam": 0.6, "whoosh": 0.1}
+const WEIGHT: Dictionary = {"rifle": 0.5, "bullet_hit": 0.2, "bat_hit": 0.35, "fire_bottle": 0.6, "explosion_far": 0.3, "break_wood": 0.4, "break_metal": 0.4, "break_plastic": 0.3, "break_glass": 0.5, "explosion": 1.0, "coupling_blast": 1.0, "armor_hit": 0.4, "iron_body": 0.35, "armor_guard": 0.3, "force_hit": 0.4, "gunshot": 0.45, "laser": 0.4, "coin_shot": 0.3, "coin_hit": 0.3, "glass": 0.5, "drone_down": 0.6, "shield_clang": 0.4, "money": 0.4, "combo_bank": 0.5, "combo_big": 0.6, "special_ready": 0.5, "heat_up": 0.5, "siren_blip": 0.4, "pickup": 0.3, "horn": 0.4, "punch_light": 0.25, "punch_heavy": 0.4, "punch_arm": 0.4, "board_clang": 0.35, "bash": 0.35, "hit": 0.25, "couple_short": 0.5, "body_wall": 0.5, "body_container": 0.6, "gauntlet_slam": 0.6, "whoosh": 0.1}
 const CROWD_DECAY := 1.6 ## per second
 const PAYOFFS: PackedStringArray = ["punch_heavy", "punch_arm", "armor_hit", "coupling_blast", "explosion", "shield_clang", "break_metal", "body_container", "ko", "combo_bank"] ## what a busy moment is about: hardly thinned
 const FREE: PackedStringArray = ["explosion", "coupling_blast", "shield_clang", "break_metal", "body_container"]
@@ -147,7 +243,7 @@ const BOARD: PackedStringArray = ["ollie", "land", "land_wood", "land_metal", "l
 const LEAD_TRACKS: PackedStringArray = ["boss", "chase", "street"]
 ## Joining one of these from other music is a lift (hit on the downbeat); any other change is a slow release.
 const ENERGY: Dictionary = {"menu": 0, "cruise": 1, "skate": 2, "street": 2, "chase": 3, "boss": 4}
-const CALM_LIFT_DB := 4.0
+const CALM_LIFT_DB := 5.0
 const LAYERS: PackedStringArray = ["bed", "bass", "drums"]
 const JOINTS: Dictionary = {"tile": 3.0, "concrete": 4.8, "asphalt": 6.5, "wood": 2.4, "metal": 2.0} ## metres between slab joints, cracks and panel seams
 const UNEVEN: PackedStringArray = ["asphalt", "concrete"] ## cracks come at any distance
@@ -161,12 +257,16 @@ const FILM_WHEELS_DB := 5.0 ## the opening film has a score on top of the board 
 const TICKS: Dictionary = {"grind": ["grind_tick", 4.0], "grind_neon": ["grind_tick", 7.0], "grind_ledge": ["grind_tick_ledge", 2.6]}
 ## The scrape itself: short pieces of a real one, laid down as the metres go by, never the same twice running. Under them only a quiet loop.
 const GRAINS: Dictionary = {"grind": "grain_rail", "grind_ledge": "grain_ledge", "grind_neon": "grain_neon", "grind_wood": "grain_wood"}
-const GRAIN_DB: Dictionary = {"grind": 8.0, "grind_ledge": 6.5, "grind_neon": 9.0, "grind_wood": -1.0}
+const GRAIN_DB: Dictionary = {"grind": 0.0, "grind_ledge": -1.0, "grind_neon": 2.0, "grind_wood": -5.0}
 const SPARK_LEAN := 0.7 ## from here on the trucks bite and spit
+const GRIND_HELD_DB := -3.5 ## once the lock-on has been heard, the scrape steps back
+const GRIND_HELD := Vector2(0.35, 1.0) ## s into the grind, from and to
 const GRAIN_STEP := 0.95 ## metres
 const GRAIN_WAIT := Vector2(0.075, 0.2) ## seconds between two, at least and at most
 const GRAIN_VOICES := 8
 const GRIND_ENDS: Dictionary = {"grind": "grind_end", "grind_ledge": "grind_ledge_end", "grind_neon": "grind_neon_end", "grind_wood": "grind_wood_end"}
+## What may be said when he was knocked off his feet by a blow; the other bail lines are about falling off a board.
+const FIGHT_DOWN: PackedStringArray = ["bail_3", "bail_5", "bail_6"]
 ## One-liners: said once, a line is not heard again for this long. Callers choose with pick_line().
 const SAY_AGAIN := 600.0
 const CHATTER: PackedStringArray = ["combo_", "bail_", "near_", "idle_", "gap", "tag_", "logo_"]
@@ -179,7 +279,7 @@ const SHOUT_AGAIN := 90.0 ## the gang has four shouts for a whole game
 const BLOWS: Dictionary = {"punch_light": 0.045, "punch_heavy": 0.075, "ko": 0.085, "shield_clang": 0.06, "body_wall": 0.06, "body_container": 0.06, "punch_arm": 0.06, "armor_hit": 0.075, "armor_guard": 0.045, "force_hit": 0.06, "iron_body": 0.06}
 const WITH_BLOW: PackedStringArray = ["board_wood", "board_clang", "sting_ko", "explosion", "coupling_blast", "couple_short", "turn_hit", "combo_lost"]
 const GAP_DB := -12.0 ## wheels, rain, city, chimes and grinds in the gap
-const GAP_MUSIC_DB := -5.0
+const GAP_MUSIC_DB := -1.5
 ## A fall in seconds after he is thrown: [when, sound, dB], by the rider's five kinds. The first blow waits for the body itself
 ## where the rider tells (player/fall.gd `hit`); the board is heard where it lies.
 const FALLS: Dictionary = {
@@ -216,6 +316,13 @@ var _speaker := ""
 var _talk_eq: PackedFloat32Array = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
 var _tick_left := 1.0
 var _gap := 0.0 ## seconds of the gap round a blow still to run
+var _street := 1.0 ## share of the duck that street and effects get
+var _dip := 0.0 ## 0 none, 1 the whole hole before a big moment
+var _dip_left := 0.0
+var _dip_at := -99.0
+var _hint_quiet := 0.0 ## seconds until anything but an order may start
+var _line := "" ## id of the line being spoken
+var _crowd_heat := 0.0
 var _later: Array = [] ## [seconds, function, arguments] held back for the gap, or by the plan of a fall
 var _body_at := -99.0 ## when a fist or a deck last met a body
 var _ordered := false
@@ -274,6 +381,8 @@ var _on_comms := false
 var _voice_left := 0.0
 var _shout_left := 0.0
 var _duck := 0.0
+var _talk_music := 0.0 ## what speech takes out of the music's level just now
+var _talk_hold := 0.0
 var _muffle_requested := false
 var _overclocked := false
 var _last_usec := 0
@@ -295,6 +404,21 @@ var _space_now: PackedFloat32Array = [0.2, 0.7, 0.04, 20.0, 0.25]
 var _sense_left := 0.0
 var _intensity := 1.0
 var _intensity_now := 1.0
+var _parry_at := -99.0
+var _recent: Array[float] = [] ## when the last blows fell
+var _blow_pitch: Dictionary = {} ## id -> the pitch share of its last one
+var _blows := 0 ## landed since the last calm
+var _blow_at := -99.0
+var _first_at := -99.0 ## the blow that opened this fight
+var _first := 0.0 ## 1 while the first blow of a fight has the air
+var _calm_left := 0.0 ## seconds of the calm after a fight still to run
+var _peace := 0.0 ## seconds since anybody was fighting
+var _after := 0.0 ## 0..1, follows the calm
+var _brawl := false ## in the middle of one, asked four times a second
+var _brawl_ask := 0.0
+var _fought := false ## somebody hostile was there for those blows: a car or a post is no fight
+var _combo_base := 0 ## the multiplier the calm found: it takes a line of his own on top to end it
+var _wall := 0.0 ## 0 open, 1 behind the wall of a menu
 var _board_db := 0.0
 var _tracks: Dictionary = {} ## every track held from boot, so a change reads no files
 var _level := 0 ## of the line being spoken
@@ -305,6 +429,8 @@ var _crash_cool := 0.0
 var _grounded_for := 0.0
 var _hp_was := 100.0
 var _hurt_cool := 0.0
+var _hurt_at := -99.0 ## when he last lost health
+var _stumble_was := 0.0
 var _puddle_left := 4.0 ## metres to the next puddle, on wet ground
 var _grind_time := 0.0
 var _dent := 0.0
@@ -314,6 +440,8 @@ var _primed := "" ## the track that waits, started and held, on the idle player
 var _calm_for := 0.0
 var _short_at := -99.0 ## the last coupling that blew
 var _boss: Node3D
+var _phase_was := 0
+var _strip := 0.0
 var _hang := Vector2.ZERO ## the last jump: seconds, metres
 var _grains: Array[AudioStreamPlayer] = []
 var _grain_next := 0
@@ -409,6 +537,8 @@ func _ready() -> void:
 			if _talking() and _cut_left < 0.0: # nobody finishes his sentence over the title
 				_cut_left = CUT_FADE)
 	G.combo_banked.connect(func(total: int, _line: String) -> void:
+		if _calm_left < CALM_AFTER - CALM_HOLD: # he has banked a line of his own: the band is back
+			_calm_left = 0.0
 		_combo_over = true
 		_combo_hold = BANK_HOLD
 		if total >= 5000:
@@ -419,6 +549,8 @@ func _ready() -> void:
 		if success:
 			sting("win"))
 	G.trick_landed.connect(func(trick: String, _points: int) -> void:
+		if trick == "Parry":
+			_parry_at = _clock
 		if trick == "Near Miss":
 			_maybe("laugh"))
 	G.combo_lost.connect(func() -> void:
@@ -435,8 +567,8 @@ func _ready() -> void:
 				return
 			var from := _mouth_of(speaker)
 			say(BARKS[text], from if from.is_finite() else _in_front(), 0)
-		elif speaker == "DELLA" and RADIO_TIPS.has(text):
-			say(RADIO_TIPS[text], Vector3.INF, 2))
+		elif speaker == "DELLA" and RADIO_TIPS.has(text) and not (_talking() and _line == RADIO_TIPS[text]):
+			_say_now(RADIO_TIPS[text]))
 	_ray.collision_mask = 1
 	for track: String in BEATS.CUES:
 		_layered(track)
@@ -479,6 +611,13 @@ func play(id: String, volume_db := 0.0, pitch := 1.0) -> void:
 	if id == "bail":
 		_begin_fall(volume_db)
 		return
+	if DIPPED.has(id) and G.state == "play":
+		_dip_now()
+		_later.append([DIP_LEAD, "_sound", [id, volume_db, pitch]])
+		return
+	_sound(id, volume_db, pitch)
+
+func _sound(id: String, volume_db: float, pitch: float) -> void:
 	var stream := _pick(id)
 	if stream == null:
 		return
@@ -490,14 +629,18 @@ func play(id: String, volume_db := 0.0, pitch := 1.0) -> void:
 		volume_db += lerpf(-7.0, 2.0, sqrt(force))
 		pitch *= lerpf(1.1, 0.9, force)
 		_hang = Vector2.ZERO
-	p.volume_db = volume_db + _spread_db(id) + float(EVENT_TRIM_DB.get(id, 0.0)) + _make_room(id, volume_db)
-	p.pitch_scale = _jitter(id, pitch)
+	p.volume_db = volume_db + _spread_db(id) + float(EVENT_TRIM_DB.get(id, 0.0)) + _make_room(id, volume_db) + (FIRST_BLOW_DB if _opens(id) else 0.0)
+	var recipe := _recipe(id)
+	p.bus = _strip_for(recipe, p.bus)
+	p.pitch_scale = _jitter(id, pitch) * float(recipe[0])
+	var gain := float(BLOW_GAIN.get(id, 0.0))
+	p.volume_db += float(recipe[1]) + gain
 	p.play()
+	_stack(recipe, _listener if G.camera == null or not is_instance_valid(G.camera) else G.camera.global_position, p.volume_db - float(recipe[1]), p.bus, gain)
 	if id == "ollie" and (_surface == "wood" or _surface == "metal"): # the ramp answers the tail
 		play("land_" + _surface, volume_db - 9.0, 1.25)
 	if HERO_ON.has(id):
-		var climb: Variant = G.player.get("velocity") if id == "ollie" and G.player != null and is_instance_valid(G.player) else null
-		_maybe("pop_big" if climb is Vector3 and (climb as Vector3).y > BIG_POP else str(HERO_ON[id]))
+		_maybe(str(HERO_ON[id]))
 	_note_blow(id)
 
 func play_at(id: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
@@ -508,20 +651,27 @@ func play_at(id: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
 		return
 	if id == "ko": # the last blow is one sound: the punch that brought it steps back behind it
 		for other: AudioStreamPlayer3D in _pool_3d:
-			if other.playing and _clock - _body_at < 0.05 and other.get_playback_position() < 0.08 and (str(other.get_meta(&"id", "")).begins_with("punch_") or other.get_meta(&"id", "") == "board_wood"):
+			if other.playing and _clock - _body_at < 0.05 and other.get_playback_position() < 0.08 and (str(other.get_meta(&"id", "")).begins_with("punch_") or str(other.get_meta(&"id", "")).begins_with("blow_") or other.get_meta(&"id", "") == "board_wood"):
 				other.volume_db -= 12.0
+	if id == "whoosh" and _clock - _dip_at > DIP_REST and _on_player(pos) and _boss_within(pos, BOSS_REACH):
+		_dip_now()
 	if id == "couple_short":
 		_short_at = _clock
 	elif id == "explosion" and _clock - _short_at < 0.03: # the charge in a coupling, not a fuel tank
 		id = "coupling_blast"
 		volume_db += 4.0
 		pitch = 1.0
+	elif id == "explosion" and G.camera != null and is_instance_valid(G.camera) and G.camera.global_position.distance_to(pos) > FAR_BLAST:
+		id = "explosion_far"
 	elif id == "land_hard" and not _on_player(pos): # a man, not a board
 		id = "heavy_fall"
 		pitch = maxf(pitch, 0.8)
 	elif id == "shield_clang" or id == "coin_hit":
 		id = _on_boss(id, pos)
-	if id == "board_clang" and _clock - _body_at < 0.03: # a deck on a body is wood on cloth; its steel rings on steel and in a parry
+	var parry := id == "board_clang" and _clock - _parry_at < 0.05
+	if parry:
+		volume_db += 2.0
+	elif id == "board_clang" and _clock - _body_at < 0.03: # a deck on a body is wood on cloth; its steel rings on steel and in a parry
 		id = "board_wood"
 	if id == "board_wood" and _clock - _armor_at < 0.03: # on Voss the board is the smaller half of it: his steel or his chest answers
 		volume_db -= 9.0
@@ -543,28 +693,77 @@ func play_at(id: String, pos: Vector3, volume_db := 0.0, pitch := 1.0) -> void:
 		_clang_at = _clock
 	elif id == "explosion" and _clock - _blast_at > BLAST_REST and G.camera != null and is_instance_valid(G.camera) and G.camera.global_position.distance_to(pos) < BLAST_NEAR:
 		_blast_at = _clock
-	p.pitch_scale = _jitter(id, pitch)
-	p.max_db = 9.0 if FREE.has(id) else 3.0 # a blast ten metres off must still be a blast
+	var recipe := _recipe("parry" if parry else id)
+	p.bus = _strip_for(recipe, p.bus)
+	p.pitch_scale = _jitter("parry" if parry else id, pitch) * float(recipe[0])
+	p.volume_db += float(recipe[1])
+	var gain := float(BLOW_GAIN.get("parry" if parry else id, 0.0))
+	p.volume_db += gain
+	p.max_db = float(UPFRONT.get(id, 9.0 if FREE.has(id) else 3.0)) + gain # a blast ten metres off must still be a blast
+	if _opens(id):
+		p.volume_db += FIRST_BLOW_DB
+		p.max_db += FIRST_BLOW_DB
 	p.position = pos
 	p.play()
+	_stack(recipe, pos, p.volume_db - float(recipe[1]), p.bus, gain)
 	_note_blow(id)
+	if id == "gunshot" or id == "rifle": # the case lands by the shooter's feet
+		_later.append([_dice.randf_range(0.35, 0.6), "play_at", ["shell_casing", pos + Vector3.DOWN, volume_db, 1.0]])
 	if id == "hit" and volume_db >= 2.5: # a car, not a coin: bodywork and a body
 		play_at("body_container", pos, 3.0)
-	if id == "whoosh" and _on_player(pos): # his own swing; combat pitches the heavy ones down
-		_maybe("swing" if pitch < 0.9 else "punch")
 	if HURTS.has(id) and _dice.randf() < float(HURTS[id]) and not _on_player(pos):
 		play_at("grunt", pos + Vector3.UP, volume_db * 0.5, _dice.randf_range(0.9, 1.1))
 
+## The recipe of this blow; a sound that is none gets the plain one.
+func _recipe(id: String) -> Array:
+	if not STACK.has(id):
+		return [1.0, 0.0, []]
+	var all: Array = STACK[id]
+	return all[_next_take("stack_" + id, all.size())]
+
+## A blow built from layers has a strip of its own: the compressor that holds the guns down took the weight out of it.
+func _strip_for(recipe: Array, bus: StringName) -> StringName:
+	return &"Blows" if bus == &"Combat" and not (recipe[2] as Array).is_empty() else bus
+
+## The rest of a blow. Positional like the body, at its level.
+func _stack(recipe: Array, pos: Vector3, db: float, bus: StringName, gain := 0.0) -> void:
+	if (recipe[2] as Array).is_empty() or G.state == "title":
+		return
+	_recent.append(_clock)
+	while _clock - _recent[0] > DENSE_SPAN:
+		_recent.pop_front()
+	var dense := _recent.size() >= DENSE
+	if dense:
+		for other: AudioStreamPlayer3D in _pool_3d:
+			if other.playing and other.get_meta(&"id", "") == "blow_tail" and other.get_meta(&"cut", false) == false:
+				other.volume_db += TAIL_CUT_DB
+				other.set_meta(&"cut", true)
+	for row: Array in recipe[2]:
+		if dense and row[4]:
+			continue
+		var args: Array = [row[0], pos, db + float(row[1]), float(row[2]), bus, row[4]]
+		if float(row[3]) > 0.0:
+			_later.append([float(row[3]), "_layer", args])
+		else:
+			callv("_layer", args)
+
+func _layer(sound: String, pos: Vector3, db: float, pitch: float, bus: StringName, tail: bool) -> void:
+	var takes := _variants(sound)
+	if takes.is_empty():
+		return
+	var p := _claim(_pool_3d, "blow_tail" if tail else "blow_layer") as AudioStreamPlayer3D
+	p.set_meta(&"cut", false)
+	p.stream = takes[_next_take("layer_" + sound, takes.size())]
+	p.pitch_scale = pitch * _dice.randf_range(0.93, 1.07)
+	p.volume_db = db + _dice.randf_range(-1.5, 1.0)
+	p.max_db = 6.0
+	p.bus = bus
+	p.position = pos
+	p.play()
+
 ## Voss is no street thug: his throne has a field round it, his arms are steel, and what gets through lands on plate.
 func _on_boss(id: String, pos: Vector3) -> String:
-	if _live != "boss" and _track != "boss":
-		return id
-	if _boss == null or not is_instance_valid(_boss):
-		_boss = null
-		for n: Node in get_tree().get_nodes_in_group(&"npcs"):
-			if str(n.get("kind")) == "boss":
-				_boss = n as Node3D
-	if _boss == null or _boss.global_position.distance_to(pos) > 1.0:
+	if not _boss_within(pos, 1.0):
 		return id
 	if id == "shield_clang":
 		return "force_hit" if int(_boss.get("phase")) == 1 else "armor_guard"
@@ -572,13 +771,31 @@ func _on_boss(id: String, pos: Vector3) -> String:
 	var swing: Variant = combat.get("_swing_left") if combat else null
 	return "armor_hit" if swing is float and float(swing) > 0.0 else id
 
+func _boss_within(pos: Vector3, reach: float) -> bool:
+	if _live != "boss" and _track != "boss":
+		return false
+	_baron()
+	return _boss != null and _boss.global_position.distance_to(pos) <= reach
+
+func _dip_now() -> void:
+	_dip_at = _clock
+	_dip_left = DIP_HOLD
+
 ## Is this one to wait until the blow has been heard?
 func _hold_back(id: String) -> bool:
 	return _gap > 0.0 and not BLOWS.has(id) and not WITH_BLOW.has(id) and not id.begins_with("ui_") and not id.begins_with("comms_")
 
+## Is this blow the first of its fight?
+func _opens(id: String) -> bool:
+	return BLOWS.has(id) and G.state == "play" and _clock - _blow_at > FIRST_AFTER
+
 func _note_blow(id: String) -> void:
 	if not BLOWS.has(id) or G.state != "play":
 		return
+	if _opens(id):
+		_first_at = _clock
+	_blow_at = _clock
+	_blows += 1
 	if id.begins_with("armor_") or id == "force_hit":
 		_armor_at = _clock
 	if id.begins_with("punch_") or id == "iron_body" or id.begins_with("armor_") or id == "force_hit" or id == "ko":
@@ -818,11 +1035,14 @@ func _take_voices() -> void:
 
 ## Plays a voice line and returns its length in seconds plus any wait, 0 when it is missing or dropped.
 ## Give pos for someone who is shouting from a place; radio speakers ignore it.
+## Whoever shows the words passes shown: it is called with the line's length on the frame the line starts, and never for a
+## line that is dropped. So text and voice stay together however long a line waits.
 ## One mouth at a time. priority: 0 gang bark, 1 banter and one-liners, 2 coaching and warnings, 3 story and speeches.
-## A higher level fades a lower one out. Behind an equal or higher one a line waits a moment, then is dropped; level 3 always waits.
-func say(line_id: String, pos := Vector3.INF, priority := 1) -> float:
+## A higher level fades a lower one out. Behind an equal or higher one a line waits a moment, then is dropped; level 3 waits
+## longer, but never more than LATE. Orders are never dropped and never sit out the pause: they fade out idle talk at once.
+func say(line_id: String, pos := Vector3.INF, priority := 1, shown := Callable()) -> float:
 	var path := VO_DIR + line_id + ".mp3"
-	if line_id.is_empty() or not ResourceLoader.exists(path):
+	if not recorded(line_id):
 		return 0.0
 	var stream := (_voices[path] if _voices.has(path) else load(path)) as AudioStream
 	if stream == null:
@@ -830,27 +1050,71 @@ func say(line_id: String, pos := Vector3.INF, priority := 1) -> float:
 	var level := clampi(maxi(priority, _rank(line_id)), 0, 3)
 	if level <= 1 and is_stale(line_id):
 		return 0.0
-	var line := {"id": line_id, "stream": stream, "pos": pos, "level": level, "waited": 0.0}
-	if not _talking() and _lines_waiting.is_empty() and not _hushed():
+	var line := {"id": line_id, "stream": stream, "pos": pos, "level": level, "waited": 0.0, "late": 0.0, "shown": shown}
+	var order := _is_hint(line_id)
+	var pauses := _pauses(line_id, level)
+	var held := _hint_quiet if pauses else 0.0
+	var first := _lines_waiting.is_empty() or order and not _lines_waiting.any(func(l: Dictionary) -> bool: return _is_hint(l["id"]))
+	if not _talking() and first and not _hushed() and held <= 0.0:
 		return _start_line(line)
-	if _talking() and level > _level:
+	if _talking() and (level > _level or order and not _ordered and _level < 3):
 		if _cut_left < 0.0:
 			_cut_left = CUT_FADE
-		_lines_waiting = _lines_waiting.filter(func(l: Dictionary) -> bool: return int(l["level"]) >= level)
+		_lines_waiting = _lines_waiting.filter(func(l: Dictionary) -> bool: return _is_hint(l["id"]) or int(l["level"]) >= level)
 		_lines_waiting.append(line)
 		return stream.get_length() + CUT_FADE
 	var ahead := maxf(_voice_left, _shout_left)
+	if _talking() and _ordered and pauses:
+		held = HINT_GAP
 	for l: Dictionary in _lines_waiting:
 		if int(l["level"]) >= level:
 			ahead += (l["stream"] as AudioStream).get_length()
-	if ahead > float(PATIENCE[level]) or (level == 0 and _hushed()):
+	if not order and (ahead > float(PATIENCE[level]) or ahead + held > LATE or level == 0 and _hushed()):
 		return 0.0
+	if order: # one order waits at a time, the newest: by then the older one is wrong
+		drop_orders()
 	_lines_waiting.append(line)
-	return ahead + stream.get_length()
+	return ahead + held + stream.get_length()
+
+## The pause after an order is the radio's: chatter and warnings of theirs that are no order themselves. The street, the
+## hero and the story do not wait for it.
+func _pauses(line_id: String, level: int) -> bool:
+	return not _is_hint(line_id) and level < 3 and ON_COMMS.has(str(_speakers.get(line_id, "")))
+
+## Orders still waiting their turn are forgotten, words and all.
+func drop_orders() -> void:
+	_lines_waiting = _lines_waiting.filter(func(l: Dictionary) -> bool: return not _is_hint(l["id"]))
+
+## The step he talked about is over (failed, won, restarted): the running line gives way and none of the waiting ones comes.
+func cut_lines() -> void:
+	_lines_waiting.clear()
+	if _talking() and _cut_left < 0.0:
+		_cut_left = CUT_FADE
+
+func recorded(line_id: String) -> bool:
+	return not line_id.is_empty() and ResourceLoader.exists(VO_DIR + line_id + ".mp3")
+
+## The words are on the screen already, sent by somebody who does not ask first: she says them now, over whatever runs.
+func _say_now(line_id: String) -> void:
+	if not recorded(line_id):
+		return
+	_voice.stop()
+	_voice_3d.stop()
+	_shout_left = 0.0
+	_voice_left = 0.0
+	_lines_waiting = _lines_waiting.filter(func(l: Dictionary) -> bool: return l["id"] != line_id)
+	var path := VO_DIR + line_id + ".mp3"
+	_start_line({"id": line_id, "stream": _voices[path] if _voices.has(path) else load(path), "pos": Vector3.INF, "level": 2})
+
+func _is_hint(line_id: String) -> bool:
+	return Array(ORDERS).any(func(start: String) -> bool: return line_id.begins_with(start))
 
 ## The line of these to say now: one nobody has heard yet, else the one longest unsaid. "" when all of them were said lately:
 ## then nobody says anything, which is better than hearing it again.
 func pick_line(ids: Array) -> String:
+	var why: Variant = G.player.get("bail_reason") if G.player != null and is_instance_valid(G.player) else null
+	if why is String and (why == "hit" or _clock - _hurt_at < 1.5) and ids.any(func(id: String) -> bool: return id.begins_with("bail_")):
+		ids = ids.filter(func(id: String) -> bool: return FIGHT_DOWN.has(id)) # none of them left: silence
 	var fresh: Array = ids.filter(func(id: String) -> bool: return ResourceLoader.exists(VO_DIR + id + ".mp3") and _clock - float(_said.get(id, -SAY_AGAIN)) >= SAY_AGAIN)
 	if fresh.is_empty():
 		fresh = ids.filter(func(id: String) -> bool: return Array(NEWS).any(func(start: String) -> bool: return id.begins_with(start)) and _clock - float(_said.get(id, -NEWS_AGAIN)) >= NEWS_AGAIN and ResourceLoader.exists(VO_DIR + id + ".mp3"))
@@ -874,7 +1138,7 @@ func voice_free(priority: int = 0) -> bool:
 
 ## Right after a blast.
 func _hushed() -> bool:
-	return _clock - _blast_at < BLAST_HUSH
+	return _clock - _blast_at < BLAST_HUSH or _dip_left > 0.0
 
 func _talking() -> bool:
 	return _voice_left > 0.0 or _shout_left > 0.0
@@ -892,13 +1156,18 @@ func _start_line(line: Dictionary) -> float:
 	var speaker: String = "DELLA" if RADIO_TIPS.values().has(line["id"]) else ("RAZORBACK" if BARKS.values().has(line["id"]) else str(_speakers.get(line["id"], "")))
 	_level = line["level"]
 	_speaker = speaker
-	_ordered = Array(ORDERS).any(func(start: String) -> bool: return str(line["id"]).begins_with(start))
+	_line = line["id"]
+	_ordered = _is_hint(line["id"])
 	_said[line["id"]] = _clock
 	_set_presence(speaker == "VOSS")
+	_set_arena(speaker)
 	_cut_left = -1.0
 	_voice.volume_db = BARON_TRIM_DB if speaker == "VOSS" else 0.0
 	_voice_3d.volume_db = SPEECH_LIFT_DB if int(line["level"]) == 3 else (SHOUT_DB if speaker == "RAZORBACK" else 0.0)
 	var length := stream.get_length()
+	var shown: Callable = line.get("shown", Callable())
+	if shown.is_valid(): # the words go up in this frame, the voice within COMMS_LEAD of it
+		shown.call(length)
 	if not pos.is_finite() and IN_WORLD.has(speaker):
 		pos = _mouth_of(speaker)
 	if pos.is_finite() and not ON_COMMS.has(speaker):
@@ -937,8 +1206,27 @@ func _set_presence(on: bool) -> void:
 	if bus >= 0 and AudioServer.get_bus_effect_count(bus) > 1:
 		(AudioServer.get_bus_effect(bus, 1) as AudioEffectReverb).wet = BARON_ROOM if on else 0.5 + 0.6 * _space_now[2]
 
+## Voss speaks over a stadium's loudspeakers: slaps off the far stands and a short wet tail, each well under the words.
+## ShoeMoney, answering him in there, gets the same place, drier. Everybody else: off. [tap 1 dB, tap 2 dB, reverb wet]
+const PA: Dictionary = {"VOSS": [-13.0, -18.0, 0.13], "SHOEMONEY": [-19.0, -25.0, 0.06]}
+
+func _set_arena(speaker: String) -> void:
+	var bus := AudioServer.get_bus_index(&"Voice")
+	if bus < 0 or AudioServer.get_bus_effect_count(bus) < 5:
+		return
+	var on := speaker == "VOSS" or speaker == "SHOEMONEY" and (_track == "boss" or _live == "boss")
+	AudioServer.set_bus_effect_enabled(bus, 3, on)
+	AudioServer.set_bus_effect_enabled(bus, 4, on)
+	if on:
+		var how: Array = PA[speaker]
+		var echo := AudioServer.get_bus_effect(bus, 3) as AudioEffectDelay
+		echo.tap1_level_db = how[0]
+		echo.tap2_level_db = how[1]
+		(AudioServer.get_bus_effect(bus, 4) as AudioEffectReverb).wet = how[2]
+
 ## Fades the line that was cut, drops what has waited too long, and gives the word to the next one: highest level, then first come.
 func _update_speech(dt: float) -> void:
+	_dip_left = maxf(0.0, _dip_left - dt) # here, with the other things that hold a line back
 	if _cut_left >= 0.0:
 		_cut_left -= dt
 		var level_db := linear_to_db(clampf(_cut_left / CUT_FADE, SILENCE, 1.0))
@@ -947,19 +1235,27 @@ func _update_speech(dt: float) -> void:
 		if _cut_left < 0.0:
 			_voice.stop()
 			_voice_3d.stop()
+			if _on_comms and _voice_left > 0.0:
+				play("comms_close", 3.0)
 			_comms_in = -1.0
 			_voice_left = 0.0
 			_shout_left = 0.0
+	_hint_quiet = HINT_GAP if _ordered and _talking() else maxf(0.0, _hint_quiet - dt)
 	if _lines_waiting.is_empty():
 		return
 	for l: Dictionary in _lines_waiting:
-		l["waited"] = float(l["waited"]) + dt
-	_lines_waiting = _lines_waiting.filter(func(l: Dictionary) -> bool: return float(l["waited"]) <= float(PATIENCE[int(l["level"])]) + CUT_FADE)
-	if _talking() or _lines_waiting.is_empty() or _hushed():
+		l["late"] = float(l["late"]) + dt
+		if _talking() or _hint_quiet <= 0.0 or not _pauses(l["id"], l["level"]): # sitting out the pause is not the line's own impatience
+			l["waited"] = float(l["waited"]) + dt
+	_lines_waiting = _lines_waiting.filter(func(l: Dictionary) -> bool: return _is_hint(l["id"]) or float(l["late"]) <= LATE and float(l["waited"]) <= float(PATIENCE[int(l["level"])]) + CUT_FADE)
+	if _talking() or _hushed():
 		return
-	var next: Dictionary = _lines_waiting[0]
-	for l: Dictionary in _lines_waiting:
-		if int(l["level"]) > int(next["level"]):
+	var ready := _lines_waiting.filter(func(l: Dictionary) -> bool: return _hint_quiet <= 0.0 or not _pauses(l["id"], l["level"]))
+	if ready.is_empty():
+		return
+	var next: Dictionary = ready[0]
+	for l: Dictionary in ready: # the higher level, and between equals the order
+		if int(l["level"]) > int(next["level"]) or int(l["level"]) == int(next["level"]) and _is_hint(l["id"]) and not _is_hint(next["id"]):
 			next = l
 	_lines_waiting.erase(next)
 	_start_line(next)
@@ -1065,13 +1361,25 @@ func sting(kind: String) -> void:
 	play("sting_" + kind, -3.0)
 	duck(-4.0)
 
-## Crowd voices: "gasp" | "cheer" | "whoa" | "boo". Positional when pos is given.
-func react(kind: String, pos := Vector3.INF) -> void:
-	var id := "crowd_" + kind
-	if pos.is_finite():
-		play_at(id, pos, 2.0)
+## A crowd: "gasp" | "cheer" | "whoa" | "boo". Positional when pos is given. mood 0 polite .. 1 beside themselves; without
+## it the crowd warms up by itself, shout by shout. Voices first, then hands, then whistles.
+func react(kind: String, pos := Vector3.INF, mood := -1.0) -> void:
+	_crowd_heat = minf(1.0, _crowd_heat + CROWD_WARM)
+	var m := clampf(mood if mood >= 0.0 else _crowd_heat, 0.0, 1.0)
+	_crowd_part("crowd_" + kind, pos, lerpf(-4.0, 2.0, m), 0.0)
+	if kind == "cheer" and m >= 0.25 or kind == "whoa" and m >= 0.6:
+		_crowd_part("crowd_claps", pos, lerpf(-6.0, 2.0, m), 0.15)
+	if kind == "cheer" and m >= 0.55 or kind == "boo" and m >= 0.3:
+		_crowd_part("crowd_whistle", pos, lerpf(-6.0, 0.0, m), 0.3)
+	if kind == "cheer" and m >= 0.75:
+		_crowd_part("crowd_whoa", pos, 0.0, 0.1)
+
+func _crowd_part(id: String, pos: Vector3, db: float, delay: float) -> void:
+	var call_: Array = ["play_at", [id, pos, 2.0 + db]] if pos.is_finite() else ["play", [id, -6.0 + db]]
+	if delay > 0.0 and G.state == "play":
+		_later.append([delay, call_[0], call_[1]])
 	else:
-		play(id, -6.0)
+		callv(call_[0], call_[1])
 
 ## Call on a lightning flash; the rumble arrives after the delay.
 func thunder(delay := -1.0) -> void:
@@ -1182,6 +1490,7 @@ func _process(_delta: float) -> void:
 	_update_traffic(dt)
 	_update_space(dt)
 	_update_music(dt)
+	_update_wall(dt)
 	_prime(dt)
 	for i in range(_thunder_in.size() - 1, -1, -1):
 		_thunder_in[i] -= dt
@@ -1222,8 +1531,24 @@ func _process(_delta: float) -> void:
 	_drive_loop("comms_bed", 0.9 if _on_comms and _voice_left > 0.0 else 0.0, 1.0)
 	_shout_left = maxf(0.0, _shout_left - dt)
 	_update_speech(dt)
+	_first = move_toward(_first, 1.0 if _clock - _first_at < FIRST_HOLD else 0.0, dt * (20.0 if _clock - _first_at < FIRST_HOLD else 3.0))
+	if _speaker == "RAZORBACK" and _shout_left > 0.0 and _cut_left < 0.0:
+		_voice_3d.volume_db = SHOUT_DB + FIRST_SHOUT_DB * _first
 	_duck = move_toward(_duck, ((DUCK_DB if _on_comms else DUCK_NEAR_DB) if _voice_left > 0.0 else (DUCK_DB if _shout_left > 0.0 else 0.0)) * (SPEECH_DUCK if _level == 3 or _ordered else 1.0), dt * (70.0 if _talking() else 8.0))
+	var over := TALK_MUSIC_SHARE # on the boss track they talk all the way through: there the share is the boss's own
+	if _live == "boss":
+		over = BOSS_UNDER if _speaker != "VOSS" and _speaker != "SHOEMONEY" else BOSS_SPEECH
+	var share := maxf(_duck * over, TALK_MUSIC_MOST_DB) if _talking() else 0.0
+	if _talking() and _live != "boss" and (_level == 3 or _on_comms and _voice_left > 0.0): # on the boss track the share above stands
+		share = minf(share, RADIO_MUSIC_DB)
+	_talk_hold = TALK_HOLD if _talking() else maxf(0.0, _talk_hold - dt)
+	if share < _talk_music or _talk_hold <= 0.0:
+		_talk_music = move_toward(_talk_music, share, dt * (TALK_DOWN if share < _talk_music else TALK_UP))
 	_update_talk_eq(dt)
+	_dip = move_toward(_dip, 1.0 if _dip_left > 0.0 else 0.0, dt * (25.0 if _dip_left > 0.0 else 6.0))
+	_crowd_heat = maxf(0.0, _crowd_heat - dt * CROWD_COOL)
+	var out_loud := _voice_left > 0.0 and not _on_comms and _voice.bus == &"VoiceNear"
+	_street = move_toward(_street, STREET_DUCK if out_loud else 1.0, dt * (8.0 if out_loud else 2.0))
 	_hit_duck = move_toward(_hit_duck, 0.0, dt * (BLAST_RECOVERY_DB if _clock - _blast_at < 1.6 else HIT_RECOVERY_DB))
 	for i in 2:
 		var m := _music[i]
@@ -1246,18 +1571,20 @@ func _apply_volumes() -> void:
 	var calm := 1.0 - smoothstep(0.3, 0.95, _intensity_now)
 	var thin := lerpf(DUCK_THIN, 1.0, smoothstep(0.4, 0.9, _intensity_now))
 	var menu := G.state == "title" and _live != "" or G.state == "pause" or G.state == "shop"
+	var fight := G.state == "play" or G.state == "pause" or G.state == "shop" # a menu keeps the level it found
 	# No track of ours: the intro plays its own score on this bus, at its own level.
-	_set_bus(&"Music", mus, float(MUSIC_LEVEL_DB.get(_live, 0.0)) + (_lift_db if _live != "" else 0.0) + (MUFFLE_LIFT_DB if menu and G.state != "title" else 0.0) + CALM_DROP_DB * (calm if _live != "" and not menu else 0.0) + (FIGHT_LIFT_DB * smoothstep(0.95, 1.0, _intensity_now) if G.state == "play" else 0.0) + minf(minf(_duck * thin, AIR_MUSIC_DB * _air * (0.5 if _fighting() else 1.0)), _hit_duck) + 0.35 * maxf(_duck * thin, _hit_duck) + ORDER_MUSIC_DB * _order + (GAP_MUSIC_DB if _gap > 0.0 else 0.0))
+	_set_bus(&"Music", mus, float(MUSIC_LEVEL_DB.get(_live, 0.0)) + (_lift_db if _live != "" else 0.0) + (MUFFLE_LIFT_DB if menu and G.state != "title" else 0.0) + (CALM_DROP_DB * calm + (THIN_LIFT_DB * (1.0 - _after) if not _drums_on else 0.0) if _live != "" and G.state != "title" else 0.0) + AFTER_DB * _after + FIRST_MUSIC_DB * _first + (FIGHT_LIFT_DB * smoothstep(0.95, 1.0, _intensity_now) if fight else 0.0) + minf(minf(_talk_music * thin, AIR_MUSIC_DB * _air * (0.5 if _fighting() else 1.0)), _hit_duck) + 0.35 * maxf(_talk_music * thin, _hit_duck) + ORDER_MUSIC_DB * _order + (GAP_MUSIC_DB if _gap > 0.0 else 0.0) + DIP_DB * _dip)
 	var hush := GAP_DB if _gap > 0.0 else 0.0
-	_set_bus(&"Sfx", sfx, DUCK_SFX_DB * under + ORDER_FIGHT_DB * _order)
-	_set_bus(&"Ambient", sfx, 2.0 * DUCK_SFX_DB * under + lerpf(FIGHT_WORLD_DB, CALM_WORLD_DB, calm) + AIR_WORLD_DB * _air + 0.7 * hush - (6.0 if _space == "warehouse" else 0.0) + (MENU_WORLD_DB if menu else 0.0))
+	_set_bus(&"Sfx", sfx, DUCK_SFX_DB * under * _street + ORDER_FIGHT_DB * _order)
+	_set_bus(&"Ambient", sfx, 2.0 * DUCK_SFX_DB * under * _street + 0.5 * DIP_DB * _dip + lerpf(FIGHT_WORLD_DB, CALM_WORLD_DB, calm) + AIR_WORLD_DB * _air + 0.7 * hush - (6.0 if _space == "warehouse" else 0.0) + (MENU_WORLD_DB if menu else 0.0) + FIRST_MUSIC_DB * _first)
 	_set_bus(&"Ui", sfx, 0.0)
 	_board_db = move_toward(_board_db, CHASE_BOARD_DB if int(ENERGY.get(_live, 0)) >= 3 else 0.0, 0.1)
-	_set_bus(&"Grind", 1.0, hush + DUCK_GRIND_DB * under)
+	_set_bus(&"Grind", 1.0, hush + DUCK_GRIND_DB * under + GRIND_HELD_DB * smoothstep(GRIND_HELD.x, GRIND_HELD.y, _grind_time))
 	_set_bus(&"Roll", 1.0, hush + _board_db + lerpf(FIGHT_ROLL_DB, CALM_ROLL_DB, calm) + _roll_db + _film_db)
 	_set_bus(&"Cues", 1.0, DUCK_CUES_DB * under + hush)
 	_set_bus(&"Combat", 1.0, DUCK_COMBAT_DB * under + COMBAT_TRIM_DB + 0.5 * ORDER_FIGHT_DB * _order)
-	_set_bus(&"Voice", voice, VOICE_TRIM_DB + ORDER_VOICE_DB * _order)
+	_set_bus(&"Blows", 1.0, DUCK_COMBAT_DB * under + COMBAT_TRIM_DB + 0.5 * ORDER_FIGHT_DB * _order)
+	_set_bus(&"Voice", voice, VOICE_TRIM_DB + ORDER_VOICE_DB * _order + 0.75 * DIP_DB * _dip)
 
 ## Opens the middle of the music for whoever speaks, and the bass as well for the Baron.
 func _update_talk_eq(dt: float) -> void:
@@ -1272,11 +1599,12 @@ func _update_talk_eq(dt: float) -> void:
 	for i in goal.size():
 		var target: float = goal[i] * lerpf(EQ_THIN, 1.0, smoothstep(0.4, 0.9, _intensity_now)) if talking else 0.0
 		if _talk_eq[i] != target:
-			_talk_eq[i] = move_toward(_talk_eq[i], target, dt * (90.0 if talking else 12.0))
+			_talk_eq[i] = move_toward(_talk_eq[i], target, dt * (32.0 if talking else 14.0))
 			eq.set_band_gain_db(i, _talk_eq[i])
-		if i == 2 and _dent < 0.0 or i == 2 and _dented: # and where a blow has its body
-			eq.set_band_gain_db(2, minf(_talk_eq[2], _dent))
-			_dented = _dent < 0.0
+		if (i == 2 or i == 3) and (_dent < 0.0 or _dented): # and where a blow has its body and its snap
+			eq.set_band_gain_db(i, minf(_talk_eq[i], _dent * (1.0 if i == 2 else 0.7)))
+			if i == 3:
+				_dented = _dent < 0.0
 		open = open and _talk_eq[i] == 0.0 and _dent == 0.0
 	if AudioServer.is_bus_effect_enabled(bus, 1) == open:
 		AudioServer.set_bus_effect_enabled(bus, 1, not open)
@@ -1293,9 +1621,23 @@ func _apply_muffle() -> void:
 	if bus < 0 or AudioServer.get_bus_effect_count(bus) == 0:
 		return
 	var paused: bool = G.state == "pause" or G.state == "shop"
-	AudioServer.set_bus_effect_enabled(bus, 0, _muffle_requested or _overclocked or paused)
-	# Overclock only takes the shine off: muffled like a pause, the track shrank to a rumble in the best seconds of a fight.
-	(AudioServer.get_bus_effect(bus, 0) as AudioEffectLowPassFilter).cutoff_hz = OVERCLOCK_HZ if _overclocked and not paused else MUFFLE_HZ
+	var want := _muffle_requested or _overclocked or paused
+	var filter := AudioServer.get_bus_effect(bus, 0) as AudioEffectLowPassFilter
+	if want and not AudioServer.is_bus_effect_enabled(bus, 0):
+		filter.cutoff_hz = 16000.0 # it closes from open, _update_wall() sweeps it
+		_wall = 0.0
+	AudioServer.set_bus_effect_enabled(bus, 0, want)
+
+## Overclock only takes the shine off: muffled like a pause, the track shrank to a rumble in the best seconds of a fight.
+func _update_wall(dt: float) -> void:
+	var bus := AudioServer.get_bus_index(&"Music")
+	var paused: bool = G.state == "pause" or G.state == "shop"
+	if bus < 0 or AudioServer.get_bus_effect_count(bus) == 0 or not (_muffle_requested or _overclocked or paused):
+		_wall = 0.0
+		return
+	_wall = move_toward(_wall, 1.0, dt * MUFFLE_SWEEP)
+	var to := OVERCLOCK_HZ if _overclocked and not paused else MUFFLE_HZ
+	(AudioServer.get_bus_effect(bus, 0) as AudioEffectLowPassFilter).cutoff_hz = 16000.0 * pow(to / 16000.0, _wall)
 
 func _variants(id: String) -> Array:
 	if not _streams.has(id):
@@ -1311,10 +1653,14 @@ func _warn_once(what: String) -> void:
 		push_warning("Sfx: unknown or missing " + what)
 
 func _load_variants(id: String) -> void:
+	var dir := BOUGHT_DIR if ResourceLoader.exists(BOUGHT_DIR + id + ".wav") or ResourceLoader.exists(BOUGHT_DIR + id + "_1.wav") else SFX_DIR
+	if dir == SFX_DIR and STAND_IN.has(id):
+		_streams[id] = _variants(STAND_IN[id])
+		return
 	var list: Array = []
 	for i in 13:
 		var stem := id if i == 0 else "%s_%d" % [id, i]
-		var path := SFX_DIR + stem + ".wav"
+		var path := dir + stem + ".wav"
 		if ResourceLoader.exists(path):
 			list.append(load(path))
 		elif i > 0:
@@ -1343,15 +1689,21 @@ func _next_take(id: String, count: int) -> int:
 	var free: Array = range(count).filter(func(i: int) -> bool: return not heard.has(i))
 	var i: int = free[_dice.randi() % free.size()]
 	heard.append(i)
-	while heard.size() > (mini(count - 1, BLOW_MEMORY) if COMBAT.has(id) and not FEW.has(id) or id.begins_with("coin_") else maxi(1, count / 2)):
+	while heard.size() > (mini(count - 1, BLOW_MEMORY) if COMBAT.has(id) and not FEW.has(id) or id.begins_with("coin_") or id == "heavy_fall" else maxi(1, count / 2)):
 		heard.pop_front()
 	_taken[id] = heard
 	return i
 
 func _jitter(id: String, pitch: float) -> float:
 	if not TUNED.has(id):
-		var spread := PITCH_SPREAD * (1.8 if COMBAT.has(id) else 1.0)
-		pitch *= _dice.randf_range(1.0 - spread, 1.0 + spread)
+		var spread := PITCH_SPREAD * (1.8 if COMBAT.has(id) or id.begins_with("grind_") and not id.begins_with("grind_tick") else 1.0)
+		var share := _dice.randf_range(1.0 - spread, 1.0 + spread)
+		if STACK.has(id): # and never at the pitch of the one before
+			var last := float(_blow_pitch.get(id, 0.0))
+			if absf(share - last) < 0.035:
+				share = last + (0.05 if last < 1.0 else -0.05)
+			_blow_pitch[id] = share
+		pitch *= share * float(BLOW_PITCH.get(id, 1.0))
 	return clampf(pitch, 0.1, 4.0)
 
 func _spread_db(id: String) -> float:
@@ -1388,12 +1740,19 @@ func _update_hurt(dt: float) -> void:
 	_hp_was = G.hp
 	if lost >= 8.0 and _hurt_cool <= 0.0 and G.state == "play":
 		_hurt_cool = 0.4
+		_hurt_at = _clock
 		play("punch_heavy", 3.0, 0.75)
 		play("body_wall", 0.0)
 		if G.hp > 0.0:
 			effort("hurt")
-	if G.state == "play" and G.hp > 0.0 and G.hp < G.max_hp * 0.25 and not _talking():
+	if G.state == "play" and G.hp > 0.0 and G.hp < G.max_hp * 0.25 and _clock - _hurt_at < BREATH_AFTER and not _talking():
 		effort("breath")
+	# A bad landing he only just saved: the one thing short of a fall that he feels.
+	var stumble: Variant = G.player.get("stumble_t") if G.player != null and is_instance_valid(G.player) else null
+	var now := float(stumble) if stumble is float else 0.0
+	if now > 0.7 and _stumble_was <= 0.7 and G.state == "play":
+		effort("hurt")
+	_stumble_was = now
 
 func _update_roll(dt: float, halted: bool) -> void:
 	var player: Node3D = G.player
@@ -1409,11 +1768,14 @@ func _update_roll(dt: float, halted: bool) -> void:
 	# Stopped dead by something solid: deck and trucks take it.
 	_crash_cool = maxf(0.0, _crash_cool - dt)
 	_grounded_for = _grounded_for + dt if _roll_vol > 0.05 else 0.0
-	if _speed_was - speed > 3.5 and _grounded_for > 0.2 and _crash_cool <= 0.0 and not halted:
+	# On a ramp the transition takes the speed off him, and that is riding. Deck and trucks only, and no voice: what hurts
+	# him is told by his health, a stumble or a fall.
+	var up: Variant = player.get("up_normal") if player else null
+	var flat: bool = not up is Vector3 or (up as Vector3).y > 0.95
+	if _speed_was - speed > 3.5 and _grounded_for > 0.2 and _crash_cool <= 0.0 and not halted and flat:
 		_crash_cool = 1.0
 		play("board_clang", 4.0)
 		play("body_container", 0.0)
-		effort("slam")
 	_speed_was = maxf(speed, _speed_was - dt * 60.0) if speed < _speed_was else speed
 	_travel = lerpf(_travel, covered, 1.0 - exp(-dt * 7.0))
 	speed *= _travel
@@ -1493,7 +1855,7 @@ func _update_grind(dt: float) -> void:
 	var lean: Variant = player.get("balance") if player else null
 	var press := clampf((absf(float(lean)) if lean is float else 0.0) + 0.35 + 0.35 * sin(_wander * 7.1) * sin(_wander * 2.3 + 1.0), 0.0, 1.0)
 	if kind != "" and _grind_time <= 0.0:
-		_rail_note = _dice.randf_range(0.9, 1.1)
+		_rail_note = _dice.randf_range(0.85, 1.15)
 	_grind_time = _grind_time + dt if kind != "" else 0.0
 	var on_steel := 1.0 if kind == "grind" else (0.4 if kind == "grind_neon" else 0.0)
 	_drive_loop("grind_ring", _grind_vol * on_steel * (0.3 + 0.7 * press) * (0.6 + 0.4 * fast), _rail_note)
@@ -1535,7 +1897,7 @@ func _lay_grain(kind: String, fast: float, press: float) -> void:
 	_grain_next = (_grain_next + 1) % GRAIN_VOICES
 	p.stream = takes[_next_take(id, takes.size())]
 	p.pitch_scale = lerpf(0.72, 1.22, fast) * lerpf(0.94, 1.08, press) * _dice.randf_range(0.88, 1.13)
-	p.volume_db = linear_to_db(maxf(_grind_vol, SILENCE)) + float(GRAIN_DB[kind]) + lerpf(-9.0, 0.0, press) + lerpf(-5.0, 0.0, fast) + _dice.randf_range(-7.0, 0.0) - 2.0 * smoothstep(0.8, 2.5, _grind_time)
+	p.volume_db = linear_to_db(maxf(_grind_vol, SILENCE)) + float(GRAIN_DB[kind]) + lerpf(-9.0, 0.0, press) + lerpf(-5.0, 0.0, fast) + _dice.randf_range(-7.0, 0.0)
 	p.play()
 
 ## Which scrape: the deck on a slide, else what the trucks are on.
@@ -1682,6 +2044,14 @@ func _update_space(dt: float) -> void:
 				room.room_size = 0.35 + 0.45 * _space_now[0]
 				room.damping = 0.15 + 0.5 * _space_now[1]
 				room.wet = BARON_ROOM if spec[0] == &"VoiceWorld" and _speaker == "VOSS" and _talking() else float(spec[2]) + 0.6 * _space_now[2]
+		# The nearest walls answer him first: sooner and louder where they stand close.
+		var near := AudioServer.get_bus_index(&"VoiceNear")
+		if near >= 0 and AudioServer.get_bus_effect_count(near) > 2:
+			var slap := AudioServer.get_bus_effect(near, 2) as AudioEffectDelay
+			slap.tap1_delay_ms = 12.0 + 40.0 * _space_now[0]
+			slap.tap2_delay_ms = 25.0 + 90.0 * _space_now[0]
+			slap.tap1_level_db = -10.5 + 9.0 * _space_now[2]
+			slap.tap2_level_db = -13.0 + 12.0 * _space_now[2]
 	var amb := AudioServer.get_bus_index(&"Ambient")
 	if amb >= 0 and AudioServer.get_bus_effect_count(amb) > 0:
 		AudioServer.set_bus_effect_enabled(amb, 0, _space == "warehouse")
@@ -1703,10 +2073,14 @@ func _update_music(dt: float) -> void:
 	_combo_hold = maxf(0.0, _combo_hold - dt)
 	if _combo_hold <= 0.0 and _combo_over:
 		_combo_mult = 0
-	var goal := _energy_goal()
-	if _live == "skate" and goal < 0.4 and _is_still():
-		goal = STILL_ENERGY
-	_intensity_now = move_toward(_intensity_now, goal, dt * (0.9 if goal > _intensity_now else 0.3))
+	# A menu holds the band where it was: main.gd calls every menu a fight, and the drums came and went with each page.
+	if G.state != "pause" and G.state != "shop":
+		_update_calm(dt)
+		_update_phase(dt)
+		var goal := _energy_goal()
+		if _live == "skate" and goal < 0.4 and _is_still():
+			goal = STILL_ENERGY
+		_intensity_now = move_toward(_intensity_now, goal, dt * (0.9 if goal > _intensity_now else (1.5 if _calm_left > 0.0 else 0.3)))
 	_update_air(dt)
 	if _live.is_empty() or not _music[_music_cur].playing:
 		return
@@ -1721,8 +2095,69 @@ func _update_music(dt: float) -> void:
 		_drums_on = false
 	_set_layers(dt)
 
+## Voss's three parts: the moment one is over, the band steps down to bed and a thread of bass.
+func _update_phase(dt: float) -> void:
+	_strip = maxf(0.0, _strip - dt)
+	var now: Variant = null
+	if _track == "boss" and G.state == "play":
+		var boss := _baron()
+		now = boss.get("phase") if boss else null
+	if now is int:
+		if _phase_was > 0 and int(now) > _phase_was:
+			_strip = STRIP_SECS
+		_phase_was = int(now)
+	else:
+		_phase_was = 0
+		_strip = 0.0
+
+func _baron() -> Node3D:
+	if _boss != null and is_instance_valid(_boss) and _boss.is_in_group(&"npcs"):
+		return _boss
+	_boss = null
+	for n: Node in get_tree().get_nodes_in_group(&"npcs"):
+		if str(n.get("kind")) == "boss":
+			_boss = n as Node3D
+	return _boss
+
+func _update_calm(dt: float) -> void:
+	_after = move_toward(_after, 1.0 if _calm_left > 0.0 else 0.0, dt * (1.6 if _calm_left > 0.0 else 0.7))
+	if G.state != "play":
+		_calm_left = 0.0
+		_blows = 0
+		_brawl = false
+		_fought = false
+		return
+	_brawl_ask -= dt
+	if _brawl_ask <= 0.0:
+		_brawl_ask = 0.25
+		_brawl = _blows > 0 and _clock - _blow_at < BRAWL_MEMORY and _foe_near()
+		_fought = _fought or _brawl
+	if _track == "boss" or _live == "boss": # nothing is over while Voss stands
+		_calm_left = 0.0
+		return
+	if _fighting():
+		_peace = 0.0
+		_calm_left = 0.0
+		return
+	_peace += dt
+	if _fought and _blows >= CALM_BLOWS and _peace >= CALM_WAIT and not _foe_near():
+		_blows = 0
+		_fought = false
+		_calm_left = CALM_AFTER
+		_combo_base = _combo_mult
+	elif _peace > 6.0 and not _foe_near():
+		_blows = 0 # a jab or two in passing was no fight
+		_fought = false
+	if _calm_left > 0.0:
+		_calm_left = maxf(0.0, _calm_left - dt)
+		_combo_base = mini(_combo_base, _combo_mult)
+		if _calm_left < CALM_AFTER - CALM_HOLD and (_combo_mult >= _combo_base + 3 or _grind_vol > 0.0):
+			_calm_left = 0.0
+
 ## In a fight the callers ask for everything (1.0); anything less leaves it to the combo.
 func _fighting() -> bool:
+	if _brawl:
+		return true
 	if _intensity < 0.99:
 		return false
 	if int(ENERGY.get(_live, 0)) >= 3 or _live == "menu" or G.heat >= 3.0:
@@ -1730,6 +2165,13 @@ func _fighting() -> bool:
 	var player: Node3D = G.player if G.player != null and is_instance_valid(G.player) else null
 	var speed: Variant = player.get("speed") if player else null
 	return not (speed is float and 0.35 + 0.15 * G.heat + float(speed) / 30.0 >= 0.99) # main.gd reaches 1.0 on sheer speed too
+
+func _foe_near() -> bool:
+	var player: Node3D = G.player if G.player != null and is_instance_valid(G.player) else null
+	if player == null or not player.is_inside_tree():
+		return false
+	return get_tree().get_nodes_in_group(&"npcs").any(func(n: Node) -> bool: return n is Node3D and n.get("alive") != false \
+		and n.get("hostile") == true and (n as Node3D).global_position.distance_to(player.global_position) < BRAWL_REACH)
 
 func _is_still() -> bool:
 	var speed: Variant = G.player.get("speed") if G.player != null and is_instance_valid(G.player) else null
@@ -1742,6 +2184,8 @@ func _energy_goal() -> float:
 		return 1.0
 	if _intensity < 0.05:
 		return 0.0
+	if _calm_left > 0.0:
+		return CALM_ENERGY
 	return maxf(minf(COMBO_ENERGY[clampi(_combo_mult, 0, COMBO_ENERGY.size() - 1)] + 0.08 * G.heat, 0.95), float(TRACK_FLOOR.get(_live, 0.0)))
 
 func _update_air(dt: float) -> void:
@@ -1767,6 +2211,9 @@ func _set_layers(dt: float) -> void:
 	if _change_in >= 0.0: # breathe out just before the bar line: drums stop, then the bass, and the last chord hangs
 		drums = -60.0 if _change_in < 0.9 else drums
 		bass = -30.0 if _change_in < 0.35 else bass
+	if _strip > 0.0:
+		drums = -60.0
+		bass += STRIP_BASS_DB
 	_layer_db[1] = move_toward(_layer_db[1], bass, dt * 60.0)
 	# They start on the bar, ten decibels back, and walk forward over the next one. In a fight they are simply there.
 	if drums > _layer_db[2] + 20.0:
@@ -1777,7 +2224,7 @@ func _set_layers(dt: float) -> void:
 	for i in LAYERS.size():
 		stream.set_sync_stream_volume(i, _layer_db[i])
 	var carve := LEAD_TRACKS.has(_live)
-	for spec: Array in [[&"Cues", 0], [&"Combat", 1]]:
+	for spec: Array in [[&"Cues", 0], [&"Combat", 1], [&"Blows", 0]]:
 		var bus := AudioServer.get_bus_index(spec[0])
 		if bus >= 0 and AudioServer.is_bus_effect_enabled(bus, spec[1]) != carve:
 			AudioServer.set_bus_effect_enabled(bus, spec[1], carve)

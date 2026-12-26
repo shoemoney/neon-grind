@@ -81,16 +81,12 @@ static func _planter(k: Kit, at: Vector3, length: float) -> void:
 		var tip := p + Vector3(rng.randf_range(-0.12, 0.12), rng.randf_range(0.14, 0.34), rng.randf_range(-0.12, 0.12))
 		k.tri("foliage_lit", p + Vector3(-0.025, 0, 0), p + Vector3(0.025, 0, 0), tip, Vector3(0, 0, 1), Vector3(0, 0, 1), Vector3(0, 0, 1), false)
 		k.tri("foliage_lit", p + Vector3(0.025, 0, 0), p + Vector3(-0.025, 0, 0), tip, Vector3(0, 0, -1), Vector3(0, 0, -1), Vector3(0, 0, -1), false)
+	# low shrubs, no trunks: a trunk on a ledge you grind read as a black post in your face
 	for z: float in [-length * 0.27, length * 0.27]:
-		var root := at + Vector3(0, 0.42, z)
-		k.cylinder(root, 0.07, 1.7, "metal_dark", false, 8)
-		k.tube(PackedVector3Array([root + Vector3(0, 1.6, 0), root + Vector3(0.05, 2.5, 0.03)]), 0.035, "metal_dark", false, 5)
-		var crown := root + Vector3(0, 2.35, 0)
-		for i in 9:
-			var limb := Vector3(cos(i * 2.4), rng.randf_range(-0.15, 0.5), sin(i * 2.4)) * rng.randf_range(0.5, 0.85)
-			k.tube(PackedVector3Array([root + Vector3(0, 1.45 + i * 0.09, 0), crown + limb]), 0.014, "metal_dark", false, 4)
-			# a tuft of folded leaves at the end of every limb
-			Furniture.tuft(k, crown, limb, 28, 0.38, rng)
+		var crown := at + Vector3(0, 0.5, z)
+		for i in 5:
+			var limb := Vector3(cos(i * 2.4) * 0.14, rng.randf_range(-0.05, 0.08), sin(i * 2.4) * 0.3)
+			Furniture.tuft(k, crown, limb, 22, 0.16, rng)
 
 
 ## "The Arc": a curved steel blade you can wallride, with a lit top edge and art on both faces.

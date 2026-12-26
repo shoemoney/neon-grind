@@ -9,22 +9,24 @@ Four steps, whatever you have: download, unpack, start, wait a minute. There is 
 🪟 [Windows](#-windows) · 🍎 [Mac](#-mac) · 🐧 [Linux](#-linux) · 🚀 [The first start](#-the-first-start) · 🩹 [If something is off](#-if-something-is-off) · 💾 [Your save](#-your-save-and-photos)
 
 <p align="center">
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip"><img src="images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 780 MB"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz"><img src="images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-windows.zip"><img src="images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 780 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-linux.tar.xz"><img src="images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
 | You have | Click this file | You need |
 |---|---|---|
-| 🪟 Windows, 64‑bit | [`NeonGrind-windows.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-windows.zip) | A graphics card with Vulkan |
-| 🍎 Mac | [`NeonGrind-macos.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-macos.zip), about 780 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
-| 🐧 Linux, 64‑bit | [`NeonGrind-linux.tar.xz`](https://github.com/shoemoney/neon-grind/releases/download/v1.1.0/NeonGrind-linux.tar.xz) | A graphics card with Vulkan |
+| 🪟 Windows, 64‑bit | [`NeonGrind-windows.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-windows.zip) | A graphics card with DirectX 12 or Vulkan |
+| 🍎 Mac | [`NeonGrind-macos.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip), about 780 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
+| 🐧 Linux, 64‑bit | [`NeonGrind-linux.tar.xz`](https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-linux.tar.xz) | A graphics card with Vulkan |
 
 Everything else, checksums and older versions included, is on the [Releases page](https://github.com/shoemoney/neon-grind/releases).
 
 Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 or any other M, you are fine.
 
-> 🧪 **Not tested yet:** a Windows PC with a real graphics card, graphics cards by AMD and Intel, Macs with an Intel chip, and PCs with few processor threads. We tested on Linux with NVIDIA cards, on Apple Silicon Macs, and the Windows version on Linux with Wine. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card. If yours is on that list, please [tell us](https://github.com/shoemoney/neon-grind/issues) how it goes.
+> 🧪 **Not tested yet:** graphics cards by AMD and Intel, Macs with an Intel chip, and Linux PCs with few processor threads. We tested on Linux with NVIDIA cards, on Apple Silicon Macs, and the Windows version on Linux with Wine. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card. If yours is on that list, please [tell us](https://github.com/shoemoney/neon-grind/issues) how it goes.
+>
+> 🪟 **Windows, measured on 1.1.0** (the loading screen changed in 1.5, so 1.5 has not been timed on Windows yet): on an 8-thread PC the first start took about 2¼ minutes. On 4 threads it took about 4 minutes. The starts after that are short.
 
 ## 🪟 Windows
 
@@ -64,7 +66,7 @@ Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 
 
 ## 🚀 The first start
 
-1. **Wait 40 to 60 seconds.** The first start builds the shaders, the small programs that draw the light and the rain. This happens once. The loading bar can stand still for a while. It has not crashed. Later starts are much quicker.
+1. **Wait about a minute** (on Windows, see the note above: a few minutes). The first start builds the shaders, the small programs that draw the light and the rain. This happens once. The screen shows how far it has got, says roughly how long is left and shows you how to ride. It may stop for a few seconds; it has not crashed. Had enough? Hold **Esc** (B on a gamepad) to quit. Later starts are much quicker.
 2. **The opening film plays.** Watch it (recommended, it is short), or press Space, Enter or Esc to skip. On a gamepad, press A or Start. You can watch it later from the title page, under **Watch Intro**. The long version is there too: **Watch the Director's Cut**.
 3. **Press any key** on the title page.
 4. Click **New Game** (already selected). If you have a save, **Continue** is selected instead.
@@ -80,7 +82,7 @@ Hands on the board: **W** pushes, **Space** jumps, the **mouse** looks around. T
 
 | Problem | Do this |
 |---|---|
-| The first start takes ages | 40 to 60 seconds is normal, once. On a slow computer give it a few minutes |
+| The first start takes ages | About a minute is normal, once. Windows, measured on 1.1.0: about 2¼ minutes on 8 threads, about 4 on 4 threads. Give it that long |
 | It runs slowly | Pause > Settings > Display > Quality. High is the start setting. Try Medium first (recommended), then Low |
 | The mouse turns the camera too fast | Pause > Settings > Camera > Camera Sensitivity |
 | The camera shakes too much | Pause > Settings > Camera > Camera Shake |
@@ -96,7 +98,7 @@ Hands on the board: **W** pushes, **Space** jumps, the **mouse** looks around. T
 
 ## 💾 Your save and photos
 
-✅ **Your 1.0 save works in 1.1.** Money, missions, upgrades and turf come along. You do not have to copy anything.
+✅ **Your old save works in 1.5**, from 1.0 or 1.1. Money, missions, upgrades and turf come along. You do not have to copy anything.
 
 The game saves by itself. Saves (`neon_grind.save`) and the `photos` folder live here:
 

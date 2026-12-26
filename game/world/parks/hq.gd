@@ -202,6 +202,7 @@ static func _house(k: Kit) -> void:
 	k.box(Vector3(0, Y + 4.05, 139.96), Vector3(8.2, 0.14, 0.08), 0.0, "neon_blue", false)
 	k.box(Vector3(0, cy, 157.75), Vector3(40.5, h, 0.5), 0.0, "brick")
 	k.box(Vector3(0, Y + h + 0.15, 149), Vector3(40.6, 0.3, 18.2), 0.0, "metal_dark")
+	_skin(k, h)
 	k.edge_rail(PackedVector3Array([Vector3(-20.3, Y + h + 0.3, 139.9), Vector3(20.3, Y + h + 0.3, 139.9)]))
 	k.box(Vector3(0, Y + h - 0.05, 139.97), Vector3(40.4, 0.09, 0.06), 0.0, "neon_blue", false)
 	# glowing sign over the door
@@ -228,6 +229,31 @@ static func _house(k: Kit) -> void:
 	k.box(Vector3(13, Y + 2.55, 139.2), Vector3(5.6, 0.14, 1.6), 0.0, "metal_dark", false)
 	k.box(Vector3(13, Y + 2.48, 138.42), Vector3(5.6, 0.07, 0.04), 0.0, "neon_amber", false)
 	_label(k, "$ SHOP", Vector3(13, Y + 2.9, 138.5), 0.0045)
+
+
+## Flat paint that shows the wall's shape where no lamp reaches: flanks outside, the back wall and the ceiling inside.
+static func _skin(k: Kit, h: float) -> void:
+	for s: float in [-1.0, 1.0]:
+		var x := s * 20.262
+		var n := Vector3(s, 0, 0)
+		for i in 6:
+			var z := 140.8 + i * 3.3
+			k.quad("hq_rib", Vector3(x, Y, z), Vector3(x, Y, z + 0.34), Vector3(x, Y + h, z + 0.34), Vector3(x, Y + h, z), n, false)
+			if i < 5:
+				k.quad("hq_window", Vector3(x, Y + 5.0, z + 0.9), Vector3(x, Y + 5.0, z + 2.6), Vector3(x, Y + 5.7, z + 2.6), Vector3(x, Y + 5.7, z + 0.9), n, false)
+				k.quad("hq_rib", Vector3(x, Y + 3.9, z + 0.34), Vector3(x, Y + 3.9, z + 3.3), Vector3(x, Y + 4.05, z + 3.3), Vector3(x, Y + 4.05, z + 0.34), n, false)
+	# the back wall from inside
+	for i in 12:
+		var x := -19.0 + i * 3.45
+		k.quad("hq_rib", Vector3(x, Y, 157.49), Vector3(x + 0.3, Y, 157.49), Vector3(x + 0.3, Y + h, 157.49), Vector3(x, Y + h, 157.49), Vector3(0, 0, -1), false)
+		if i < 11 and absf(x + 1.9) > 3.5:
+			k.quad("hq_window", Vector3(x + 1.0, Y + 5.1, 157.485), Vector3(x + 2.6, Y + 5.1, 157.485), Vector3(x + 2.6, Y + 5.6, 157.485), Vector3(x + 1.0, Y + 5.6, 157.485), Vector3(0, 0, -1), false)
+	# the ceiling: beams with a tube between them
+	for i in 6:
+		var z := 141.5 + i * 3.1
+		k.quad("hq_roof", Vector3(-20.0, Y + h - 0.01, z), Vector3(20.0, Y + h - 0.01, z), Vector3(20.0, Y + h - 0.01, z + 0.5), Vector3(-20.0, Y + h - 0.01, z + 0.5), Vector3.DOWN, false)
+		if i % 2 == 0:
+			k.box(Vector3(0, Y + h - 0.08, z + 1.55), Vector3(26.0, 0.05, 0.12), 0.0, "lamp", false)
 
 
 static func _label(k: Kit, text: String, pos: Vector3, px: float) -> void:

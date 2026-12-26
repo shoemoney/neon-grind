@@ -22,13 +22,29 @@ const HEAVY := U.HOSTILE
 ## Four stand close, the rest of a big crew waits in a second row behind the gaps (Crowd.seat_ring).
 const RING := [0.0, 58.0, -58.0, 116.0, -116.0, 29.0, -29.0, 87.0, -87.0, 145.0, -145.0, 180.0]
 const INNER := 5
-const RING_R := 3.7
+const RING_R := 4.1
 const RING_BACK := 6.2
 const CLEAR := 1.2 ## nobody stands closer to the skater than this, measured to his middle
 const LANE := 0.95 ## width of the path he will ride or charge along
 const LANE_WIDE := 1.5
+const WAIT_NEAR := 3.35 ## metres: the nearest a waiting man comes of his own accord
+const BEAT_SEEN := 0.45 ## of _surge_t: a mate who steps in waits until it has run down to this
+const CORPSE_CLEAR := 1.5 ## metres either side of the line a corpse does not stay
+const SPACE := 2.3 ## metres at least between two men who wait
+const LANE_FREE := 1.3 ## and between a waiting man and the line from the skater to whoever has the turn
+const ACTS: PackedStringArray = ["circle", "inout", "call", "feint"] ## what a waiting man does, each in his own time
+const RING_AFTER := 0.35 ## share of the wind-up before the ring shows
 const SIGHT := 1.8 ## the sight shows which way he points, the ring on the ground where it ends
 const LAST := 0.35 ## a path or a sight is painted this long before the blow, no longer: until then the sign over his head says it
+const SEEN_COMING := 0.55 ## seconds at least from the first sign of who is next to his opening blow
+const SHOULDERS := 0.9 ## metres from middle to middle that two men on their feet keep, whatever they are about
+const APART := 0.15 ## air between two bodies, on top of their radii: nearer than this they are moved apart (_apart)
+const GUARD_HELD := 0.35 ## seconds the iron stays up after his turn
+const LEAP_GAP := 0.22 ## seconds at least between two of them taking off
+const PAL_AT := 1.35 ## metres apart two men stand who are about to have at each other
+const PAL_REST := 6.0 ## seconds before the same man is up for another
+const ARRESTED_FOR := 6.0 ## seconds the cuffed man lies there before he is gone
+const DIM := 1.2 ## how far down the others are turned meanwhile (shaders/dim.gdshader)
 const REACH := U.BLUE ## outline of the man the next bash will find
 ## variant -> [model, accent, scale]
 const LOOKS := {
@@ -70,7 +86,12 @@ var strafe := 1.0
 var alert_in := -1.0
 var slot := 0
 var seat := -1 ## his place in the ring, dealt out by Crowd; -1 = none yet
-var aimed_at := false ## the next bash finds him (Combat)
+var aimed_at := false: ## the next bash finds him (Combat)
+	set(v):
+		if v == aimed_at:
+			return
+		aimed_at = v
+		_light() # at once: Combat moves the line after he has drawn himself, and the man it left wore it a frame longer
 var _pace_t := 0.0
 var _company: Moves.Company ## he and the mate he is talking to; the one who leads has it
 var partner: Node3D ## the mate
@@ -101,6 +122,14 @@ var _swing_name := "swing_a"
 var _swung := false
 var _lead := 0.4 ## seconds from the start of the swing to its landing
 var open_t := 0.0 ## beaten: the next bash drops him whatever its speed
+var pal: Node3D ## the one he is about to do a two-man move with: a mate to spar with, or the other side (Crowd._pairing)
+var pal_law := false ## Nova against the gang
+var pal_round := 0 ## of a law fight: the gang swings, Nova floors him, Nova cuffs him
+var pal_t := 0.0 ## seconds they have been trying to get to it
+var pal_wait := 0.0 ## and how long they have stood face to face with no room to start
+var _pal_after := 0.0 ## after one, and after giving one up, his next turn at the skater comes first
+var _risen := -9.0 ## when he was last back on his feet
+var arrested := -1.0 ## seconds since the cuffs went on; -1 = not
 var engage_t := -1.0 ## has a turn and is stepping out of the ring to use it
 var _guard: MeshInstance3D
 var _hulls: Array[MeshInstance3D] = []
@@ -113,6 +142,7 @@ var _splat := false ## already met a wall in this stagger
 var _up_at := 0.0 ## knocked down: when he starts getting up
 var _rise := 0 ## and how: 0 springs up, 1 rests on one knee first, 2 over the other side
 static var _last_rise := 0
+static var _rose_at := -9.0 ## when the last of them started up
 var bit := "" ## what he does while he waits (Crowd._direct): feint | shove | throw | step | circle
 var bit_t := 0.0
 var bit_at := 0.0 ## and when he last did something
@@ -124,6 +154,12 @@ var _step_at := 0.0
 var _step_to := Vector2.ZERO
 var _flat_until := 0.0
 var _flat_turn := 0.0
+static var _whim := _dice_of_their_own() ## dice of its own: what they do while waiting never changes what a fight rolls
+var pastime := "" ## what he is about while he waits, one of ACTS
+var _act_until := 0.0
+var _act_from := 0.0
+var _circled := 0.0 ## degrees he has walked round from his seat
+var _threat_light: MeshInstance3D ## on the pipe or the fist of whoever is about to strike
 
 
 func _init() -> void:
@@ -199,7 +235,7 @@ func _ready() -> void:
 	_ring = U.arc(self, PARRY if variant != "brute" else HEAVY, 1.0)
 	_pound_ring = U.arc(self, HEAVY, POUND_RADIUS)
 	if shield and not _shield:
-		_shield = U.mesh_node(U.box(Vector3(0.75, 1.15, 0.05)), U.glow(Color(U.AMBER, 0.2), 0.9, true), self, Vector3(0, 0.95, -0.55))
+		_shield = (load("res://ai/gear.gd") as GDScript).call("riot", self)
 	if tag == "warm":
 		_rehearse.call_deferred()
 
@@ -312,11 +348,14 @@ func _mark_hit(t: float) -> void:
 			mi.set_instance_shader_parameter("hull_hit", t)
 
 
-## A step darker while somebody else has the turn, and back when it is over.
+## A step darker while somebody else has the turn, and back when it is over. A man who is struck keeps the shade he had
+## from the blow to the floor: coming off in mid-air it read as him being painted over.
 func _shade(delta: float) -> void:
+	if not alive or mode == STAGGER or mode == DOWN:
+		return
 	var on: bool = alive and mode != IDLE and not winding() and engage_t < 0.0 and not aimed_at and crowd != null and crowd.call("turn_taken")
 	var was := _dim
-	_dim = move_toward(_dim, 1.0 if on else 0.0, delta * (4.0 if on else 7.0))
+	_dim = move_toward(_dim, DIM if on else 0.0, delta * (5.0 if on else 7.0))
 	if _dim != was:
 		for mi in _hulls:
 			if is_instance_valid(mi):
@@ -326,17 +365,70 @@ func _shade(delta: float) -> void:
 func _process(delta: float) -> void:
 	super(delta)
 	_shade(delta)
+	_ready_arms()
 	_grips()
+	_light_weapon()
+	if not alive:
+		_clear_the_line(delta)
+		if _ko_due:
+			_say_ko()
+	_weigh()
 	if _hull_hit > 0.0:
 		# by the real clock: the stop on impact would hold him up as a white dummy for a third of a second
 		_mark_hit(maxf(0.0, _hull_hit - delta / clampf(Engine.time_scale, 0.02, 1.0) * 8.0))
 	_light()
+	if arrested >= 0.0 and alive:
+		arrested += delta
+		if arrested > ARRESTED_FOR - GONE:
+			_set_fade(clampf((arrested - ARRESTED_FOR + GONE) / GONE, 0.0, 1.0))
+		if arrested > ARRESTED_FOR and crowd:
+			crowd.call("notify_gone", self)
+
+
+## The first sign of a blow: light gathering on what he will hit with. It grows as the blow comes.
+func _light_weapon() -> void:
+	var on := winding() and mode != SHOOT and _fade < 0.3 and not far
+	if on:
+		var tint := HEAVY if variant == "brute" or gunner or charging or mode == CHARGE else PARRY
+		if _threat_light == null:
+			var ball := SphereMesh.new()
+			ball.radius = 0.09
+			ball.height = 0.18
+			ball.radial_segments = 8
+			ball.rings = 4
+			_threat_light = U.mesh_node(ball, U.glow(tint, 3.0), self)
+			_threat_light.top_level = true
+			_threat_light.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		var at := _weapon_at() if _shield or is_instance_valid(_weapon) else iron_at()
+		_threat_light.global_position = at
+		var beat := 1.0 + 0.25 * sin(U.clock * 22.0)
+		_threat_light.scale = Vector3.ONE * lerpf(0.6, 1.5, urgency()) * beat
+	if _threat_light:
+		_threat_light.visible = on
+
+
+## Waiting his turn and going nowhere in particular: weight from foot to foot (recoil.gd _shift).
+func _weigh() -> void:
+	var on := alive and not far and not mounted and variant != "brute" and mode == CHASE and engage_t < 0.0 and bit == "" and not _gesturing() and Vector2(velocity.x, velocity.z).length() < 2.2
+	if on == _swaying:
+		return
+	var r: SkeletonModifier3D = Recoil.on(vis)
+	if r == null:
+		return
+	_swaying = on
+	r.set("sway", on)
+	if on:
+		r.active = true
+
+
+var _swaying := false
 
 
 ## Knocked aside by a mate flying past: he stumbles the way he was pushed and has to start over.
 func jostle(push: Vector3) -> void:
 	if not alive or mode == STAGGER or mode == DOWN:
 		return
+	unpair("jostled")
 	if mode == IDLE:
 		alert(true)
 	if push.length() > 8.0 and randf() < 0.4 and variant != "brute" and not mounted:
@@ -388,7 +480,8 @@ func _threat_ring() -> void:
 		else:
 			_lane.visible = false
 	_show_sign()
-	if winding() and mode != POUND and mode != CHARGE and not lined and not gunner and not mounted and not charging and _may_warn():
+	# (the man himself says it first; the ground a moment later, except to a beginner, who needs all the time there is)
+	if winding() and (rookie or urgency() >= RING_AFTER) and mode != POUND and mode != CHARGE and not lined and not gunner and not mounted and not charging and _may_warn():
 		U.set_arc(_ring, global_position, urgency())
 	else:
 		_ring.visible = false
@@ -467,17 +560,61 @@ func alert(spread: bool) -> void:
 	var now := U.now_ms()
 	# nobody shouts over somebody else, and Voss's own crew leaves the talking to him
 	if kind == "thug" and tag != "boss_wave" and now - _last_bark > 6000 and U.voice_free(0):
-		_last_bark = now
-		_barked += 1 # in turn: whether he may talk hangs on the sound clock, and that must not shift the dice
-		G.subtitle.emit("RAZORBACK", BARKS[_barked % BARKS.size()], 1.6)
-		U.sfx_at("heat_up", global_position, -6.0, 1.3)
+		# in turn: whether he may talk hangs on the sound clock, and that must not shift the dice
+		for i in BARKS.size():
+			var text := BARKS[(_barked + 1 + i) % BARKS.size()]
+			if _heard(text):
+				_last_bark = now
+				_barked += 1 + i
+				G.subtitle.emit("RAZORBACK", text, 1.6)
+				U.sfx_at("heat_up", global_position, -6.0, 1.3)
+				break
 	if spread and crowd:
 		crowd.call("alert_crew", self)
+
+
+## Would the mixer (audio/sfx.gd) speak this shout now? Words on the screen with no mouth to them are worse than silence: it
+## drops a line it has said lately, and any bark right after a blast.
+func _heard(text: String) -> bool:
+	var s: Node = get_tree().root.get_node_or_null("Sfx")
+	if s == null or not s.has_method("say"):
+		return true
+	var id: String = (s.get_script() as Script).get_script_constant_map().BARKS.get(text, "")
+	var again: float = (s.get_script() as Script).get_script_constant_map().SHOUT_AGAIN
+	return G.state != "title" and s.call("recorded", id) and float(s.get("_clock")) - float((s.get("_said") as Dictionary).get(id, -again)) >= again and not s.call("_hushed")
+
+
+## A corpse across the line between the two who are at it: still falling, he skids on out of it; once down, he clears away
+## sooner. Never gone from one picture to the next.
+func _clear_the_line(delta: float) -> void:
+	var man := _attacker()
+	# (a body still flying is the blow's to steer, not ours; and a beaten man is nobody's opponent)
+	if man == null or man.get("alive") != true or far or not is_instance_valid(G.player) or Vector2(knock.x, knock.z).length() > 4.0:
+		return
+	var p := U.player_pos()
+	var line := (man.global_position - p) * Vector3(1, 0, 1)
+	var rel := (global_position - p) * Vector3(1, 0, 1)
+	var long := line.length()
+	if long < 0.5:
+		return
+	line /= long
+	var along := rel.dot(line)
+	var off := rel - line * along
+	if along < 0.0 or along > long or off.length() > CORPSE_CLEAR:
+		return
+	var side := off.normalized() if off.length() > 0.1 else line.cross(Vector3.UP)
+	if dead_t < 0.9:
+		knock += side * 14.0 * delta
+	else:
+		_lain += delta * 2.0
 
 
 func think(dt: float) -> void:
 	lod()
 	cool = maxf(0.0, cool - dt)
+	if Duet.busy(self) or arrested >= 0.0:
+		_move = Vector3.ZERO
+		return
 	var p := U.quarry() if tag == "police" else U.player_pos()
 	var to := p - global_position
 	var d := Vector2(to.x, to.z).length()
@@ -505,6 +642,8 @@ func think(dt: float) -> void:
 			elif global_position.distance_to(home) > 1.5:
 				_move = (home - global_position).normalized() * 1.5
 		CHASE:
+			if pal != null and _meet():
+				return
 			if d > (guard_radius * 2.5 if guard else 60.0):
 				_set_mode(IDLE)
 				return
@@ -515,8 +654,69 @@ func think(dt: float) -> void:
 			if crowd:
 				var push: Vector3 = crowd.call("separation", self)
 				_move += push
+				if engage_t < 0.0 and bit != "shove" and U.player_vel().length() < 3.0:
+					_move += _elbows()
+					_keep_out(to, d)
 			if tag == "police" and U.nova_blind:
 				_keep_to_street()
+
+
+## Free for something with another man: nothing to do with the skater just now, and on his feet.
+func idle_hands() -> bool:
+	return alive and U.clock >= _pal_after and mode == CHASE and engage_t < 0.0 and bit == "" and pal == null and arrested < 0.0 and not mounted and not rookie and variant != "brute" \
+		and _wince_t <= 0.0 and not far and not _tokened() and not Duet.busy(self)
+
+
+## Not straight off the floor into a sparring match.
+func rested() -> bool:
+	return U.clock - _risen > 3.0
+
+
+## To arm's length of the one he has business with; Crowd starts the move when both are there. False: it is off.
+func _meet() -> bool:
+	var other := pal as CharacterBody3D
+	# the skater comes first: he walks in, and that is the end of it
+	if not is_instance_valid(other) or other.get("alive") != true or other.get("pal") != self or U.player_pos().distance_to(global_position) < 3.0:
+		part()
+		return false
+	var to := other.global_position - global_position
+	to.y = 0.0
+	var d := to.length()
+	_move = to.normalized() * clampf((d - PAL_AT) * 3.0, -2.0, 3.8) if absf(d - PAL_AT) > 0.2 else Vector3.ZERO
+	return true
+
+
+func part() -> void:
+	if pal != null:
+		_pal_after = U.clock + PAL_REST
+	var other := pal
+	pal = null
+	pal_round = 0
+	pal_law = false
+	if is_instance_valid(other) and other.get("pal") == self:
+		other.call("part")
+
+
+## A paired move left him on the floor: down he stays for `long` seconds, then up as anybody else.
+func floored(face_down: bool, long: float) -> void:
+	if not alive:
+		return
+	_set_mode(DOWN)
+	_fall_yaw = INF
+	_up_at = long
+	_rise = [0, 2][randi() % 2]
+	_lean = Vector2.ZERO
+	_whirl = 0.0
+	knock = Vector3.ZERO
+	_flung = Vector3.ZERO
+	vis.set("_fell", "front" if face_down else "back")
+
+
+## Cuffed: he is out of it, and after a while off the street. The skater gets nothing for him.
+func cuffed() -> void:
+	floored(true, 1e9)
+	arrested = 0.0
+	part()
 
 
 ## Nova has lost him: they jog to where he was last seen and spread out from there, looking about.
@@ -597,9 +797,9 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 			out = maxf(2.0, out - 1.5)
 		match bit:
 			"feint":
-				out = 2.3 if bit_t < 0.45 else out + 0.4
+				out = 3.0 if bit_t < 0.45 else out + 0.4
 			"shove":
-				out = CLEAR + 0.2
+				out = CLEAR + 0.4
 			"step":
 				out += 1.6 if n < INNER else -2.2
 			"circle":
@@ -608,18 +808,44 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		if U.clock > _step_at:
 			_step_at = U.clock + randf_range(0.6, 1.3)
 			_step_to = Vector2(randf_range(-14.0, 14.0), randf_range(-0.3, 0.8))
-		var spot := _level(p, face_.rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + prowl + _step_to.x)), out + _step_to.y)
+		if bit == "":
+			_wait_act()
+			var since := U.clock - _act_from
+			if pastime != "circle": # slowly round him all the while
+				_circled = clampf(_circled + 7.0 * strafe * get_physics_process_delta_time(), -40.0, 40.0)
+				if absf(_circled) >= 40.0:
+					strafe = -strafe
+			match pastime:
+				"circle":
+					_circled = clampf(_circled + 24.0 * strafe * get_physics_process_delta_time(), -40.0, 40.0)
+					if absf(_circled) >= 40.0:
+						strafe = -strafe
+				"inout":
+					out += -0.5 * sin(minf(since * 2.4, PI)) + 0.6 * sin(since * 4.0)
+				"feint", "call":
+					if _armed(): # no waving with iron: in and out on his toes instead
+						out += 0.5 * sin(since * 4.0)
+		# (however he sways and feints, without a turn he does not come into the middle)
+		if bit == "" and _surge_t <= 0.0:
+			out = maxf(out, WAIT_NEAR - _step_to.y)
+		var way := face_.rotated(Vector3.UP, deg_to_rad(_ring_angle(n) + prowl + _step_to.x + _circled))
+		if bit != "shove" and tag != "boss_wave":
+			out = _off_the_back_wall(p, way, out + _step_to.y) - _step_to.y
+		var spot := _level(p, way, out + _step_to.y)
+		if bit != "shove":
+			spot = _out_of_the_lane(p, spot)
 		var gap := spot - global_position
 		gap.y = 0.0
 		_move = (gap * (2.5 if bit == "" else 4.0)).limit_length(top)
 		# a gesture is made standing; then he makes up the ground
-		if _gesturing() and gap.length() < 1.6 and bit == "":
+		if _gesturing() and gap.length() < 1.6 and bit == "" and pastime == "call" and U.clock - _act_from < 1.1:
 			_move = Vector3.ZERO
 		# round him, not through him
 		if to.length() < out and gap.length() > 2.0:
 			_move = (_move - dir * _move.dot(dir) - dir * 2.0).limit_length(top)
 		_menace(d)
-		if cool <= 0.0 and d < 6.0 and absf(to.y) < 1.8 and _token():
+		# (not while the man he steps in for is still falling: one blow is seen before the next one comes)
+		if cool <= 0.0 and _surge_t <= BEAT_SEEN and d < 6.0 and absf(to.y) < 1.8 and _token():
 			engage_t = 0.0
 	if engage_t >= 0.0 or d >= 9.0 or not crowd:
 		_move = go.normalized() * top if d > 1.7 else Vector3.ZERO
@@ -627,8 +853,133 @@ func _plan(p: Vector3, to: Vector3, d: float) -> void:
 		engage_t = -1.0
 		cool = 0.6
 		crowd.call("release_token", self)
-	elif cool <= 0.0 and d < (3.2 if mounted else 2.4) and absf(to.y) < 1.8 and _token():
+	elif cool <= 0.0 and _surge_t <= BEAT_SEEN and d < (3.2 if mounted else 2.4) and absf(to.y) < 1.8 and _token():
 		_start_combo()
+
+
+## Seeded: dice that seed themselves made every run of the same fight a different one.
+static func _dice_of_their_own() -> RandomNumberGenerator:
+	var d := RandomNumberGenerator.new()
+	d.seed = 2089
+	return d
+
+
+## Those who wait are never idle and never two alike: each takes up whatever the fewest others are doing, for a second or
+## two of his own.
+func _wait_act() -> void:
+	if U.clock < _act_until or crowd == null:
+		return
+	var busy := {}
+	for a: Actor in crowd.get("actors"):
+		if a != self and a.alive and a.get_script() == get_script() and a.tag == tag:
+			var other: String = a.get("pastime")
+			busy[other] = int(busy.get(other, 0)) + 1
+	var best := ""
+	var least := INF
+	for what in ACTS:
+		var n := float(busy.get(what, 0)) + (0.5 if what == pastime else 0.0) + _whim.randf() * 0.4
+		if n < least:
+			least = n
+			best = what
+	pastime = best
+	_act_from = U.clock
+	_act_until = U.clock + _whim.randf_range(1.1, 2.2)
+	match pastime:
+		"circle":
+			strafe = 1.0 if _whim.randf() < 0.5 else -1.0
+		"feint":
+			if not gunner and not mounted and variant != "brute" and not rookie and (not _armed() or _attacker() == null): # armed: only while no iron is up already
+				do_bit("feint") # the real start forward, with the pipe: a threat that comes to nothing
+		"call":
+			# (a man on his own has nobody to call to)
+			if not busy.is_empty() and not _gesturing() and not _armed() and not mounted and not far and U.clock >= _pace_t:
+				_pace_t = U.clock + _whim.randf_range(3.0, 4.5)
+				anim("block" if variant == "brute" else ["point", "crouch"][_whim.randi() % 2] if gunner else ["taunt", "point", "wave"][_whim.randi() % 3])
+
+
+## The one whose turn it is, if it is somebody else.
+func _attacker() -> Node3D:
+	if crowd == null:
+		return null
+	for a: Variant in crowd.get("_tokens"):
+		if is_instance_valid(a) and a != self and (a as Node3D).is_inside_tree():
+			return a
+	return null
+
+
+## `at`, moved sideways off the line from the skater to whoever has the turn.
+func _out_of_the_lane(p: Vector3, at: Vector3) -> Vector3:
+	var man := _attacker()
+	if man == null:
+		return at
+	var line := man.global_position - p
+	line.y = 0.0
+	var long := line.length()
+	if long < 0.5:
+		return at
+	line /= long
+	var rel := at - p
+	rel.y = 0.0
+	var along := rel.dot(line)
+	if along < -0.3 or along > long + 1.5:
+		return at
+	var off := rel - line * along
+	if off.length() >= LANE_FREE:
+		return at
+	var mine := global_position - p
+	mine.y = 0.0
+	var side := line.cross(Vector3.UP)
+	side *= 1.0 if mine.dot(side) >= 0.0 else -1.0
+	return at + side * (LANE_FREE + 0.3) - off
+
+
+## A wall behind his place: he stands nearer, so that there is room between him and it (and for the lens to see past him).
+func _off_the_back_wall(p: Vector3, way: Vector3, out: float) -> float:
+	var from := p + Vector3.UP * 1.1
+	var hit := get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + way * (out + 1.2), 1))
+	if hit.is_empty() or absf((hit.normal as Vector3).y) > 0.5:
+		return out
+	return maxf(CLEAR + 0.9, from.distance_to(hit.position) - 1.2)
+
+
+## Two metres of room between men who wait.
+func _elbows() -> Vector3:
+	var push := Vector3.ZERO
+	for a: Actor in crowd.get("actors"):
+		if a == self or not a.alive or not a.hostile:
+			continue
+		var d := global_position - a.global_position
+		d.y = 0.0
+		var l := d.length()
+		if l < SPACE + 0.3 and l > 0.01:
+			push += d / l * (SPACE + 0.3 - l) * 4.0
+	return push.limit_length(5.0)
+
+
+## Whatever walked him there (a circle cut short, an elbow, the end of a feint), without a turn he does not dawdle in the
+## middle: no step further in, and out again briskly.
+func _keep_out(to: Vector3, d: float) -> void:
+	# (a ring takes three: one or two men square up as close as they like)
+	if d >= WAIT_NEAR or d < 0.1 or _surge_t > 0.0 or crowd.call("fighting") < 3:
+		return
+	var dir := Vector3(to.x, 0.0, to.z).normalized()
+	_move -= dir * (maxf(0.0, _move.dot(dir)) + (WAIT_NEAR - d) * 5.0)
+
+
+## A man on the ground does not lie between the two who are at it: he rolls and drags himself out of the line.
+func _leave_the_fight(delta: float, speed: float) -> void:
+	if far or crowd == null or not is_instance_valid(G.player):
+		return
+	var p := U.player_pos()
+	if global_position.distance_squared_to(p) > 36.0:
+		return
+	var to := _out_of_the_lane(p, global_position) - global_position
+	to.y = 0.0
+	if to.length() < 0.05:
+		return
+	var step_ := to.limit_length(speed * delta)
+	if not test_move(global_transform.translated(Vector3.UP * 0.3), step_):
+		global_position += step_
 
 
 ## A place in the ring on ground a man can stand on: not on the face of a ramp, not a floor above or below him.
@@ -721,6 +1072,8 @@ func _next_strike(first: bool) -> void:
 		strike_at += 0.2
 	if rookie:
 		strike_at = maxf(strike_at, ROOKIE_WINDUP)
+	if first:
+		strike_at = maxf(strike_at, SEEN_COMING)
 	_swung = false
 	_set_mode(WINDUP)
 	U.sfx_at("pickup", global_position, -8.0, 0.6 if first else 0.8)
@@ -772,6 +1125,7 @@ func _back_off(to: Vector3, d: float) -> void:
 func give_way(out: Vector3) -> void:
 	if mounted and mode == CHARGE or mode == DOWN or mode == STAGGER or variant == "brute":
 		return
+	unpair("shoved aside")
 	knock = out * 7.0
 	_flung = Vector3(knock.x, 0.0, knock.z)
 	if mode == CHASE and engage_t < 0.0:
@@ -782,7 +1136,7 @@ func give_way(out: Vector3) -> void:
 
 
 func may_greet() -> bool:
-	return mode == CHASE and not gunner and not rookie and not mounted and variant == "" and _wince_t <= 0.0
+	return mode == CHASE and pal == null and not Duet.busy(self) and not gunner and not rookie and not mounted and variant == "" and _wince_t <= 0.0
 
 
 ## The man on the ground gets up: he swings, and lets him see it coming for a full second.
@@ -797,7 +1151,7 @@ func greet() -> void:
 
 ## Has he nothing better to do? Only then Crowd may give him something.
 func spare() -> bool:
-	return alive and mode == CHASE and engage_t < 0.0 and bit == "" and not rookie and not mounted and variant != "brute" and _wince_t <= -1.0 and not _tokened()
+	return alive and mode == CHASE and engage_t < 0.0 and bit == "" and pal == null and arrested < 0.0 and not Duet.busy(self) and not rookie and not mounted and variant != "brute" and _wince_t <= -1.0 and not _tokened()
 
 
 func _tokened() -> bool:
@@ -815,8 +1169,10 @@ func do_bit(what: String) -> void:
 			if not gunner and not Moves.fight(vis, "feint_lunge" if randf() < 0.65 else "feint_switch"):
 				anim("swing_a")
 		"throw":
-			if not Moves.fight(vis, "jab", 0.4):
-				anim("punch")
+			# the rock leaves his hand 0.4 s from here (_do_bit): the clip starts that much before its own release
+			if not Moves.play(vis, "throw_rock", {"at": maxf(0.0, float(Moves.about("throw_rock").get("at", 0.4)) - 0.4), "blend": 0.15, "stay": true}):
+				if not Moves.fight(vis, "jab", 0.4):
+					anim("punch")
 		"circle":
 			strafe = -strafe
 
@@ -840,6 +1196,10 @@ func _do_bit(delta: float, to: Vector3) -> void:
 			if bit_t > 0.9:
 				bit = ""
 		"shove":
+			# two have stepped up since he set off: there is no room for a third, he thinks better of it
+			if not _bit_done and crowd and crowd.call("_close", self, U.player_pos()) >= 2:
+				bit = ""
+				return
 			if not _bit_done and d < 1.75:
 				_bit_done = true
 				bit_t = 0.0
@@ -847,7 +1207,7 @@ func _do_bit(delta: float, to: Vector3) -> void:
 					anim("block")
 			if _bit_done and bit_t >= 0.25 and bit_t - delta < 0.25 and d < 1.9 and absf(to.y) < 0.9:
 				_shove(to)
-			if bit_t > (0.6 if _bit_done else 1.4):
+			if bit_t > (0.5 if _bit_done else 1.4):
 				bit = ""
 		"throw":
 			if not _bit_done and bit_t > 0.4:
@@ -881,7 +1241,7 @@ func _menace(d: float) -> void:
 	if U.clock < _pace_t or far or d > 8.0:
 		return
 	_pace_t = U.clock + randf_range(1.8, 3.8)
-	if _gesturing():
+	if _gesturing() or _armed():
 		return
 	if variant == "brute":
 		anim("block") # behind a shield there is no room to wave
@@ -903,8 +1263,37 @@ func _square_up() -> void:
 	if guard_.is_empty():
 		guard_ = vis.call("_baked", "box_idle")
 	if base.size() == 3 and not guard_.is_empty() and base[0] != guard_:
+		_low = base[0]
+		_high = guard_
 		base[0] = guard_
 		vis.set("_blend_next", true)
+
+
+var _low: Dictionary = {} ## how he stood before the fight: arms down
+var _high: Dictionary = {} ## and how he stands when it is his turn
+var _raised := true
+var _raised_until := 0.0
+
+
+## Only the man whose turn it is shows a raised weapon: the others let it hang and keep on their feet.
+func _ready_arms() -> void:
+	if far or not alive:
+		return
+	if winding() or engage_t >= 0.0 or mode in [AIM, SHOOT, CHARGE, POUND, RECOVER] or bit in ["feint", "shove"] or pal != null or _tokened():
+		_raised_until = U.clock + GUARD_HELD
+	_raised = U.clock < _raised_until
+	if _low.is_empty():
+		return
+	var base: Array = vis.get("_base")
+	var want := _high if _raised else _low
+	if base.size() == 3 and base[0] != want:
+		base[0] = want
+		vis.set("_blend_next", true)
+
+
+## A pipe or a hook in his hand (a gun or a shield is not waved about).
+func _armed() -> bool:
+	return _weapon != null and not gunner and variant != "brute"
 
 
 ## The ring is laid out from the way he faces; Voss's crew works from the line between the two of them
@@ -930,6 +1319,11 @@ func step(delta: float) -> void:
 	mode_t += delta
 	_vault_cool -= delta
 	_wince_t -= delta
+	if _hop_in >= 0.0:
+		_hop_in -= delta
+		if _hop_in < 0.0 and mode == CHASE and engage_t < 0.0:
+			_wince_t = 0.35
+			anim(_hop_how)
 	_surge_t -= delta
 	open_t = maxf(0.0, open_t - delta)
 	if engage_t >= 0.0:
@@ -946,6 +1340,8 @@ func step(delta: float) -> void:
 		alert_in -= delta
 		if alert_in < 0.0:
 			alert(false)
+	if bit != "throw" and Moves.playing(vis) == "throw_rock": # thrown, or called away from it
+		Moves.stop(vis, 0.25)
 	if bit != "":
 		if mode == CHASE and engage_t < 0.0:
 			_do_bit(delta, to)
@@ -963,7 +1359,7 @@ func step(delta: float) -> void:
 				_square_up()
 				_set_mode(CHASE)
 		CHASE:
-			face(_move if _move.length() > 2.0 else to, delta)
+			face((pal as Node3D).global_position - global_position if pal != null and is_instance_valid(pal) else (_move if _move.length() > 2.0 else to), delta)
 			if is_on_wall():
 				_over_or_around(to)
 		WINDUP:
@@ -983,6 +1379,9 @@ func step(delta: float) -> void:
 				if not charging and pv.length() > 3.0 and variant != "brute":
 					_move = (pv + close.normalized() * (4.0 if close.length() > _arms_length() else 0.0)).limit_length(13.0 if not rookie else ROOKIE_SPEED)
 			face(to, delta, 8.0)
+			# he drops into it: shoulders forward, before anything is painted on the ground
+			if not mounted and not charging and not _swung:
+				_lean.x = -0.22
 			# light runs over the weapon as the parry window opens
 			if not _glinted and strike_at - mode_t < 0.2:
 				_glinted = true
@@ -1000,7 +1399,7 @@ func step(delta: float) -> void:
 			if not mounted:
 				# in, hit, and out again: nobody admires his work from a hand's breadth away
 				var away := Vector3(-to.x, 0, -to.z)
-				_move = _move.move_toward(away.normalized() * 3.5 if away.length() < 3.2 else Vector3.ZERO, 22.0 * delta)
+				_move = _move.move_toward(away.normalized() * 4.5 if away.length() < 3.2 else Vector3.ZERO, 28.0 * delta)
 			if mode_t > (0.9 if variant == "brute" else 0.45):
 				_set_mode(CHASE)
 		AIM:
@@ -1073,14 +1472,20 @@ func step(delta: float) -> void:
 				_set_mode(CHASE)
 		DOWN:
 			_get_up(delta)
+			if mode_t > 0.5 and mode_t < 2.0:
+				_leave_the_fight(delta, 1.6)
 
 	var want := _move
 	if _wince_t > 0.0 and mode == CHASE and to.length() < 8.0:
 		want = -Vector3(to.x, 0, to.z).normalized() * 2.6 + U.player_vel() * Vector3(0.7, 0, 0.7)
-	if U.clock < caught: # the fist is on its way: he stands there and takes it
+	# the fist is on its way, or has just been: he takes it, and only the blow moves him
+	var reeling := mode == STAGGER and mode_t < 0.3
+	if U.clock < caught or reeling:
 		want = Vector3.ZERO
 	elif mode != IDLE and mode != DOWN:
 		want += camera_steer()
+		if not mounted and mode != CHARGE:
+			want += _shoulder_room()
 	var grip := 60.0 if mounted or mode == CHARGE else 30.0
 	velocity.x = move_toward(velocity.x, want.x + knock.x, grip * delta)
 	velocity.z = move_toward(velocity.z, want.z + knock.z, grip * delta)
@@ -1099,12 +1504,15 @@ func step(delta: float) -> void:
 			room = maxf(room, float(fist.call("room_for", self)) - 0.25)
 	elif mode == WINDUP and _weapon == null:
 		room = 0.9
+	elif reeling or mode == DOWN:
+		room = radius + 0.55
 	if mode != CHARGE:
 		_keep_off(room, delta)
 	if U.clock >= caught and not far:
 		_clear_of_lens(delta)
 	if velocity.x * velocity.x + velocity.z * velocity.z > 0.01 or not is_on_floor():
 		move_and_slide()
+	_apart(delta)
 	if (mode == STAGGER or mode == DOWN) and knock.length_squared() > 4.0 and _no_ramp():
 		velocity = Vector3(knock.x, minf(velocity.y, 2.5), knock.z)
 	# stagger: the body leans away from the blow and eases back
@@ -1120,6 +1528,56 @@ func step(delta: float) -> void:
 		_ride(delta)
 	elif not far:
 		pose_move(Vector2(velocity.x, velocity.z).length(), delta)
+		if variant == "brute":
+			_shield_gait()
+
+
+## Holding or creeping up behind the shield he has the bought walk for it; faster than that he just runs.
+func _shield_gait() -> void:
+	var now := Moves.playing(vis)
+	var v := Vector2(velocity.x, velocity.z).length()
+	if mode != CHASE or v >= 1.6:
+		if now.begins_with("shield_"):
+			Moves.stop(vis)
+		return
+	var want := "shield_walk" if v > (0.15 if now == "shield_walk" else 0.35) else "shield_face"
+	if now != want and (now.begins_with("shield_") or not _gesturing()):
+		Moves.play(vis, want, {"stay": true})
+
+
+## With a wall behind him the step straight back from the skater goes nowhere, and a brute stood inside him: then along it.
+func _keep_off(room: float, delta: float) -> void:
+	super(room, delta)
+	var off := global_position - U.player_pos()
+	if absf(off.y) > 1.4:
+		return
+	off.y = 0.0
+	var near := off.length()
+	if near >= room * 0.85 or near < 0.01:
+		return
+	for turn: float in [1.0, -1.0, 1.57, -1.57, 1.85, -1.85]:
+		var step_ := (off / near).rotated(Vector3.UP, turn) * minf(room - near, 5.0 * delta)
+		if (off + step_).length() > near:
+			var was := global_position
+			move_and_collide(step_) # slides along what he is already against
+			if (global_position - was).length() > step_.length() * 0.5:
+				return
+
+
+## Two who go for the same spot, attackers as much as anybody, give each other room to swing.
+func _shoulder_room() -> Vector3:
+	var push := Vector3.ZERO
+	if crowd == null or far:
+		return push
+	for a: Actor in crowd.get("actors"):
+		if a == self or not a.alive or a.get_script() != get_script() or a.get("mode") == DOWN:
+			continue
+		var d := global_position - a.global_position
+		d.y = 0.0
+		var l := d.length()
+		if l < SHOULDERS and l > 0.01:
+			push += d / l * (SHOULDERS - l) * 9.0
+	return push.limit_length(4.0)
 
 
 ## Board tilts with the climb, banks into the turn, and throws a wake.
@@ -1153,13 +1611,72 @@ func _over_or_around(to: Vector3) -> void:
 		var dir := -global_transform.basis.z
 		var q := PhysicsRayQueryParameters3D.create(global_position + Vector3.UP * 1.3, global_position + Vector3.UP * 1.3 + dir * 1.4, 1)
 		if get_world_3d().direct_space_state.intersect_ray(q).is_empty():
+			# each takes off in his own time, never two on the same beat, and not all in the same shape
+			if _leap_at < 0.0 or U.clock > _leap_at + 1.0:
+				_leap_at = U.clock + fmod(slot * 0.17, 0.45)
+			if U.clock < _leap_at or absf(U.clock - _leapt) < LEAP_GAP:
+				return
+			_leapt = U.clock
+			_leap_at = -1.0
 			_vault_cool = 1.5
 			velocity.y = 7.5
-			anim("dodge")
+			if slot % 2 == 0: # the others jump it on the run
+				anim("dodge")
 			return
 	_move = (_move + Vector3(-to.z, 0, to.x).normalized() * strafe * CHASE_SPEED).limit_length(CHASE_SPEED)
 	if randf() < 0.02:
 		strafe = -strafe
+
+
+static var _leapt := -9.0 ## U.clock when the last of them took off
+var _leap_at := -1.0
+
+
+## He gets out of the way a beat from now.
+func hop_back(late: float, how: String) -> void:
+	_hop_in = late
+	_hop_how = how
+
+
+var _hop_in := -1.0
+var _hop_how := ""
+
+
+## Two men never stand through each other, whatever they are about: a lunge, a leap, a knock or a crowded corner. Whoever
+## is free to move gives the ground; a man hung on the fist, or in a move with another, stays where the move has him.
+func _apart(delta: float) -> void:
+	if crowd == null or mode == DOWN:
+		return
+	var mine := _held()
+	for a: Actor in crowd.get("actors"):
+		if a == self or not a.alive or a.get_script() != get_script() or a.get("mode") == DOWN:
+			continue
+		var d := global_position - a.global_position
+		if absf(d.y) > 1.2:
+			continue
+		d.y = 0.0
+		var room := radius + a.radius + APART
+		var l := d.length()
+		if l >= room:
+			continue
+		var out := d / l if l > 0.01 else Vector3.RIGHT.rotated(Vector3.UP, slot * 2.4)
+		var closing := maxf(0.0, (a.velocity - velocity).dot(out))
+		var theirs: bool = a.call("_held") or Duet.busy(a)
+		if mine and not theirs:
+			continue
+		var share := 1.0 if theirs and not mine else 0.5
+		var step_ := out * minf((room - l) * share, (6.0 + closing) * delta)
+		if test_move(global_transform.translated(Vector3.UP * 0.3), step_):
+			step_ = step_.length() * out.cross(Vector3.UP) * (1.0 if slot % 2 == 0 else -1.0) # a wall behind him: along it
+			if test_move(global_transform.translated(Vector3.UP * 0.3), step_):
+				continue
+		global_position += step_
+		velocity -= out * minf(0.0, velocity.dot(out))
+
+
+## The blow has him: nothing but the blow moves him.
+func _held() -> bool:
+	return U.clock < caught or mode == STAGGER and mode_t < 0.3
 
 
 ## Shooting on the move: planted for a standing target, jogging along with a rolling one.
@@ -1208,6 +1725,8 @@ func _keep_company(delta: float) -> bool:
 		partner.set("partner", self)
 	var mate := partner
 	if get_instance_id() > mate.get_instance_id():
+		if Duet.busy(self):
+			return true
 		var theirs: Moves.Company = mate.get("_company")
 		face(mate.global_position - global_position, delta, 5.0)
 		return theirs != null and theirs.holds(vis as Humanoid)
@@ -1225,6 +1744,13 @@ func _keep_company(delta: float) -> bool:
 		return true
 	_move = Vector3.ZERO
 	face(mate.global_position - global_position, delta, 5.0)
+	if Duet.busy(self):
+		return true
+	if crowd and _whim.randf() < delta * 0.1 and crowd.call("may_pair", self, mate):
+		var d := Duet.try_start(self, mate, ["combo", "dodge"], {"holds": ""})
+		if d:
+			crowd.call("paired", d, self, mate)
+			return true
 	_company.step(delta)
 	return true
 
@@ -1316,6 +1842,7 @@ func _reach_out(due: float) -> void:
 		return
 	arm.set("rod", _weapon)
 	var iron := IRON if _weapon and not gunner else 0.0
+	arm.set("follow", 0.35) # his shoulders are drawn back first and go on through afterwards
 	arm.call("touch", "L" if _swing_name == "jab" else "R", due, func() -> Vector3:
 		return U.hero_mark(global_position + Vector3.UP * 1.3) if alive and mode in [WINDUP, RECOVER] and U.player_pos().distance_squared_to(global_position) < 7.0 else Vector3.INF, iron)
 
@@ -1343,7 +1870,7 @@ func _grips() -> void:
 	if arm == null:
 		return
 	var doing := Moves.playing(vis)
-	var two: bool = not mounted and mode != IDLE and mode != DOWN and mode != STAGGER and (doing == "" and not _gesturing() or doing.begins_with("guard") or bool(Moves.blow(doing).get("two", false)))
+	var two: bool = _raised and not mounted and mode != IDLE and mode != DOWN and mode != STAGGER and (doing == "" and not _gesturing() or doing.begins_with("guard") or bool(Moves.blow(doing).get("two", false)))
 	arm.set("rod", _weapon)
 	arm.set("both", two)
 	arm.set("carry", two and doing == "")
@@ -1444,7 +1971,7 @@ func _weapon_at() -> Vector3:
 
 ## The man beside him just took one: he starts, gives a step, and the rest of what he was doing is forgotten.
 func wince(from: Vector3, push: Vector3) -> void:
-	if not alive or mode == STAGGER or mode == DOWN:
+	if not alive or mode == STAGGER or mode == DOWN or Duet.busy(self):
 		return
 	if mode == IDLE:
 		alert(true)
@@ -1480,9 +2007,15 @@ func _reel(damage: float, impulse: Vector3) -> void:
 	var combat := get_tree().get_first_node_in_group("combat")
 	var how: String = combat.get("strike") if combat else "light"
 	var solid := mounted or variant == "brute"
-	if not solid and (how == "heavy" or damage >= 45.0 or hp < max_hp * 0.6 and randf() < 0.45):
+	if not solid and (how == "heavy" or how == "air"):
 		knock_down(impulse)
 		return
+	# (the same roll of the dice as before: a fight rolls what it rolled)
+	var hurt_ := not solid and hp < max_hp * 0.6 and randf() < 0.45
+	if (U.player_vel() * Vector3(1, 0, 1)).length() > 5.0:
+		knock = _off_the_line(knock).limit_length(4.5) # out of the board's way, or he is pushed along before it
+	elif how == "light" and knock.length() < 6.0: # a step back and his weight gone, not a ride across the yard
+		knock *= 0.6
 	_flung = Vector3(knock.x, 0.0, knock.z)
 	_set_mode(STAGGER)
 	mode_t = randf_range(-0.55, -0.15)
@@ -1492,6 +2025,10 @@ func _reel(damage: float, impulse: Vector3) -> void:
 	if how != "light" and not far:
 		anim("stagger")
 		mode_t = minf(mode_t, -0.45)
+	elif hurt_: # a light blow floors nobody; a man already hurt reels twice as long over it
+		mode_t = -1.0
+		if not far:
+			anim("stagger")
 
 
 static var _ups := 0.0
@@ -1500,6 +2037,37 @@ func _rising() -> float:
 
 
 var _flung := Vector3.ZERO ## the speed a blow has given him, still to come
+var _ko_due := false
+
+
+func _hush_ko() -> void:
+	var label: Label3D = Fx._ko
+	if label == null or not is_instance_valid(label):
+		return
+	var rise: Variant = label.get_meta("tween") if label.has_meta("tween") else null
+	if rise is Tween:
+		(rise as Tween).kill()
+	label.visible = false
+	_ko_due = true
+
+
+## "KO" over a man who is on the floor, not over one still standing there.
+func _say_ko() -> void:
+	if dead_t < 0.25 or not _landed and dead_t < 0.8:
+		return
+	_ko_due = false
+	var label: Label3D = Fx._ko
+	if label == null or not is_instance_valid(label) or label.visible:
+		return # one word says it for all who fell together
+	var at := global_position + Vector3.UP * 1.3
+	var cam := get_viewport().get_camera_3d()
+	label.modulate = Color.WHITE
+	label.scale = Vector3.ONE * 0.7
+	if cam:
+		label.scale *= clampf(cam.global_position.distance_to(global_position) / 5.0, 0.25, 1.0)
+		if is_instance_valid(G.player) and Fx._seen_gap(at, G.player.global_position + Vector3.UP * 1.2) < 1.1:
+			at.y = maxf(at.y, G.player.global_position.y + 2.5)
+	Fx._float(label, at, 0.25, 0.7)
 
 
 ## Off his feet, but not out: he falls like a beaten man, lies there a moment and gets up in his own way.
@@ -1507,15 +2075,18 @@ func knock_down(push: Vector3) -> void:
 	if mounted or variant == "brute":
 		return
 	var flat := Vector3(push.x, 0, push.z)
+	unpair("knocked down")
 	_set_mode(DOWN)
 	_whirl = 0.0
 	_blow = "thrown"
-	knock = flat.limit_length(11.0)
+	flat = _off_the_line(flat)
+	knock = flat.limit_length(8.0)
 	_flung = Vector3(knock.x, 2.5, knock.z)
 	_start_fall(flat)
 	if not far:
 		var fist := get_tree().get_first_node_in_group("combat")
-		Fold.on(vis, self, flat, fist != null and fist.get("hitting") in ["jaw", "heavy"], 0.0)
+		Fold.on(vis, self, flat, fist != null and fist.get("hitting") == "jaw", 0.0)
+		_launch_body(_between(push, flat))
 	var due: Variant = vis.get("_clip")
 	if due is Dictionary and (due as Dictionary).has("ground"):
 		vis.set("_rate", clampf((float(due.ground) - float(vis.get("_clip_t"))) / 0.42, 0.8, 3.0))
@@ -1530,10 +2101,21 @@ func _get_up(delta: float) -> void:
 	if _fall_yaw != INF and mode_t < 0.5:
 		rotation.y = lerp_angle(rotation.y, _fall_yaw, 1.0 - exp(-14.0 * delta))
 	var up := str(vis.call("current_action")) if vis.has_method("current_action") else ""
-	var rising := up == "getup" or up.begins_with("move_up")
+	var rising := up == "getup" or up.begins_with("move_up") or up == "move_kip_up"
 	if mode_t >= _up_at and _up_at > 0.0:
+		# one after another: never two heaving themselves up in the same breath
+		if U.clock - _rose_at < 0.3 and U.clock >= _rose_at:
+			return
+		_rose_at = U.clock
 		_up_at = -mode_t
 		# springs up; pushes himself up over one side; or takes his time
+		if _rise == 0 and radius < 0.45 and vis.get("_fell") == "back" and not far and Moves.has("kip_up"):
+			vis.set("downed", false)
+			if Moves.play(vis, "kip_up", {"blend": 0.25, "rate": randf_range(1.15, 1.4)}):
+				var fold: SkeletonModifier3D = (vis.get("skeleton") as Skeleton3D).get_node_or_null("Fold") as SkeletonModifier3D
+				if fold: # it only lets go for the get-ups it knows
+					fold.active = false
+				return
 		var how: String = ["", "up_side", "up_front" if vis.get("_fell") == "front" else "up_back"][_rise]
 		if Moves.blow(how).size() > 0 and not far:
 			vis.set("downed", false)
@@ -1561,13 +2143,15 @@ func _get_up(delta: float) -> void:
 		if vis.get("downed") == true:
 			recover()
 		cool = maxf(cool, randf_range(0.3, 0.9))
+		_risen = U.clock
 		_square_up()
 		_set_mode(CHASE)
 
 
-## Lying on the floor he hides nobody.
+## Lying on the floor he hides nobody. And whoever is coming for the skater is the man to look at: he goes only when the
+## lens is all but in him. (Not Voss's crew: between the lens and the Baron they stay out of the picture.)
 func stays() -> bool:
-	return super() or mode == DOWN
+	return super() or mode == DOWN or tag != "boss_wave" and (winding() or engage_t >= 0.0)
 
 
 ## The brute's shield eats anything from the front unless it comes from the air or he is recovering.
@@ -1583,6 +2167,8 @@ func blocks(impulse: Vector3, source: String) -> bool:
 func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 	if not alive:
 		return
+	unpair("hit")
+	part()
 	if blocks(impulse, source):
 		var front := global_position + Vector3.UP * 1.2 - global_transform.basis.z * 0.8
 		Fx.impact(front, -impulse, Color("9db4ff"), 0.9)
@@ -1620,6 +2206,9 @@ func take_hit(damage: float, impulse: Vector3, source: String) -> void:
 
 
 func _on_death(source: String) -> void:
+	# thrown off the board he may cross it: a beaten man does not bounce off the skater like off a wall
+	if G.player is PhysicsBody3D:
+		add_collision_exception_with(G.player)
 	_laser.visible = false
 	_marker.visible = false
 	_ring.visible = false
@@ -1658,7 +2247,8 @@ func _on_death(source: String) -> void:
 	if crowd:
 		crowd.call("release_token", self)
 		crowd.call("alert_crew", self)
-	Fx.ko(self, height)
+	Fx.ko(self, height) # the burst now; the word when he is down (_say_ko)
+	_hush_ko()
 	U.sfx_at("money", global_position)
 	G.add_money(randi_range(15, 35))
 	G.add_special(0.08)

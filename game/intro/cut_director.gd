@@ -799,6 +799,7 @@ func _enter_palm() -> void:
 func _palm(t: float, dt: float) -> void:
 	hero.call("act", "stand_loop", 2.0 + 0.3 * t, 0.05)
 	hero.call("pose", dt * 0.3)
+	Body.pose_hands((hero.get("visual").get("hero") as Humanoid).skeleton, 0.4, 0.3) # a little cupped round the drop
 	var hand := _bone(hero.get("visual").get("hero"), "hand.L")
 	var hit := 0.5 * BEAT
 	var top := hand + Vector3(-0.035, 0.0, 0.105)
@@ -816,7 +817,8 @@ func _palm(t: float, dt: float) -> void:
 			var s := 0.0040 * (0.4 + absf(sin(i * 4.1))) * (1.0 - smoothstep(0.12, 0.35, since))
 			_crown.multimesh.set_instance_transform(i, Transform3D(Basis.from_scale(Vector3.ONE * maxf(s, 0.00001)), at))
 	var u := t / _long()
-	_shoot(hand + Vector3(-0.46, 0.16, 0.36).lerp(Vector3(-0.34, 0.19, 0.50), u), hand + Vector3(-0.03, 0.045, 0.06), 32.0, 0.08)
+	# down into the palm: from the side and low, the gaps of the steel fingers read as loose pieces
+	_shoot(hand + Vector3(-0.34, 0.33, 0.38).lerp(Vector3(-0.27, 0.33, 0.45), u), hand + Vector3(-0.03, 0.06, 0.07), 30.0, 0.08)
 	_lamps[0].light_energy = 0.18 + 0.35 * exp(-maxf(0.0, t - hit) * 3.0) * float(t >= hit)
 
 
@@ -855,6 +857,7 @@ func _eyes(t: float, dt: float) -> void:
 			m.set_shader_parameter(c[0], c[1])
 		m.set_shader_parameter("lit", open)
 		m.set_shader_parameter("run", t * 2.2)
+	for q in _irises: q.visible = false # with his new face the drawn glints sit above the lids
 	_shoot(mid + front * lerpf(0.72, 0.62, u) + side * 0.05 - Vector3(0, 0.002, 0), mid, 7.2, 0.05)
 	_loop("wind", 0.18, 0.6)
 
@@ -2029,7 +2032,7 @@ const CAUGHT_AT := 2.0 * BEAT ## and that he has the board again
 func _whole_of_him(eye: Vector3, at: Vector3, dt: float) -> Vector3:
 	var head := _bone(_man(), "head") + Vector3(0, 0.2, 0)
 	var mid := (head + at) * 0.5
-	var want := clampf(rad_to_deg(2.0 * atan(head.distance_to(at) / (2.0 * eye.distance_to(mid) * 0.60))), 36.0, 50.0)
+	var want := clampf(rad_to_deg(2.0 * atan(head.distance_to(at) / (2.0 * eye.distance_to(mid) * 0.68))), 31.0, 50.0)
 	if dt <= 0.0 or _lens_now <= 0.0:
 		_lens_now = want
 		_mid_now = mid - at

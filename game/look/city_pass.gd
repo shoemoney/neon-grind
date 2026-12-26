@@ -73,7 +73,7 @@ static func run(city: Node) -> void:
 					std.emission_energy_multiplier = EMISSION_CAP
 			var sm := m as ShaderMaterial
 			var file := sm.shader.resource_path if sm and sm.shader else ""
-			var screen: int = sm.get_shader_parameter("kind") if file.ends_with("/screen.gdshader") else (1 if file.ends_with("/merge_neon.gdshader") else -1)
+			var screen: int = sm.get_shader_parameter("kind") if file.ends_with("/screen.gdshader") else (2 if file.ends_with("/neon_line.gdshader") else (1 if file.ends_with("/merge_neon.gdshader") else -1)) # 2: the parks' tubes, colour in the vertices
 			if screen == 0: # LCD board
 				var before := boards.size()
 				_panels(mi, i, sm, boards)
@@ -91,6 +91,8 @@ static func run(city: Node) -> void:
 						lcds[b]["shade"] = _average(sm.get_shader_parameter("tex") as Texture2D)
 				elif what == null or what == Signs.Lamp.GLOW:
 					_glow(mi, i)
+			elif screen == 2:
+				_tubes(mi, i, cells)
 			elif screen == 1: # tube
 				var hue: Variant = sm.get_shader_parameter("color") # null when left at the shader default
 				_neon(mi, i, hue if hue is Color else Color("19b5ff"), cells)
@@ -177,7 +179,7 @@ static func _glow(mi: MeshInstance3D, surface: int) -> void:
 		if area < 0.1:
 			continue
 		var at := xf * a
-		if at.y < 4.0 or absf(at.x) > 180.0 or absf(at.z) > 200.0:
+		if at.y < 4.0 or absf(at.x) > 200.0 or absf(at.z) > 240.0:
 			continue
 		var key := Vector3i((at / 12.0).floor())
 		var c: Array = _high.get_or_add(key, [Vector3.ZERO, Vector3.ZERO, 0.0])
@@ -239,6 +241,20 @@ static func _neon(mi: MeshInstance3D, surface: int, color: Color, cells: Diction
 		var b := xf * verts[order[base + 1] if not order.is_empty() else base + 1]
 		var c := xf * verts[order[base + 2] if not order.is_empty() else base + 2]
 		_add(cells, (a + b + c) / 3.0, color, (b - a).cross(c - a).length() * 0.5)
+
+## The parks' neon is one mesh a district with its colours in the vertices: each colour glows where it is.
+static func _tubes(mi: MeshInstance3D, surface: int, cells: Dictionary) -> void:
+	var arrays := mi.mesh.surface_get_arrays(surface)
+	var verts: PackedVector3Array = arrays[Mesh.ARRAY_VERTEX]
+	var tones: PackedColorArray = arrays[Mesh.ARRAY_COLOR]
+	var xf := mi.global_transform
+	for base in range(0, mini(verts.size(), tones.size()) - 2, 3):
+		var a := xf * verts[base]
+		var b := xf * verts[base + 1]
+		var c := xf * verts[base + 2]
+		var tone := tones[base]
+		tone.a = 1.0
+		_add(cells, (a + b + c) / 3.0, tone, (b - a).cross(c - a).length() * 0.5)
 
 ## The Cut again, on its own: next to the rest of the city its signs are small, so none of them made the list above
 ## and the drain lay grey under coloured letters. Spread along its length, with a mirror image in the wet concrete.

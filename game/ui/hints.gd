@@ -47,7 +47,10 @@ func _ready() -> void:
 	G.overclock_changed.connect(func(on: bool) -> void:
 		if on:
 			learn("overclock"))
-	G.mission_started.connect(func(id: String, _t: String) -> void: _mission = id)
+	G.mission_started.connect(func(id: String, _t: String) -> void:
+		_mission = id
+		if current == "map": # he has picked one
+			_close())
 	G.mission_finished.connect(func(_id: String, _t: String, ok: bool, _r: int) -> void:
 		_mission = ""
 		if ok:

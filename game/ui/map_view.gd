@@ -6,7 +6,7 @@ const Rails := preload("res://ui/rail_layer.gd")
 const HALF := 170.0 ## metres from the centre to the map edge
 const MAX_ZOOM := 4.0
 const ART_SIZE := 2048
-const LEGEND_H := 40.0
+const LEGEND_H := 78.0
 const SHADER := """
 shader_type canvas_item;
 void fragment() {
@@ -17,13 +17,18 @@ void fragment() {
 	float mx = max(c.r, max(c.g, c.b));
 	float neon = smoothstep(0.16, 0.5, mx - min(c.r, min(c.g, c.b))) * smoothstep(0.3, 0.75, mx);
 	vec3 base = mix(vec3(0.014, 0.026, 0.058), vec3(0.13, 0.2, 0.33), smoothstep(0.02, 0.7, lum));
-	vec3 col = base + c * neon * 0.3 + max(bloom - vec3(0.3), vec3(0.0)) * vec3(0.55, 0.85, 1.2);
+	// edges drawn harder than the camera saw them: the picture is shown at a third of its size
+	float soft = dot(textureLod(TEXTURE, UV, 2.2).rgb, vec3(0.299, 0.587, 0.114));
+	vec3 col = base + c * neon * 0.3 + max(bloom - vec3(0.45), vec3(0.0)) * vec3(0.3, 0.45, 0.65) + vec3(0.2, 0.34, 0.55) * (lum - soft) * 1.6;
 	COLOR = vec4(col, alpha);
 }
 """
 ## World positions of the skyline landmarks (x, z); those past the edge pin to it.
 const LANDMARKS := [["boot", "THE BOOT", Vector2(20, -212)], ["sphere", "SPHERE TOWER", Vector2(-196, -196)], ["tower", "VOSS TOWER", Vector2(196, -196)], ["diamond", "DIAMOND WALL", Vector2(0, 206)], ["statue", "THE STATUE", Vector2(0, 0)]]
-const LABELS := {"Diamond Plaza": Vector2(0, -32), "The Cut": Vector2(-119, 20), "Razorback Yard": Vector2(116, 108), "Chrome Heights": Vector2(116, -96), "Neon Row": Vector2(0, -100)}
+## Where a district's plate hangs: on the empty ground beside it, off its border and what is built in it. Between The
+## Cut and the middle column there is only room for a word at a time, east of the Plaza for the whole name.
+const LABELS := {"Diamond Plaza": Vector2(-79, -12), "The Cut": Vector2(-79, 112), "Razorback Yard": Vector2(118, 36), "Chrome Heights": Vector2(118, -38), "Neon Row": Vector2(-79, -116)}
+const STACKED: PackedStringArray = ["Diamond Plaza", "The Cut", "Neon Row"] ## one word to a line
 
 static var art: ImageTexture
 static var _art_city := 0
@@ -32,7 +37,12 @@ var zoom := 1.0
 var focus := Vector2.ZERO
 var rows: Array = []
 var kind := "!" ## pin symbol of the current tab
-var chosen := "" ## id of the highlighted row
+var chosen := "": ## id of the highlighted row
+	set(v):
+		if v != chosen:
+			chosen = v
+			_over.queue_redraw() # in the same frame: its pin must not stand there twice
+var gate := "" ## the mission that opens the highlighted row, when it is locked
 
 var _art := Control.new()
 var _wash := Control.new() ## turf colour and its marching border
@@ -41,6 +51,7 @@ var _over := Control.new() ## labels, icons, pins, legend: redrawn only when som
 var _live := Control.new() ## the pulsing choice
 var _drawn: Array = [] ## what _over last showed
 var still_draws := 0 ## for the test
+var next_plate := Rect2() ## where "NEXT" was last written
 var _follow := ""
 var _t := 0.0
 var _capturing := false
@@ -197,9 +208,9 @@ func _draw_art() -> void:
 	if art:
 		_art.draw_texture_rect(art, Rect2(to_map(Vector2(-HALF, -HALF)), Vector2.ONE * HALF * 2.0 * _k()), false)
 	else:
-		_art.draw_set_transform(to_map(Vector2.ZERO), 0.0, Vector2.ONE * _k())
+		Kit.xform(_art, to_map(Vector2.ZERO), 0.0, Vector2.ONE * _k())
 		Kit.district_map(_art, G.turf)
-		_art.draw_set_transform(Vector2.ZERO)
+		Kit.xform(_art)
 
 
 func _draw_over() -> void:
@@ -208,7 +219,8 @@ func _draw_over() -> void:
 	_placed.clear()
 	for row: Dictionary in rows:
 		if row.has("pos"):
-			_placed.append(Rect2(to_map(Vector2(row.pos.x, row.pos.z)) - Vector2(18, 20), Vector2(36, 40)))
+			var half := Vector2(30, 30) if row.id == chosen else Vector2(18, 20) # the lit one wears a ring
+			_placed.append(Rect2(to_map(Vector2(row.pos.x, row.pos.z)) - half, half * 2.0))
 	var spots: Variant = G.city.get("marks") if G.city else null
 	if spots is Dictionary and (spots as Dictionary).has("shop"):
 		_placed.append(Rect2(to_map(Vector2(spots["shop"].x, spots["shop"].z)) - Vector2(62, 20), Vector2(36, 40)))
@@ -221,26 +233,47 @@ func _draw_over() -> void:
 		if zoom > 1.01 and not inside.has_point(p):
 			continue
 		p = p.clamp(inside.position, inside.end)
-		if l[0] == "statue" and _placed.any(func(o: Rect2) -> bool: return o.grow(20.0).has_point(p)):
+		if l[0] == "statue" and (not names_landmarks() or _placed.any(func(o: Rect2) -> bool: return o.grow(20.0).has_point(p))):
 			continue
-		var tw := Kit.text_size(l[1], 20, Kit.NUM).x
-		var box := _room(Rect2(p - Vector2(tw * 0.5 + 4, 24), Vector2(tw + 8, 74)), [Vector2(100, 0), Vector2(-100, 0), Vector2(0, -80), Vector2(0, 80), Vector2(150, 0), Vector2(-150, 0)])
+		var named := names_landmarks()
+		var tw := Kit.text_size(l[1], 20, Kit.NUM).x if named else 34.0
+		var box := _room(Rect2(p - Vector2(tw * 0.5 + 4, 24), Vector2(tw + 8, 74 if named else 48)), [Vector2(100, 0), Vector2(-100, 0), Vector2(0, -80), Vector2(0, 80), Vector2(150, 0), Vector2(-150, 0)])
 		p = box.position + Vector2(tw * 0.5 + 4, 24)
-		_landmark(ci, l[0], p)
-		Kit.text(ci, p + Vector2(0, 42), l[1], 20, Color(0.85, 0.93, 1.0), Kit.NUM, 1, 1.0)
+		Kit.xform(ci, p, 0.0, Vector2.ONE * (1.0 if named else 0.7))
+		_landmark(ci, l[0], Vector2.ZERO)
+		Kit.xform(ci)
+		if named:
+			Kit.text(ci, p + Vector2(0, 42), l[1], 20, Color(0.85, 0.93, 1.0), Kit.NUM, 1, 1.0)
 	for d: String in LABELS:
-		var fs := int(19 + zoom * 2)
+		var fs := int(16 + zoom * 2)
 		var share := "%d%% YOURS" % roundi(float(G.turf.get(d, 0.0)) * 100.0)
-		var tw := maxf(Kit.text_size(d.to_upper(), fs, Kit.NUM).x, Kit.text_size(share, 20, Kit.NUM).x) + 20.0
-		var h := Kit.fs(fs) + Kit.fs(20) + 16.0
-		var box := _room(Rect2(to_map(LABELS[d]) - Vector2(tw, h) * 0.5, Vector2(tw, h)), [Vector2(0, 50), Vector2(0, -50), Vector2(0, 90), Vector2(0, -90), Vector2(0, 140), Vector2(-70, 0), Vector2(70, 0), Vector2(-70, 60), Vector2(70, 60), Vector2(-70, -60), Vector2(70, -60), Vector2(-120, 30), Vector2(120, 30)])
+		var names: PackedStringArray = d.to_upper().split(" ") if d in STACKED else PackedStringArray([d.to_upper()])
+		var tw := Kit.text_size(share, 18, Kit.NUM).x
+		for n in names:
+			tw = maxf(tw, Kit.text_size(n, fs, Kit.NUM).x)
+		tw += 14.0
+		var line := Kit.fs(fs) + 2.0
+		var h := names.size() * line + Kit.fs(18) + 14.0
+		var box := _room(Rect2(to_map(LABELS[d]) - Vector2(tw, h) * 0.5, Vector2(tw, h)), [Vector2(0, -30), Vector2(0, 30), Vector2(0, -60), Vector2(0, 60), Vector2(0, 90), Vector2(0, -90)])
 		ci.draw_colored_polygon(Kit.panel_points(box, 8), Color(0.006, 0.012, 0.03, 0.78))
 		var cx := box.get_center().x
-		Kit.text(ci, Vector2(cx, box.position.y + Kit.fs(fs) + 1.0), d.to_upper(), fs, Kit.WHITE, Kit.NUM, 1, 0.0)
-		Kit.text(ci, Vector2(cx, box.end.y - 8.0), share, 20, _turf_ink(float(G.turf.get(d, 0.0))), Kit.NUM, 1, 0.0)
+		for k in names.size():
+			Kit.text(ci, Vector2(cx, box.position.y + Kit.fs(fs) + 3.0 + k * line), names[k], fs, Kit.WHITE, Kit.NUM, 1, 0.0)
+		Kit.text(ci, Vector2(cx, box.end.y - 7.0), share, 18, _turf_ink(float(G.turf.get(d, 0.0))), Kit.NUM, 1, 0.0)
+	# Pins never pile up: the open ones first, and one that would lie on another waits for the zoom or its own row.
+	var pinned: Array[Vector2] = [] # the lit row and what to do next have their places first; _draw_live puts them there
 	for row: Dictionary in rows:
-		if row.has("pos") and row.id != chosen:
-			_poi(ci, row, 15.0)
+		if row.has("pos") and (row.id == chosen or row.id == next_row().get("id", "")):
+			pinned.append(to_map(Vector2(row.pos.x, row.pos.z)))
+	var first: Array = rows.filter(func(r: Dictionary) -> bool: return r.get("unlocked", true) and not r.get("done", false))
+	for row: Dictionary in first + rows.filter(func(r: Dictionary) -> bool: return not r in first):
+		if not row.has("pos") or row.id == chosen or row.id == next_row().get("id", ""):
+			continue
+		var at := to_map(Vector2(row.pos.x, row.pos.z))
+		if pinned.any(func(q: Vector2) -> bool: return q.distance_to(at) < 24.0):
+			continue
+		pinned.append(at)
+		_poi(ci, row, 13.0)
 	var marks: Variant = G.city.get("marks") if G.city else null
 	if marks is Dictionary and (marks as Dictionary).has("shop"):
 		var s: Vector3 = marks["shop"]
@@ -256,7 +289,53 @@ func _draw_over() -> void:
 	_legend(ci)
 
 
+## Zoomed out the landmarks are their signs alone: the names would lie over the districts.
+func names_landmarks() -> bool:
+	return zoom >= 1.5
+
+
+## The story mission to do now, with a place on this map, or {}.
+func next_row() -> Dictionary:
+	if kind == "!":
+		for row: Dictionary in rows:
+			if row.get("unlocked", true) and not row.get("done", false):
+				return row if row.has("pos") else {}
+	return {}
+
+
 func _draw_live() -> void:
+	_draw_chosen()
+	_draw_next() # last of all: nothing lies over what to do next
+
+
+func _draw_next() -> void:
+	var row := next_row()
+	if row.is_empty():
+		return
+	var p := to_map(Vector2(row.pos.x, row.pos.z))
+	if not Rect2(Vector2.ZERO, size - Vector2(0, LEGEND_H)).has_point(p):
+		return
+	if row.id != chosen:
+		_poi(_live, row, 20.0)
+	var words := "NEXT"
+	var tw := Kit.text_size(words, 22, Kit.NUM).x + 24.0
+	var high := Kit.fs(22) + 14.0
+	# above the pin, else below or beside it: the first of these that covers no district's plate and not him
+	var box := Rect2()
+	for at: Vector2 in [Vector2(-tw * 0.5, -30.0 - high), Vector2(-tw * 0.5, 30.0), Vector2(30.0, -high * 0.5), Vector2(-30.0 - tw, -high * 0.5), Vector2(-tw * 0.5, -70.0 - high), Vector2(-tw * 0.5, 70.0)]:
+		var tried := Rect2(p + at, Vector2(tw, high))
+		tried.position.x = clampf(tried.position.x, 4.0, size.x - tw - 4.0)
+		if not box.has_area():
+			box = tried
+		if Rect2(Vector2.ZERO, size - Vector2(0, LEGEND_H)).encloses(tried) and not _placed.any(func(o: Rect2) -> bool: return o.size.x > 39.0 and o.intersects(tried)):
+			box = tried
+			break
+	next_plate = box
+	_live.draw_colored_polygon(Kit.panel_points(box, 6), Kit.BLUE)
+	Kit.text(_live, Vector2(box.get_center().x, box.end.y - 9.0), words, 22, Kit.INK, Kit.NUM, 1, 0.0)
+
+
+func _draw_chosen() -> void:
 	for row: Dictionary in rows:
 		if row.id != chosen or not row.has("pos"):
 			continue
@@ -265,6 +344,15 @@ func _draw_live() -> void:
 		_live.draw_arc(p, 24.0 + pulse * 30.0 * Kit.motion, 0, TAU, 40, Color(Kit.WHITE, 1.0 - pulse), 3.0, true)
 		_live.draw_arc(p, 27.0, 0, TAU, 32, Kit.WHITE, 3.0, true)
 		_poi(_live, row, 19.0)
+		if row.get("unlocked", true):
+			continue
+		var words := "LOCKED" if gate.is_empty() else "AFTER " + gate.to_upper()
+		var tw := Kit.text_size(words, 22, Kit.NUM).x + 24.0
+		var high := Kit.fs(22) + 14.0
+		var box := Rect2(clampf(p.x - tw * 0.5, 4.0, size.x - tw - 4.0), p.y + 34.0 if p.y < size.y * 0.6 else p.y - 34.0 - high, tw, high)
+		_live.draw_colored_polygon(Kit.panel_points(box, 6), Color(0.006, 0.012, 0.03, 0.96))
+		Kit.outline(_live, Kit.panel_points(box, 6), Kit.SKY, 1.5)
+		Kit.text(_live, Vector2(box.get_center().x, box.end.y - 9.0), words, 22, Kit.WHITE, Kit.NUM, 1, 0.0)
 
 
 ## First of the given shifts that touches nothing drawn so far.
@@ -349,19 +437,23 @@ func _landmark(ci: CanvasItem, id: String, c: Vector2) -> void:
 			ci.draw_colored_polygon(Kit.diamond_points(Rect2(c - Vector2(9, 13), Vector2(18, 15))), Kit.BLUE)
 
 
+## Two rows of three, in columns: every sign has the same air round it.
 func _legend(ci: CanvasItem) -> void:
 	var r := Rect2(0, size.y - LEGEND_H, size.x, LEGEND_H)
 	ci.draw_rect(r, Color(0.006, 0.012, 0.03, 0.9))
-	var y := r.get_center().y
-	var x := 18.0
-	for e: Array in [["!", Kit.BLUE, "MISSION"], ["J", Kit.WHITE, "JOB"], ["L", Kit.WHITE, "LINE"], ["$", Kit.WHITE, "SHOP"], ["×", Color(0.6, 0.68, 0.8), "LOCKED"]]:
-		Kit.pin(ci, Vector2(x, y), e[0], e[1], Color(0.01, 0.03, 0.08), 12.0)
-		x += 18.0 + Kit.text(ci, Vector2(x + 18, y + 7), e[2], 20, Kit.WHITE, Kit.NUM, 0, 0.0) + 20.0
+	var col := size.x / 3.0
+	var entries := [["!", Kit.BLUE, "MISSION"], ["J", Kit.WHITE, "JOB"], ["L", Kit.WHITE, "LINE"], ["$", Kit.WHITE, "SHOP"], ["×", Color(0.6, 0.68, 0.8), "LOCKED"]]
+	for i in entries.size():
+		var e: Array = entries[i]
+		var at := Vector2(col * (i % 3) + 30.0, r.position.y + 21.0 + (i / 3) * 36.0)
+		Kit.pin(ci, at, e[0], e[1], Color(0.01, 0.03, 0.08), 14.0)
+		Kit.text(ci, at + Vector2(22, 8), e[2], 22, Kit.WHITE, Kit.NUM, 0, 0.0)
+	var y := r.position.y + 57.0
 	if Kit.using_pad:
-		var gx := size.x - 16.0
-		for g: String in ["RT", "LT", "RS"]:
-			gx -= Kit.token_width(g, 28) + 6.0
+		var gx := col * 2.0 + 16.0
+		for g: String in ["RS", "LT", "RT"]:
 			Kit.token(ci, Vector2(gx, y), g, 28)
+			gx += Kit.token_width(g, 28) + 6.0
 	else:
-		Kit.text(ci, Vector2(size.x - 16, y + 7), "DRAG  WHEEL", 20, Color("7fd4ff"), Kit.NUM, 2, 0.0)
+		Kit.text(ci, Vector2(col * 2.0 + 16.0, y + 8), "DRAG  WHEEL", 22, Color("7fd4ff"), Kit.NUM, 0, 0.0)
 	Kit.outline(ci, PackedVector2Array([Vector2(1, 1), Vector2(size.x - 1, 1), size - Vector2(1, 1), Vector2(1, size.y - 1)]), Color(Kit.BLUE, 0.8), 2.0)

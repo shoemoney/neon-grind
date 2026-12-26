@@ -12,6 +12,8 @@ const DODGE := 0.13 ## and in the quick side steps of a dodge or at a run, where
 const LOW := -0.12
 const STILL := 0.012 ## metres a head or a hand has to go in STATUE seconds
 const STATUE := 2.0
+const KINDS: PackedStringArray = ["ped", "ped2", "ped3", "ped4", "ped5", "ped6", "ped7", "ped8", "ped9", "ped10", "ped11", "ped12", "ped13"]
+const FLEE_PACE := 4.5
 
 var _bad: PackedStringArray = []
 var _high: Dictionary = {} # person -> seconds in the air
@@ -27,6 +29,13 @@ func _run() -> void:
 	seed(int(OS.get_environment("SEED")) if OS.has_environment("SEED") else 3)
 	var secs := float(OS.get_environment("SECS")) if OS.has_environment("SECS") else 14.0
 	var marks: Dictionary = city.get("marks")
+	_gait()
+	await _watchers()
+	if OS.has_environment("GAIT"):
+		for b in _bad:
+			print("FAIL ", b)
+		quit(0 if _bad.is_empty() else 1)
+		return
 	_walks()
 	for place: String in PLACES:
 		var at: Vector3 = PLACES[place] if (PLACES[place] as Vector3).is_finite() else marks["spawn"]
@@ -81,6 +90,158 @@ func _run() -> void:
 		print("FAIL ", b)
 	print("ok" if _bad.is_empty() else "%d faults" % _bad.size())
 	quit(0 if _bad.is_empty() else 1)
+
+
+## Every body walks at the pace it would pick and runs from trouble: the planted foot stays put, the heel lands first and
+## the arms swing against the legs.
+func _gait() -> void:
+	const DT := 1.0 / 120.0
+	for kind: String in KINDS:
+		for pace: float in [1.0, 1.3, 1.7, FLEE_PACE]:
+			var h := Humanoid.create(kind, KINDS.find(kind) * 3 + 1)
+			root.add_child(h)
+			h.set_process(false)
+			var run := pace == FLEE_PACE
+			var speed: float = h.call("own_pace", pace) if h.has_method("own_pace") and not run else pace
+			var slide := PackedFloat32Array()
+			var was: Array = [Vector3.INF, Vector3.INF, Vector3.INF, Vector3.INF]
+			var up: Array = [false, false]
+			var strikes := 0
+			var heels := 0
+			var lo := 9.0
+			var high := -9.0
+			var with := 0.0
+			var arm: PackedFloat32Array = []
+			var leg: PackedFloat32Array = []
+			for i in 1080:
+				h.global_position.z -= speed * DT
+				h.locomotion(speed, DT)
+				h.advance(DT)
+				if i < 240:
+					continue
+				var world := h._space()
+				for side in 2:
+					var bone := 10 if side == 0 else 16
+					# the two points of his sole: whichever of them is on the ground in two frames running must not have gone anywhere
+					var sole: Array[Vector3] = []
+					for on: float in [0.07, -0.13]:
+						sole.append(world * (h.solved(bone) + h._delta[bone] * Vector3(0, -h._rest_p[bone].y, on)))
+					for k in 2:
+						var key := side * 2 + k
+						if sole[k].y < 0.015:
+							if (was[key] as Vector3).is_finite():
+								slide.append(Vector2(sole[k].x - was[key].x, sole[k].z - was[key].z).length() / DT)
+							was[key] = sole[k]
+						else:
+							was[key] = Vector3.INF
+					if minf(sole[0].y, sole[1].y) > 0.035:
+						up[side] = true
+					elif up[side] and minf(sole[0].y, sole[1].y) < 0.015:
+						up[side] = false
+						strikes += 1
+						heels += int(sole[0].y < sole[1].y)
+				var z := h.solved(13).z - h.solved(2).z
+				lo = minf(lo, z)
+				high = maxf(high, z)
+				arm.append(z)
+				leg.append(h.solved(10).z - h.solved(16).z) # right hand forward with the left foot
+			var mean := 0.0
+			var sorted := Array(slide)
+			sorted.sort()
+			for v in slide:
+				mean += v / slide.size()
+			var p95: float = sorted[int(sorted.size() * 0.95)] if not sorted.is_empty() else 9.0
+			var am := 0.0
+			var lm := 0.0
+			for i in arm.size():
+				am += arm[i] / arm.size()
+				lm += leg[i] / leg.size()
+			var ab := 0.0
+			var aa := 0.0
+			var bb := 0.0
+			for i in arm.size():
+				ab += (arm[i] - am) * (leg[i] - lm)
+				aa += (arm[i] - am) * (arm[i] - am)
+				bb += (leg[i] - lm) * (leg[i] - lm)
+			with = ab / maxf(sqrt(aa * bb), 0.00001)
+			print("GAIT %s pace %.1f -> %.2f: slide mean %.3f p95 %.3f (%d), heel first %d of %d, hand %.2f m, with the other leg %.2f" % [kind, pace, speed, mean, p95, slide.size(), heels, strikes, high - lo, with])
+			if slide.size() < 40:
+				_bad.append("%s at %.2f: no planted foot" % [kind, speed])
+			elif run and mean > 0.4:
+				_bad.append("%s running: the planted foot slides %.2f m/s" % [kind, mean])
+			elif not run and (mean > 0.12 or p95 > 0.3):
+				_bad.append("%s at %.2f: the planted foot slides %.2f m/s, p95 %.2f" % [kind, speed, mean, p95])
+			if not run and (heels < strikes * 0.9 or strikes < 6):
+				_bad.append("%s at %.2f: heel first in %d of %d steps" % [kind, speed, heels, strikes])
+			if pace == 1.3 and (high - lo < 0.25 or high - lo > 0.4 or with < 0.7):
+				_bad.append("%s: hand travels %.2f m, %.2f with the other leg" % [kind, high - lo, with])
+			h.free()
+
+
+## The audience stands and sits; somebody's way leads straight through each of them. He goes round.
+func _watchers() -> void:
+	var made: GDScript = load("res://ai/audience.gd")
+	var aud: Node3D = crowd.get("audience")
+	crowd.set("ambient_gangs", false)
+	var spots: Array = made.get_script_constant_map()["SPOTS"]
+	var shunned := {}
+	for o in range(1, spots.size()):
+		shunned[o] = 1e9
+	aud.set("_shunned", shunned)
+	var knot: Vector3 = made.call("knots", 0)[2]
+	var line: Array = spots[0][1]
+	var near := knot + Vector3.FORWARD * 99.0
+	for k in line.size() - 1:
+		var p := Geometry3D.get_closest_point_to_segment(knot, line[k], line[k + 1])
+		if knot.distance_to(p) < knot.distance_to(near):
+			near = p
+	var front := ((near - knot) * Vector3(1, 0, 1)).normalized()
+	put(knot + front * 45.0 + Vector3.UP * 0.3)
+	var t0 := t
+	while (aud.get("spot") != 0 or (aud.get("fans") as Array).size() < aud.get("wanted")) and t - t0 < 15.0:
+		await wait(0.2)
+	put(knot + front * 9.0 + Vector3.UP * 0.3)
+	s.set("velocity", Vector3.ZERO)
+	await wait(3.0)
+	# those in chairs: they step out of nobody's way, so it is all the passer-by's doing
+	var watching: Array = (aud.get("fans") as Array).filter(func(f: Node3D) -> bool: return f.get("seated"))
+	if watching.is_empty(): # the public build has no chairs: then those who stand
+		watching = (aud.get("fans") as Array).filter(func(f: Node3D) -> bool: return f.global_position.distance_to(knot) < 6.0).slice(0, 2)
+	var passing: Array = (crowd.get("actors") as Array).filter(func(a: Node3D) -> bool: return a.has_method("brolly") and not a.loiter and a.walk != null)
+	var sent: Array[Node3D] = []
+	var across := front.cross(Vector3.UP)
+	for i in mini(watching.size() * 2, passing.size()): # one from each side, one after the other
+		var f: Node3D = watching[i / 2]
+		var w: Node3D = passing[i]
+		var side := across * (1.0 if i % 2 == 0 else -1.0)
+		var from: Vector3 = f.global_position - side * (2.5 + (i % 2) * 2.5)
+		# he walks right of his line: laid so that left to himself he would go through the chair
+		var off: Vector3 = Vector3(-side.z, 0, side.x) * float(w._home())
+		w.walk = Rail.new(PackedVector3Array([from - off, f.global_position + side * 6.0 - off]))
+		w._aside = w._home()
+		w._want = w._home()
+		w.walk_dir = 1.0
+		w.dist = 0.0
+		w.global_position = from
+		sent.append(w)
+	var least := 99.0
+	var met := 0
+	t0 = t
+	while t - t0 < 8.0:
+		put(knot + front * 9.0 + Vector3.UP * 0.3)
+		await step()
+		for w in sent:
+			for f: Node3D in watching:
+				var gap: Vector3 = w.global_position - f.global_position
+				if absf(gap.y) < 1.0:
+					least = minf(least, Vector2(gap.x, gap.z).length())
+					met += int(Vector2(gap.x, gap.z).length() < 1.2)
+	print("WATCHERS %d walk at %d watchers: least %.2f m, %d ticks near" % [sent.size(), watching.size(), least, met])
+	if sent.size() < 2 or met < 60:
+		_bad.append("nobody went by the watchers")
+	elif least < 0.45:
+		_bad.append("a passer-by walks into a watcher (%.2f m)" % least)
+	aud.set("_shunned", {})
 
 
 ## The lines they walk on: how far each is from the ground under it.

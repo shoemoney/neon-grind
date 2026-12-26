@@ -9,7 +9,9 @@ const TURN := -0.07 ## the walk is round this side, so that boot and statue stan
 const FOV := 50.0 ## a longer lens than the game's: a face from this near would be all nose
 const DIST := 1.5 ## his head is a sixth of the picture's height, his knees at its edge
 const RIM := 1.2 ## a blue line down one side; twice that drew a hard white bar beside his nose
-const KEY := 0.9
+const KEY := 0.72
+const EYES := 2.4 ## his face lamp, this much up and hung under his brow: the sockets were two black holes
+const EYES_AT := Vector2(0.0, -0.2)
 const HIS := 0.4 ## how much of the lamps he carries in play stays: from this near they burn his forehead out
 const LENS := -0.66 ## the lens is shifted so he stands right of the wordmark
 ## Beside a page of settings he stands further off and higher up: head and chest are free above the plate that explains.
@@ -23,6 +25,7 @@ var _key := OmniLight3D.new()
 var _rim := OmniLight3D.new()
 var _active := false
 var _far := 0.0 ## the camera arrives from a little further back
+var _chose: Array = [] ## page and row of the menu a moment ago
 var _spot := Vector4(LENS, DIST, 1.09, 1.24) ## where the lens is: aside, distance, its height and the height it looks at
 
 
@@ -63,7 +66,7 @@ func start() -> void:
 	_key.visible = true
 	_rim.visible = true
 	_show_markers(false)
-	_dim(HIS)
+	_dim(HIS, EYES, EYES_AT)
 	_pose(true)
 	_process(0.0)
 
@@ -95,12 +98,13 @@ func _pose(on: bool) -> void:
 		visual.set("presenting", on)
 
 
-func _dim(k: float) -> void:
+func _dim(k: float, eyes: float = 1.0, at: Vector2 = Vector2(0.35, 0.10)) -> void:
 	var lamps := G.player.get_node_or_null("HeroLight") if is_instance_valid(G.player) else null
 	if lamps == null:
 		lamps = get_tree().root.find_child("HeroLight", true, false)
 	if lamps:
 		lamps.call("set_share", k)
+		lamps.call("set_face", eyes, at)
 
 
 ## Pickups and job tokens float right in front of this camera.
@@ -164,8 +168,14 @@ func _process(delta: float) -> void:
 			visual.set("lens", G.camera.get_camera_transform().origin)
 			var face: Face = visual.get("hero").get("face") if visual.get("hero") else null
 			if face:
-				face.aim(G.camera.get_camera_transform().origin)
 				face.feel("sure")
+				face.present(G.camera.get_camera_transform().origin)
+				# the player moves down the menu or turns a page: he looks over to see what was picked
+				var chose := [page, get_parent().get("sel")]
+				if chose != _chose:
+					if not _chose.is_empty() and _t > 1.0:
+						face.glance("menu", 0.9)
+					_chose = chose
 	_key.global_position = hero + Vector3(-1.5, 1.8, 1.5) # from the side of the neon, low enough to get in under his brow
 	_rim.light_energy = RIM * (1.0 + 0.1 * sin(_t * 1.7) * Kit.flash) # the city behind him flickers a little
 	_rim.global_position = hero + Vector3(1.5, 2.3, -2.9)

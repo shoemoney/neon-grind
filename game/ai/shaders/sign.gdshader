@@ -30,5 +30,7 @@ void fragment() {
 	float ink = 1.0 - smoothstep(-soft, soft, shape);
 	float back = 1.0 - smoothstep(-soft, soft, shape - 0.09);
 	ALBEDO = mix(vec3(0.01, 0.0, 0.01), tint.rgb * mix(0.9, 1.5, progress), ink);
-	ALPHA = max(ink, back * 0.75);
+	// The cross has a dark round plate of its own: in front of a lit sign it was one more hot shape in the word.
+	float plate = cross_ > 0.5 ? 1.0 - smoothstep(-soft, soft, r - 0.97) : 0.0;
+	ALPHA = max(ink, max(back * 0.75, plate * 0.82));
 }

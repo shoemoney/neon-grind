@@ -23,7 +23,7 @@ const CRUISE := 9.0
 const BOOST_CAP := 16.0
 const PUMP_CAP := 17.5
 const MAX_SPEED := 22.0
-const PUSH_PERIOD := 0.55
+const PUSH_PERIOD := 0.55 ## the beat of the thrust (PUSH_ACCEL); the leg keeps its own time, _stride()
 const PUSH_ACCEL := 11.0
 const START_SPEED := 2.2
 const BOOST_ACCEL := 10.0
@@ -147,6 +147,9 @@ const WALLRIDE_GRAVITY := 6.0
 # Misc
 const BAIL_TIME := 1.5 ## long enough for the fall to be seen; a tap on ollie gets him up sooner
 const BAIL_MIN := 0.36
+const BAIL_DRAG := 2.5 ## a body on the road brakes by this share of its speed a second (hard at first) ...
+const BAIL_GRIP := 4.0 ## ... and by this much besides, so it does come to rest
+const BAIL_CARRY := 6.0 ## what he would still have had rolling on: that, not the body's speed, is what he gets up with
 const BAIL_CLEAR := 0.7 ## the sprawled body's radius: keep that far off walls
 const INVULN := 0.8
 const OVERCLOCK_COST_MIN := 0.35
@@ -226,7 +229,13 @@ var attacking_t := 0.0
 var skitch_target: Node3D
 var _tow_t := 0.0
 var _skitch_tail := 0.0 ## how far behind the car's own centre its bodywork ends
-var push_phase := 0.0
+var push_phase := 0.0 ## 0..1 through one stroke of the back leg, 0 while he rides on both feet
+var _thrust_phase := 0.0
+var _stride_long := 0.8 ## seconds this stroke takes
+var _stride_rest := 0.0 ## seconds on both feet before the next
+var _stride_brisk := 0 ## quick strokes left to get going
+var _stride_n := 0
+var _stride_tick := 0 ## physics frame it was last run: a gap means he left the ground
 var vert := false ## in vert air off a transition
 var flow := 0 ## 0..3 momentum level
 var manual_kind := "" ## "manual" | "nose"
@@ -336,6 +345,7 @@ var _rolled := false ## air came from rolling off an edge, not from a pop
 var _magnet_rail: Rail
 var _magnet := false
 var _bail_steered := false
+var _bail_carry := Vector3.ZERO ## level speed the player gets back as he stands up
 var _switching := false
 var _flow_run := 0
 var _flow_idle := 0.0
@@ -531,6 +541,7 @@ func force_bail(reason: String) -> void:
 	bail_t = BAIL_TIME
 	_bail_elapsed = 0.0
 	_bail_steered = false
+	_bail_carry = Vector3(velocity.x, 0.0, velocity.z)
 	crouch = 0.0
 	balance = 0.0
 	boosting = false
@@ -810,16 +821,18 @@ func _ground(dt: float) -> void:
 	spd = velocity.length()
 	if braking:
 		velocity = velocity.move_toward(Vector3.ZERO, BRAKE_DECEL * (0.65 + SLIDE_BITE * absf(slide_angle) / SLIDE_MAX) * back * dt)
-		push_phase = 0.0
+		_thrust_phase = 0.0
 	elif not manual and fwd > 0.2 and up.y > 0.7 and spd < CRUISE * mult:
 		if spd < 0.5:
 			velocity = heading * START_SPEED
-		push_phase = fposmod(push_phase + dt / PUSH_PERIOD, 1.0)
-		var burst := 1.0 if push_phase < 0.6 else 0.45
+		_thrust_phase = fposmod(_thrust_phase + dt / PUSH_PERIOD, 1.0)
+		var burst := 1.0 if _thrust_phase < 0.6 else 0.45
 		velocity += heading * minf(PUSH_ACCEL * burst * fwd * mult * dt, CRUISE * mult - spd)
 	else:
-		push_phase = 0.0
+		_thrust_phase = 0.0
 		velocity = velocity.move_toward(Vector3.ZERO, (float(ROLL_DRAG.get(surface_kind, COAST_FRICTION)) if _input_enabled else IDLE_DECEL) * dt)
+
+	_stride(dt, not braking and not manual and up.y > 0.7 and crouch < 0.02 and attacking_t <= 0.0, fwd > 0.2 and velocity.length() < CRUISE * mult + 0.2, velocity.length(), CRUISE * mult)
 
 	# Gravity along the slope. Climbing with fwd held is assisted so transitions reach the lip.
 	var g := Vector3(0, -GRAVITY_GROUND, 0).slide(up)
@@ -1730,6 +1743,9 @@ func _start_air() -> void:
 	wide_shot = false
 	_grab_release = 9.0
 	push_phase = 0.0
+	_thrust_phase = 0.0
+	_stride_rest = 0.0
+	_stride_brisk = 0
 	boosting = false
 	vert = false
 	_vert_lost = false
@@ -2842,6 +2858,48 @@ func _end_wallride(vel: Vector3) -> void:
 	_no_land = 0.05
 
 
+# --- the pushing leg ----------------------------------------------------------
+
+## The stride is its own clock, apart from the thrust above, which alone moves him. A stroke begun is finished unless he
+## brakes, loads, swings or leaves the ground. From a standstill three quick ones, then an unhurried one with a ride on
+## both feet after it, and holding speed one every two or three seconds. Never quite in time.
+func _stride(dt: float, able: bool, wants: bool, speed: float, cruise: float) -> void:
+	var frame := Engine.get_physics_frames()
+	if frame - _stride_tick > 1:
+		push_phase = 0.0
+		_stride_rest = 0.0
+	_stride_tick = frame
+	if not able:
+		push_phase = 0.0
+		_stride_rest = 0.4 # time for the foot to get home
+		return
+	if push_phase > 0.0:
+		push_phase += dt / _stride_long
+		if push_phase >= 1.0:
+			push_phase = 0.0
+		return
+	_stride_rest -= dt
+	if not wants:
+		_stride_brisk = 0
+		return
+	if speed < 3.0 and _stride_brisk == 0:
+		_stride_brisk = 3
+		_stride_rest = 0.0
+	if _stride_rest > 0.0:
+		return
+	_stride_n += 1
+	var vary := fposmod(sin(_stride_n * 12.9898) * 43758.5453, 1.0) # no metronome, and no dice anyone else rolls
+	if _stride_brisk > 0:
+		_stride_brisk -= 1
+		_stride_long = 0.78 + 0.08 * vary
+		_stride_rest = 0.0 if _stride_brisk > 0 else 0.6
+	else:
+		_stride_long = 1.1 + 0.2 * vary
+		# well under his speed he works at it; holding it, a long ride between
+		_stride_rest = 0.25 + 0.2 * vary if speed < cruise - 1.0 else 1.1 + 0.6 * fposmod(vary * 7.0, 1.0)
+	push_phase = dt / _stride_long
+
+
 # --- bail and respawn ---------------------------------------------------------
 
 func _bail(dt: float) -> void:
@@ -2859,14 +2917,15 @@ func _bail(dt: float) -> void:
 		var n: Vector3 = hit.normal
 		global_position = hit.position
 		velocity = velocity.slide(n)
-		velocity = velocity.move_toward(Vector3.ZERO, 6.0 * dt)
+		velocity = velocity.move_toward(Vector3.ZERO, (BAIL_GRIP + BAIL_DRAG * velocity.length()) * dt)
+		_bail_carry = _bail_carry.move_toward(Vector3.ZERO, BAIL_CARRY * dt)
 		_rotate_frame(up_normal, _blend_up(up_normal, n, 1.0 - exp(-12.0 * dt)))
 	_clear_walls(dt)
 	_steer_get_up()
 	if bail_t <= 0.0:
 		bail_t = 0.0
 		_invuln = INVULN
-		var flat := Vector3(velocity.x, 0.0, velocity.z)
+		var flat := _bail_carry
 		heading = _flat(flat if flat.length() > 1.0 and not _bail_steered else heading, _safe_heading)
 		up_normal = Vector3.UP
 		velocity = heading * maxf(flat.length(), 4.0 if _bail_steered else 2.0)
@@ -2894,6 +2953,8 @@ func _clear_walls(dt: float) -> void:
 			push = need
 		if velocity.dot(n) < 0.0:
 			velocity = velocity.slide(n)
+		if _bail_carry.dot(n) < 0.0:
+			_bail_carry = _bail_carry.slide(n)
 	if push != Vector3.ZERO:
 		_move_clear(push.limit_length(6.0 * dt))
 

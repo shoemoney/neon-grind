@@ -41,6 +41,8 @@ func _run() -> void:
 	check(absf(pacer.period(0, true, 120.0) - 8325.0) < 2.0, "no limit: the screen's own pace")
 	check(pacer.period(0, false, 60.0) == 0.0 and pacer.period(0, true, -1.0) == 0.0, "no limit and no vsync, or a screen that does not say: no waiting at all")
 	check(pacer.limit({}) == 0 and pacer.limit({"frame_limit": 0}) == 60 and pacer.limit({"frame_limit": 1}) == 120 and pacer.limit({"frame_limit": 9.0}) == 0, "the choices of the limit")
+	# at 120 ticks, 4 steps still keep game time down to 30 pictures a second; 8 made one slow frame pay for eight rounds of the gang's thinking
+	check(int(ProjectSettings.get_setting("physics/common/max_physics_steps_per_frame")) == 4, "a slow frame catches up at most 4 physics steps")
 	# he decides, else the plug does
 	var g := root.get_node("G")
 	var node: Node = pacer.new()

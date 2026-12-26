@@ -23,7 +23,7 @@ import tempfile
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from mocap import (ANKLE, BONES, CANON, PARENT, REST, continuous, crossfade, find_loop, fk, gauss, ground, level_gaze, lock_feet, qarc,
+from mocap import (ANKLE, BONES, CANON, PARENT, REST, continuous, crossfade, find_loop, fk, gauss, ground, level_gaze, limit, lock_feet, qarc,
                    qaxis, qinv, qmul, qrot, qslerp, smooth_q, two_bone, unit)
 from skate_import import PACKER, Problem, Raw, RestProblem, Source, smoothstep
 
@@ -33,10 +33,16 @@ FPS = 30.0
 UP = np.array([0, 1.0, 0])
 BACK = 0.17  # how far behind the hips' place on the seat his head may be: the back of the throne is there
 SEAT = 0.47  # hips joint of a 1.8 m body above the floor in front of the throne (ai/seat.gd)
+CHAIR = 0.47  # the same on the folding chair of the audience (props/chair.res, its seat facing where he looks, its origin 0.1 behind him)
+CHAIR_BACK = 0.13  # how far behind that the chest may be before it is in the chair's back
+CHAIR_CLEAR = -0.26  # the ankles of one who stands before it, at least this far in front
 
 # id: source take, seconds of it, and what it is. "loop" lets the seam fall anywhere between the first number (shortest
 # length) and the ends of the range. "seat" puts the hips on the throne. "pair" face each other so far apart, "side" stand
 # beside each other and look the same way. "gaze": degrees his eyes are above level. "hold" stays in its last picture. "touch": [hand of this one, joint of the other]: decides where the other one stands.
+# "chair": sits on the folding chair; he may get up from it, and "then" names more seconds of the take that bring him back
+# down (the second before the first: played backwards). "solo": made by two, but each is on his own. "wrap": a loop whose feet
+# are settled across the seam. "one": made by one man, although its name ends in "-m". The women's takes (bop_b, sway_b) need the female dummy, which lies in another pack.
 MOVES = {
     # Voss on his throne: ways of sitting ...
     "sit_wide": dict(take="01-sofa-lean-back-arms-wide", t=(4.7, 8.5), loop=2.6, seat=1),
@@ -72,12 +78,329 @@ MOVES = {
     "hug": dict(take="short-hug-m", t=(3.4, 8.6), pair=0.8, step=0.2, touch=["chest", "chest"]),
     "shake": dict(take="shake-hands-m", t=(2.5, 7.6), pair=1.0, touch=["hand.R", "hand.R"]),
     "laugh_walk": dict(take="walk-and-laugh-m", t=(0.3, 7.5), loop=4.0, side=0.62, upper=1),
+    # the audience on its folding chairs ...
+    "fan_sit": dict(take="courtside-rest-m2", t=(9.0, 12.1), loop=2.5, chair=1, wrap=1),
+    "fan_tight": dict(take="watchgame_tight", t=(0.3, 4.6), loop=2.6, chair=1, wrap=1),
+    "fan_cheer_a": dict(take="courtside-cheer-m2", t=(3.3, 5.8), then=[(4.8, 3.3)], chair=1),
+    "fan_cheer_b": dict(take="watchgame_uptop", t=(3.7, 6.7), then=[(5.2, 3.7)], chair=1),
+    "fan_dance": dict(take="watchgame_happydancing", t=(5.2, 8.6), then=[(7.2, 5.2)], chair=1),
+    "fan_five": dict(take="watchgame_highfive", t=(4.0, 6.7), then=[(5.2, 4.0)], chair=1),
+    "fan_shame": dict(take="watchgame_shame", t=(1.6, 5.6), chair=1, gaze=-30),
+    "fan_upset": dict(take="watchgame_upset", t=(3.8, 6.6), then=[(8.0, 9.5)], chair=1),
+    "fan_lose_a": dict(take="courtside-lose-m1", t=(2.6, 5.1), then=[(4.3, 2.6)], chair=1),
+    "fan_lose_b": dict(take="watchgame_pity", t=(5.0, 9.4), chair=1),
+    # ... on its feet, and whoever plays the records
+    "bop": dict(take="dancetomusic_", t=(0.5, 10.5), loop=4.0, face="hips", solo=1, wrap=1),
+    "sway": dict(take="swaytomusic_", t=(0.5, 11.8), loop=4.0, face="hips", solo=1, wrap=1),
+    "dj_scratch": dict(take="dj_scratch", t=(0.8, 4.6), loop=2.5, face="hips", wrap=1),
+    "dj_perk": dict(take="dj_perkup", t=(6.8, 12.4), loop=3.0, face="hips", wrap=1),
+    # riot. "walk": on the spot, -Z is the way he goes, and the index says how fast ("speed"). "release": the hand that
+    # lets go, and the index says when ("at").
+    "shield_walk": dict(take="duck-walk-shield-loop-m1", t=(1.0, 14.0), loop=2.5, walk=1),
+    "shield_creep": dict(take="squat-walk-shield-loop-m1", t=(0.2, 8.2), loop=2.5, walk=1),
+    "shield_face": dict(take="confront-shield-m1", t=(1.0, 12.0), loop=4.0, face="hips"),
+    "march": dict(take="protest-march-loop-m1", t=(0.2, 9.6), loop=2.0, walk=1),
+    "march_sign": dict(take="protest-march-sign-loop-m1", t=(0.2, 9.2), loop=2.0, walk=1),
+    "march_fist": dict(take="intense-protest-march-loop-m1", t=(0.3, 12.0), loop=3.0, walk=1, fast=38),
+    "clamour": dict(take="clamour-m", t=(1.0, 12.0), loop=4.0, face="hips", one=1, fast=38),
+    "protest": dict(take="protest-inplace-loop-m1", t=(1.0, 12.0), loop=4.0, face="hips"),
+    "throw_bottle": dict(take="grab-lightup-throw-m", t=(6.2, 7.9), release="hand.R", face="hips", one=1, fast=38),
+    "throw_rock": dict(take="pick-throw-m1", t=(0.5, 3.0), release="hand.R", face="hips", fast=38),
+    # up again
+    "kip_up": dict(take="g1-getup-kip-up", t=(1.9, 4.0), hold=1, fast=38),
+    "hand_up": dict(take="g2-getup-handstand-kip-up", t=(1.5, 3.4), hold=1, fast=38),
 }
+
+
+# ------------------------------------------------------------------ fights of two (ai/duet.gd)
+# name: the take of the one who does it and of the one it is done to (same clock), the seconds of them that are kept, and
+# where the two meet: "hit" [(second of the take, joint)] for blows, "grip" (from, to) for holds and throws, "miss" for a
+# blow that is dodged. "rod": what the hand holds reaches that much further. "tags": what a caller may ask for. "holds":
+# what the doer may have in his hands ("" nothing). Kicks leave the hands free, so he can hold a board through them.
+FREE, KICK, BAT = [""], ["", "board", "bat"], ["bat"]
+
+
+def duet(a, b, t, tags, holds=FREE, **more):
+    return dict(a=a, b=b, t=t, tags=tags, holds=holds, **more)
+
+
+def named(n, a, b):
+    return n + "-attack-" + a, n + "-" + b
+
+
+DUETS = {
+    # punches
+    "jaw": duet(*named("f1", "straight-punch01", "fall-to-ground-side-up01"), (0.2, 3.2), ["punch", "takedown"], hit=[(0.87, "hand.R")]),
+    "flat": duet(*named("f2", "straight-punch02", "fall-to-ground-face-up01"), (0.2, 3.2), ["punch", "takedown"], hit=[(0.9, "hand.R")]),
+    "uppercut": duet(*named("ko1", "uppercut", "fall-to-ground-sprawl"), (1.5, 4.8), ["punch", "takedown"], hit=[(2.43, "hand.L"), (1.93, "hand.R")]),
+    "combo": duet(*named("h1", "punches", "hit-punches"), (1.1, 3.6), ["punch", "combo"], hit=[(1.63, "hand.R"), (2.47, "hand.R"), (3.03, "hand.R")]),
+    "spar": duet("s1-sparring-punch-m1", "s1-sparring-punch-m2", (1.6, 3.6), ["punch", "combo"], hit=[(2.17, "hand.R"), (2.73, "hand.L")]),
+    "floor": duet("p1-standoff-block-and-straight-punch", "p1-standoff-push-and-knockout", (6.4, 9.8), ["punch", "takedown"], hit=[(7.23, "hand.R")]),
+    # kicks
+    "roundhouse": duet("f3-attack-roundhouse-kick-", "f3-fall-to-ground-tripped-over01", (0.4, 3.5), ["kick", "takedown", "finisher"], KICK, hit=[(1.23, "foot.R")]),
+    "sweep": duet(*named("f4", "throw-kick", "fall-to-ground-tripped-over02"), (0.5, 3.9), ["kick", "takedown", "finisher"], KICK, hit=[(1.23, "foot.L")]),
+    "boot": duet(*named("g2", "front-kick", "getup-handstand-kip-up"), (0.4, 1.65), ["kick", "takedown", "finisher"], KICK, hit=[(1.07, "foot.R")]),
+    "push_kick": duet(*named("g1", "push-kick", "getup-kip-up"), (0.4, 1.9), ["kick", "takedown"], KICK, hit=[(1.0, "foot.R")]),
+    "front_kick": duet(*named("b2", "front-kick", "fall-kickout"), (2.6, 5.6), ["kick", "takedown", "finisher"], KICK, hit=[(3.3, "foot.R")]),
+    "axel": duet(*named("b3", "reverse-turning-kick", "fall-double-axel-down"), (2.4, 5.2), ["kick", "takedown", "finisher"], KICK, hit=[(3.13, "foot.R")]),
+    "hood": duet(*named("ko2", "hood-kicks", "fall-to-ground-axel-down"), (2.6, 5.8), ["kick", "takedown", "finisher"], KICK, hit=[(3.37, "foot.R")]),
+    "hammer": duet("ko3-attack-hammer-fist", "ko3-fall-to-ground-side-up02", (2.6, 5.8), ["punch", "takedown"], hit=[(3.73, "hand.R")]),
+    # throws: the doer of t1 and t2 is the file that says "hit" or "defense"
+    "suplex": duet("t1-hit-suplex", "t1-attack-thrown", (0.9, 5.2), ["throw", "takedown"], grip=(1.0, 3.0)),
+    "judo": duet("t2-defense-judo-throw", "t2-fall-wheel-kick", (4.4, 7.1), ["throw", "takedown"], grip=(4.6, 5.4)),
+    "shoulder": duet("t3-attack-shoulder-throw", "t3-fall-shoulder-throw", (1.2, 4.4), ["throw", "takedown"], grip=(1.9, 2.9)),
+    "slam": duet("t4-attack-knee-strike", "t4-fall-belly-to-back-slam", (3.0, 6.4), ["throw", "takedown"], grip=(3.3, 4.6)),
+    "headlock": duet("t5-attack-headlock-takeover", "t5-fall-headlock-takeover", (1.0, 4.2), ["throw", "takedown"], grip=(1.1, 2.4)),
+    # blows that find nothing
+    "duck": duet(*named("d3", "jump-kick", "dodge-duck"), (1.0, 3.1), ["dodge"], KICK, miss=[(2.13, "foot.L")]),
+    "roll_back": duet(*named("d4", "reverse-and-front-snap-kick", "dodge-roll-back"), (0.6, 5.8), ["dodge"], KICK, miss=[(1.33, "foot.R")]),
+    "roll_over": duet(*named("d5", "straight-punch-and-elbow", "dodge-roll-over"), (2.3, 5.5), ["dodge"], miss=[(2.9, "foot.R")]),
+    "slip": duet("s2-sparring-kicks", "s2-sparring-dodges01", (0.6, 3.0), ["dodge"], KICK, miss=[(1.73, "foot.L"), (1.0, "hand.L")]),
+    # guards with their batons, and what comes after
+    "beating": duet("takecontrol-baton-hit-m2", "being-hit-fall-m3", (0.2, 4.0), ["baton", "takedown"], BAT, hit=[(0.8, "hand.R")], rod=0.5),
+    "cuff": duet("takecontrol-push-down-handcuff-m", "being-push-down-handcuffed-m", (0.4, 7.4), ["arrest"], grip=(1.6, 7.0)),
+    "march_off": duet("takecontrol-handcuff-walk-m", "being-handcuffed-walk-m", (2.4, 8.6), ["arrest"], grip=(3.0, 8.4)),
+}
+# the trunk and limbs of the other one as capsules: (from, to, thickness)
+FLESH = (((0, 2), .15), ((3, 4), .11), ((11, 12), .09), ((14, 15), .09), ((12, 13), .06), ((15, 16), .06), ((5, 6), .05), ((8, 9), .05))
+FAST = 56.0  # degrees a bone may turn in a thirtieth of a second in a fight (the free ones are held to 65 too)
+END = {"hand": .07, "foot": .07}  # from the joint to what touches: knuckles beyond the wrist, instep beyond the ankle
+
+
+def capsule(p, a, b):
+    """Nearest point of the segment a-b to p, and how far it is (arrays of points)."""
+    d = b - a
+    t = np.clip(((p - a) * d).sum(-1) / np.maximum((d * d).sum(-1), 1e-9), 0, 1)
+    near = a + d * t[..., None]
+    return near, np.linalg.norm(p - near, axis=-1)
+
+
+def tip(p, f, joint, rod):
+    """What of him does the touching at frame f: the joint, or the end of what that hand holds."""
+    j = BONES.index(joint)
+    at = p[f, j]
+    return at + unit(at - p[f, j - 1]) * rod if rod else at
+
+
+def duet_body(spec, cache):
+    """Both as the game will wear them, each from where he stood at the start of the take's window."""
+    made = []
+    for k, take in enumerate((spec["a"], spec["b"])):
+        s = load(cache, take)
+        q = rotations(s)
+        pos, ankle = joints(s)
+        q, pos = stretch(spec, [q, pos])
+        q = continuous(q)
+        xz = (pos[:, 0] - pos[0, 0]) * [1, 0, 1]
+        hips = ground(q, pos - pos[0, 0] * [1, 0, 1], ankle, np.stack([xz[:, 0], xz[:, 2]], 1))
+        hips[:, 0], hips[:, 2] = xz[:, 0], xz[:, 2]
+        if k == 0:
+            skim(q, hips)  # not the one who goes down: legs that fly are not steps
+        lock_feet(q, hips, np.zeros((len(q), 3)), hips.copy())
+        made.append([continuous(q), hips])
+    n = min(len(m[0]) for m in made)
+    return [[m[0][:n], m[1][:n]] for m in made]
+
+
+def moved(p, v):
+    """Joints (frames, 17, 3) turned v[2] about the vertical and shifted by v[0], v[1]."""
+    c, s = np.cos(v[2]), np.sin(v[2])
+    out = p.copy()
+    out[..., 0] = p[..., 0] * c + p[..., 2] * s + v[0]
+    out[..., 2] = -p[..., 0] * s + p[..., 2] * c + v[1]
+    return out
+
+
+def meet(spec, pa, pb):
+    """Where the second one started, in the first one's take: [x, z, yaw]. The takes are each centred on their own actor,
+    so this is found from the motion itself: what touches meets the other's body, and bodies do not pass through."""
+    n = len(pa)
+    frame = lambda t: int(np.clip(round((t - spec["t"][0]) * FPS), 1, n - 3))
+    pick = np.arange(0, n, 3)
+
+    def spread(p, i, j, c):
+        u = np.linspace(0, 1, c)[None, :, None]
+        return p[:, i][:, None] + (p[:, j] - p[:, i])[:, None] * u
+
+    rad = np.r_[[.15] * 5, [.08] * 8]
+    body_of = lambda p: np.concatenate([spread(p, 0, 2, 5), spread(p, 11, 13, 4), spread(p, 14, 16, 4)], 1)
+    ours = body_of(pa[pick])
+    events = spec.get("hit") or spec.get("miss") or []
+
+    def cost(v):
+        w = moved(pb, v)
+        d = np.linalg.norm(ours[:, :, None] - body_of(w[pick])[:, None], axis=-1)
+        over = np.maximum(rad[:, None] + rad[None] - d, 0).max((1, 2))
+        c = .08 * abs(v[2])
+        if "grip" in spec:
+            g = np.arange(frame(spec["grip"][0]), frame(spec["grip"][1]), 2)
+            near = np.full((len(g), 2), 9.0)
+            for k, h in enumerate((7, 10)):
+                for (i, j), r in FLESH:
+                    near[:, k] = np.minimum(near[:, k], np.maximum(capsule(pa[g, h], w[g, i], w[g, j])[1] - r, 0))
+            return c + np.sqrt((over ** 2).mean()) + 3 * np.minimum(near.min(1), .8).mean() + np.minimum(near.max(1), .8).mean()
+        c += 4 * np.sqrt((over ** 2).mean()) + np.percentile(over, 95)
+        for i, (sec, joint) in enumerate(events):
+            f = frame(sec)
+            rod = spec.get("rod", 0)
+            gap = []
+            for fo in (f - 1, f, f + 1, f + 2):
+                at = tip(pa, fo, joint, rod)
+                gap.append(min(capsule(at, w[fo, a], w[fo, b])[1] - r - END[joint[:4]] for (a, b), r in FLESH[:4 if "hit" in spec else 2]))
+            want = 0.0 if "hit" in spec else .2
+            c += (4.0 if i == 0 else 1.5) * min(abs(min(gap) - want), .6)
+        return c
+
+    rng = np.random.default_rng(3)
+    start = [(cost(np.array([x, z, 0.0])), x, z) for x in np.arange(-3.0, 3.01, .3) for z in np.arange(-3.0, 3.01, .3)]
+    best = (9e9, None)
+    for c, x, z in sorted(start)[:6]:
+        v = np.array([x, z, 0.0])
+        for i in range(220):
+            k = 1 - i / 230
+            u = v + rng.normal(size=3) * [.15 * k, .15 * k, .12 * k]
+            u[2] = np.clip(u[2], -.45, .45)
+            cu = cost(u)
+            if cu < c:
+                c, v = cu, u
+        if c < best[0]:
+            best = (c, v)
+    return best[1]
+
+
+def touch(spec, a, b, v, notes):
+    """The last few centimetres: the fist, foot or baton is taken onto the body it was thrown at, so that nobody falls
+    from a blow that stayed in the air."""
+    if "hit" not in spec:
+        return
+    q, hips = a
+    w = moved(fk(*b), v)
+    n = len(q)
+    first = None
+    for sec, joint in spec["hit"]:
+        f0 = int(np.clip(round((sec - spec["t"][0]) * FPS), 1, n - 3))
+        rod, extra = spec.get("rod", 0), END[joint[:4]]
+        p = fk(q, hips)
+        best = None
+        for f in range(max(f0 - 3, 1), min(f0 + 4, n)):
+            at = tip(p, f, joint, rod)
+            for (i, j), r in FLESH[:4]:
+                near, d = capsule(at, w[f, i], w[f, j])
+                if best is None or d - r - extra < best[0]:
+                    best = (float(d - r - extra), f, (near - at) * max(float(d - r - extra * .6), 0) / max(float(d), 1e-6))
+        gap, f, push = best
+        first = f if first is None else first
+        if gap <= .01:
+            continue
+        if gap > .45:
+            notes.append("%s STAYS %.2f m off at %.2f s" % (joint, gap, f / FPS))
+            continue
+        side = joint[-1]
+        goals = {g: fk(q[g:g + 1], hips[g:g + 1])[0, BONES.index(joint)] + push * max(0.0, 1 - abs(g - f) / 6.0) ** 1.0
+                 for g in range(max(f - 5, 0), min(f + 6, n))}
+        for g, goal in goals.items():
+            if joint.startswith("hand"):
+                reach(q, hips, g, ARMS[side], goal)
+            else:
+                two_bone(q, hips, g, 0 if side == "L" else 1, goal, 1.0)
+        after = fk(q, hips)
+        left = min(capsule(tip(after, f, joint, rod), w[f, i], w[f, j])[1] - r - extra for (i, j), r in FLESH[:4])
+        notes.append("%s %.2f -> %.2f m at %.2f s" % (joint, gap, left, f / FPS))
+    a[0] = continuous(q)
+    return first
+
+
+def build_duet(name, spec, cache, sheets):
+    notes = []
+    made = duet_body(spec, cache)
+    if "grip" not in spec:
+        for m in made:
+            m[0] = outside(m[0], m[1], SLIM)
+    for m in made:
+        m[0] = calm(m[0], FAST)
+    v = meet(spec, fk(*made[0]), fk(*made[1]))
+    struck = touch(spec, made[0], made[1], v, notes)
+    # the first looks at where the second starts, and the second back: face to face, so far apart
+    far = float(np.hypot(v[0], v[1]))
+    yaw = float(np.arctan2(-v[0], -v[1]))
+    for m, turn in zip(made, (yaw, yaw + np.pi - v[2])):
+        m[0], m[1] = turned(m[0], m[1], turn)
+        m[0] = continuous(m[0])
+    n = len(made[0][0])
+    pa, pb = fk(*made[0]), moved(fk(*made[1]), [0, -far, np.pi])
+    events = spec.get("hit") or spec.get("miss")
+    at = (events[0][0] if events else spec["grip"][0]) - spec["t"][0]
+    if struck is not None:
+        at = struck / FPS
+    f = int(np.clip(round(at * FPS), 1, n - 2))
+    hips = made[1][1]
+    low = np.flatnonzero((hips[:, 1] + REST[0, 1] < .36) & (np.arange(n) > f))
+    ends_down = bool(hips[-1, 1] + REST[0, 1] < .45)
+    info = {"kind": "duet", "pair": name, "tags": spec["tags"], "holds": spec["holds"], "at": round(at, 3), "reach": round(far, 3),
+            "down": round(low[0] / FPS, 3) if len(low) else None, "ends_down": ends_down, "grip": "grip" in spec, "rod": spec.get("rod", 0),
+            "limb": events[0][1] if events else "hand.R", "span": 4.0}
+    q_b = made[1][0]
+    head = fk(q_b[-1:], made[1][1][-1:])[0]
+    head = head[4] - head[0]
+    info["lies"] = round(float(np.degrees(np.arctan2(-head[0], -head[2]))))  # degrees, seen from where he began
+    info["face_down"] = bool(qrot(q_b[-1, 2], np.array([0, 0, -1.0]))[1] < 0)
+    part = BONES.index(events[0][1]) if events else 10
+    go = unit(pa[min(f + 1, n - 1), part] - pa[max(f - 3, 0), part])
+    info["way"] = [round(float(x), 2) for x in go]
+    info["high"] = round(float(pa[f, part, 1]), 2)
+    # how much of the distance is the doer's own reach: a narrow man's arm ends sooner, a deep one is met sooner
+    info["fore"] = round(float(np.clip(-pa[f, part, 2], 0, far)) if events else far * 0.5, 3)
+    clips = {}
+    for k, (q, hips) in enumerate(made):
+        travel = np.abs(hips[:, [0, 2]]).max()
+        if travel > 3.9:
+            raise Problem("%s goes %.1f m: more than a clip can say" % (name, travel))
+        wide = None
+        if not spec.get("grip"):
+            big = outside(q, hips, BROAD)
+            turn = np.degrees(2 * np.arccos(np.clip(np.abs(np.sum(big * q, -1)), 0, 1))).max()
+            wide = calm(big, FAST) if turn > 2 else None
+        cid = name + "_" + "ab"[k]
+        clips[cid] = (dict(info, role="ab"[k], n=len(q), loop=False, seat=False, upper=False, hold=k == 1 and ends_down,
+                           wide=wide is not None, side=False, mate=[0.0, round(-far, 3), round(float(np.pi), 4)] if k == 0 else None),
+                      pack(q, hips, wide, 4.0))
+    sheet_duet(name, made, far, info, os.path.join(sheets, name + ".png"))
+    print("%-10s %.1f s  apart %.2f  at %.2f  down %s  %s" % (name, n / FPS, far, at, info["down"], "; ".join(notes)), flush=True)
+    return clips
+
+
+def sheet_duet(name, made, far, info, path, cols=12):
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return
+    W, H, scale = 170, 200, 80.0
+    img = Image.new("RGB", (W * cols, H + 16), (20, 22, 30))
+    d = ImageDraw.Draw(img)
+    pa, pb = fk(*made[0]), moved(fk(*made[1]), [0, -far, np.pi])
+    frames = sorted(set([int(x) for x in np.linspace(0, len(pa) - 1, cols - 1)] + [int(round(info["at"] * FPS))]))
+    for c, f in enumerate(frames[:cols]):
+        mid = (pa[f, 0] + pb[f, 0]) / 2 * [1, 0, 1]
+        x0 = c * W + W / 2
+        for k, p in enumerate((pa, pb)):
+            flat = lambda x: (x0 - (x - mid)[2] * scale, H - 14 - (x[1] + (x - mid)[0] * .18) * scale)
+            tones = [((90, 170, 255), (255, 200, 90)), ((120, 230, 140), (255, 130, 180))][k]
+            for j, par in enumerate(PARENT):
+                if par >= 0:
+                    d.line([flat(p[f, par]), flat(p[f, j])], fill=tones[1] if BONES[j].endswith(".R") else tones[0], width=4 if j < 5 else 3)
+            x, y = flat(p[f, 4])
+            d.ellipse([x - 6, y - 14, x + 6, y], outline=tones[0], width=2)
+        hit = f == int(round(info["at"] * FPS))
+        d.text((c * W + 3, H), "%.2f%s" % (f / FPS, " <<" if hit else ""), fill=(255, 90, 90) if hit else (150, 150, 160))
+    d.text((3, 2), name, fill=(255, 220, 120))
+    img.save(path)
 
 
 def parts(name, spec):
     """[(clip id, take)] of one entry: two of each when the take was made by two."""
     take = spec["take"]
+    if spec.get("one"):  # "-m" in the riot pack only says that it is a man
+        return [(name, take)]
     if take.endswith("-m"):
         return [(name + "_a", take + "1"), (name + "_b", take + "2")]
     if take.endswith("_"):
@@ -91,7 +414,7 @@ def bare(path):
 
 # ------------------------------------------------------------------ reading
 def read(folders, cache, blender, jobs=5):
-    want = {take for n, s in MOVES.items() for _, take in parts(n, s)}
+    want = {take for n, s in MOVES.items() for _, take in parts(n, s)} | {s[k] for s in DUETS.values() for k in "ab"}
     todo = []
     for folder in folders:
         for f in glob.glob(os.path.join(folder, "**", "*.fbx"), recursive=True):
@@ -179,7 +502,7 @@ def mean_angle(a):
     return float(np.arctan2(np.sin(a).mean(), np.cos(a).mean()))
 
 
-ARMS = {"L": (5, 6, 7), "R": (8, 9, 10)}
+ARMS = {"L": (5, 6, 7), "R": (8, 9, 10)}  # the bones of each arm
 # torso of a middling body and of a big one, metres on the 1.8 m scale: half width, front, back (assets/models/chars/fit.json)
 SLIM = (.205, .150, .150)
 BROAD = (.250, .235, .215)
@@ -252,18 +575,70 @@ def sit(q, hips, height):
     return q, hips
 
 
+def stretch(spec, x):
+    """The pictures of one entry, 30 a second: "t", and whatever "then" adds to it, run into each other over 0.4 s."""
+    out = None
+    for t0, t1 in [spec["t"]] + spec.get("then", []):
+        a, b = int(round(t0 * 60)), int(round(t1 * 60))
+        part = [v[min(a, len(v) - 1):b:2] if b > a else v[min(a, len(v) - 1):b:-2] for v in x]
+        if out is None:
+            out = part
+            continue
+        n = min(12, len(part[0]), len(out[0]))
+        w = smoothstep(np.linspace(0, 1, n + 2)[1:-1], 0, 1)
+        mixed = [qslerp(out[0][-n:], part[0][:n], np.tile(w[:, None, None], (1, 17, 1))),
+                 out[1][-n:] + (part[1][:n] - out[1][-n:]) * w[:, None, None]]
+        out = [np.concatenate([o[:-n], m, p[n:]]) for o, m, p in zip(out, mixed, part)]
+    return out
+
+
+def sit_down(q, hips, seated, notes):
+    """sit() for one who may get up from his folding chair: only what is sitting comes down (or up) to the seat."""
+    before = fk(q, hips)
+    hips = hips.copy()
+    # its back is in the way of one who throws himself back: he slides forward and sits up a little, as on the throne
+    for _ in range(3):
+        over = gauss(np.maximum(fk(q, hips)[:, 2, 2] - CHAIR_BACK, 0) * seated, 4)
+        hips[:, 2] -= np.minimum(over, .10) * .5
+        lean = qaxis(np.tile([1.0, 0, 0], (len(q), 1)), -over * 1.2)
+        q[:, :11] = qmul(np.broadcast_to(lean[:, None], (len(q), 11, 4)), q[:, :11])
+    # on his feet he stands clear of the seat in front of him, where his feet were while he sat
+    up, ahead = seated < .2, np.zeros(len(q))
+    if up.any():
+        behind = np.percentile(before[up][:, [13, 16], 2].max(1), 75)
+        ahead = max(behind - CHAIR_CLEAR, 0) * gauss(1 - seated, 5)
+        hips[:, 2] -= ahead
+    drop = (CHAIR - (np.median(hips[seated > .5, 1]) + REST[0, 1])) * seated
+    hips[:, 1] += drop
+    for leg, a in ((0, 13), (1, 16)):
+        down = gauss((before[:, a, 1] < ANKLE + .07).astype(float), 3)
+        for f in range(len(q)):
+            two_bone(q, hips, f, leg, before[f, a] + np.array([0, drop[f] * (1 - down[f]), -ahead[f]]), 1.0)
+    p = fk(q, hips)
+    on = seated > .5
+    notes.append("seated %.0f%%, head %.2f chest %.2f behind the seat, hands %.2f and up, feet %.2f to %.2f behind it" %
+                 (100 * on.mean(), p[on, 4, 2].max(), p[on, 2, 2].max(), p[:, [7, 10], 1].min(), p[:, [13, 16], 2].min(), p[:, [13, 16], 2].max()))
+    return q, hips
+
+
 def body(spec, takes, notes):
     """The takes of one entry -> [(q, hips)] of equal length, and whether they loop."""
     made = []
-    a, b = (int(round(x * 60)) for x in spec["t"])
     for s in takes:
         q = rotations(s)
         pos, ankle = joints(s)
-        b = min(b, len(q))
-        q, pos = q[a:b:2], pos[a:b:2]
+        q, pos = stretch(spec, [q, pos])
+        q = continuous(q)
+        # 1 while he sits, 0 while he stands (hips joint of a seated man is at about half a metre)
+        seated = 1 - smoothstep(pos[:, 0, 1], .58, .74) if "chair" in spec else np.ones(len(q))
         # in place: the middle of the way is the origin, and he looks at -Z
         at = pos[:, 0] * [1, 0, 1]
-        if "seat" in spec or spec.get("face") == "hips" or spec.get("hold"):
+        if "chair" in spec:
+            at = at[seated > .5]
+            y0 = mean_angle(heading(q, (0, 2))[seated > .5])
+        elif spec.get("walk"):
+            y0 = 0.0  # the take goes down -Z, whatever he does with his shoulders
+        elif "seat" in spec or spec.get("face") == "hips" or spec.get("hold"):
             y0 = mean_angle(heading(q, (0, 2)))
         elif "side" in spec:  # they stand beside each other, and what they look at first is what it is all about
             y0 = mean_angle(heading(q, (4,))[:None if spec.get("loop") else 20])
@@ -273,11 +648,11 @@ def body(spec, takes, notes):
         r = qaxis(np.tile(UP, (len(q), 1)), np.full(len(q), -y0))
         q = continuous(qmul(np.broadcast_to(r[:, None], q.shape), q))
         pos = qrot(np.broadcast_to(r[:, None], q.shape), flat)
-        made.append([q, pos, ankle])
+        made.append([q, pos, ankle, seated])
     n = min(len(m[0]) for m in made)
-    made = [[m[0][:n], m[1][:n], m[2]] for m in made]
+    made = [[m[0][:n], m[1][:n], m[2], m[3][:n]] for m in made]
     out = []
-    for k, (q, pos, ankle) in enumerate(made):
+    for k, (q, pos, ankle, seated) in enumerate(made):
         xz = pos[:, 0] * [1, 0, 1]
         if spec.get("upper"):  # only his upper body is used: he walks with his own legs
             y1 = gauss(np.unwrap(heading(q, (0, 2))), 20)
@@ -296,11 +671,19 @@ def body(spec, takes, notes):
             xz = xz - gone * (w - .5)[:, None]
         else:
             w = np.linspace(-.5, .5, n)
-            xz = xz - (xz[-6:].mean(0) - xz[:6].mean(0)) * w[:, None]
+            gone = xz[-6:].mean(0) - xz[:6].mean(0)
+            if spec.get("walk"):
+                spec["speed"] = round(float(np.linalg.norm(gone) * FPS / max(n - 6, 1)), 2)
+            xz = xz - gone * w[:, None]
         q = continuous(q)
         hips = ground(q, pos, ankle, np.stack([xz[:, 0], xz[:, 2]], 1))
         hips[:, 0] = xz[:, 0]
         hips[:, 2] = xz[:, 2]
+        if spec.get("chair"):
+            hips[:, [0, 2]] -= np.median(hips[seated > .5][:, [0, 2]], 0)
+            q, hips = sit_down(q, hips, seated, notes)
+            if "gaze" in spec:
+                q = level_gaze(q, spec["gaze"])
         if spec.get("seat"):
             hips[:, [0, 2]] -= np.median(hips[:, [0, 2]], 0)
             p = fk(q, hips)
@@ -312,7 +695,7 @@ def body(spec, takes, notes):
             notes.append("now %.2f %.2f" % (p[:, 4, 2].max(), p[:, 2, 2].max()))
         out.append([continuous(q), hips])
     if spec.get("loop"):
-        fade = 10 if spec.get("seat") else 18
+        fade = 10 if spec.get("seat") or spec.get("chair") else 18
         lo = int(spec["loop"] * FPS)
         both = np.concatenate([m[0] for m in out], 1)
         cost = None
@@ -328,8 +711,12 @@ def body(spec, takes, notes):
         out = [[continuous(crossfade(q, s, e, fade, True)), crossfade(h, s, e, fade, False)] for q, h in out]
     for m in out:
         if not spec.get("upper"):
-            skim(m[0], m[1])
-            lock_feet(m[0], m[1], np.zeros((len(m[0]), 3)), m[1].copy())
+            # "wrap": the feet are settled with the loop's other end beside them, or a leg jumps at the seam
+            pad = min(30, len(m[0])) if spec.get("wrap") else 0
+            q, h = (np.concatenate([v[len(v) - pad:], v, v[:pad]]) for v in m)
+            skim(q, h)
+            lock_feet(q, h, np.zeros((len(q), 3)), h.copy())
+            m[0], m[1] = q[pad:len(q) - pad], h[pad:len(h) - pad]
         m[0] = continuous(m[0])
     return out
 
@@ -457,10 +844,25 @@ def local(q):
     return continuous(unit(out[:, GAME_ORDER]))
 
 
-def pack(q, hips, wide):
-    """17 quaternions, hips and (only where they differ) both arms of a broad body, as 16-bit whole numbers."""
+def calm(q, deg):
+    """No bone turns further against its parent than this from one picture to the next: the takes are fast enough to snap."""
+    own = q.copy()
+    for i, p in enumerate(PARENT):
+        if p >= 0:
+            own[:, i] = qmul(qinv(q[:, p]), q[:, i])
+    own = limit(continuous(own), deg)
+    out = own.copy()
+    for i, p in enumerate(PARENT):
+        if p >= 0:
+            out[:, i] = qmul(out[:, p], own[:, i])
+    return continuous(unit(out))
+
+
+def pack(q, hips, wide, span=2.0):
+    """17 quaternions, hips and (only where they differ) both arms of a broad body, as 16-bit whole numbers. `span` metres
+    is the most the hips can be off: 2, or what the index says."""
     n = len(q)
-    flat = np.concatenate([local(q).reshape(n, 68), hips / 2.0], 1)
+    flat = np.concatenate([local(q).reshape(n, 68), hips / span], 1)
     if wide is not None:
         flat = np.concatenate([flat, local(wide)[:, [5, 6, 7, 11, 12, 13]].reshape(n, 24)], 1)
     return np.clip(np.round(flat * 32767), -32767, 32767).astype("<i2")
@@ -497,10 +899,12 @@ def build(only, cache, out, sheets):
             continue
         notes = []
         ids = parts(name, spec)
+        spec = dict(spec)  # body() notes what it finds
         made = body(spec, [load(cache, take) for _, take in ids], notes)
+        sits = bool(spec.get("seat") or spec.get("chair"))
         for m in made:
-            m[0] = outside(m[0], m[1], SLIM) if not spec.get("seat") else outside(m[0], m[1], SLIM, .03)
-        mate = place(spec, made[0], made[1], notes) if len(made) > 1 else None
+            m[0] = outside(m[0], m[1], SLIM) if not sits else outside(m[0], m[1], SLIM, .03)
+        mate = place(spec, made[0], made[1], notes) if len(made) > 1 and not spec.get("solo") else None
         if spec.get("step"):  # they meet in the middle: a step in before it, a step back after it
             t = np.arange(len(made[0][0])) / FPS
             near = (1 - smoothstep(np.minimum(t, 9), 1.9, 3.1)) * smoothstep(t, 0, .55)
@@ -511,14 +915,29 @@ def build(only, cache, out, sheets):
             mate = [round(mate[0] + np.sin(mate[2]) * spec["step"], 3), round(mate[1] - spec["step"] + np.cos(mate[2]) * spec["step"], 3), mate[2]]
         for k, ((cid, _), (q, hips)) in enumerate(zip(ids, made)):
             wide = None
-            if not spec.get("seat"):
+            if not sits:
                 big = outside(q, hips, BROAD)
                 turn = np.degrees(2 * np.arccos(np.clip(np.abs(np.sum(big * q, -1)), 0, 1))).max()
                 wide = big if turn > 2 else None
-            clips[cid] = ({"n": len(q), "loop": bool(spec.get("loop")), "seat": bool(spec.get("seat")), "upper": bool(spec.get("upper")), "hold": bool(spec.get("hold")),
-                           "wide": wide is not None, "mate": (mate if k == 0 else None), "side": "side" in spec}, pack(q, hips, wide))
-        sheet(name, made, mate, "%.1f s %s" % (len(made[0][0]) / FPS, "loop" if spec.get("loop") else ""), os.path.join(sheets, name + ".png"))
+            info = {"n": len(q), "loop": bool(spec.get("loop")), "seat": sits, "upper": bool(spec.get("upper")), "hold": bool(spec.get("hold")),
+                    "wide": wide is not None, "mate": (mate if k == 0 else None), "side": "side" in spec}
+            if "speed" in spec:
+                info["speed"] = spec["speed"]
+            if "release" in spec:
+                hand = fk(q, hips)[:, BONES.index(spec["release"])]
+                info["at"] = round(float(gauss(np.linalg.norm(np.gradient(hand, axis=0), axis=1), 1.0).argmax()) / FPS, 3)
+                notes.append("lets go at %.2f s" % info["at"])
+            if "fast" in spec:
+                q, hips = calm(q, spec["fast"]), gauss(hips, 1.2)
+                wide = None if wide is None else calm(wide, spec["fast"])
+                if not spec.get("loop") and not spec.get("hold"):  # where he began is where he ends
+                    hips[:, [0, 2]] -= np.outer(np.linspace(0, 1, len(q)), hips[-1, [0, 2]] - hips[0, [0, 2]])
+            clips[cid] = (info, pack(q, hips, wide))
+        sheet(name, made, mate or ([1.0, 0, 0] if len(made) > 1 else None), "%.1f s %s" % (len(made[0][0]) / FPS, "loop" if spec.get("loop") else ""), os.path.join(sheets, name + ".png"))
         print("%-10s %.1f s  %s" % (name, len(made[0][0]) / FPS, "; ".join(notes)), flush=True)
+    for name, spec in DUETS.items():
+        if not only or name in only:
+            clips.update(build_duet(name, spec, cache, sheets))
     write(clips, out)
     size = sum(os.path.getsize(f) for f in glob.glob(os.path.join(out, "*")))
     print("%d clips, %.0f KB in %s" % (len(clips), size / 1024, out))
@@ -537,13 +956,15 @@ def main():
         if o.what == "read":
             read(o.names, o.cache, o.blender)
         elif o.what == "build":
-            lost = [n for n in o.names if n not in MOVES]
+            lost = [n for n in o.names if n not in MOVES and n not in DUETS]
             if lost:
                 raise Problem("no such move: %s. There are: %s" % (", ".join(lost), ", ".join(MOVES)))
             build(o.names, o.cache, o.out, o.sheets or os.path.join(o.cache, "sheets"))
         else:
             for n, s in MOVES.items():
                 print("%-11s %-42s %4.1f to %4.1f s  %s" % (n, s["take"], *s["t"], "loop" if s.get("loop") else ""))
+            for n, s in DUETS.items():
+                print("%-11s %-42s %4.1f to %4.1f s  %s with %s" % (n, s["a"], *s["t"], " ".join(s["tags"]), s["b"]))
     except Problem as err:
         sys.exit("moves_import: %s" % err)
 

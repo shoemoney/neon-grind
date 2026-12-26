@@ -53,8 +53,8 @@ const ZONES: Dictionary = {
 	},
 	"Razorback Yard": {
 		"pier": ["oldiron", "8a4a30"], "base": ["plate", "4a3a32"], "band": ["rust", "7a4226"], "trim": "c86a20",
-		"neon": ["neon_magenta", "neon_magenta", "neon_amber", "neon_red"], "lamp": "ff9a4a", "accent": ["ff2e88", "ff8a20"],
-		"window": ["ff8a40", "ffb060", "ff5a90"], "stone": ["6a3a24", "7a4a2c", "4a3c38"], "wall": "oldiron",
+		"neon": ["neon_amber", "neon_amber", "neon_red", "neon_amber"], "lamp": "ff9a4a", "accent": ["ff8a20", "ffb040"],
+		"window": ["ff8a40", "ffb060", "ff7030"], "stone": ["6a3a24", "7a4a2c", "4a3c38"], "wall": "oldiron",
 		"shut": 0.42, "awning": 0.25, "rooms": ["garage", "pawn", "arcade", "synth", "bar", "garage"], "flag": "RAZOR\nBACKS", "flag2": "PAY THE HOGS",
 	},
 	"Chrome Heights": {

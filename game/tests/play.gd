@@ -33,6 +33,7 @@ const SCN := {
 	"shop": {"mark": "shop", "secs": 10.0, "keys": "shop"},
 	"map": {"mark": "hq", "secs": 7.0, "keys": "map"},
 	"photo": {"mark": "spawn", "secs": 12.0, "keys": "photo", "goals": ["plaza"]},
+	"pages": {"mark": "spawn", "secs": 14.0, "keys": "pages"},
 }
 ## Halfway through the story, some hours in: what the free scenes start from.
 const MIDGAME := {"money": 6480, "best_combo": 41250, "total_score": 612000, "missions_done": {"m1": true, "m2": true, "m3": true, "m4": true, "m9": true, "m5": true, "m6": true},
@@ -233,6 +234,11 @@ func _ride_out() -> void:
 	for i in 70: # the bank counts up
 		if not paused:
 			await physics_frame
+	var sfx := root.get_node("Sfx")
+	var wait := 360
+	while wait > 0 and bool(sfx.call("_talking")): # a line that has started is finished before the curtain falls
+		await process_frame
+		wait -= 1
 	_homeward = false
 
 
@@ -370,6 +376,23 @@ func _menu_tour(kind: String) -> void:
 			await _tap_key(KEY_A, 1.6)
 			await _tap_key(KEY_S, 0.5)
 			await _tap_key(KEY_E, 0.5)
+		"pages":
+			# pause, settings and its tabs, back, how to play, back; then the title and settings from there and back
+			await _keys([KEY_ESCAPE], 0.3)
+			await _choose("settings")
+			await _keys([KEY_E, KEY_E, KEY_ESCAPE], 0.5)
+			await _choose("howto")
+			await _keys([KEY_ESCAPE], 0.5)
+			if not driving:
+				return
+			var menus: Node = main.get("menus")
+			menus.call("close_all")
+			g.call("set_state", "title")
+			menus.call("_open", "title")
+			await _choose("settings")
+			await _keys([KEY_ESCAPE], 1.0)
+			menus.call("close_all")
+			g.call("set_state", "play")
 
 
 # --- reading the park -----------------------------------------------------------

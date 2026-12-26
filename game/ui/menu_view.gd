@@ -5,14 +5,19 @@ const Kit := preload("res://ui/ui_kit.gd")
 const MapView := preload("res://ui/map_view.gd")
 const HeroStage := preload("res://ui/hero_stage.gd")
 const LOGO: Texture2D = preload("res://assets/tex/ui/logo.png")
-## A page change is one crossfade of 130 ms: the old page leaves to one side while the new one slides in from the other, with
+## A page change is one short hand-over: the old page leaves to one side, then the new one slides in from the other, with
 ## its bar already on the chosen row, and the picture behind moves along. Settled within 215 ms.
-## Each page fades as one picture, plates and words together. Two headers are never readable at once. Presses count from the first frame.
-const FADE_WAIT := 0.03
-const FADE_IN := 0.1
-const FADE_OUT := 0.09
+## Each page fades as one picture, plates and words together. One after the other: the two are never on screen at once.
+## Presses count from the first frame.
+const FADE_WAIT := 0.06 ## the new page waits this long: until the old one is gone
+const FADE_IN := 0.07
+const FADE_OUT := 0.06
+const ENTER_TIME := 0.13 ## a page that opens over the street fades in over this
+const ENTER_SLIDE := 60.0
+const HL_TIME := 0.11 ## the bar's way from one row to the next
+const AS_ONE: PackedStringArray = ["pause", "map", "mission", "shop"] ## pages whose rows do not come one by one
 const SLIDE := 170.0
-const SLIDE_TIME := 0.18
+const SLIDE_TIME := 0.16
 const PRESS_TIME := 0.07
 const ROW_TIME := 0.11
 const ROW_LAG := 0.012 ## each row starts this much after the one above
@@ -59,6 +64,10 @@ var _mark_k := 0.0 ## 0 where "press any key" has it (and where the intro leaves
 var _map_a := 0.0
 var _hl := Rect2() ## the highlight, gliding to the chosen row
 var _hl_set := false
+var _hl_from := Rect2()
+var _hl_to := Rect2()
+var _hl_t := 1.0
+var _fade_in := FADE_IN
 var _hl_deep := 0.0 ## 1 on rows with a value: a deeper blue under white controls
 var _on: Dictionary = {} ## id -> 0..1 how chosen a card looks
 var _val: Dictionary = {} ## slider id -> drawn fraction
@@ -118,6 +127,11 @@ func shown(page: Control) -> float:
 	return (page.get_parent() as CanvasGroup).self_modulate.a if page.visible else 0.0
 
 
+## How much of the page just left is still on screen. The HUD waits for it.
+func leftover() -> float:
+	return maxf(shown(_ghost), _mark_a) if visible else 0.0 # the big name goes on its own clock
+
+
 ## A new page swaps canvases: the old one keeps its last drawing and leaves while the new one arrives.
 func opened(from: String = "", back: bool = false) -> void:
 	_t = 0.0
@@ -127,6 +141,10 @@ func opened(from: String = "", back: bool = false) -> void:
 	_slide = 0.0 if from == "" and menus.page == "title_press" else (SLIDE if _mark_rides else 60.0) * Kit.motion # the film ends on this very page: it must not move
 	_wait = 0.0 if from == "" else FADE_WAIT
 	_lead = _wait
+	_fade_in = FADE_IN
+	if from == "" and not menus.page in titles: # over the street: a short fade and slide, not a cut
+		_slide = ENTER_SLIDE * Kit.motion
+		_fade_in = ENTER_TIME
 	if from == "" and menus.page in ["title_press", "title"]:
 		_mark_k = 1.0 if menus.page == "title" else 0.0
 		_mark_a = 1.0
@@ -135,7 +153,7 @@ func opened(from: String = "", back: bool = false) -> void:
 	if pair or from != "" and from == menus.page:
 		_dir = -1.0 if back else 1.0
 		_swap(_changing(from))
-		_lead = FADE_OUT * 0.7 # the new rows stand exactly where the old ones do: those go first
+		_lead = FADE_OUT # the new rows stand exactly where the old ones do: those go first
 		if menus.page in ["shop", "howto"]:
 			_ghost_t = 1.0 # full cards over full cards: a clean cut, and the new ones rise into place
 			_lead = 0.0
@@ -178,6 +196,9 @@ func _changing(from: String) -> Rect2:
 	return Rect2(left, top, size.x - left, size.y - top - 84.0)
 
 
+var ghost_clip := Rect2() ## the old page is drawn only inside this, when it has area
+
+
 func _swap(part: Rect2 = Rect2()) -> void:
 	_ghost_way = 40.0 if part.has_area() else SLIDE * 0.7
 	var old := _ui
@@ -190,6 +211,7 @@ func _swap(part: Rect2 = Rect2()) -> void:
 		var clip: bool = c == _ghost and part.has_area()
 		RenderingServer.canvas_item_set_custom_rect(c.get_canvas_item(), true, part if clip else Rect2(Vector2.ZERO, size))
 		RenderingServer.canvas_item_set_clip(c.get_canvas_item(), clip)
+	ghost_clip = part
 	_page_t = 0.0
 	_ghost_t = 0.0
 
@@ -304,10 +326,18 @@ func _ease(dt: float) -> void:
 		var deep := 1.0 if menus.items[sel].kind in ["slider", "toggle", "choice", "bind"] else 0.0
 		if not _hl_set or Kit.motion <= 0.0:
 			_hl = rects[sel]
+			_hl_to = _hl
+			_hl_t = 1.0
 			_hl_deep = deep
 			_hl_set = true
 		else:
-			_hl = _glide_rect(_hl, rects[sel], 32.0 if _page_t > 0.35 else 24.0, dt)
+			if rects[sel] != _hl_to: # a timed, eased slide: long enough to be seen go, however far
+				_hl_from = _hl
+				_hl_to = rects[sel]
+				_hl_t = 0.0
+			_hl_t = minf(1.0, _hl_t + dt / HL_TIME)
+			var k := _hl_t * _hl_t * (3.0 - 2.0 * _hl_t)
+			_hl = Rect2(_hl_from.position.lerp(_hl_to.position, k), _hl_from.size.lerp(_hl_to.size, k))
 			_hl_deep = lerpf(_hl_deep, deep, 1.0 - exp(-32.0 * dt))
 	for i: int in menus.items.size():
 		var id: String = menus.items[i].id
@@ -331,7 +361,7 @@ func _hold() -> float:
 ## Row entrance, 0..1. Rows come in one after another from the side the page came from.
 func _row_in(i: int) -> float:
 	# The chosen row comes first: its words are never behind its bar.
-	var lag := 0.0 if i == menus.sel else minf(maxi(0, i - _first) * ROW_LAG, LAG_MAX)
+	var lag := 0.0 if i == menus.sel or menus.page in AS_ONE else minf(maxi(0, i - _first) * ROW_LAG, LAG_MAX)
 	return Kit.ease_out((_t - _hold() - _lead - lag) / ROW_TIME)
 
 
@@ -391,6 +421,7 @@ func _place_extras() -> void:
 		if chosen.get("kind", "") == "good" and chosen.row.kind != "hq":
 			hero.pose = chosen.row.kind
 			hero.set("deck" if chosen.row.kind == "board" else "jacket", chosen.row.id)
+		hero.close = menus.page == "shop"
 
 
 ## [jacket, board]. The highlighted swatch previews live; otherwise the look being worn.
@@ -413,12 +444,12 @@ func _redraw() -> void:
 	(_blur.material as ShaderMaterial).set_shader_parameter("amount", pow(_blur_a, 3.0) if going else Kit.ease_out(_blur_a))
 	for c: Control in [_ui, _ghost]: # under a group they have no frame to fill by themselves
 		c.size = size
-	_fade(_ui, smoothstep(0.0, 1.0, (_page_t - _wait) / FADE_IN))
+	_fade(_ui, Kit.ease_out(clampf((_page_t - _wait) / _fade_in, 0.0, 1.0)))
 	(_blur.material as ShaderMaterial).set_shader_parameter("pan", _pan)
 	_ui.position.x = _slide_x()
 	var out := clampf(_ghost_t / FADE_OUT, 0.0, 1.0)
 	_ghost.visible = out < 1.0
-	_fade(_ghost, 1.0 - smoothstep(0.0, 1.0, out))
+	_fade(_ghost, 1.0 - out * out) # holds, then goes: no long dim stretch in between
 	_ghost.position.x = -_dir * _ghost_way * out * Kit.motion
 	_art.queue_redraw()
 	_ui.queue_redraw()
@@ -971,12 +1002,25 @@ func _page_howto() -> void:
 		for block: Array in cols[c]:
 			_trick_block(block, Rect2(x, y, cw, 64 + block[1].size() * 47.0))
 			y += 64 + block[1].size() * 47.0 + 20.0
+		if c == 1 and menus.howto_tab == 0:
+			_bars_block(Rect2(x, y, cw, 64 + 3 * 47.0))
 		if c == 1 and menus.howto_tab == 1:
 			for l in Kit.wrap("Already turning left when you hold back and flip: FS Bigspin. Riding switch, left and right swap for the FS Pop Shove-It and the Bigspins.", cw - 60.0, 22):
 				Kit.text(_ui, Vector2(x + 30, y + 26), l, 22, Kit.DIM, Kit.BODY)
 				y += Kit.fs(22) * 1.35
 	_button(0, Rect2(size.x - 120 - 300, size.y - 80, 300, 56), 28, false)
 	_footer([["accept", "CLOSE"], ["tabs", "BASICS / TRICKS"]])
+
+
+## What the three rows at the top left are.
+func _bars_block(at: Rect2) -> void:
+	Kit.panel(_ui, at, Kit.GLASS)
+	Kit.text(_ui, at.position + Vector2(30, 40), "TOP LEFT OF THE SCREEN", 24, Kit.BLUE, Kit.NUM)
+	var y := at.position.y + 85.0
+	for row: Array in [["OVERCLOCK", "Fills with tricks and hits. Full: press to slow time."], ["HP", "Your health. It comes back while nobody hits you."], ["COINS", "Blaster shots. Flow pips beside them grow with long lines."]]:
+		Kit.text(_ui, Vector2(at.position.x + 30, y), row[0], 24, Kit.WHITE, Kit.NUM)
+		Kit.text(_ui, Vector2(at.position.x + 200, y), row[1], Kit.fit(row[1], 24, at.size.x - 220.0, Kit.BODY), Kit.WHITE, Kit.BODY)
+		y += 47.0
 
 
 ## A heading and its rows: what to press, which way, the name, and how where the press alone does not say it.
@@ -1051,7 +1095,9 @@ func _page_map() -> void:
 	var col := _map_side()
 	var lx := col.x
 	var lw := col.y
-	map.chosen = str(menus.items[menus.sel].get("row", {}).get("id", ""))
+	var pick: Dictionary = menus.items[menus.sel].get("row", {})
+	map.chosen = str(pick.get("id", ""))
+	map.gate = "" if pick.get("unlocked", true) else str(menus.unlocked_by(pick))
 	var n: int = menus.items.size()
 	var top := 196.0
 	if menus.map_tabs.size() > 1:
@@ -1110,6 +1156,11 @@ func _card_height() -> float:
 	return 96.0 + Kit.fs(25) * 1.35 * 2.0 + Kit.fs(24)
 
 
+## True when name and pay cannot stand on one line, however small the name is written.
+static func card_split(title: String, pay: String, w: float) -> bool:
+	return Kit.text_size(title, Kit.MIN_TEXT, Kit.NUM).x > w - Kit.text_size(pay, 28, Kit.NUM).x - 24.0
+
+
 ## What the chosen row is, what it pays and what opens it. Locked rows get the same card as open ones.
 func _card(r: Rect2) -> void:
 	var it: Dictionary = menus.items[menus.sel]
@@ -1127,10 +1178,16 @@ func _card(r: Rect2) -> void:
 		Kit.text(_ui, Vector2(x, y + Kit.fs(25) + 16.0), said, Kit.fit(said, 25, w, Kit.BODY), Color(Kit.WHITE, a), Kit.BODY)
 		return
 	var pay := _pay_line(row)
-	var pw := Kit.text(_ui, Vector2(r.end.x - 28, y), pay, 28, Color(Kit.WHITE, a), Kit.NUM, 2)
-	Kit.text(_ui, Vector2(x, y), row.title, Kit.fit(row.title, 32, w - pw - 24.0, Kit.NUM), Color(Kit.BLUE, a), Kit.NUM)
+	var title := str(row.title).trim_prefix("Today: ") # the row above says so already
+	var about := str(row.get("blurb", ""))
+	var room := w
+	if card_split(title, pay, w): # a long name at a large text size needs the whole line
+		about = about if pay.is_empty() else pay.capitalize() + ". " + about
+	else:
+		room -= Kit.text(_ui, Vector2(r.end.x - 28, y), pay, 28, Color(Kit.WHITE, a), Kit.NUM, 2) + 24.0
+	Kit.text(_ui, Vector2(x, y), title, Kit.fit(title, 32, room, Kit.NUM), Color(Kit.BLUE, a), Kit.NUM)
 	var locked: bool = not row.get("unlocked", true)
-	var lines := Kit.wrap(str(row.get("blurb", "")), w, 25)
+	var lines := Kit.wrap(about, w, 25)
 	y += 12.0
 	for i in mini(lines.size(), 2 if locked else 3):
 		y += Kit.fs(25) * 1.35
@@ -1176,6 +1233,7 @@ func _page_mission() -> void:
 	var w := col.y
 	var row: Dictionary = menus.map_pick
 	map.chosen = str(row.get("id", ""))
+	map.gate = "" if row.get("unlocked", true) else str(menus.unlocked_by(row))
 	var a := _row_in(0)
 	x -= _row_x(0)
 	var locked: bool = not row.get("unlocked", true)
@@ -1253,9 +1311,9 @@ func _page_style() -> void:
 func _card_name(at: Vector2, s: String, width: float, col: Color, font: Font = Kit.NUM) -> void:
 	var fs := Kit.fit(s, 26, width, font)
 	var k := minf(1.0, width / maxf(1.0, Kit.text_size(s, fs, font).x))
-	_ui.draw_set_transform(at, 0.0, Vector2(k, lerpf(1.0, k, 0.5)))
+	Kit.xform(_ui, at, 0.0, Vector2(k, lerpf(1.0, k, 0.5)))
 	Kit.text(_ui, Vector2.ZERO, s, fs, col, font)
-	_ui.draw_set_transform(Vector2.ZERO)
+	Kit.xform(_ui)
 
 
 func _style_card(i: int, r: Rect2) -> void:
@@ -1515,9 +1573,9 @@ func _result_title(id: String, ok: bool) -> String:
 func _page_down() -> void:
 	var cx := size.x * 0.5
 	var k := 1.0 + 0.4 * Kit.motion * (1.0 - Kit.ease_out(_page_t / 0.16))
-	_ui.draw_set_transform(Vector2(cx, size.y * 0.36), 0.0, Vector2.ONE * k)
+	Kit.xform(_ui, Vector2(cx, size.y * 0.36), 0.0, Vector2.ONE * k)
 	Kit.text(_ui, Vector2(0, 50), "SLAMMED", 180, Kit.WHITE, Kit.NUM, 1)
-	_ui.draw_set_transform(Vector2.ZERO)
+	Kit.xform(_ui)
 	_ui.draw_colored_polygon(Kit.bar_points(Rect2(cx - 320, size.y * 0.36 + 90, 640, 10)), Kit.BLUE)
 	Kit.text(_ui, Vector2(cx, size.y * 0.36 + 156), _down_line(), 32, Kit.WHITE, Kit.BODY, 1)
 	_list(0, Vector2(cx - 280, size.y * 0.62), 560, 70, 18, 34)

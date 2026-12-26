@@ -4,6 +4,11 @@ extends SceneTree
 
 const STEP := 1.0 / 60.0
 const KINDS := ["brawler", "brute", "gunner", "ped2", "ped11", "ped13"]
+## the audience (tools/moves_import.py): [id, loops, sits]
+const FANS := [["fan_sit", true, true], ["fan_tight", true, true], ["fan_cheer_a", false, true], ["fan_cheer_b", false, true],
+	["fan_dance", false, true], ["fan_five", false, true], ["fan_shame", false, true], ["fan_upset", false, true],
+	["fan_lose_a", false, true], ["fan_lose_b", false, true], ["bop_a", true, false], ["bop_b", true, false],
+	["sway_a", true, false], ["sway_b", true, false], ["dj_scratch", true, false], ["dj_perk", true, false]]
 var _failed := 0
 var _checks := 0
 
@@ -32,6 +37,7 @@ func _person(kind: String, id: int, at: Transform3D = Transform3D.IDENTITY) -> H
 func _run() -> void:
 	_absent()
 	_fights()
+	_hands()
 	if Moves.ready():
 		_clips()
 		_ends()
@@ -39,6 +45,7 @@ func _run() -> void:
 		_bodies()
 		_throne()
 		_company()
+		_audience()
 		_cost()
 	else:
 		print("no bought moves here: fallback only")
@@ -144,9 +151,11 @@ func _clips() -> void:
 				worst = maxf(worst, q[f * 17 + b].angle_to(q[g * 17 + b]))
 			hop = maxf(hop, hips[f].distance_to(hips[g]))
 		# a wrist that turns over in a fist pump makes 40 degrees in a thirtieth of a second, in the take itself
-		_check(rad_to_deg(worst) < 45.0, "%s turns a bone %.0f degrees in one frame" % [id, rad_to_deg(worst)])
-		_check(hop < 0.12, "%s: the hips jump %.2f m in one frame" % [id, hop])
-		if not c.loop and not bool(Moves._index[id].hold):
+		# fights of two (ai/duet.gd) are held to what the free fights are held to, and their travel is the point of them
+		var duet := str(Moves.about(id).get("kind", "")) == "duet"
+		_check(rad_to_deg(worst) < (65.0 if duet else 45.0), "%s turns a bone %.0f degrees in one frame" % [id, rad_to_deg(worst)])
+		_check(hop < (0.2 if duet else 0.12), "%s: the hips jump %.2f m in one frame" % [id, hop])
+		if not c.loop and not bool(Moves._index[id].hold) and not duet:
 			_check(Vector2(hips[0].x - hips[n - 1].x, hips[0].z - hips[n - 1].z).length() < 0.2, id + " ends where it began")
 		var broad := Moves.clip(id, true)
 		_check(broad.frames == n, id + " has as many frames for a broad body")
@@ -253,6 +262,65 @@ func _bodies() -> void:
 			_check(slide < 0.6, "%s, %s: a planted foot slides at %.2f m/s" % [kind, id, slide])
 			_check(inside < frames * 0.04, "%s, %s: a hand is inside the trunk in %d of %d frames" % [kind, id, inside, frames])
 		h.free()
+
+
+## What the audience holds: in every build, with or without the files.
+func _hands() -> void:
+	for name_ in Held.FAN_KINDS:
+		_check(not name_ in Held.KINDS, name_ + " is not for the street")
+		var h := _person("ped2", 3)
+		var held := Held.give(h, name_)
+		_check((held != null) == (Held.mesh(name_) != null), name_ + " is given exactly when it is there")
+		if held != null:
+			h.play_action("cheer")
+			for i in 45:
+				h.advance(STEP)
+				held._process(STEP)
+			_check(held._body.global_position.is_finite(), name_ + " is somewhere")
+			if held._arm != null:
+				_check(held._arm.weight > 0.9, "the megaphone goes up for a cheer")
+				h.play_action("")
+				h._end_action("")
+				for i in 45:
+					h.advance(STEP)
+					held._process(STEP)
+				_check(held._arm.weight < 0.1, "and down again")
+		h.free()
+
+
+func _audience() -> void:
+	for fan: Array in FANS:
+		var id: String = fan[0]
+		var c := Moves.clip(id, false)
+		_check(not c.is_empty(), id + " is there")
+		if c.is_empty():
+			continue
+		var long := Moves.length(id)
+		_check(bool(c.loop) == fan[1], id + ": loops as it should")
+		if fan[1]:
+			_check(long >= 2.0 and long <= 8.0, "%s: a loop of %.1f s" % [id, long])
+			var q: Array[Quaternion] = c.q
+			var seam := 0.0
+			for b in 17:
+				seam = maxf(seam, q[(int(c.frames) - 1) * 17 + b].angle_to(q[b]))
+			_check(rad_to_deg(seam) < 20.0, "%s: the seam turns a bone %.0f degrees" % [id, rad_to_deg(seam)])
+		else:
+			_check(long >= 2.45 and long <= 5.05, "%s: a reaction of %.1f s" % [id, long])
+		_check(bool(Moves._index[id].seat) == fan[2], id + ": sits as it should")
+		if fan[2]: # on the clip's own body of 1.8 m, whose hips stand 0.866 m up: he begins on the chair
+			var hips := 0.866 + (c.hips as PackedVector3Array)[0].y
+			_check(hips > 0.42 and hips < 0.55, "%s begins with the hips %.2f m up" % [id, hips])
+		for kind: String in ["ped2", "ped11", "ped13"]:
+			var h := _person(kind, 5)
+			Moves.play(h, id, {"at": 0.0, "blend": 0.01, "stay": true})
+			var low := INF
+			for i in int(long * 60.0) - 2:
+				h.advance(STEP)
+				for foot: String in ["foot.L", "foot.R"]:
+					if i > 6:
+						low = minf(low, h.bone_position(foot).y - h.ankle_height())
+			_check(low > -0.06, "%s, %s: a sole %.3f m under the floor" % [kind, id, -low])
+			h.free()
 
 
 ## Until he is through with a gesture.

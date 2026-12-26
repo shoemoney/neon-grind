@@ -195,7 +195,7 @@ func _run() -> void:
 	_test_m5()
 	_test_m6()
 	_test_m7()
-	_test_m8()
+	await _test_m8()
 	_test_m9()
 	_test_m10()
 	_test_m11()
@@ -214,6 +214,7 @@ func _run() -> void:
 	_test_no_side_business()
 	_test_secrets()
 	_test_text()
+	_test_fits_the_moment()
 	_test_save()
 	print("test_missions: %d failure(s)" % fails)
 	quit(1 if fails > 0 else 0)
@@ -601,6 +602,11 @@ func _test_m8() -> void:
 	check(m.step_index == 2, "retry at the boss, not earlier")
 	G.enemy_downed.emit("boss", m.mark("boss_arena"))
 	tick()
+	check(m.active == "m8", "his fall is seen before the page")
+	G.player_down.emit()
+	check(m.active == "m8", "and nothing can lose it any more")
+	await create_timer(3.2, true, false, true).timeout
+	tick()
 	check(won("m8") and credit_count == 1, "boss down wins, credits signal")
 
 func _test_map_pages() -> void:
@@ -757,6 +763,11 @@ func _test_m10() -> void:
 		put(r.sample(0.0), 2, 8.0)
 		tick()
 		ride(2, 5.0)
+		if r == rails[0]:
+			G.player_down.emit()
+			m.retry()
+			tick()
+			check(m.active == "m10" and m.step_index == 0 and not m._goals[0]["done"], "one rail dead and a fall: two are still to do")
 	check(m.step_index == 1 and not lamp.visible, "grinding all three kills the district lights")
 	var way: Vector3 = m._goals[0]["side"]
 	var beat: Vector3 = m._goals[0]["drones"][0].position
@@ -804,7 +815,17 @@ func _test_m11() -> void:
 	put(m.mark("hq"))
 	G.bank(5000, "x")
 	check(m._goals[0]["hp"] == 60.0, "a combo at the door patches it")
-	var waves := 0
+	tick()
+	for a: Node in m._goals[0]["raiders"]:
+		a.queue_free()
+	tick()
+	check(m.active == "m11" and float(m._goals[0]["have"]) >= 1.0, "one wave is held")
+	G.player_down.emit()
+	check(lost("m11"), "going down in the second wave loses it")
+	m.retry()
+	tick()
+	check(m.active == "m11" and not m._goals[0]["done"], "and coming back is not a win (%s of %s waves)" % [m._goals[0]["have"] if m.active == "m11" else "?", m._goals[0]["need"] if m.active == "m11" else "?"])
+	var waves := 1
 	for i in 12:
 		if m.active != "m11":
 			break
@@ -813,7 +834,7 @@ func _test_m11() -> void:
 			waves += 1 if not m._goals[0]["raiders"].is_empty() else 0
 			for a: Node in m._goals[0]["raiders"]:
 				a.queue_free()
-	check(won("m11") and waves == 3, "3 waves held (%d)" % waves)
+	check(won("m11") and waves == 3, "3 waves held, one before the fall and two after (%d)" % waves)
 
 func _test_m12() -> void:
 	print("m12 The Long Way Down")
@@ -1322,10 +1343,44 @@ func _test_taunts() -> void:
 	sfx.set("_voice_left", 0.0)
 	sfx.set("_shout_left", 0.0)
 	(sfx.get("_lines_waiting") as Array).clear()
+	(sfx.get("_said") as Dictionary).erase("taunt_1") # the drain may have had it: the mixer keeps a line back for minutes
 	m._taunt_t = 0.0
 	m._tick_boss(0.1)
 	check(heard.size() == 1 and m._taunt_t > 10.0, "it comes once the air is clear %s" % [heard])
 	G.subtitle.disconnect(ear)
+
+## A job phone in the middle of a brawl folds away, offers nothing, and comes back when it is over.
+func _test_phone_in_a_fight(at: Vector3) -> void:
+	var booth: Node3D = m.phones[0]
+	var high := booth.position.y
+	var thug := Voss.new() # hostile and after him, as far as the phone can tell
+	crowd.add_child(thug)
+	crowd.actors.append(thug)
+	crowd.add_to_group("crowd") # as the real one is
+	# a brawl across the square: the phone stands, but with its lights out
+	thug.global_position = at + Vector3(20, 0, 0)
+	for n in 30:
+		booth.call("step", 1.0 / 60.0)
+	check(booth.visible and booth.get("dark") and not booth.get_node("post/lamps").visible and not booth.get_node("light").visible, "a fight 20 m off puts the phone's lights out")
+	thug.global_position = at + Vector3(4, 0, 0)
+	for i in 30:
+		booth.call("step", 1.0 / 60.0)
+	check(not booth.visible, "the phone is gone while they are on him")
+	put(at)
+	p.virtual_input = {"interact": 1.0}
+	tick(1.5)
+	check(m.active == "" and m._phone_near < 0, "and offers no job (%s, %d)" % [m.active, m._phone_near])
+	p.virtual_input = {}
+	crowd.actors.erase(thug)
+	thug.free()
+	for i in 60:
+		booth.call("step", 1.0 / 60.0)
+	check(not booth.visible, "not yet: somebody may still get up")
+	for i in 90:
+		booth.call("step", 1.0 / 60.0)
+	var post: Node3D = booth.get_node(^"post")
+	check(booth.visible and is_equal_approx(booth.position.y, high) and post.scale == Vector3.ONE and post.position.y == 0.0, "after it, it is back where it was")
+	crowd.remove_from_group("crowd")
 
 ## Nothing on the side begins while there is something in front of him.
 func _test_no_side_business() -> void:
@@ -1369,6 +1424,7 @@ func _test_no_side_business() -> void:
 	check(m.active != "" and not m.active.begins_with("m"), "the same phone gives a job once they are gone (%s)" % m.active)
 	p.virtual_input = {}
 	m.abort()
+	_test_phone_in_a_fight(phone)
 	m.start("m7")
 	pass_by.call()
 	check(m.active == "m7" and legends.active < 0, "nor during a mission")
@@ -1459,6 +1515,124 @@ func _test_text() -> void:
 
 ## A file exactly as 1.0 wrote it (JSON floats, no version, no medals, looks or dailies).
 const SAVE_1_0 := """{"best_combo":14250,"collectibles":{"gaps":{"Alley Oop":true},"legend_0":5898,"logos":{"0":true,"7":true},"owned_Neon Row":true,"rep":4,"sa_The Cut":{"best":31000,"medal":2},"tags":{"1":true},"tint":3,"turf_pending":{"The Cut":0.13},"voss_turf":1},"missions_done":{"m1":true,"m2":true,"m3":true},"money":2350,"settings":{"camera_distance":1.1,"fullscreen":true,"invert_y":true,"music":0.4,"quality":1,"sensitivity":1.0,"sfx":0.9,"shake":0.5,"subtitles":true,"voice":1.0,"vsync":true},"total_score":88000,"turf":{"Chrome Heights":0,"Diamond Plaza":0.5,"Neon Row":1,"Razorback Yard":0,"The Cut":0.25},"upgrades":{"armor":0,"balance":1,"blaster":0,"overclock":0,"pop":2,"speed":0}}"""
+
+## Real cars, hints that fit, nothing said about a go that is over, the fuse line with the fuse, water that stays put.
+func _test_fits_the_moment() -> void:
+	print("fits the moment")
+	m.abort()
+	G.set_state("play")
+	var said: Array = []
+	var shown: Array = []
+	var ear := func(_s: String, t: String, _d: float) -> void: said.append(t)
+	var eye := func(t: String, _k: String) -> void: shown.append(t)
+	G.subtitle.connect(ear)
+	G.toast.connect(eye)
+	put(Vector3(0, 0.2, -60))
+	m.start("m9")
+	var cars := _convoy()
+	for car: Node3D in cars:
+		var blocks := car.find_children("*", "MeshInstance3D", true, false).filter(func(n: Node) -> bool: return (n as MeshInstance3D).mesh is BoxMesh or (n as MeshInstance3D).mesh is CapsuleMesh)
+		var body := car.find_children("Body", "", true, false)
+		check(blocks.is_empty() and body.size() == 1 and not body[0].find_children("*", "MeshInstance3D", true, false).is_empty(), "a convoy car has a car's body and no plain blocks (%d)" % blocks.size())
+	p.skitch_target = cars[0]
+	put(cars[0].position, 5, 9.0)
+	said.clear()
+	tick(1.2)
+	for i in 400:
+		tick(0.1)
+		put(cars[0].position, 5, 9.0)
+	var hint: String = MissionData.HINTS["hop"]
+	check(not said.has(hint), "no word about getting on a car while he is on one")
+	check(shown.filter(func(t: String) -> bool: return t.contains("already counts")).size() == 1, "and he is told once that this one has counted")
+	p.skitch_target = null
+	put(Vector3(0, 0.2, -60), 0, 0.0)
+	for i in 400:
+		tick(0.1)
+	check(said.has(hint), "off the cars the hint comes back")
+	said.clear()
+	m.queue_line("m3_close")
+	m.fail("x")
+	check(said.has("") and not said.has("It's right behind you! Push!") and m._queued.is_empty(), "failing takes the words of that go off the screen")
+	m.abort()
+
+	m.start("m5")
+	said.clear()
+	m._voice_until = m._clock + 30.0 # somebody is talking
+	put(m.mark("yard") + Vector3(-30, 0, 16), 0, 9.0)
+	m._begin_step(1)
+	check(m._step_line == "" , "the fuse line is not left waiting behind other talk")
+	var from: Vector3 = m.mark("yard")
+	put(from + Vector3(-49, 0, 16), 0, 9.0)
+	tick()
+	check(m.active == "m5", "lit near the edge, two steps are not enough")
+	put(m.targets()[0], 0, 9.0)
+	check(m.targets()[0].distance_to(from + Vector3(-30, 0, 16)) > 8.0, "the marker asks for a run")
+	tick()
+	check(m.active == "", "and the run gets him out")
+	G.subtitle.disconnect(ear)
+	G.toast.disconnect(eye)
+
+	m.abort()
+	G.subtitle.connect(ear)
+	var hints := func() -> int: return said.count(MissionData.HINTS["goto"])
+	put(Vector3(0, 0.2, 40))
+	m.start("m7")
+	m._told.clear()
+	said.clear()
+	for i in 1000:
+		tick(0.1)
+		if m.active != "m7":
+			break
+	check(hints.call() == 2, "the same hint twice in a hundred seconds, not every half minute (%d)" % hints.call())
+	m.abort()
+	m.start("m11")
+	m._told.clear()
+	said.clear()
+	put(m.mark("yard") + Vector3(-120, 0, 0))
+	for i in 400:
+		tick(0.1)
+	check(not said.has(MissionData.HINTS["takedown"]), "no talk of hitting a man he has not met")
+	put(m.targets()[0] + Vector3(8, 0, 0))
+	for i in 200:
+		tick(0.1)
+	check(said.has(MissionData.HINTS["takedown"]), "near him it is said")
+	m.abort()
+	m.start("m12")
+	put(Vector3(120, 0.2, -90))
+	check(m.targets()[0].distance_to(m.mark("mega_foot")) < 0.5, "on the ground the marker is at the foot of the ramp")
+	put(Vector3(157, 6.0, -115))
+	check(m.targets()[0].distance_to(m.mark("mega_top")) < 0.5, "and on the ramp at the top")
+	m.abort()
+	m.start("m8")
+	m._begin_step(1)
+	put(m.mark("boss_arena") + Vector3(-60, -6, 0))
+	for i in 300:
+		tick(0.1)
+	check(m.step_index == 1 and m.targets().size() == 1, "the guards are not survived from down the street, and the marker leads back")
+	put(m.mark("boss_arena"))
+	for i in 220:
+		tick(0.1)
+	check(m.step_index == 2, "on the terrace they are")
+	m.fail("x")
+	m.retry()
+	check(p.position.distance_to(m.mark("voss_step")) < 1.0, "dying to Voss starts him again on the terrace (%s)" % p.position)
+	m.abort()
+
+	G.subtitle.disconnect(ear)
+	var flood_: GDScript = load("res://story/flood.gd") # by path: it names autoloads, which a test cannot compile against
+	var wave: ArrayMesh = flood_.call("_build")
+	var arrays := wave.surface_get_arrays(0)
+	var out := 0.0
+	var short := 0.0
+	var floored := 0
+	for v: Vector3 in arrays[Mesh.ARRAY_VERTEX]:
+		if v.y > 0.0:
+			out = maxf(out, absf(v.x) - float(flood_.call("bank", v.y)))
+		elif absf(v.x) > 10.0:
+			floored += 1 # a side that goes down to the floor, inside the bank
+	for y: float in [0.5, 2.6, 4.0]:
+		short = maxf(short, float(flood_.call("bank", y)) - 13.9 - 0.5)
+	check(out < 0.3 and short <= 0.0 and floored > 10, "the wave meets the banks and its sides reach the floor (%.2f past, %d)" % [out, floored])
 
 func _test_save() -> void:
 	print("saves")

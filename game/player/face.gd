@@ -68,6 +68,18 @@ var _quirk := Vector4.ZERO ## brow left, brow right, corners, lids
 var _quirk_now := Vector4.ZERO
 var _quirk_left := 0.0
 var _quirk_in := 2.0
+var _stage_left := 0.0 ## he stands for the lens: see present()
+var _titled := false ## his skin has the title's gain
+# standing for the lens (the title and the shop): see _stage_life()
+var _title := false ## it is the title that stages him, not the shop
+var _lens_at := Vector3.INF ## where the lens is, in his world
+var _away := Vector2.ZERO ## the glance that takes his eyes off the lens: degrees to his left and up
+var _away_left := 0.0
+var _away_in := 2.4
+var _rested := 0.0 ## seconds before something of the player's can catch his eye again
+var _saccade := Vector2.ZERO
+var _saccade_in := 0.3
+var _skew := 0.0 ## one corner of the mouth more than the other
 var _wired := false
 var _grin_in := -1.0
 var _hp := 0.0
@@ -88,6 +100,12 @@ static func of(body: Node3D, kind_: String, skeleton_: Skeleton3D, mesh_: MeshIn
 	f._rng.seed = 77 + person * 31
 	f._blink_in = f._rng.randf_range(0.6, 3.5)
 	f._dress()
+	if kind_ == "hero":
+		var life := Life.new()
+		life.name = "Life"
+		life.face = weakref(f)
+		life.rng.seed = 5150 + person
+		skeleton_.add_child(life)
 	skeleton_.skeleton_updated.connect(f._settled)
 	return f
 
@@ -142,6 +160,14 @@ func _dress() -> void:
 					own.set_shader_parameter("normal_tex", load("res://assets/models/hero/head_normal.webp"))
 					own.set_shader_parameter("orm_tex", load("res://assets/models/hero/head_orm.webp"))
 					own.set_shader_parameter("hollows", HeroBody.AO_LIGHT)
+				if kind == "hero":
+					own.set_shader_parameter("sss", HeroBody.SSS)
+					own.set_shader_parameter("bleed", HeroBody.BLEED)
+					own.set_shader_parameter("catch_light", 1.5)
+					own.set_shader_parameter("own_glow", 0.12)
+					own.set_shader_parameter("wet_specular", 0.3)
+					own.set_shader_parameter("lid_shade", 0.004)
+					own.set_shader_parameter("lid_dark", 0.36)
 				if kind != "hero": # as look/characters.gd does it for the rest of him
 					own.set_shader_parameter("rim", 0.16)
 					own.set_shader_parameter("rim_tint", 0.45)
@@ -194,6 +220,31 @@ func blink() -> void:
 		_blink_t = 0.0
 
 
+## He stands for the lens (ui/title_stage.gd and ui/hero_stage.gd, every frame): see _stage_life() and Life. `lens` is
+## where that lens is; `title` puts the title's gain on his skin and shifts his weight, the shop does neither.
+func present(lens: Vector3 = Vector3.INF, title: bool = true) -> void:
+	_stage_left = HOLD
+	_lens_at = lens
+	_title = title
+
+
+func staged() -> bool:
+	return _stage_left > 0.0
+
+
+## Where a glance goes, degrees to his left and up. The menu's rows are on the screen's left, his right.
+const GLANCES := {"menu": Vector2(-19.0, -4.0), "board": Vector2(17.0, -13.0), "city": Vector2(16.0, 4.0), "chest": Vector2(-3.0, -13.0)}
+
+
+## Something of the player's choosing catches his eye while he stands for the lens; not again within a few seconds,
+## or running down a menu would make his eyes rattle.
+func glance(at: String, seconds: float = 1.1) -> void:
+	if GLANCES.has(at) and _rested <= 0.0:
+		_away = GLANCES[at]
+		_away_left = seconds
+		_rested = seconds + 2.0
+
+
 ## A passing mood: see MOODS.
 func feel(mood: String, seconds: float = 1.2) -> void:
 	if MOODS.has(mood):
@@ -244,6 +295,10 @@ func _wire() -> void:
 
 
 func step(dt: float) -> void:
+	_stage_left = maxf(0.0, _stage_left - dt)
+	if kind == "hero" and (staged() and _title) != _titled:
+		_titled = staged() and _title
+		HeroBody.fair(who, HeroBody.STAGE if _titled else HeroBody.PLAY)
 	if not _wired and who.is_inside_tree():
 		_wire()
 	if _grin_in > 0.0:
@@ -270,7 +325,10 @@ func step(dt: float) -> void:
 		_jaw = maxf(0.75 * _loud, feels * float(_mood.get("jaw", 0.0)))
 	var talk := maxf(_loud, _jaw * 0.8 if _held[JAW] > 0.0 else 0.0)
 	if kind == "hero":
-		_idle(dt)
+		if staged():
+			_stage_life(dt)
+		else:
+			_idle(dt)
 	# eyes
 	_dart_in -= dt
 	if _dart_in <= 0.0:
@@ -278,15 +336,15 @@ func step(dt: float) -> void:
 		var far := 1.0 if _rng.randf() < 0.75 else 2.6
 		_dart = Vector2(_rng.randf_range(-2.6, 2.6), _rng.randf_range(-1.3, 1.3)) * far
 	if _held[GAZE] <= 0.0:
-		var want := _wanted() + _dart
-		if (want - _gaze).length() > 14.0 and _blink_t < 0.0 and _rng.randf() < 0.35:
+		var want := _wanted() + (_saccade if staged() else _dart)
+		if (want - _gaze).length() > (9.0 if staged() else 14.0) and _blink_t < 0.0 and _rng.randf() < (0.6 if staged() else 0.35):
 			blink() # a big jump of the eyes takes the lids along
 		_gaze = _gaze.move_toward(want, dt * 420.0)
 	# lids
 	_blink_in -= dt
 	if _blink_in <= 0.0:
 		blink()
-		_blink_in = 0.32 if _rng.randf() < 0.14 else _rng.randf_range(1.5, 5.6)
+		_blink_in = 0.32 if _rng.randf() < (0.22 if staged() else 0.14) else _rng.randf_range(1.5, 4.8 if staged() else 5.6)
 	var closing := 0.0
 	if _blink_t >= 0.0:
 		_blink_t += dt
@@ -329,11 +387,7 @@ func _idle(dt: float) -> void:
 			if absf(at.x) < 48.0 and absf(at.y) < 20.0:
 				target = at
 	_target = target
-	# the head is heavy: it sets off after the eyes and arrives without overshoot
-	var aim := target * HEAD_PART * _idle_w
-	_head_v += ((aim - _head) * 30.0 - _head_v * 11.0) * minf(dt, 0.05)
-	_head += _head_v * minf(dt, 0.05)
-	nod = Quaternion(Vector3.UP, deg_to_rad(_head.x)) * Quaternion(Vector3.RIGHT, deg_to_rad(_head.y)) * Quaternion(Vector3.BACK, deg_to_rad(_head.x * -0.12))
+	_turn_head(target * HEAD_PART * _idle_w, dt)
 	_quirk_in -= dt
 	_quirk_left -= dt
 	if _quirk_in <= 0.0:
@@ -341,6 +395,59 @@ func _idle(dt: float) -> void:
 		_quirk_left = _rng.randf_range(0.5, 1.7)
 		_quirk = [Vector4(0.12, 0.62, 0.0, -0.05), Vector4(0.4, 0.46, 0.0, -0.08), Vector4(-0.3, -0.34, -0.12, 0.2), Vector4(0.06, 0.1, 0.42, 0.08), Vector4(-0.1, 0.22, 0.24, 0.14), Vector4(0.0, 0.0, -0.3, 0.05)][_rng.randi() % 6]
 	_quirk_now = _quirk_now.lerp(_quirk * _idle_w if _quirk_left > 0.0 else Vector4.ZERO, 1.0 - exp(-dt * 7.0))
+
+
+## The head is heavy: it sets off after the eyes and arrives without overshoot.
+func _turn_head(aim: Vector2, dt: float) -> void:
+	_head_v += ((aim - _head) * 30.0 - _head_v * 11.0) * minf(dt, 0.05)
+	_head += _head_v * minf(dt, 0.05)
+	nod = Quaternion(Vector3.UP, deg_to_rad(_head.x)) * Quaternion(Vector3.RIGHT, deg_to_rad(_head.y)) * Quaternion(Vector3.BACK, deg_to_rad(_head.x * -0.12))
+
+
+## Small things a face does while it waits to be picked: brows, corners, lids, and how lopsided.
+const STAGE_QUIRKS: Array[Array] = [
+	[Vector4(0.1, 0.7, 0.3, -0.02), -0.35], [Vector4(0.0, 0.05, 0.45, 0.02), 0.4], [Vector4(-0.45, -0.4, -0.08, 0.08), 0.0],
+	[Vector4(0.55, 0.45, 0.1, -0.09), 0.0], [Vector4(0.05, 0.1, -0.3, 0.0), 0.15], [Vector4(0.45, 0.05, 0.2, -0.04), -0.2]]
+
+
+## He waits for the player and is no portrait of himself: on the lens most of the time, the eyes never quite still, now
+## and then away to his city, his board or the menu, the head following part of the way, and something small about brow
+## and mouth every few seconds. Never on a clock.
+func _stage_life(dt: float) -> void:
+	_idle_w = 0.0
+	_rested -= dt
+	_saccade_in -= dt
+	if _saccade_in <= 0.0:
+		_saccade_in = _rng.randf_range(0.25, 1.3)
+		var far := 1.0 if _rng.randf() < 0.82 else 2.8
+		_saccade = Vector2(_rng.randf_range(-1.3, 1.3), _rng.randf_range(-0.8, 0.8)) * far
+	_away_left -= dt
+	_away_in -= dt
+	if _away_in <= 0.0:
+		_away_in = _rng.randf_range(3.4, 6.2)
+		glance(["city", "board", "menu"][_rng.randi() % 3], _rng.randf_range(0.9, 1.7))
+	_turn_head(_away * HEAD_PART if _away_left > 0.0 else Vector2.ZERO, dt)
+	_quirk_in -= dt
+	_quirk_left -= dt
+	if _quirk_in <= 0.0:
+		_quirk_in = _rng.randf_range(1.8, 4.2)
+		_quirk_left = _rng.randf_range(0.7, 1.9)
+		var next: Array = STAGE_QUIRKS[_rng.randi() % STAGE_QUIRKS.size()]
+		_quirk = next[0]
+		_skew = next[1]
+	_quirk_now = _quirk_now.lerp(_quirk if _quirk_left > 0.0 else Vector4.ZERO, 1.0 - exp(-dt * 6.0))
+
+
+## Where his eyes go while he stands for the lens, relative to the head.
+func _stage_eyes() -> Vector2:
+	if _away_left > 0.0:
+		return _away
+	if not _lens_at.is_finite():
+		return Vector2.ZERO
+	var to := _at.basis.inverse() * (_lens_at - _at.origin)
+	var yaw := rad_to_deg(atan2(-to.x, -to.z))
+	var pitch := rad_to_deg(atan2(to.y, Vector2(to.x, to.z).length()))
+	return Vector2.ZERO if absf(yaw) > 60.0 else Vector2(clampf(yaw, -20.0, 20.0), clampf(pitch, -12.0, 10.0))
 
 
 func _voice() -> float:
@@ -357,6 +464,8 @@ func _wanted() -> Vector2:
 	var at := Vector3.INF
 	if _aim_left > 0.0:
 		at = _aim
+	elif kind == "hero" and staged():
+		return _stage_eyes()
 	elif kind == "hero":
 		if _going.length() > 1.2:
 			at = _at.origin + _going.normalized() * 9.0 + Vector3.DOWN * 0.9 # the ground he is about to reach
@@ -424,7 +533,8 @@ func _show_mouth() -> void:
 	for side: Array in [["mouth.L", -1.0], ["mouth.R", 1.0]]:
 		var out: float = side[1]
 		if k >= 0.0:
-			_shift(side[0], Vector3(0.0058 * k * out, 0.0062 * k, 0.0028 * k))
+			var one := k * (1.0 + (_skew * out if staged() else 0.0))
+			_shift(side[0], Vector3(0.0058 * one * out, 0.0062 * one, 0.0028 * one))
 		else: # drawn down and wide
 			_shift(side[0], Vector3(-0.0022 * k * out, 0.0058 * k, -0.0010 * k))
 
@@ -436,3 +546,95 @@ func _show_jaw() -> void:
 	var rest := skeleton.get_bone_rest(i).basis.get_rotation_quaternion()
 	var whole := skeleton.get_bone_global_rest(i).basis.get_rotation_quaternion()
 	skeleton.set_bone_pose_rotation(i, rest * whole.inverse() * Quaternion(Vector3.RIGHT, -JAW_OPEN * _jaw) * whole)
+
+
+## Standing for the lens he is not a statue: he breathes, and on the title his weight goes from one leg to the other,
+## never on a beat. Laid over whatever pose the motion code gave him, on the bones, and only while he is presented.
+class Life extends SkeletonModifier3D:
+	const SHIFT := 0.034 ## metres the hips go to one side
+	const BREATH := 1.7 ## radians a second: a breath in under four seconds
+	const RISE := 0.0045 ## metres the shoulders come up with it
+	var face: WeakRef
+	var rng := RandomNumberGenerator.new()
+	var weight := 0.0 ## 0 in play .. 1 standing for the lens
+	var _side := 0.0
+	var _side_v := 0.0
+	var _side_to := 1.0
+	var _side_in := 2.5
+	var breath := 0.0 ## 0 in play .. 1 standing for a lens
+	var _lungs := 0.0
+
+	func _process_modification_with_delta(delta: float) -> void:
+		var f: Face = face.get_ref() if face else null
+		var sk := get_skeleton()
+		if f == null or sk == null:
+			return
+		var dt := minf(delta, 0.05)
+		weight = move_toward(weight, 1.0 if f.staged() and f._title else 0.0, dt * 2.5)
+		breath = move_toward(breath, 1.0 if f.staged() else 0.0, dt * 2.5)
+		if breath <= 0.0:
+			return
+		_side_in -= dt
+		if _side_in <= 0.0:
+			_side_in = rng.randf_range(2.8, 6.0)
+			_side_to = rng.randf_range(0.45, 1.0) * (-1.0 if _side_to > 0.0 else 1.0)
+		_side_v += ((_side_to - _side) * 5.0 - _side_v * 4.2) * dt
+		_side += _side_v * dt
+		var lean := _side * weight
+		_lungs += dt * BREATH
+		var full := (0.5 - 0.5 * cos(_lungs)) * breath
+
+		var hand := sk.find_bone("hand.L") # it rests on the nose of his board, and stays there
+		var rested := sk.get_bone_global_pose(hand).origin
+
+		# hips to one side, shoulders the other way, and both soles stay where they were
+		var hips := sk.find_bone("hips")
+		var was := sk.get_bone_global_pose(hips).origin.y - sk.get_bone_global_pose(sk.find_bone("foot.L")).origin.y
+		var over := sk.get_bone_global_pose(sk.get_bone_parent(hips)).basis.orthonormalized().inverse() if sk.get_bone_parent(hips) >= 0 else Basis.IDENTITY
+		var by := SHIFT * lean
+		sk.set_bone_pose_position(hips, sk.get_bone_pose_position(hips) + over * Vector3(by, -absf(by) * 0.18, 0.0))
+		var swing := atan2(by, maxf(was, 0.3))
+		for side: String in ["L", "R"]:
+			_turn(sk, "thigh." + side, Vector3.BACK, -swing)
+			_turn(sk, "foot." + side, Vector3.BACK, swing)
+		_turn(sk, "hips", Vector3.BACK, 0.022 * lean)
+		_turn(sk, "thigh.L", Vector3.BACK, -0.022 * lean)
+		_turn(sk, "thigh.R", Vector3.BACK, -0.022 * lean)
+		_turn(sk, "spine", Vector3.BACK, -0.034 * lean)
+		_turn(sk, "chest", Vector3.BACK, -0.016 * lean)
+		_turn(sk, "neck", Vector3.BACK, 0.022 * lean)
+		# the chest fills and opens, the shoulders come up with it, and the head stays where it was looking
+		_turn(sk, "chest", Vector3.RIGHT, 0.017 * full)
+		_turn(sk, "neck", Vector3.RIGHT, -0.012 * full)
+		for side: String in ["L", "R"]:
+			_move(sk, "upper_arm." + side, Vector3(0.0, RISE * full, 0.0))
+
+		if weight > 0.0:
+			_hold(sk, "upper_arm.L", hand, rested)
+
+	## Swings the arm at `root` so that its hand is back at `to`, whatever the body under it has done.
+	func _hold(sk: Skeleton3D, root: String, hand: int, to: Vector3) -> void:
+		var from := sk.get_bone_global_pose(sk.find_bone(root)).origin
+		var now := sk.get_bone_global_pose(hand).origin - from
+		var want := to - from
+		var axis := now.cross(want)
+		if axis.length() > 0.00001:
+			_turn(sk, root, axis.normalized(), now.angle_to(want))
+		_move(sk, "forearm.L", to - sk.get_bone_global_pose(hand).origin) # what a turn cannot reach: millimetres, at the elbow so the shoulder keeps its breath
+
+	## Turns a bone by `angle` round an axis of the skeleton's own space, on top of its pose.
+	func _turn(sk: Skeleton3D, bone: String, axis: Vector3, angle: float) -> void:
+		var i := sk.find_bone(bone)
+		if i < 0 or is_zero_approx(angle):
+			return
+		var parent := sk.get_bone_parent(i)
+		var over := sk.get_bone_global_pose(parent).basis.get_rotation_quaternion() if parent >= 0 else Quaternion.IDENTITY
+		sk.set_bone_pose_rotation(i, over.inverse() * Quaternion(axis, angle) * over * sk.get_bone_pose_rotation(i))
+
+	func _move(sk: Skeleton3D, bone: String, by: Vector3) -> void:
+		var i := sk.find_bone(bone)
+		if i < 0:
+			return
+		var parent := sk.get_bone_parent(i)
+		var over := sk.get_bone_global_pose(parent).basis.orthonormalized().inverse() if parent >= 0 else Basis.IDENTITY
+		sk.set_bone_pose_position(i, sk.get_bone_pose_position(i) + over * by)

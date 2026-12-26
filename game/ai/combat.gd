@@ -6,6 +6,7 @@ const U := preload("ai_util.gd")
 const DroneT := preload("drone.gd")
 const CarT := preload("car.gd")
 const Fx := preload("fx.gd")
+const Blaster := preload("res://assets/models/blaster/blaster.gd")
 const Recoil := preload("recoil.gd")
 const BASH_RADIUS := 1.75 ## from the skater to the near side of a body: the length of a swung board
 const COIN_SPEED := 45.0
@@ -74,26 +75,13 @@ func _ready() -> void:
 
 ## A small spinning $ coin on a thin blue streak.
 func _coin_visual() -> Node3D:
-	var root := Node3D.new()
-	var coin := Node3D.new()
-	coin.name = "Coin"
-	root.add_child(coin)
-	# the coin of the payouts: lit gold with his mark on both faces, and gone before it can fill the lens
-	var body: Node3D = VFX._coin()
-	body.scale = Vector3.ONE * 1.6
-	coin.add_child(body)
-	coin.add_to_group("look_fade")
-	coin.set_meta("fade_wide", 0.35)
-	coin.set_meta("fade_lift", 0.0)
-	U.mesh_node(U.box(Vector3(0.025, 0.025, 0.9)), U.glow(Color(U.BLUE, 0.55), 1.2, true), root, Vector3(0, 0, 0.6))
-	return root
+	return Fx.coin_visual()
+
 
 
 func _tracer_visual() -> Node3D:
-	var root := Node3D.new()
-	U.mesh_node(U.sphere(0.06), U.glow(U.MAGENTA, 1.4), root)
-	U.mesh_node(U.box(Vector3(0.035, 0.035, 0.9)), U.glow(Color(U.MAGENTA, 0.6), 1.2, true), root, Vector3(0, 0, 0.5))
-	return root
+	return Fx.tracer_visual(U.MAGENTA)
+
 
 
 func _bolt(vis: Node3D, coin: bool) -> Dictionary:
@@ -128,6 +116,7 @@ func fire_enemy(from: Vector3, to: Vector3, damage: float, speed: float, color: 
 	((b.node as Node3D).get_child(1) as MeshInstance3D).material_override = U.glow(Color(color, 0.6), 1.2, true)
 	_launch(b, from, (to - from).normalized(), speed, damage, 1.6)
 	b["by"] = by
+	Fx.muzzle(from, (to - from).normalized(), color)
 	U.sfx_at("gunshot", from, -4.0)
 	if crowd:
 		crowd.call("panic", from, 14.0)
@@ -202,6 +191,10 @@ func do_bash() -> void:
 	_parries()
 	_lunge()
 	_marked.assign(_actors().filter(func(a: Actor) -> bool: return _in_reach(a)))
+	for a in _marked:
+		a.unpair("swung at")
+	if crowd:
+		crowd.call("dodge_back", U.player_pos(), _heading(), _marked)
 	_reach_for(_marked)
 
 
@@ -232,6 +225,11 @@ func _reach_for(men: Array[Actor]) -> void:
 		if not a is DroneT and (best == null or a.global_position.distance_squared_to(U.player_pos()) < best.global_position.distance_squared_to(U.player_pos())):
 			best = a
 	_goal = best
+	var lens := get_viewport().get_camera_3d()
+	for a in men: # whoever is about to be hit is the man to look at: the lens rushing in on him must not take him away
+		# (only beyond the skater: one between him and the lens has to give way as before)
+		if lens == null or a.global_position.distance_to(lens.global_position) > U.player_pos().distance_to(lens.global_position):
+			a._seen_until = maxf(a._seen_until, U.clock + 0.6)
 	_nearer = Vector3.ZERO
 	_pull = PULL
 	if arm == null or best == null:
@@ -246,17 +244,20 @@ func _reach_for(men: Array[Actor]) -> void:
 			if best.mark(how, U.player_pos()).y > level + 0.42:
 				how = spot
 	hitting = how
+	arm.set("follow", 0.45 if strike == "heavy" else 0.2) # through him, not up to him
+	var who: WeakRef = weakref(best) # he may be gone before the blow is over
 	arm.call("touch", "L", _wait, func() -> Vector3:
-		if not is_instance_valid(best):
+		var foe := who.get_ref() as Actor
+		if foe == null:
 			return Vector3.INF
 		var body := U.hero_body()
 		if body == null:
 			return Vector3.INF
 		var from := U.skin(body, "upper_arm.L", 0.0, 0.0, Vector3.ZERO)
-		var at := best.mark(hitting, from)
-		if best.kind != "boss" and _wait > 0.0 and at.distance_to(from) > 0.8: # the ground went up or down on the way: what is nearest now
+		var at := foe.mark(hitting, from)
+		if foe.kind != "boss" and _wait > 0.0 and at.distance_to(from) > 0.8: # the ground went up or down on the way: what is nearest now
 			for spot: String in ["jaw", "belly", "knee"]:
-				var other := best.mark(spot, from)
+				var other := foe.mark(spot, from)
 				if other.distance_to(from) < at.distance_to(from) - 0.15:
 					at = other
 					hitting = spot
@@ -446,6 +447,14 @@ func _in_reach(a: Actor) -> bool:
 	return d <= 0.6 or _heading().angle_to(rel.normalized() if rel.length() > 0.05 else _heading()) <= deg_to_rad(75.0 + 25.0)
 
 
+## What of the blow moves a man who will keep his feet, or get up again: a step or two, not a flight. The one it beats
+## is weighed where he falls (Actor._launch_for).
+func felt(impulse: Vector3, damage: float, man: Node) -> Vector3:
+	if not man is Actor or (man as Actor).hp <= damage or (man as Actor).kind == "boss":
+		return impulse
+	return Vector3(impulse.x * 0.55, impulse.y, impulse.z * 0.55)
+
+
 ## One tick of a live swing; nobody is hit twice by it.
 func _swing() -> void:
 	var p := U.player_pos()
@@ -526,7 +535,7 @@ func _swing() -> void:
 		if a == _goal and _hero_arm():
 			_hero_arm().call("land")
 		a.beside = a != _goal and is_instance_valid(_goal)
-		a.take_hit(damage, impulse, "bash")
+		a.take_hit(damage, felt(impulse, damage, a) if a == _goal else impulse, "bash") # whoever stood beside him is knocked clear
 		a.beside = false
 		if crowd and hit == 0:
 			crowd.call("witness", a, impulse)
@@ -573,7 +582,7 @@ func _swing() -> void:
 		if strike == "air":
 			U.burst(p + fwd * 1.2 + Vector3.DOWN * 0.3, "land")
 		Fx.no_trail()
-		_stop(0.08 if strike == "heavy" else (0.075 if downed else 0.045))
+		_stop(0.08 if strike in ["heavy", "air"] else (0.075 if downed else 0.05))
 		Juice.shake(0.5 if downed else 0.35)
 		Juice.kick_fov(3.0)
 		Juice.rumble(0.4, 0.8, 0.12)
@@ -609,6 +618,7 @@ func do_blast() -> void:
 		_launch(b, from, dir.rotated(Vector3.UP, spread), COIN_SPEED, 14.0 * (1.0 + 0.15 * G.upgrade("blaster")), RANGE / COIN_SPEED * 1.2)
 		b.target = aim_target
 	U.sfx_at("coin_shot", from)
+	Fx.muzzle(Blaster.muzzle(from), dir, U.GOLD, true)
 	Juice.shake(0.06)
 
 
@@ -721,7 +731,7 @@ func _step_coin(b: Dictionary, delta: float) -> void:
 					return
 	var w := _wall(a, z)
 	if not w.is_empty():
-		U.burst(w.position, "ricochet")
+		Fx.ricochet(w.position, w.normal, vel)
 		_end(b)
 		return
 	n.global_position = z
@@ -740,9 +750,13 @@ func _step_tracer(b: Dictionary, delta: float) -> void:
 		if Geometry3D.get_closest_point_to_segment(c, a, z).distance_to(c) < 0.55:
 			hurt(b.damage, a - (b.vel as Vector3).normalized(), "shot", b.get("by", ""))
 			U.burst(c, "ricochet")
+			U.sfx_at("bullet_hit", c)
 			_end(b)
 			return
-	if not _wall(a, z).is_empty():
+	var hit := _wall(a, z)
+	if not hit.is_empty():
+		Fx.wall_hit(hit.position, hit.normal)
+		U.sfx_at("bullet_hit", z, -6.0)
 		_end(b)
 		return
 	n.global_position = z
@@ -813,10 +827,15 @@ func can_hurt() -> bool:
 	return _immune <= 0.0 and not is_down()
 
 
+## Was this from one of the crew that just hangs about its yard (the half pipe stands in it)? Police, raids and jobs are not.
+func _of_the_yard(from: Vector3) -> bool:
+	return _actors().any(func(a: Node3D) -> bool: return a.get("tag") == "ambient" and a.global_position.distance_to(from) < 2.0)
+
+
 ## Fairness: a melee blow staggers and costs health; it only knocks him off the board when he is
 ## slow (under 5 m/s) or the hitter is heavy. Nothing lands while he is down or just back up.
 func hurt(damage: float, from: Vector3, kind: String = "heavy", by: String = "") -> bool:
-	if not can_hurt():
+	if not can_hurt() or LegendLines.on_the_pipe and _of_the_yard(from):
 		return false
 	var v := U.player_vel()
 	var amount := damage
@@ -863,7 +882,8 @@ func _parry_pays(attacker: Node3D) -> void:
 	var arm := _hero_arm()
 	if arm and attacker.has_method("iron_at") and (attacker.call("iron_at") as Vector3).distance_to(U.player_pos() + Vector3.UP * 1.2) < 1.15:
 		hitting = "iron"
-		arm.call("touch", "L", 0.0, func() -> Vector3: return attacker.call("iron_at") if is_instance_valid(attacker) else Vector3.INF)
+		var who: WeakRef = weakref(attacker) # he may be gone before the arm is down again
+		arm.call("touch", "L", 0.0, func() -> Vector3: return who.get_ref().call("iron_at") if who.get_ref() else Vector3.INF)
 	Juice.hitstop(0.07)
 	Juice.shake(0.3)
 	U.sfx_at("board_clang", attacker.global_position)
@@ -943,7 +963,7 @@ func finisher(victim: Node3D) -> void:
 			break
 	# faster than the skater, and off at once: the two must separate while the camera is on them
 	var heavy: bool = (victim as Actor).radius >= 0.5
-	victim.set("knock", blow * maxf(17.0, U.player_vel().length() + 9.0) * (0.8 if heavy else 1.0) + Vector3.UP * (2.4 if heavy else 4.0))
+	victim.set("knock", blow * maxf(9.0, U.player_vel().length() + 4.0) * (0.8 if heavy else 1.0) + Vector3.UP * (1.6 if heavy else 2.2)) # hard, not away: in slow motion a long flight is a man hanging in the air
 	victim.set("_freeze", 0.025)
 	victim.set("lie", 1.6) # the picture is of him
 	Fx.impact(victim.global_position + Vector3.UP * 1.2, blow, U.GOLD, 1.5)
@@ -1212,6 +1232,8 @@ func _siren(level: int, nearest: float, drone_near: float) -> void:
 
 
 func _on_player_down() -> void:
+	if G.hp <= 0.0 and G.heat >= 1.0:
+		U.sfx("arrest")
 	G.add_heat(-G.heat)
 	if crowd:
 		crowd.call("clear", "police")

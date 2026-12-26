@@ -237,9 +237,68 @@ static func _icon(kind: String) -> Mesh:
 	_meshes[key] = st.commit()
 	return _meshes[key]
 
+## The phone keeps out of a fight: with somebody after him near by its lights go out, closer still it folds into the
+## ground and offers no job (Missions asks by where it stands, so it stands SUNK below its place), and comes back when
+## they are done.
+class Booth extends Node3D:
+	const RANGE := 14.0 ## metres; the reach of a fight, as the camera counts it
+	const DARK := 26.0 ## and this near it goes dark, so that nothing bright stands behind the brawl
+	const SUNK := 10.0 ## below the 4 m of Missions.near()
+	const QUIET_TIME := 1.5 ## seconds of peace before it comes back
+	const FOLD := 5.0 ## per second
+	var shut := false
+	var fold := 0.0 ## 0 standing, 1 gone
+	var _quiet := 0.0
+	var dark := false
+	var _calm := 0.0
+
+	func _process(delta: float) -> void:
+		step(delta / maxf(Engine.time_scale, 0.05))
+
+	func step(delta: float) -> void:
+		var fight := _engaged(RANGE)
+		var near := fight or _engaged(DARK)
+		_calm = 0.0 if near else _calm + delta
+		dark = near or dark and _calm < QUIET_TIME
+		(get_node(^"post/lamps") as Node3D).visible = not dark
+		(get_node(^"light") as Node3D).visible = not dark
+		_quiet = 0.0 if fight else _quiet + delta
+		var want := fight or shut and _quiet < QUIET_TIME
+		if want != shut:
+			shut = want
+			position.y += -SUNK if shut else SUNK
+		if not shut and fold <= 0.0:
+			return
+		fold = move_toward(fold, 1.0 if shut else 0.0, delta * FOLD)
+		# the pieces stay where the phone stood while they shrink into the ground
+		var left := 1.0 - smoothstep(0.0, 1.0, fold)
+		visible = left > 0.0
+		for part: Node3D in [get_node(^"post"), get_node(^"light"), get_node(^"dash"), get_node(^"word")]:
+			part.position.y = float(part.get_meta("y")) * left + (SUNK if shut else 0.0)
+			part.scale = Vector3.ONE * maxf(0.001, left)
+
+	func _engaged(reach: float) -> bool:
+		var crowd := get_tree().get_first_node_in_group("crowd") if is_inside_tree() else null
+		var list: Variant = crowd.get("actors") if crowd else null
+		if not list is Array:
+			return false
+		var here := global_position + Vector3.UP * (SUNK if shut else 0.0)
+		for a: Variant in list:
+			if not is_instance_valid(a) or not a is Node3D or a.get("alive") == false:
+				continue
+			var kind: Variant = a.get("kind")
+			var hostile: Variant = a.get("hostile")
+			if not (bool(hostile) if hostile != null else str(kind) in ["thug", "enforcer", "boss", "drone"]):
+				continue
+			# (0 is Gangster.IDLE: standing about, not after anybody)
+			if a.get("mode") != 0 and (a as Node3D).global_position.distance_to(here) < reach:
+				return true
+		return false
+
+
 ## Fixer phone for Street Jobs.
 static func phone() -> Node3D:
-	var n := Node3D.new()
+	var n := Booth.new()
 	# the camera keeps clear of the post. Slim enough for Skater._is_post(): he slips round it and rides on
 	var body := StaticBody3D.new()
 	body.name = "body"
@@ -257,32 +316,82 @@ static func phone() -> Node3D:
 	post.name = "post"
 	post.add_to_group("occluders")
 	n.add_child(post)
-	_part(post, _box(Vector3(0.12, 1.1, 0.12)), Look.mat("metal_dark"), Vector3(0, 0.55, 0))
-	_part(post, _box(Vector3(0.52, 0.66, 0.18)), Look.mat("metal_dark"), Vector3(0, 1.38, 0))
-	var c := Color("#3CFFB4")
-	# lit on both sides and round the edge: from behind it must not read as a black box
-	_part(post, _box(Vector3(0.56, 0.05, 0.22)), holo(c, 0.9), Vector3(0, 1.73, 0))
-	_part(post, _box(Vector3(0.56, 0.03, 0.22)), holo(c, 0.7), Vector3(0, 1.04, 0))
+	var steel: Material = Look.mat("metal_dark")
+	# a slim post on a foot plate, the housing on top of it under a little hood
+	_part(post, _cyl(0.17, 0.04, 10, true), steel, Vector3(0, 0.02, 0))
+	_part(post, _cyl(0.045, 1.05, 8, true), steel, Vector3(0, 0.55, 0))
+	_part(post, _box(Vector3(0.32, 0.46, 0.15)), _case(Color(0.09, 0.17, 0.19)), Vector3(0, 1.3, 0))
+	var hood := _part(post, _box(Vector3(0.37, 0.035, 0.27)), _case(Color(0.05, 0.08, 0.09)), Vector3(0, 1.56, 0.02))
+	hood.rotation.x = 0.16
+	# screen and keys are lit from behind: in the dark a black box on a post is not a telephone
+	var glass := holo(Color("#3CFFB4"), 0.32)
+	var key := holo(Color("#9CFFDA"), 0.75)
 	for side: float in [1.0, -1.0]:
-		_part(post, _box(Vector3(0.42, 0.22, 0.02)), holo(c, 0.9), Vector3(0, 1.55, 0.095 * side)) # screen
-		for i in 9: # keypad
-			_part(post, _box(Vector3(0.07, 0.045, 0.02)), holo(c, 0.7), Vector3((i % 3 - 1) * 0.11, 1.35 - (i / 3) * 0.09, 0.095 * side))
-		_part(post, _box(Vector3(0.02, 0.95, 0.03)), holo(c, 0.7), Vector3(0, 0.52, 0.066 * side)) # strip down the post
-	_part(post, _box(Vector3(0.07, 0.34, 0.09)), holo(c, 0.7), Vector3(-0.31, 1.36, 0)) # receiver
-	_part(n, _dashes(0.8, 0.03, 10, 0.5), holo(c, 0.7), Vector3(0, 0.06, 0)).name = "dash"
+		_part(post, _box(Vector3(0.23, 0.14, 0.012)), glass, Vector3(0, 1.42, 0.078 * side))
+		_part(post, _box(Vector3(0.17, 0.15, 0.012)), _case(Color(0.16, 0.18, 0.2)), Vector3(-0.02, 1.215, 0.078 * side))
+		for i in 12:
+			_part(post, _box(Vector3(0.035, 0.024, 0.012)), key, Vector3((i % 3 - 1) * 0.047 - 0.02, 1.265 - (i / 3) * 0.033, 0.086 * side))
+	# the handset on its hook and the curl of its cord
+	_part(post, _box(Vector3(0.055, 0.21, 0.07)), steel, Vector3(0.195, 1.3, 0.02))
+	for y: float in [1.4, 1.2]:
+		_part(post, _box(Vector3(0.075, 0.055, 0.085)), steel, Vector3(0.2, y, 0.02))
+	for i in 9:
+		_part(post, _cyl(0.022, 0.012, 6, false), steel, Vector3(0.2 - i * 0.011, 1.15 - sin(i / 8.0 * PI) * 0.17 - i * 0.002, 0.03))
+	# what is lit: a few lines of text, one call key and a lens over the screen
+	var c := Color("#3CFFB4")
+	var lamps := Node3D.new()
+	lamps.name = "lamps"
+	post.add_child(lamps)
+	for side: float in [1.0, -1.0]:
+		for i in 3:
+			_part(lamps, _box(Vector3([0.17, 0.12, 0.15][i], 0.016, 0.006)), holo(c, 2.2), Vector3([0.0, -0.025, -0.01][i] * side, 1.465 - i * 0.042, 0.086 * side))
+		_part(lamps, _box(Vector3(0.04, 0.045, 0.014)), holo(c, 1.4), Vector3(0.09 * side, 1.17, 0.08 * side))
+		_part(lamps, _box(Vector3(0.24, 0.008, 0.012)), holo(c, 0.7), Vector3(0, 1.085, 0.078 * side))
+	# the thin light he finds it by: a whip aerial and a hair of a beam over it, gone when he is close
+	var light := Node3D.new()
+	light.name = "light"
+	n.add_child(light)
+	_part(light, _cyl(0.008, 0.45, 5, false), holo(c, 0.6), Vector3(0.11, 1.8, -0.02))
+	_part(light, _box(Vector3(0.05, 0.05, 0.05)), holo(c, 3.0), Vector3(0.11, 2.05, -0.02))
+	_part(light, _cyl(0.05, 9.0, 6, false), _thread(c), Vector3(0.11, 6.6, -0.02))
+	_part(n, _dashes(0.55, 0.02, 10, 0.5), holo(c, 0.45), Vector3(0, 0.06, 0)).name = "dash"
 	var l := Label3D.new()
 	l.text = "STREET JOBS"
 	l.name = "word"
 	l.font_size = 64
-	l.pixel_size = 0.0052
+	l.pixel_size = 0.0038
 	l.outline_size = 22
 	l.outline_modulate = Color(0.0, 0.03, 0.02, 0.92)
 	l.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
 	l.modulate = c
-	l.position.y = 1.97
-	l.visibility_range_end = 32.0
+	l.position.y = 1.86
+	l.visibility_range_end = 26.0
 	n.add_child(l)
+	for part: Node3D in [post, light, n.get_node(^"dash"), l]:
+		part.set_meta("y", part.position.y)
 	return n
+
+## Painted metal, glass, keys: things the street lights, not things that shine.
+static func _case(c: Color) -> Material:
+	var key := "case" + c.to_html()
+	if not _mats.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_color = c
+		m.metallic = 0.5
+		m.roughness = 0.35
+		_mats[key] = Plain.tidy(m)
+	return _mats[key]
+
+## The phone's beam: stronger than a mission's column for being a hair wide, and gone within ten metres.
+static func _thread(c: Color) -> Material:
+	var key := "thread" + c.to_html()
+	if not _mats.has(key):
+		var m: StandardMaterial3D = _beam_mat(c).duplicate()
+		m.albedo_color = Color(c.r, c.g, c.b, 0.7)
+		m.distance_fade_min_distance = 8.0
+		m.distance_fade_max_distance = 16.0
+		_mats[key] = m
+	return _mats[key]
 
 ## A gold strip on both sides of a rail and arrows on the ground beside it that say which way it runs.
 static func rail_light(r: Rail) -> Node3D:

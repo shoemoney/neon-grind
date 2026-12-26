@@ -209,6 +209,14 @@ func _voss() -> void:
 	await _play(0.5)
 	boss.call("_drop_shield")
 	await _play(0.2)
+	var ring: Node3D = boss.get("arena") # his pillar comes apart, and a beam misses
+	if ring != null:
+		ring.call("raise_pillar", center + Vector3(3, 0, 3))
+		await _play(0.4)
+		ring.call("break_pillar")
+	var by: Vector3 = G.player.global_position
+	boss.call("_say_safe", "DODGED", by + Vector3(-1.3, 1, 0), by + Vector3(1.3, 1, 0), by)
+	await _play(0.3)
 	boss.call("_apply", 9999.0) # throne down
 	_say(0.58)
 	await _play(0.8)

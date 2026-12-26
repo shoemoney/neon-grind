@@ -61,7 +61,10 @@ static func _near(pts: PackedVector3Array, at: Vector2) -> Vector3:
 ## Where the pylons stand, as metres along each side of the ring. The one on the north side stands west of Neon Row's
 ## gate instead of in front of its name.
 static func pylons_along(side: Vector2) -> Array[float]:
-	return [-44.0, -20.0, 13.0, 28.0] if side == Vector2(0, -1) else [-44.0, -20.0, 4.0, 28.0]
+	if side == Vector2(0, -1):
+		return [-44.0, -20.0, 13.0, 28.0]
+	# the west side's last one stands clear of the barrier ledge on that pavement
+	return [-44.0, -20.0, 4.0, 21.0 if side == Vector2(-1, 0) else 28.0]
 
 
 static func _pylons(k: Kit, pts: PackedVector3Array) -> void:

@@ -21,7 +21,12 @@ func _initialize() -> void:
 				kinds.append(f.get_basename())
 	for kind in kinds:
 		_one(work, kind)
-	var index := {}
+	var index := {} # what was packed before from another folder stays: the gangs are made apart from the street
+	var old: Variant = JSON.parse_string(FileAccess.get_file_as_string(OUT + "people.json")) if FileAccess.file_exists(OUT + "people.json") else null
+	if old is Dictionary:
+		for kind: String in old:
+			if FileAccess.file_exists(OUT + kind + ".scn"):
+				index[kind] = old[kind]
 	for f in DirAccess.get_files_at(work):
 		if f.ends_with(".json"):
 			var d: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(work.path_join(f)))
@@ -115,6 +120,9 @@ func _one(work: String, kind: String) -> void:
 	mat.set_shader_parameter("normal_tex", _picture(work, kind, "normal"))
 	mat.set_shader_parameter("orm_tex", _picture(work, kind, "orm"))
 	mat.set_shader_parameter("zone_tex", _picture(work, kind, "zones"))
+	var fighter := FileAccess.file_exists(work.path_join(kind + "_alt.png"))
+	if fighter: # the second look: the same man in another of his five sets of clothes
+		mat.set_shader_parameter("alt_tex", _picture(work, kind, "alt"))
 	mat.set_shader_parameter("grain_tex", load("res://assets/models/chars/grain.png"))
 	var mean: Dictionary = d.fit.mean
 	mat.set_shader_parameter("zone_mean", Vector3(mean.top, mean.legs, mean.hair))
@@ -134,7 +142,8 @@ func _one(work: String, kind: String) -> void:
 	bones.add_child(body)
 	body.owner = top
 	body.skeleton = NodePath("..")
-	_head(work, kind, d, a, flags, top)
+	if not (kind.begins_with("gang") or kind.begins_with("nova")): # nobody lends their masked heads to a coat
+		_head(work, kind, d, a, flags, top)
 	var pack := PackedScene.new()
 	pack.pack(top)
 	var bad := ResourceSaver.save(pack, OUT + kind + ".scn", ResourceSaver.FLAG_COMPRESS)
@@ -229,9 +238,11 @@ static func _picture(work: String, kind: String, what: String) -> Texture2D:
 	im.convert(Image.FORMAT_RGB8)
 	if what == "normal": # nobody sees the difference from a metre on, and it pays for five more people
 		im.resize(im.get_width() / 2, im.get_height() / 2, Image.INTERPOLATE_LANCZOS)
+	elif what == "albedo" and kind.begins_with("nova"): # eight of them in dark kit: what 2048 adds is not worth 20 MB
+		im.resize(1536, 1536, Image.INTERPOLATE_LANCZOS)
 	im.generate_mipmaps(what == "normal")
 	match what:
-		"albedo":
+		"albedo", "alt":
 			im.compress(Image.COMPRESS_BPTC, Image.COMPRESS_SOURCE_SRGB)
 		"normal":
 			im.compress(Image.COMPRESS_S3TC, Image.COMPRESS_SOURCE_NORMAL)

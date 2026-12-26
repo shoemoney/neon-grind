@@ -84,6 +84,13 @@ func _run() -> void:
 ## Nodes by who owns them. The crowd and the traffic come and go by themselves, and Sfx keeps every loop it has
 ## ever been asked for.
 func _count() -> Dictionary:
+	# the street scenes cast their people one a tick, when a camera first comes near: that is not piling up, so all of them
+	# are there before anything is counted
+	var life: Node = main.find_child("StreetLife", true, false)
+	if life:
+		for s: Dictionary in life.get("scenes"):
+			while not (s.people as Array).is_empty():
+				life.call("_cast_one", s)
 	var out := {}
 	for n: Node in main.get_children() + root.get_children():
 		if n != main and not str(n.name) in ["Crowd", "Traffic", "Sfx"]:

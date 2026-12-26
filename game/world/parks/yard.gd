@@ -93,12 +93,8 @@ static func _halfpipe(k: Kit) -> void:
 	var c := Vector3(132, Y, 112)
 	k.decal("tag:tag_rival", c + Vector3(0, 0.012, 0), Vector3.UP, Vector3(1, 0, 0), 9.0, 3.9) # the first piece up is their own, whole
 	k.half_pipe(c, -PI / 2, 24.0, 3.8, 4.0, 8.0, 2.0, "ramp_ply", "neon_magenta")
-	for s: float in [-1.0, 1.0]:
-		for z: float in [-11.0, 11.0]:
-			if s < 0.0 or z < 0.0: # the south-east corner is the take-off for the Hogback line
-				k.mast(Vector3(c.x + s * 9.3, Y + 4.0, c.z + z), 3.2, c, MAG, 0.0, "neon_magenta")
 	# short range so the magenta does not wash through the warehouse wall
-	k.light(c + Vector3(0, 4.5, -13.0), MAG, 1.7, 12.0)
+	k.light(c + Vector3(0, 4.5, -13.0), AMBER, 1.5, 12.0)
 	k.light(Vector3(143.6, 2.6, 125.6), Color(1.0, 0.8, 0.62), 0.8, 11.0) # throws up at the boar
 
 
@@ -218,7 +214,7 @@ static func _throat(k: Kit) -> void:
 		for j in 17:
 			var a := PI * j / 16.0
 			var pinch := 1.0 + 0.1 * sin(a * 2.0) * signf(cos(a))
-			rib.append(HOG + Vector3(cos(a) * 3.62 * pinch, 2.3 + sin(a) * rise, z - HOG.z + sin(a) * 0.5))
+			rib.append(HOG + Vector3(cos(a) * 4.2 * pinch, 2.3 + sin(a) * rise, z - HOG.z + sin(a) * 0.5))
 		k.tube(rib, 0.13 - i * 0.008, "container_rust", false, 7)
 		k.box(rib[8], Vector3(0.5, 0.42, 0.7), 0.0, "metal_dark", false) # vertebra
 		for s: float in [-1.0, 1.0]: # bristles lean out and leave the backbone clear to grind
@@ -282,4 +278,4 @@ static func _street(k: Kit) -> void:
 	for p: Vector3 in [Vector3(76, Y, 76), Vector3(77, Y, 76.3), Vector3(76.3, Y, 77), Vector3(156, Y, 76), Vector3(155, Y, 76.5),
 			Vector3(99, Y, 157), Vector3(100, Y, 157.4), Vector3(157.5, Y, 129), Vector3(74.2, Y, 157), Vector3(75, Y, 157.5)]:
 		k.barrel(p)
-	k.mast(Vector3(75, Y, 116), 8.0, Vector3(95, 0, 110), AMBER, 2.4, "neon_amber")
+	k.mast(Vector3(73.45, Y, 116), 8.0, Vector3(95, 0, 110), AMBER, 2.4, "neon_amber")

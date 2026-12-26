@@ -6,6 +6,8 @@ extends "res://tests/test_lines.gd"
 
 const NEAR := 4.0 ## a surface this close to the lens counts as "near"
 const NEAR_SHARE := 0.35 ## and may fill this much of the picture
+const DEN_LEAST := 6.0 ## metres from the lens to him with four on him in a room,
+const DEN_MOST := 6.4 ## and in most of the spots
 const WALL_ROOM := 3.0 ## metres from a wall he is riding to the lens
 const COLS := 16
 const ROWS := 9
@@ -28,6 +30,7 @@ var total := {"n": 0, "whole": 0, "clear": 0, "near": 0, "room": 0, "wall": 0}
 var run := {}
 var bad: PackedStringArray = []
 var wall_t := 0.0
+var lean := 0.0 ## degrees the horizon has leant, at most
 var _arm := Vector3.ZERO
 var _look := Vector3.FORWARD
 
@@ -73,7 +76,7 @@ func _run() -> void:
 		await physics_frame
 	space = s.get_world_3d().direct_space_state
 	var only := OS.get_environment("ONLY")
-	for route: Callable in [r_cut_weave, r_cut_edge, r_wallride, r_halfpipe, r_bowl, r_mega, r_yard_fight, r_wall_slam, r_alley_roof, r_plaza, r_vert_grabs, r_stick, r_wall_end, r_cut_flips]:
+	for route: Callable in [r_cut_weave, r_cut_edge, r_wallride, r_halfpipe, r_bowl, r_mega, r_yard_fight, r_wall_slam, r_alley_roof, r_plaza, r_vert_grabs, r_stick, r_wall_end, r_cut_flips, r_den_pack]:
 		var name := route.get_method().trim_prefix("r_")
 		if only != "" and only != name:
 			continue
@@ -86,6 +89,7 @@ func _run() -> void:
 		await _speed()
 	if only == "" or only == "company":
 		await _company()
+		await _punch()
 	_size_verdict(only == "")
 	print("%d checks, %d failed" % [checks, fails])
 	print("ALL PASS" if fails == 0 else "FAILED")
@@ -112,6 +116,8 @@ func _verdict(name: String) -> void:
 		check(run.air_bad <= run.air * 0.03, "%s: in the air head, board and landing are in the picture, with room (%d of %d not)" % [name, run.air_bad, run.air])
 	check(run.inside == 0, "%s: lens inside something in %d" % [name, run.inside])
 	check(run.behind == 0, "%s: lens behind a wall or in a ramp's hollow in %d" % [name, run.behind])
+	check(lean < 6.5, "%s: the horizon leans %.1f degrees at most" % [name, lean])
+	lean = 0.0
 
 
 ## Drive for up to `limit` seconds, looking at every picture (60 a second).
@@ -205,6 +211,7 @@ func _hit(from: Vector3, to: Vector3) -> Dictionary:
 
 func _judge() -> void:
 	var eye := cam.global_position
+	lean = maxf(lean, absf(rad_to_deg(atan2(cam.global_basis.x.y, cam.global_basis.y.y))))
 	var up: Vector3 = s.global_basis.y
 	var view := cam.get_viewport().get_visible_rect()
 	run.n += 1
@@ -364,6 +371,47 @@ func r_yard_fight() -> void:
 	begin(Vector3(114, 0.2, 128), Vector3.BACK, 8.0)
 	await film(12.0, along([Vector3(114, 0, 147), Vector3(107, 0, 150), Vector3(106, 0, 141), Vector3(114, 0, 141), Vector3(122, 0, 141), Vector3(122, 0, 151)]))
 	crowd.call("clear", "")
+
+
+## Four on him in the den, a room: the lens stands well off, outside its walls, with all of him in the picture, and
+## nobody is left standing in front of it.
+func r_den_pack() -> void:
+	var far: Array[float] = []
+	var left_in := 0
+	for spot: Vector3 in [Vector3(112, 0.2, 148), Vector3(110, 0.2, 143), Vector3(118, 0.2, 149), Vector3(117, 0.2, 142)]:
+		begin(spot, Vector3.RIGHT, 0.0)
+		for way: Vector3 in [Vector3(2.4, 0, 1.2), Vector3(-2.2, 0, 1.6), Vector3(0.6, 0, -2.8), Vector3(2.6, 0, -1.6)]:
+			var a: Node3D = crowd.call("spawn", "thug", spot + way, {"tag": "cam"})
+			a.set_physics_process(false)
+			a.set("mode", 2)
+		await film(5.0, func() -> Dictionary: return {})
+		for i in 3:
+			await process_frame
+		far.append(cam.global_position.distance_to(pos() + Vector3.UP))
+		for a: Node3D in crowd.get("actors"):
+			var in_way: bool = load("res://ai/lens.gd").Clear.blocks(cam.global_position, pos() + Vector3.UP, a.global_position, a.get("radius"), a.get("height"), false)
+			left_in += int(in_way and float(a.get("_fade")) < 0.93)
+		crowd.call("clear", "")
+		await process_frame
+	# A brute winding up right before the lens: actor.gd alone leaves him solid, and his fist was a third of the picture.
+	var eye := cam.global_position
+	var near_: Vector3 = eye.move_toward(pos(), 1.5)
+	var big: Node3D = crowd.call("spawn", "brute", Vector3(near_.x, pos().y, near_.z), {"tag": "cam"})
+	big.set_physics_process(false)
+	big.set("_seen_until", 1.0e12)
+	for i in 40:
+		await process_frame
+	var gone := float(big.get("_fade"))
+	big.global_position = pos() + (pos() - eye).slide(Vector3.UP).normalized() * 1.2
+	for i in 120:
+		await process_frame
+	check(gone >= 0.93 and float(big.get("_fade")) < 0.05, "den_pack: a brute at the lens goes, and is back once he is behind the skater (%.2f, %.2f)" % [gone, big.get("_fade")])
+	crowd.call("clear", "")
+	await process_frame
+	print("den pack: lens %s m from him, %d left in the way" % [far.map(func(v: float) -> String: return "%.2f" % v), left_in])
+	far.sort()
+	check(far[0] > DEN_LEAST and far[1] + far[2] > 2.0 * DEN_MOST, "den_pack: the lens stands well off (%.2f at least, %.2f in the middle)" % [far[0], (far[1] + far[2]) * 0.5])
+	check(left_in == 0, "den_pack: nobody is left in front of the lens (%d)" % left_in)
 
 
 ## Straight into walls, at the wall's foot, and up again.
@@ -554,6 +602,33 @@ func _company() -> void:
 		check(own > 0.2 and own < 0.45 and his > 0.12, "across %.0f m both can be read (%.2f, Voss %.2f)" % [away, own, his])
 	crowd.call("clear", "")
 	await physics_frame
+
+
+## A big hit pushes the picture in within 0.08 s and lets it go again, in real time however slow the world runs.
+func _punch() -> void:
+	begin(Vector3(-60, 0.05, 150), Vector3.FORWARD, 0.0)
+	await _stand(120)
+	var wide := cam.fov
+	var at := cam.global_position
+	Engine.time_scale = 0.1
+	rig.call("punch_in", pos() + Vector3(2.0, 1.0, -3.0), 0.45)
+	var narrow := wide
+	var soon := wide
+	for i in 60: # half a second of real time, one picture each 1/120 s
+		rig.call("_process", DT * Engine.time_scale)
+		narrow = minf(narrow, cam.fov)
+		if i == 9:
+			soon = cam.fov
+	var after := cam.fov
+	Engine.time_scale = 1.0
+	check(wide - soon > 10.0, "punch: in within 0.08 s of real time (%.1f degrees)" % (wide - soon))
+	check(wide - narrow < 13.0 and absf(after - wide) < 0.5, "punch: and out again (%.1f at most, %.1f left)" % [wide - narrow, after - wide])
+	check(cam.global_position.distance_to(at) < 0.05, "punch: the lens has not moved, so it cannot have gone through anything")
+	g.get("settings")["shake"] = 0.0
+	rig.call("punch_in", pos(), 0.45)
+	await _stand(8)
+	check(absf(cam.fov - wide) < 0.5, "punch: none with camera shake off (%.1f degrees)" % (wide - cam.fov))
+	g.get("settings")["shake"] = 1.0
 
 
 func _stand(pictures: int) -> void:

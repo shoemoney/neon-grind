@@ -2,6 +2,8 @@ class_name MissionTargets
 extends RefCounted
 ## Physics actors missions create: loot crates (npc layer) and the limo (vehicle layer).
 
+const ConvoyBody := preload("res://story/convoy.gd")
+
 class Crate extends StaticBody3D:
 	signal smashed(crate: Crate)
 	var hp := 1.0
@@ -33,7 +35,9 @@ class Limo extends AnimatableBody3D:
 	var lane: Rail
 	var dist := 0.0
 
-	func _init(path: Rail) -> void:
+	var body: ConvoyBody
+
+	func _init(path: Rail, look := "limo") -> void:
 		lane = path
 		collision_layer = 2
 		collision_mask = 0
@@ -45,21 +49,8 @@ class Limo extends AnimatableBody3D:
 		cs.shape = b
 		cs.position.y = 0.85
 		add_child(cs)
-		var body := MeshInstance3D.new()
-		var bm := BoxMesh.new()
-		bm.size = b.size
-		body.mesh = bm
-		body.position.y = 0.85
-		body.material_override = Look.mat("metal_dark")
+		body = ConvoyBody.new(look)
 		add_child(body)
-		for x: float in [-1.07, 1.07]:
-			var strip := MeshInstance3D.new()
-			var sm := BoxMesh.new()
-			sm.size = Vector3(0.06, 0.08, 6.8)
-			strip.mesh = sm
-			strip.position = Vector3(x, 0.6, 0)
-			strip.material_override = Markers.holo(Color("#C89A2C"), 1.2)
-			add_child(strip)
 		bumper = Marker3D.new()
 		bumper.position = Vector3(0, 0.8, 3.6)
 		add_child(bumper)
@@ -70,6 +61,9 @@ class Limo extends AnimatableBody3D:
 
 	func _physics_process(delta: float) -> void:
 		advance(delta)
+
+	func _process(delta: float) -> void:
+		body.roll(speed, delta)
 
 	func advance(delta: float) -> void:
 		dist = lane.wrap_dist(dist + speed * delta)

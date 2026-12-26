@@ -14,9 +14,9 @@ float in_hole(vec3 p, vec4 target) {
 float screen_door(vec2 frag) {
 	return fract(52.9829189 * fract(dot(floor(frag), vec2(0.06711056, 0.00583715))));
 }
-// For people: thinner in front of the rider but never gone, since he may be about to swing; and gone
-// where a shoulder or a back is pressed against the lens. Off for any material Look does not feed.
-uniform float sight_people = 0.0; // the same hole, whether or not a wall hides him
+// For people: gone where a shoulder or a back is pressed against the lens, cut off clean like by the near plane. Never
+// thinned: a man half in dots is a dot pattern that gets looked at. Off for any material Look does not feed.
+uniform float sight_people = 0.0; // above 0 for a material Look feeds
 #ifdef PERSON
 // How far the whole body is gone (ai/actor.gd _fade, handed on by look/characters.gd). Never by transparency: a
 // see-through body shows its own back, its inside and every spike on it at once.
@@ -27,11 +27,12 @@ bool cut_person(vec3 p, vec2 frag) {
 #ifdef PERSON
 	gone = melt;
 #endif
-	if (sight_people > 0.0) {
-		float lens = smoothstep(1.5, 0.8, length(p)) * 0.96;
-		gone = max(gone, max(in_hole(p, vec4(sight_a.xyz, sight_people)) * 0.7, lens));
+	if (sight_people > 0.0 && length(p) < 1.1) {
+		return true;
 	}
-	return gone > screen_door(frag);
+	// melt only ever passes through on its way (look/characters.gd, under 0.1 s), and the pattern moves with it: every
+	// frame other pixels, so that the eye sees him thin out and not a grid
+	return gone > screen_door(frag + floor(gone * 61.0) * 5.588238);
 }
 // 1 where this pixel must go.
 bool cut_away(vec3 p, vec2 frag) {

@@ -1,5 +1,7 @@
 """Bought people (Reallusion ActorCore: Party People 1 and 2, Catering Staff) onto the skeleton everybody here uses.
 
+Also the gangs and Nova Security out of reallusion-swat-gangsters (FIGHT below).
+
   PEOPLE_SRC=/folder/with/the/packs blender -b --factory-startup --python-exit-code 1 -P tools/people.py -- WORK [kind ...]
   godot --headless --path . --script res://tools/people_pack.gd -- WORK [kind ...]     (then: the files the game loads)
 
@@ -35,9 +37,23 @@ CAST = {
     "ped33": ("uniform-f-0005", "B", "C"), "ped34": ("uniform-f-0006", "G", "B"), "ped35": ("uniform-m-0007", "G", "Y"),
     "ped36": ("uniform-m-0008", "G", "Y"), "ped37": ("uniform-m-0009", "G", "B"), "ped38": ("uniform-m-0010", "B", "Y"),
 }
+# The gangs and Nova Security (reallusion-swat-gangsters): kind: (folder, texture set he wears, set of the second look or None).
+# Five sets come with each; 00 is the one in the .fbm. Their clothes are never dyed, so all cloth is one zone.
+FIGHT = {
+    "gang1": ("casual-m-0199", 0, 3), "gang2": ("casual-m-0200", 1, 0), "gang3": ("casual-m-0202", 0, 2), "gang4": ("casual-m-0201", 0, 1),
+    "gang5": ("casual-m-0203", 0, 1), "gang6": ("casual-m-0204", 0, 1), "gang7": ("casual-f-0207", 0, 2),
+    "nova1": ("service-m-0012", 0, None), "nova2": ("service-m-0015", 0, None), "nova3": ("service-m-0016", 0, None), "nova4": ("service-f-0012", 0, None),
+    "nova5": ("service-m-0013", 0, None), "nova6": ("service-m-0014", 0, None), "nova7": ("service-m-0011", 1, None), "nova8": ("service-f-0011", 1, None),
+}
+MOST = 18000 # triangles: these come with 20,000 to 22,000, the street's people with less
 ID = {"R": (1, 0, 0), "G": (0, 1, 0), "B": (0, 0, 1), "Y": (1, 1, 0), "M": (1, 0, 1), "C": (0, 1, 1)}
 FACES = {"blink": {"Eyes_Blink": 1.0}, "smile": {"Mouth_Smile": 1.0, "Cheek_Raise_L": 0.5, "Cheek_Raise_R": 0.5},
          "open": {"Mouth_Open": 0.9}, "brows": {"Brow_Raise_L": 0.0, "Brow_Raise_Left": 1.0, "Brow_Raise_Right": 1.0}}
+# Their shapes have other names, and nobody in a fight raises his brows: the fourth face is the one of anger and pain.
+FIGHT_FACES = {"blink": {"Eye_Blink_L": 1.0, "Eye_Blink_R": 1.0}, "smile": {"Mouth_Smile_L": 1.0, "Mouth_Smile_R": 1.0, "Cheek_Raise_L": 0.5, "Cheek_Raise_R": 0.5},
+               "open": {"Jaw_Open": 0.6, "V_Open": 0.4},
+               "brows": {"Brow_Drop_L": 1.0, "Brow_Drop_R": 1.0, "Eye_Squint_L": 0.6, "Eye_Squint_R": 0.6, "Nose_Sneer_L": 0.7, "Nose_Sneer_R": 0.7,
+                         "Mouth_Up_Upper_L": 0.5, "Mouth_Up_Upper_R": 0.5, "Mouth_Stretch_L": 0.35, "Mouth_Stretch_R": 0.35}}
 
 BONES = ["hips", "spine", "chest", "neck", "head", "upper_arm.L", "forearm.L", "hand.L", "thigh.L", "shin.L", "foot.L",
          "upper_arm.R", "forearm.R", "hand.R", "thigh.R", "shin.R", "foot.R", "curl_a.L", "curl_b.L", "curl_a.R", "curl_b.R"]
@@ -82,10 +98,40 @@ def take(ob, what, attr, width, kind=np.float32):
     return out.reshape(-1, width) if width > 1 else out
 
 
-def read(path):
+def thin(ob, most):
+    """Fewer triangles everywhere but on the head: the face, its shapes and the eyes stay as they were made."""
+    me = ob.data
+    me.calc_loop_triangles()
+    have = len(me.loop_triangles)
+    if have <= most:
+        return
+    head = {g.index for g in ob.vertex_groups if ours(g.name) == [("head", 1.0)]}
+    body = [v.index for v in me.vertices if sum(g.weight for g in v.groups if g.group in head) < 0.3]
+    in_body = np.zeros(len(me.vertices), bool)
+    in_body[body] = True
+    open_ = sum(1 for t in me.loop_triangles if all(in_body[v] for v in t.vertices))
+    bpy.context.view_layer.objects.active = ob
+    ob.select_set(True)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="VERT")
+    bpy.ops.mesh.select_all(action="DESELECT")
+    bpy.ops.object.mode_set(mode="OBJECT")
+    me.vertices.foreach_set("select", in_body)
+    bpy.ops.object.mode_set(mode="EDIT")
+    bpy.ops.mesh.select_mode(type="VERT")
+    bpy.ops.mesh.decimate(ratio=max(0.5, 1.0 - (have - most) / max(open_, 1)))
+    bpy.ops.object.mode_set(mode="OBJECT")
+    me.calc_loop_triangles()
+    print("  %d triangles thinned to %d" % (have, len(me.loop_triangles)))
+
+
+def read(path, shapes=FACES, most=0):
     """One mesh of everything he is made of, in metres, facing -y, z up."""
     bpy.ops.wm.read_factory_settings(use_empty=True)
     bpy.ops.import_scene.fbx(filepath=path)
+    if most:
+        for o in [o for o in bpy.data.objects if o.type == "MESH"]:
+            thin(o, most)
     arm = next(o for o in bpy.data.objects if o.type == "ARMATURE")
     M = np.array(arm.matrix_world)
     heads = {b.name: (M @ np.append(np.array(b.head_local), 1.0))[:3] for b in arm.data.bones}
@@ -119,11 +165,11 @@ def read(path):
             for g in v.groups:
                 if group[g.group] >= 0:
                     w[v.index, group[g.group]] += g.weight
-        faces = np.zeros((len(co), len(FACES), 3), np.float32)
+        faces = np.zeros((len(co), len(shapes), 3), np.float32)
         keys = me.shape_keys.key_blocks if me.shape_keys else []
         if len(keys) > 5:
             flat = take(me, keys[0].data, "co", 3)
-            for f, mix in enumerate(FACES.values()):
+            for f, mix in enumerate(shapes.values()):
                 for key, amount in mix.items():
                     if key in keys and amount:
                         faces[:, f] += (take(me, keys[key].data, "co", 3) - flat) @ W[:3, :3].T * amount
@@ -422,7 +468,9 @@ def atlas(home):
 
 
 def convert(kind, work):
-    folder, *_rest = spec = CAST[kind]
+    fight = FIGHT.get(kind)
+    folder, *_rest = spec = (fight[0], "GBYMC", "") if fight else CAST[kind]
+    shapes, small = (FIGHT_FACES, SIZE // 4) if fight else (FACES, SIZE // 2)
     found = glob.glob(os.path.join(SRC, "**", "raw", "Actor", folder, folder + ".fbx"), recursive=True)
     if not found:
         sys.exit("%s: no %s.fbx under PEOPLE_SRC" % (kind, folder))
@@ -430,7 +478,13 @@ def convert(kind, work):
     fbm = os.path.join(home, folder + ".fbm")
     maps = {"diffuse": os.path.join(fbm, "Character_Diffuse.jpg"), "normal": os.path.join(fbm, "Character_Normal.jpg")}
     maps.update(atlas(home))
-    co, tri, normals, uv, w, faces, names, parents, heads = read(found[0])
+    other = None
+    if fight:
+        sets = os.path.join(os.path.dirname(os.path.dirname(home)), "Texture sets", "Actor", folder)
+        maps["diffuse"] = os.path.join(sets, "%02d" % fight[1], "Diffuse.jpg")
+        if fight[2] is not None:
+            other = os.path.join(sets, "%02d" % fight[2], "Diffuse.jpg")
+    co, tri, normals, uv, w, faces, names, parents, heads = read(found[0], shapes, MOST if fight else 0)
     see = bpy.data.images.load(os.path.join(fbm, "Character_Opacity.jpg"), check_existing=False)
     if see.size[0] > 128:  # lashes on see-through cards: as solid cards they are black rings round the eyes
         side = see.size[0]
@@ -440,8 +494,26 @@ def convert(kind, work):
         t = uv.reshape(-1, 3, 2)
         spots = [t.mean(axis=1)] + [t[:, i] * 0.7 + t.mean(axis=1) * 0.3 for i in range(3)]
         solid = np.mean([px[np.clip((q[:, 1] % 1 * side).astype(int), 0, side - 1), np.clip((q[:, 0] % 1 * side).astype(int), 0, side - 1)] for q in spots], axis=0) > 0.6
+        if fight and folder != "casual-f-0207":  # her hair is cards; on the others only the lashes may go: caps have mesh panels and
+            # see-through rims in this picture, and left out they show the scalp in hard triangles
+            eye_, mid = heads["CC_Base_L_Eye"], co[tri].mean(axis=1)
+            solid |= ~((np.abs(mid[:, 2] - eye_[2]) < 0.022) & (mid[:, 1] < eye_[1] + 0.02) & (np.abs(mid[:, 0]) < 0.07))
         print("  %d see-through triangles left out" % (~solid).sum())
         tri, normals, uv = tri[solid], normals[np.repeat(solid, 3)], uv[np.repeat(solid, 3)]
+    if fight:  # the scalp and the hair under a cap: on the coarser meshes they come through it in hard triangles
+        P = co[tri]
+        n = np.cross(P[:, 1] - P[:, 0], P[:, 2] - P[:, 0])
+        n *= np.where((n * normals.reshape(-1, 3, 3).sum(axis=1)).sum(axis=1) < 0, -1.0, 1.0)[:, None]
+        n /= np.maximum(np.linalg.norm(n, axis=1, keepdims=True), 1e-12)
+        tree = BVHTree.FromPolygons(co.tolist(), tri.tolist())
+        brow = float(heads["CC_Base_L_Eye"][2]) + 0.03
+        keep = np.ones(len(tri), bool)
+        for i in np.nonzero(P[:, :, 2].min(axis=1) > brow)[0]:
+            mid = P[i].mean(axis=0)
+            spots = [mid] + [P[i][k] * 0.7 + mid * 0.3 for k in range(3)]
+            keep[i] = not all(tree.ray_cast(Vector(q + n[i] * 0.0015), Vector(n[i]), 0.035)[0] is not None for q in spots)
+        print("  %d triangles under a cap or a helmet left out" % (~keep).sum())
+        tri, normals, uv = tri[keep], normals[np.repeat(keep, 3)], uv[np.repeat(keep, 3)]
     bpy.data.images.remove(see)
     co, normals, heads = relax(co, tri, normals, w, names, parents, heads, 4.0 if "-m-" in folder else 1.8)
     W = np.zeros((len(co), len(BONES)))
@@ -492,10 +564,14 @@ def convert(kind, work):
     load = lambda key: bpy.data.images.load(maps[key], check_existing=False)
     base = os.path.join(work, kind)
     albedo = bake(ob, "albedo", SIZE, [load("diffuse")], base + "_albedo.png", True)
+    if other:
+        bake(ob, "alt", SIZE // 2, [bpy.data.images.load(other, check_existing=False)], base + "_alt.png", True)
+    elif os.path.exists(base + "_alt.png"):
+        os.remove(base + "_alt.png")
     bake(ob, "normal", SIZE, [load("normal")], base + "_normal.png", False)
-    bake(ob, "orm", SIZE // 2, [load("_ao"), load("roughness"), load("metallic")], base + "_orm.png", False)
-    zone = bake(ob, "zones", SIZE // 2, [zone_img], base + "_zones.png", False)
-    lum = albedo[::2, ::2, :3]
+    bake(ob, "orm", small, [load("_ao"), load("roughness"), load("metallic")], base + "_orm.png", False)
+    zone = bake(ob, "zones", small, [zone_img], base + "_zones.png", False)
+    lum = albedo[::SIZE // small, ::SIZE // small, :3]
     lum = np.where(lum <= 0.04045, lum / 12.92, ((lum + 0.055) / 1.055) ** 2.4) @ np.array((0.2126, 0.7152, 0.0722))
     r, g, b_ = zone[:, :, 0] > 0.5, zone[:, :, 1] > 0.5, zone[:, :, 2] > 0.5
     mean = {k: round(float(lum[m].mean()), 4) if m.sum() > 60 else 0.1 for k, m in (("top", g & ~b_), ("legs", b_ & ~g), ("hair", g & b_), ("skin", r))}
@@ -521,7 +597,7 @@ def convert(kind, work):
     wet[np.repeat(iris > 0.5, 3)] = 1.0
     arrays = [("pos", p[v], "f4"), ("nrm", game(normals)[first], "f4"), ("uv", np.c_[uv2[first, 0], 1.0 - uv2[first, 1]], "f4"),
               ("bones", order, "i4"), ("weights", ww, "f4"), ("marks", marks(p, W, at)[v], "f4"), ("wet", wet[first], "f4")]
-    for f, name in enumerate(FACES):
+    for f, name in enumerate(shapes):
         arrays.append((name, game(faces[v, f]), "f4"))
     arrays.append(("index", index.reshape(-1, 3)[:, ::-1], "i4"))  # Godot wants the other way round
     offs, blob = {}, b""
@@ -538,7 +614,10 @@ def convert(kind, work):
     back = np.stack([-co[:, 0], -co[:, 1], co[:, 2] - floor], axis=1)
     old = lambda q: np.array((q[0], -q[2], q[1]))
     j = {"head": old(at["head"]), "shoulder_l": old(at["upper_arm.L"]), "elbow_l": old(at["forearm.L"]), "eye": float(heads["CC_Base_L_Eye"][2] - floor)}
-    fit = rig_cast.save_fit(kind, back, tri.tolist(), j, H, mean, BONES, W, keep=False)
+    weigh = W
+    if fight:  # thinned arms have too few points in a band for its measuring: the middles of the triangles count too
+        back, weigh = np.concatenate([back, back[tri].mean(axis=1)]), np.concatenate([W, W[tri].mean(axis=1)])
+    fit = rig_cast.save_fit(kind, back, tri.tolist(), j, H, mean, BONES, weigh, keep=False)
     json.dump({"kind": kind, "from": folder, "height": round(H, 4), "at": offs, "count": len(v), "bones": rest, "fit": fit}, open(base + ".json", "w"))
     print("%s done: %d vertices, %.3f m, %s" % (kind, len(v), H, mean))
 
@@ -548,5 +627,5 @@ if __name__ == "__main__":
     if not SRC or not args:
         sys.exit(__doc__)
     os.makedirs(args[0], exist_ok=True)
-    for one in args[1:] or CAST:
+    for one in args[1:] or list(CAST) + list(FIGHT):
         convert(one, args[0])

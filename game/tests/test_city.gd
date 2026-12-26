@@ -21,6 +21,16 @@ func _slowdown() -> float:
 func _initialize() -> void:
 	_run.call_deferred()
 
+## Where everything under a scene is, bones included.
+func _poses(node: Node3D) -> String:
+	var out := ""
+	for n: Node in node.find_children("*", "Node3D", true, false):
+		out += str((n as Node3D).transform)
+		if n is Skeleton3D:
+			for i in (n as Skeleton3D).get_bone_count():
+				out += str((n as Skeleton3D).get_bone_pose_rotation(i))
+	return out
+
 func _check(ok: bool, what: String) -> void:
 	print(("PASS " if ok else "FAIL ") + what)
 	if not ok:
@@ -379,6 +389,70 @@ func _run() -> void:
 		for room: String in shops.ZONES[id].rooms:
 			trades += 1 if (shops.ROOMS as PackedStringArray).has(room) and (shops.NAMES as Dictionary).has(room) else -1000
 	_check((shops.ZONES as Dictionary).size() == 5 and trades > 20, "five districts, each with its own trades (%d)" % trades)
+
+	# street life: two scenes to a district, none where he rides, people only once he is near
+	var street: Node = blocks.life.get("street")
+	var zones_of: Dictionary = {}
+	var close: Array[String] = []
+	for sc: Dictionary in street.get("scenes"):
+		var at: Vector3 = (sc.node as Node3D).global_position
+		var zone: String = city.call("district_at", at)
+		zones_of[zone] = int(zones_of.get(zone, 0)) + 1
+		for list: Array in [city.get("rails"), city.get("lanes"), city.get("walks")]:
+			for r: Rail in list:
+				var c: Dictionary = r.closest(at)
+				var p: Vector3 = c.point
+				if absf(p.y - at.y) < 3.0 and Vector2(p.x - at.x, p.z - at.z).length() < 2.6:
+					close.append("%s %.1f m" % [sc.id, Vector2(p.x - at.x, p.z - at.z).length()])
+	_check((street.get("scenes") as Array).size() == 10 and zones_of.size() == 5 and zones_of.values().all(func(n: int) -> bool: return n == 2), "ten street scenes, two to a district %s" % str(zones_of))
+	_check(close.is_empty(), "and none stands in a riding line %s" % str(close.slice(0, 5)))
+	var waiting := 0
+	var built := 0
+	for sc: Dictionary in street.get("scenes"):
+		waiting += (sc.people as Array).size()
+		built += (sc.cast as Array).size()
+	_check(waiting == 0 and built >= 10, "%d people built with the city, %d left for later" % [built, waiting])
+	var still := 0
+	for sc: Dictionary in street.get("scenes"):
+		var node: Node3D = sc.node
+		street.call("play", sc.id, 0.3)
+		var before := _poses(node)
+		street.call("play", sc.id, 1.7)
+		if before == _poses(node):
+			still += 1
+			print("  does not move: ", sc.id)
+	_check(still == 0, "every scene moves")
+	# nobody is skated through: he rides at each of them and they are out of his way, then back in their places
+	var through: Array[String] = []
+	var lost: Array[String] = []
+	var bodies := 0
+	for sc: Dictionary in street.get("scenes"):
+		for man: Dictionary in sc.aside:
+			var one: Node3D = man.body
+			var stood := one.global_position
+			for n in 6: # a few steps of a ride right over where they stand
+				street.call("give_way", stood + Vector3(0, 0, 0.1), Vector3(0, 0, -8), 1.0 / 60.0)
+			var off := one.global_position - stood
+			bodies += 1
+			if Vector2(off.x, off.z - 0.1).length() < 0.85:
+				through.append("%s %.2f" % [sc.id, Vector2(off.x, off.z - 0.1).length()])
+			for n in 200:
+				street.call("give_way", stood + Vector3(0, 0, 3.0), Vector3.ZERO, 1.0 / 60.0)
+			if one.global_position.distance_to(stood) > 0.05:
+				lost.append(str(sc.id))
+	# what a man holds is his: it steps aside with him
+	var loose := 0
+	for sc: Dictionary in street.get("scenes"):
+		for nth: int in sc.held:
+			for tool: Node3D in sc.held[nth]:
+				loose += int(tool.get_parent() != (sc.cast[nth].way as Dictionary).node)
+	_check(loose == 0, "guitar, hammer and the rest move with whoever holds them (%d left behind)" % loose)
+	_check(bodies >= 16 and through.is_empty() and lost.is_empty(), "%d people, cats and a robot get out of his way %s and come back %s" % [bodies, str(through), str(lost)])
+	# and every solid thing of a scene has a body, clear of where the pavement is ridden
+	var things := 0
+	for sc: Dictionary in street.get("scenes"):
+		things += (sc.node as Node3D).find_children("*", "CollisionShape3D", true, false).size()
+	_check(things >= 20, "%d solid things in the scenes" % things)
 
 	var spots: Array = city.get("tag_spots")
 	var unreachable := 0

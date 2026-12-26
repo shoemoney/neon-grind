@@ -6,6 +6,8 @@ extends RefCounted
 ## Rail points are the top contact surface. Rails and posts have no collision, so nothing snags.
 
 const Plain := preload("res://look/plain.gd")
+const Mirror := preload("res://look/mirror.gd")
+const DryLines := preload("res://look/dry_lines.gd")
 const HARD_ANGLE := 0.6
 const TUBE_R := 0.045
 const SHADOW_CASTERS: Array = ["concrete", "concrete_dark", "brick", "ramp_ply", "graphite", # the dark cuts of both lie on them, a few millimetres up
@@ -15,23 +17,27 @@ const FINE: Array = ["chrome", "wax", "tint_v", "pool"]
 const FINE_RANGE := 100.0
 ## Flat colours merged into one material per district: alpha = self-light.
 const NEONS: Dictionary = {"neon_blue": Color("19b5ff"), "neon_magenta": Color("ff2e88"), "neon_amber": Color("ffb020"),
-		"neon_teal": Color("19ffd0"), "neon_red": Color("ff2430"), "neon_white": Color("e6f0ff")}
+		"neon_teal": Color("19ffd0"), "neon_red": Color("ff2430"), "neon_white": Color("e6f0ff"), "neon_gang": Color("ff2e88")}
 const PAINTS: Dictionary = {"paint_white": Color(0.75, 0.78, 0.85, 0.25), "paint_blue": Color(0.05, 0.45, 0.85, 0.35),
 		"paint_magenta": Color(0.8, 0.1, 0.42, 0.35), "paint_amber": Color(0.85, 0.55, 0.08, 0.3), "scar": Color(0.55, 0.57, 0.62, 0.05),
 		"cloth": Color(0.14, 0.2, 0.36, 0.12), "banner": Color(0.3, 0.01, 0.05, 0.35), "brass": Color(0.55, 0.42, 0.2, 0.16),
 		"leaf": Color(0.08, 0.55, 0.4, 0.8), "grass": Color(0.2, 0.75, 0.55, 0.7), "lamp": Color(1.0, 0.85, 0.6, 2.2), "lamp_cool": Color(0.81, 0.9, 1.0, 2.0),
 		"plant": Color(0.04, 0.22, 0.1, 0.0), "foliage": Color(0.13, 0.42, 0.24, 0.1), "leaf_dark": Color(0.05, 0.17, 0.1, 0.03), "foliage_lit": Color(0.3, 0.58, 0.3, 0.14), "hazard_flat": Color(0.9, 0.65, 0.05, 0.1),
-		"ember": Color(1.0, 0.1, 0.02, 1.1), "ply_a": Color(0.6, 0.45, 0.29, 0.03), "ply_b": Color(0.27, 0.18, 0.11, 0.01), "lumber": Color(0.4, 0.3, 0.2, 0.02), "lumber_new": Color(0.56, 0.43, 0.28, 0.03),
+		"ember": Color(1.0, 0.1, 0.02, 1.1),
+		# the Razorbacks' shed: painted a shade of its own light, so no corner of it is a hole
+		"den_wall": Color(0.36, 0.29, 0.23, 0.2), "den_dado": Color(0.5, 0.18, 0.07, 0.2), "den_rib": Color(0.6, 0.38, 0.15, 0.2), "den_roof": Color(0.22, 0.19, 0.2, 0.2),
+		"tarp_blue": Color(0.04, 0.17, 0.34, 0.14), "tarp_olive": Color(0.25, 0.24, 0.09, 0.12), "tarp_red": Color(0.36, 0.05, 0.03, 0.14), "sky_slit": Color(0.25, 0.5, 0.9, 0.9),
+		"skirt_panel": Color(0.21, 0.25, 0.36, 0.42), "skirt_rib": Color(0.27, 0.34, 0.5, 0.45), "hq_rib": Color(0.34, 0.3, 0.36, 0.24), "hq_window": Color(1.0, 0.72, 0.4, 0.9), "hq_roof": Color(0.2, 0.19, 0.24, 0.3), "ply_a": Color(0.6, 0.45, 0.29, 0.03), "ply_b": Color(0.27, 0.18, 0.11, 0.01), "lumber": Color(0.4, 0.3, 0.2, 0.02), "lumber_new": Color(0.56, 0.43, 0.28, 0.03),
 		"inside": Color(0.11, 0.075, 0.05, 0.05), "under": Color(0.34, 0.23, 0.14, 0.16), "inner": Color(0.3, 0.21, 0.13, 0.07), "inner_lit": Color(0.62, 0.4, 0.2, 0.42), "rubble": Color(0.33, 0.33, 0.35, 0.01), "rubber": Color(0.045, 0.045, 0.05, 0.0), "cone": Color(0.95, 0.27, 0.05, 0.25), "star_gold": Color(1.0, 0.72, 0.24, 0.7), "ivory": Color(0.66, 0.6, 0.5, 0.03), "ivory_dark": Color(0.4, 0.33, 0.25, 0.02)}
 const WASHES: Dictionary = {"tint_dark": Color(0.0, 0.0, 0.02, 0.15), "tint_light": Color(0.75, 0.78, 0.9, 0.09),
 		"tint_warm": Color(0.35, 0.22, 0.14, 0.14), "tint_paint": Color(0.82, 0.83, 0.86, 0.5), "tint_yellow": Color(0.78, 0.6, 0.14, 0.55)}
 const WOOD_CHUNKS: Array = ["Mega", "Yard", "HQ", "Hideout", "LayersYard", "LayersHQ", "Den", "PortablePlaza", "PortableHeights", "PortableYard", "PatchedYard"]
 ## A material used for a handful of triangles in a district borrows a neighbour's: one draw call each.
 const BORROW: Dictionary = {
-	"Plaza": {"ply_dark": "ramp_ply", "container_blue": "graphite_dark", "container_rust": "graphite_dark"},
-	"Cut": {"container_blue": "graphite", "curb": "granite", "concrete": "cut_concrete"},
-	"Yard": {"graphite_dark": "graphite", "terrazzo": "yard_poured", "plaza_tile": "yard_poured", "poured": "yard_poured", "concrete": "yard_concrete", "concrete_dark": "yard_dark", "rail_metal": "yard_rail", "ad:ad_noodle": "ad:ad_energy", "ad:ad_chrome": "ad:ad_skate", "ad:ad_rodeo": "ad:ad_energy"},
-	"Heights": {"asphalt": "concrete_dark", "granite": "terrazzo"},
+	"Plaza": {"neon_magenta": "neon_blue", "neon_amber": "neon_white", "plaza_tile": "civic", "ply_dark": "ramp_ply", "container_blue": "graphite_dark", "container_rust": "graphite_dark"},
+	"Cut": {"neon_blue": "neon_teal", "neon_magenta": "neon_teal", "container_blue": "graphite", "curb": "granite", "concrete": "cut_concrete"},
+	"Yard": {"neon_magenta": "neon_amber", "graphite_dark": "graphite", "terrazzo": "yard_poured", "plaza_tile": "yard_poured", "poured": "yard_poured", "concrete": "yard_concrete", "concrete_dark": "yard_dark", "rail_metal": "yard_rail", "ad:ad_noodle": "ad:ad_energy", "ad:ad_chrome": "ad:ad_skate", "ad:ad_rodeo": "ad:ad_energy"},
+	"Heights": {"neon_blue": "neon_amber", "neon_magenta": "neon_amber", "neon_teal": "neon_white", "asphalt": "concrete", "concrete_dark": "concrete", "granite": "terrazzo"},
 	"HQ": {"ad:ad_chrome": "ad:ad_energy", "graphite_dark": "graphite", "container_blue": "graphite", "hazard": "hazard_flat", "asphalt": "concrete_dark", "paver": "brick_floor", "plaza_tile": "poured", "terrazzo": "poured"},
 	"Street": {"granite": "concrete"}, "Roof": {"graphite": "ramp_steel", "graphite_dark": "ramp_steel"}}
 ## The bought props, converted by tools/parks_props.py. Licensed: the folder is empty in the public repo.
@@ -47,8 +53,14 @@ var light_count := 0
 var joins: Array[Dictionary] = [] ## {foot, dir} where a ramp meets its floor
 var transitions: Array[Dictionary] = [] ## {foot, dir, run} curved quarters, for tests
 var uprights: Array[PackedVector3Array] = [] ## [foot, top, (radius, 0, 0)] of all that is thin and tall, solid or not: the lens steps aside for it
+var thin_of: PackedStringArray = [] ## the chunk each was built in, so the test can name it
+var thin: Array[PackedVector3Array] = [] ## the same for everything from knee height up: what test_parks holds clear of the lines
 var ghost := false ## build collision, rails and joins but draw nothing: a bought prop stands there
 var props: Resource ## geometry of the bought props by name, or null
+var _kerbs: Array = [] ## [from, to] along the ground where rain water gathers: ramp feet, ledge and kerb bases
+var _lanes: Array = [] ## [from, to] along the ground that is skated dry: under low rails (ramp run-ups come from joins)
+var _dried := 0 ## joins already handed to DryLines
+var _ride := 0.0 ## 1 while the light being drawn marks an edge you can ride (neon_line.gdshader)
 
 var _chunk: Node3D
 var _batch: Dictionary = {}
@@ -86,6 +98,7 @@ func begin(chunk_name: String) -> void:
 
 ## Collision stays per chunk; geometry is pooled by district and material and built by flush().
 func commit() -> void:
+	_mark_posts()
 	var wood: bool = String(_chunk.name) in WOOD_CHUNKS
 	var region := _region(String(_chunk.name))
 	for id: String in _batch:
@@ -109,11 +122,17 @@ func commit() -> void:
 			mid = "tint_v"
 		var key := region + "|" + mid
 		if not _pending.has(key):
-			_pending[key] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "uv": PackedVector2Array(), "c": PackedColorArray()}
+			_pending[key] = {"v": PackedVector3Array(), "n": PackedVector3Array(), "uv": PackedVector2Array(), "uv2": PackedVector2Array(), "c": PackedColorArray()}
 		var p: Dictionary = _pending[key]
 		p.v.append_array(b.v)
 		p.n.append_array(b.n)
 		p.uv.append_array(b.uv)
+		if mid == "neon_v": # what did not say how thin it is stays as it is
+			var from: int = (p.uv2 as PackedVector2Array).size()
+			var uv2: PackedVector2Array = b.get("uv2", PackedVector2Array())
+			uv2.resize((b.v as PackedVector3Array).size())
+			p.uv2.resize(from)
+			p.uv2.append_array(uv2)
 		if mid in ["neon_v", "paint_v", "tint_v"]:
 			var cs: PackedColorArray = []
 			cs.resize((b.v as PackedVector3Array).size())
@@ -126,6 +145,34 @@ func commit() -> void:
 		cs.shape = shape
 		_body.add_child(cs)
 	_batch = {}
+
+
+## A thin dark post beside a line reads as nothing until you are in it. In the Plaza, where the lines run past them,
+## each wears amber bands at board height and a lit edge above, on all four sides.
+var _marked := 0
+
+func _mark_posts() -> void:
+	var from := _marked
+	var to := uprights.size()
+	_marked = to
+	if _region(String(_chunk.name)) != "Plaza":
+		return
+	for i in range(from, to):
+		var foot := uprights[i][0]
+		var tall := uprights[i][1].y - foot.y
+		var r := maxf(uprights[i][2].x, 0.035)
+		if tall < 0.9 or foot.y > 2.5:
+			continue
+		var wide := r * 2.0 + 0.025
+		var low := tall < 1.8
+		for y: float in ([tall * 0.55] if low else [0.55, 0.95]):
+			box(foot + Vector3(0, y, 0), Vector3(wide, 0.2, wide), 0.0, "paint_amber", false)
+		for side_: Vector3 in [Vector3.RIGHT, Vector3.LEFT, Vector3.BACK, Vector3.FORWARD]:
+			var from_y := tall * 0.72 if low else 1.25
+			box(foot + Vector3(0, (from_y + minf(tall, 3.4)) * 0.5, 0) + side_ * (r + 0.008), Vector3(0.022, minf(tall, 3.4) - from_y, 0.022), 0.0, "neon_white", false)
+	# what the marks themselves added needs no marking
+	uprights.resize(to)
+	_marked = to
 
 
 static func _region(chunk: String) -> String:
@@ -152,6 +199,8 @@ func flush() -> void:
 		arr[Mesh.ARRAY_VERTEX] = p.v
 		arr[Mesh.ARRAY_NORMAL] = p.n
 		arr[Mesh.ARRAY_TEX_UV] = p.uv
+		if not (p.uv2 as PackedVector2Array).is_empty():
+			arr[Mesh.ARRAY_TEX_UV2] = p.uv2
 		if not (p.c as PackedColorArray).is_empty():
 			arr[Mesh.ARRAY_COLOR] = p.c
 		var mesh := ArrayMesh.new()
@@ -167,6 +216,14 @@ func flush() -> void:
 			mi.visibility_range_end = FINE_RANGE
 		root.add_child(mi)
 	_pending = {}
+	Mirror.kerb(_kerbs)
+	_kerbs.clear()
+	for i in range(_dried, joins.size()):
+		var foot: Vector3 = joins[i].foot
+		_lanes.append([foot - (joins[i].dir as Vector3) * 4.5, foot])
+	_dried = joins.size()
+	DryLines.add(_lanes)
+	_lanes.clear()
 
 
 func material(id: String) -> Material:
@@ -223,13 +280,13 @@ func _skate_surface(id: String) -> Material:
 		"corrugated": return _look.call("shader_mat", "metal", {"base_color": Color(0.2, 0.215, 0.23), "metallic": 0.3, "roughness": 0.5, "corrugation": 0.85, "chips": 0.18, "grime": 0.6}) as Material
 		"wax": return _look.call("shader_mat", "metal", {"base_color": Color(0.05, 0.05, 0.065), "metallic": 0.5, "roughness": 0.16, "grime": 0.6}) as Material
 		# the Yard is lit warm: its concrete sits two steps down so the rider stands off it
-		"yard_poured": return _surface("paving", {"base_color": Color(0.36, 0.32, 0.29), "alt_color": Color(0.3, 0.17, 0.1), "wet": 0.16, "panel": 2.4})
-		"yard_concrete": return _surface("paving", {"base_color": Color(0.36, 0.36, 0.38), "alt_color": Color(0.25, 0.25, 0.29), "wet": 0.24, "panel": 4.0})
+		"yard_poured": return _surface("paving", {"base_color": Color(0.3, 0.25, 0.2), "alt_color": Color(0.3, 0.15, 0.08), "wet": 0.5, "panel": 2.4, "rusted": 0.8})
+		"yard_concrete": return _surface("paving", {"base_color": Color(0.33, 0.29, 0.22), "alt_color": Color(0.28, 0.2, 0.09), "wet": 0.5, "panel": 4.0, "rusted": 0.65})
 		# works concrete soaked in rust and oil, cast in big bays; rails in chipped safety orange. Nobody mistakes it for the plaza
-		"yard_dark": return _surface("paving", {"base_color": Color(0.33, 0.27, 0.23), "alt_color": Color(0.36, 0.18, 0.09), "wet": 0.26, "panel": 6.0})
+		"yard_dark": return _surface("paving", {"base_color": Color(0.25, 0.2, 0.17), "alt_color": Color(0.36, 0.16, 0.07), "wet": 0.55, "panel": 6.0, "rusted": 1.0})
 		"yard_rail": return _look.call("shader_mat", "metal", {"base_color": Color(0.86, 0.36, 0.04), "metallic": 0.15, "roughness": 0.42, "brushed": 0.1, "grime": 0.45, "chips": 0.36}) as Material
 		# the drain: damp, green in the pores, always a film of water on the flat
-		"cut_concrete": return _surface("paving", {"base_color": Color(0.46, 0.49, 0.48), "alt_color": Color(0.24, 0.3, 0.25), "wet": 0.38, "panel": 5.0})
+		"cut_concrete": return _surface("paving", {"base_color": Color(0.19, 0.215, 0.23), "alt_color": Color(0.09, 0.13, 0.11), "wet": 0.42, "panel": 5.0})
 		"scrap": return _look.call("shader_mat", "metal", {"base_color": Color(0.36, 0.33, 0.31), "metallic": 0.62, "roughness": 0.46, "brushed": 0.25, "grime": 0.75, "chips": 0.46}) as Material
 		"granite": return _look.call("shader_mat", "slab", {"base_color": Color(0.46, 0.47, 0.55), "tile_size": 0.9, "wet": 0.5, "wear": 0.3}) as Material
 		# district grounds: each reads as its own stuff from across the park
@@ -238,6 +295,10 @@ func _skate_surface(id: String) -> Material:
 		"poured": return _surface("paving", {"base_color": Color(0.43, 0.43, 0.44), "alt_color": Color(0.32, 0.33, 0.37), "wet": 0.12, "panel": 2.4})
 		"brick_floor": return _surface("paving", {"style": 1, "unit": Vector2(0.24, 0.12), "base_color": Color(0.4, 0.26, 0.22), "alt_color": Color(0.27, 0.19, 0.18), "wet": 0.2})
 		"asphalt": return _look.call("mat", "asphalt_wet") as Material
+		# the plaza: the same dark wet granite, cut in slabs twice the size so its pattern is its own. Chrome Heights: black
+		# polished stone under a brass grid
+		"civic": return _look.call("shader_mat", "slab", {"base_color": Color(0.22, 0.23, 0.27), "tile_size": 2.4, "wet": 0.75, "wear": 0.6}) as Material
+		"onyx": return _look.call("shader_mat", "slab", {"base_color": Color(0.22, 0.19, 0.17), "tile_size": 3.2, "wet": 0.6, "wear": 0.35}) as Material
 	return null
 
 
@@ -264,6 +325,12 @@ func _art(id: String) -> Material:
 	if not ResourceLoader.exists(file):
 		return _fallback("concrete_dark")
 	var tex: Texture2D = load(file)
+	if id.begins_with("tag:") and _look != null:
+		var paint := ShaderMaterial.new()
+		paint.shader = load("res://look/shaders/tag_paint.gdshader")
+		paint.set_shader_parameter("art", tex)
+		paint.set_shader_parameter("noise_tex", _look.call("texture", "noise.png"))
+		return paint
 	if id.begins_with("ad:") and _look != null:
 		return _look.call("poster", tex, 0.85) as Material
 	var m := StandardMaterial3D.new()
@@ -302,7 +369,7 @@ func _painted(name: String) -> Material:
 	if name.begins_with("mural"):
 		m.emission_enabled = true
 		m.emission_texture = m.albedo_texture
-		m.emission_energy_multiplier = 0.07
+		m.emission_energy_multiplier = 0.24
 	return m
 
 
@@ -331,7 +398,7 @@ func _accent(id: String) -> Material:
 	if id == "neon_v" or id == "paint_v":
 		var sm: ShaderMaterial = _look.call("shader_mat", "merge_paint") if id == "paint_v" else ShaderMaterial.new()
 		if id == "neon_v":
-			sm.shader = load("res://world/parks/merge_neon.gdshader")
+			sm.shader = load("res://look/shaders/neon_line.gdshader")
 		return _see_through(sm)
 	if id == "tint_v":
 		var w := StandardMaterial3D.new()
@@ -454,11 +521,17 @@ func sweep(path: PackedVector3Array, outs: PackedVector3Array, profile: PackedVe
 	var from := 0.0
 	var row := 1.22
 	var up := 0.0
+	var rows := 0 # sheets up to the lip, a flat deck behind it not counted: birch puts its wear there
 	if laid:
 		across = path[0].distance_to(path[1])
 		from = 4.88 * (1.0 + float(int(absf(path[0].x) * 3.0 + absf(path[0].z) * 7.0) % 40)) # no two ramps cut from the same boards
 		row = Dress.length(profile)
 		row /= maxf(1.0, roundf(row / 1.22))
+		var lip := profile.size() - 1
+		while lip > 1 and absf(profile[lip].y - profile[lip - 1].y) < 0.001:
+			lip -= 1
+		rows = roundi(Dress.length(profile.slice(0, lip + 1)) / row)
+		from += 1000.0 * rows
 	for s in segn.size():
 		var n0 := segn[s]
 		var n1 := segn[s]
@@ -503,7 +576,20 @@ func ramp(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array
 	var r := side(yaw)
 	var hw := width * 0.5
 	var cap := "ply_dark" if kind == "timber" and framed else skirt
+	var flank := skirt in ["concrete_dark", "metal_dark"]
+	if flank:
+		skirt = "skirt_panel"
+		cap = skirt
 	sweep(PackedVector3Array([origin - r * hw, origin + r * hw]), PackedVector3Array([f, f]), profile, mat, collide)
+	if flank and not ghost:
+		_ribs(origin, f, r * (hw + 0.012), profile)
+	if profile[0].y < 0.01 and mat != "":
+		_kerbs.append([origin - f * 0.25 - r * hw, origin - f * 0.25 + r * hw])
+		for sgn: float in [-1.0, 1.0]:
+			var edge := origin + r * sgn * (hw + 0.2)
+			_kerbs.append([edge, edge + f * profile[profile.size() - 1].x])
+		if not ghost:
+			_edge_wear(origin, yaw, width, profile)
 	for sgn: float in [-1.0, 1.0]:
 		var base := origin + r * hw * sgn
 		for i in profile.size() - 1:
@@ -513,13 +599,54 @@ func ramp(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array
 			if trim != "":
 				# a light strip tucked under the nosing, not a glowing outline
 				var o := r * sgn * 0.022
-				quad(trim, base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.085), base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.085), base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.105), base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.105), r * sgn, false)
+				var ta := base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.085)
+				var tb := base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.085)
+				quad(trim, ta, tb, base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.105), base + o + f * p.x + Vector3.UP * maxf(0.0, p.y - 0.105), r * sgn, false)
+				if NEONS.has(trim):
+					var h := Vector3.UP * 0.01
+					var low := Vector3.UP * maxf(0.0, p.y - 0.105)
+					_thin(trim, [ta, tb, base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.105), ta, base + o + f * q.x + Vector3.UP * maxf(0.0, q.y - 0.105), base + o + f * p.x + low], [h, h, -h, h, -h, -h])
 	for e: int in [0, profile.size() - 1]:
 		var pt := profile[e]
 		if pt.y > 0.001:
 			var c := origin + f * pt.x
-			quad(cap, c - r * hw + Vector3.UP * pt.y, c + r * hw + Vector3.UP * pt.y, c + r * hw, c - r * hw, f if e > 0 else -f, collide)
+			var away := f if e > 0 else -f
+			quad(cap, c - r * hw + Vector3.UP * pt.y, c + r * hw + Vector3.UP * pt.y, c + r * hw, c - r * hw, away, collide)
+			if flank and not ghost and pt.y >= 0.45:
+				_back(c + away * 0.012, r * hw, away, pt.y, trim)
 	BuildUp.dress(self, origin, yaw, width, profile, kind, framed)
+
+
+## The frame that shows on a ramp's flank: a post every metre and a half and a rail along the foot, on both sides.
+func _ribs(origin: Vector3, f: Vector3, out: Vector3, profile: PackedVector2Array) -> void:
+	var last := -1.0
+	for i in profile.size():
+		var p := profile[i]
+		if p.y < 0.45 or (last >= 0.0 and absf(p.x - last) < 1.5):
+			continue
+		last = p.x
+		for sgn: float in [-1.0, 1.0]:
+			var at := origin + out * sgn + f * p.x
+			quad("skirt_rib", at - f * 0.05, at + f * 0.05, at + f * 0.05 + Vector3.UP * (p.y - 0.12), at - f * 0.05 + Vector3.UP * (p.y - 0.12), out.normalized() * sgn, false)
+	var run := profile[profile.size() - 1].x
+	for sgn: float in [-1.0, 1.0]:
+		var a := origin + out * sgn
+		quad("skirt_rib", a + Vector3.UP * 0.08, a + f * run + Vector3.UP * 0.08, a + f * run + Vector3.UP * 0.17, a + Vector3.UP * 0.17, out.normalized() * sgn, false)
+
+
+## The high end of a ramp seen from behind: a frame, a brace and a lit strip, so it is never a flat black square.
+func _back(c: Vector3, half: Vector3, away: Vector3, h: float, trim: String) -> void:
+	var n := maxi(2, roundi(half.length() * 2.0 / 1.1))
+	var across := half.normalized() * 0.05
+	for i in n + 1:
+		var at := c - half + half * (2.0 * i / n)
+		at -= half.normalized() * 0.05 * (2.0 * i / n - 1.0) ## the outer posts stay inside the edge
+		quad("skirt_rib", at - across + Vector3.UP * (h - 0.06), at + across + Vector3.UP * (h - 0.06), at + across, at - across, away, false)
+	for y: float in [0.08, h * 0.52]:
+		quad("skirt_rib", c - half + Vector3.UP * (y + 0.09), c + half + Vector3.UP * (y + 0.09), c + half + Vector3.UP * y, c - half + Vector3.UP * y, away, false)
+	if NEONS.has(trim):
+		var o := away * 0.006
+		quad(trim, c - half + o + Vector3.UP * (h - 0.12), c + half + o + Vector3.UP * (h - 0.12), c + half + o + Vector3.UP * (h - 0.16), c - half + o + Vector3.UP * (h - 0.16), away, false)
 
 
 ## Whether this district can afford an extra blended surface: the Cut, the roofs and the street keep theirs down.
@@ -590,6 +717,31 @@ static func angle_profile(y0: float, keys: Array, step: float = 0.5, start_deg: 
 
 # ---------------------------------------------------------------- ramps
 
+## What years do to the edges of a ramp: paint along both sides, mostly ridden off. Flat strips a few millimetres proud.
+## (Loose dark triangles for bites read as torn graphics from a few metres off.)
+func _edge_wear(origin: Vector3, yaw: float, width: float, profile: PackedVector2Array) -> void:
+	var total := Dress.length(profile)
+	if width < 1.4 or total < 1.2:
+		return
+	var rng := RandomNumberGenerator.new()
+	rng.seed = int(absf(origin.x) * 31.0 + absf(origin.z) * 17.0 + width * 7.0)
+	var hw := width * 0.5
+	var paint: String = {"Yard": "paint_amber", "HQ": "paint_blue", "Heights": "paint_white", "Plaza": "paint_white", "Cut": "scar"}.get(_region(String(_chunk.name)), "scar")
+	for sgn: float in [-1.0, 1.0]:
+		var s := 0.15
+		while s < total - 0.3:
+			var run := minf(rng.randf_range(0.35, 1.1), total - 0.1 - s)
+			Dress.patch(self, paint, origin, yaw, profile, s, s + run, sgn * (hw - 0.17) - 0.045, sgn * (hw - 0.17) + 0.045, 0.006)
+			s += run + rng.randf_range(0.12, 0.6)
+	# broad stains and rubber on the faces of the concrete and steel banks, so a slab is not one even grey
+	if surface_free("stain") and not String(_chunk.name) in WOOD_CHUNKS:
+		for i in int(width * total / 14.0):
+			var at := rng.randf_range(0.0, maxf(0.1, total - 1.6))
+			var w := minf(rng.randf_range(0.9, 2.6), width - 0.4)
+			var lat := rng.randf_range(-hw + 0.1, hw - 0.1 - w)
+			Dress.patch(self, "px:stain" if i % 2 else "px:tyre", origin, yaw, profile, at, minf(total - 0.05, at + rng.randf_range(1.2, 3.2)), lat, lat + w, 0.0072 + 0.0002 * (i % 4))
+
+
 ## Returns the run (foot to lip). The coping is registered as a rail.
 func quarter_pipe(origin: Vector3, yaw: float, width: float, radius: float, height: float, deck_depth: float, mat: String = "ramp_ply", neon: String = "neon_blue") -> float:
 	var p := arc_profile(radius, height)
@@ -619,7 +771,9 @@ func coping(lip: PackedVector3Array, outs: PackedVector3Array, closed: bool = fa
 	var under: PackedVector3Array = []
 	for i in lip.size():
 		under.append(lip[i] - outs[i] * 0.03 + Vector3.DOWN * 0.09)
+	_ride = 1.0
 	tube(under, 0.012, neon, closed, 4)
+	_ride = 0.0
 	_coping_blocks(lip, outs, closed)
 	tube(vis, TUBE_R, "rail_metal", closed)
 	BuildUp.coping_wear(self, vis, closed, TUBE_R)
@@ -730,7 +884,9 @@ func kicker(origin: Vector3, yaw: float, width: float, height: float, angle: flo
 	var f := fwd(yaw)
 	var lip := origin + f * p[p.size() - 1].x + Vector3.UP * height
 	var r := side(yaw) * (width * 0.5)
+	_ride = 1.0
 	tube(PackedVector3Array([lip - r, lip + r]), 0.016, neon)
+	_ride = 0.0
 	_foot_line(origin, f, r, neon)
 	joins.append({"foot": origin, "dir": f})
 	return p[p.size() - 1].x
@@ -874,6 +1030,8 @@ func wall_path(pts: PackedVector3Array, width: float, height: float, base_y: flo
 	var count := n if closed else n - 1
 	for i in count:
 		var j := (i + 1) % n
+		for sgn: float in [-1.0, 1.0]:
+			_kerbs.append([Vector3(pts[i].x, base_y, pts[i].z) + offs[i] * sgn * 1.9, Vector3(pts[j].x, base_y, pts[j].z) + offs[j] * sgn * 1.9])
 		var a := pts[i] + Vector3.UP * height
 		var b := pts[j] + Vector3.UP * height
 		var up := (b - a).cross(offs[i]).normalized()
@@ -901,7 +1059,7 @@ func wall_path(pts: PackedVector3Array, width: float, height: float, base_y: flo
 			quad("chrome", p + o + down, q + o + down, q + o + down * 1.45, p + o + down * 1.45, sn, false)
 			if neon != "":
 				var d := Vector3.DOWN * minf(0.2, (height + pts[i].y - base_y) * 0.55)
-				quad(neon, p + o + d, q + o + d, q + o + d + Vector3.DOWN * 0.022, p + o + d + Vector3.DOWN * 0.022, sn, false)
+				strip(neon, p + o + d, q + o + d, 0.022, sn)
 		_wear(a, b, offs[i], up, base_y, i)
 	if not closed:
 		for e: int in [0, n - 1]:
@@ -990,8 +1148,13 @@ func round_rail(pts: PackedVector3Array, floor_y: float, neon: String = "neon_bl
 	for p: Vector3 in pts:
 		vis.append(p + Vector3.DOWN * TUBE_R)
 		under.append(p + Vector3.DOWN * (TUBE_R * 2.0 + 0.012))
+	_ride = 1.0
 	tube(under, 0.011, neon, false, 4)
+	_ride = 0.0
 	tube(vis, TUBE_R, "rail_metal")
+	if pts[0].y - floor_y < 1.2 and floors.is_empty():
+		for i in pts.size() - 1:
+			_lanes.append([Vector3(pts[i].x, floor_y, pts[i].z), Vector3(pts[i + 1].x, floor_y, pts[i + 1].z)])
 	register(pts, kind)
 	for e: int in [0, pts.size() - 1]:
 		var out := (pts[e] - pts[1 if e == 0 else pts.size() - 2]).normalized()
@@ -1225,12 +1388,18 @@ func tube(pts: PackedVector3Array, radius: float, mat: String, closed: bool = fa
 			var d := pts[i] + r0[l] * radius
 			tri(mat, a, b, c, r0[k], r1[k], r1[l], false)
 			tri(mat, a, c, d, r0[k], r1[l], r0[l], false)
+			if NEONS.has(mat):
+				_thin(mat, [a, b, c, a, c, d], [a - pts[i], b - pts[j], c - pts[j], a - pts[i], c - pts[j], d - pts[i]])
 
 
 func _upright(a: Vector3, b: Vector3, r: float) -> void:
 	var tall := absf(b.y - a.y)
-	if r <= 0.25 and tall > 1.2 and Vector2(b.x - a.x, b.z - a.z).length() < 0.35 * tall and not ghost:
-		uprights.append(PackedVector3Array([a if a.y < b.y else b, b if a.y < b.y else a, Vector3(r, 0.0, 0.0)]))
+	if r <= 0.25 and tall > 0.7 and Vector2(b.x - a.x, b.z - a.z).length() < 0.35 * tall and not ghost:
+		var one := PackedVector3Array([a if a.y < b.y else b, b if a.y < b.y else a, Vector3(r, 0.0, 0.0)])
+		thin.append(one)
+		thin_of.append(String(_chunk.name))
+		if tall > 1.2:
+			uprights.append(one)
 
 
 ## A round-topped post you can natas spin on: a 5 cm "post" rail at the top centre.
@@ -1246,16 +1415,56 @@ func ribbon(pts: PackedVector3Array, width: float, mat: String, closed: bool = f
 		var b := pts[(i + 1) % n]
 		var o := (b - a).cross(Vector3.UP).normalized() * width * 0.5
 		quad(mat, a - o, a + o, b + o, b - o, Vector3.UP, false)
+		if NEONS.has(mat):
+			_thin(mat, [a - o, a + o, b + o, a - o, b + o, b - o], [-o, o, o, -o, o, -o])
+
+
+## Tell the neon shader how far the six vertices just added lie from the middle line of their tube or strip. tri() may
+## have swapped two of each to wind them, so they are found again by where they are.
+func _thin(mat: String, at: Array, out: Array) -> void:
+	if ghost or not _batch.has(mat):
+		return
+	var d: Dictionary = _batch[mat]
+	var v: PackedVector3Array = d.v
+	var from := v.size() - at.size()
+	if from < 0:
+		return
+	var uv: PackedVector2Array = d.uv
+	var uv2: PackedVector2Array = d.get("uv2", PackedVector2Array())
+	uv2.resize(v.size())
+	for i in range(from, v.size()):
+		var t := from + (i - from) / 3 * 3
+		for k in range(t - from, t - from + 3):
+			if v[i].is_equal_approx(at[k]):
+				var o: Vector3 = out[k]
+				uv[i] = Vector2(o.x, o.y)
+				uv2[i] = Vector2(o.z, _ride)
+				break
+	d.uv = uv
+	d.uv2 = uv2
+
+
+## A thin upright strip of light along a wall from a to b, `tall` downwards: widened like the tubes when far.
+func strip(mat: String, a: Vector3, b: Vector3, tall: float, n: Vector3) -> void:
+	var down := Vector3.DOWN * tall
+	quad(mat, a, b, b + down, a + down, n, false)
+	if NEONS.has(mat):
+		var h := -down * 0.5
+		_thin(mat, [a, b, b + down, a, b + down, a + down], [h, h, -h, h, -h, -h])
 
 
 # ---------------------------------------------------------------- solids and dressing
 
-func box(center: Vector3, size: Vector3, yaw: float, mat: String, collide: bool = true) -> void:
+## `lid` false: no top face is drawn, for a block that carries a floor of its own. Two faces a millimetre apart are one cell
+## to the bounced light (SDFGI), which takes the colour of whichever was drawn last: the hidden one can light the room.
+func box(center: Vector3, size: Vector3, yaw: float, mat: String, collide: bool = true, lid: bool = true) -> void:
 	var b := Basis(Vector3.UP, yaw)
 	var h := size * 0.5
 	_upright(center - Vector3.UP * h.y, center + Vector3.UP * h.y, maxf(h.x, h.z))
 	for axis in 3:
 		for sgn: float in [-1.0, 1.0]:
+			if not lid and axis == 1 and sgn > 0.0:
+				continue
 			var n := Vector3.ZERO
 			n[axis] = sgn
 			var u := Vector3.ZERO

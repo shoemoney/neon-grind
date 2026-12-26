@@ -11,7 +11,9 @@ const LIST_W := 460.0 ## the tricks, at normal text size
 const EDGE := 36.0
 const ROWS := 4
 const ROW_SIZE := 26
+const COUNT_W := 104.0 ## the number of tricks, left of the score, once the list cannot show them all
 const SCORE_H := 92.0
+const LEAVE_X := 48.0 ## how far a row drifts while it fades out
 const OLD_TIME := 2.0 ## seconds a trick stays in the list once there is a newer one
 const BANK_TIME := 1.4
 const SHATTER_TIME := 0.9
@@ -38,6 +40,7 @@ var _ages: PackedFloat32Array = [] ## per row: seconds since a newer one came
 var most := ROWS ## rows wanted now: fewer in a fight
 var _room := float(ROWS) ## eases to `most`
 var small := false ## the compact HUD
+var fight := false ## enemies are on him: the score alone
 var _sum := "" ## how the banked total came about
 signal bank_arrived
 
@@ -107,7 +110,7 @@ func cheer(word: String, line: String) -> void:
 
 
 func tick(delta: float) -> void:
-	_room = move_toward(_room, most, delta * 8.0)
+	_room = move_toward(_room, most, delta * 16.0)
 	for i in range(1, _ages.size()):
 		_ages[i] += delta
 	if mode == "idle":
@@ -202,13 +205,18 @@ func _grouped() -> Array[Dictionary]:
 
 
 func _big_size() -> int:
-	if small:
+	if small or fight:
 		return 66
 	return 66 + 10 * int(minf(sqrt(float(points * mult)) * 0.013, 3.0)) # four sizes: the digits of each new one are drawn afresh, mid-fight
 
 
 func _label(seg: Dictionary) -> String:
 	return str(seg.name) if seg.times == 1 else "%s ×%d" % [seg.name, seg.times]
+
+
+## How many tricks the line has, once that is more than the list holds; else 0 and the score stands alone.
+func count_shown() -> int:
+	return tricks.size() if tricks.size() > ROWS else 0
 
 
 ## The last four tricks, newest first: {name, label, share, special}. `share` is what the last of them was paid, in percent.
@@ -280,49 +288,63 @@ func _draw_live() -> void:
 	var times := "× %d" % mult
 	var pw := Kit.digits(null, Vector2.ZERO, pts, fs)
 	var tw := Kit.text_size(times, fs, Kit.NUM).x
-	while pw + tw + fs * 0.28 + 58.0 > SLOT_W and fs > 66:
+	var cw := COUNT_W if count_shown() > 0 and not fight else 0.0
+	while pw + tw + fs * 0.28 + 58.0 + cw > SLOT_W and fs > 66:
 		fs -= 10
 		pw = Kit.digits(null, Vector2.ZERO, pts, fs)
 		tw = Kit.text_size(times, fs, Kit.NUM).x
 	var gap := fs * 0.28
 	var left := right - 24.0 - tw - gap - pw
-	var slab := Rect2(left - 34, cy - fs * 0.42, right - left + 26, fs * 0.84)
+	var slab := Rect2(left - 34 - cw, cy - fs * 0.42, right - left + 26 + cw, fs * 0.84)
 	# A soft slab keeps the score readable over a lit floor.
 	draw_colored_polygon(Kit.bar_points(slab), Color(0.0, 0.01, 0.03, 0.55))
 	bounds = slab.grow_individual(0, 0, 18, 0)
 	_draw_rows(right, cy - SCORE_H * 0.5 - 2.0)
-	draw_set_transform(Vector2(left + pw, cy), 0.0, Vector2.ONE * (1.0 + _punch * 0.16))
+	if cw > 0.0:
+		var at := left - 34.0 - cw * 0.5 + 14.0
+		Kit.text(self, Vector2(at, cy + 6.0), str(count_shown()), 34, Kit.WHITE, Kit.NUM, 1)
+		Kit.text(self, Vector2(at, cy + 26.0), "TRICKS", 18, Kit.SKY, Kit.NUM, 1, 0.0)
+	Kit.xform(self, Vector2(left + pw, cy), 0.0, Vector2.ONE * (1.0 + _punch * 0.16))
 	Kit.digits(self, Vector2(-pw, fs * 0.36), pts, fs)
 	# not by more than the rim has room for: the screen ends on the right
-	draw_set_transform(Vector2(right - 24.0 - tw, cy), 0.0, Vector2.ONE * (1.0 + _mult_punch * minf(0.2, 40.0 / tw)))
+	Kit.xform(self, Vector2(right - 24.0 - tw, cy), 0.0, Vector2.ONE * (1.0 + _mult_punch * minf(0.2, 40.0 / tw)))
 	Kit.text(self, Vector2(0, fs * 0.36), times, fs, Kit.BLUE.lerp(Kit.WHITE, _mult_punch), Kit.NUM)
-	draw_set_transform(Vector2.ZERO)
+	Kit.xform(self)
 
 
 ## A ticker: a new trick comes in at the foot and pushes the others up one row; the fifth is gone.
 func _draw_rows(right: float, foot: float) -> void:
 	var list := _rows
 	var step := _step()
-	var k := Kit.ease_out(_snap) if _rolls else 1.0
-	var push := (1.0 - k) * step * Kit.motion
 	var w := list_width()
 	var up := 0
 	for i in list.size():
-		var y := foot - step * (i + 1) + (push if i > 0 else 0.0)
-		var stays := row_alpha(i)
-		if stays > 0.0:
+		if row_alpha(i) > 0.0:
 			up = i + 1
-		_draw_row(list[i], Rect2(right - w, y, w, step - 3.0), stays * [1.0, 0.92, 0.8, 0.66][i] * (0.3 + 0.7 * k if i == 0 else 1.0), i == 0)
-	if not _gone.is_empty() and k < 1.0 and row_alpha(list.size() - 1) >= 1.0:
-		_draw_row(_gone, Rect2(right - w, foot - step * ROWS, w, step - 3.0), 0.66 * maxf(0.0, 1.0 - k * 1.6), false)
+		var out := (1.0 - row_alpha(i)) * LEAVE_X * Kit.motion
+		_draw_row(list[i], Rect2(right - w + out, foot - step * (i + 1) + row_push(i), w, step - 3.0), row_ink(i), i == 0)
 	if up > 0:
 		bounds = bounds.merge(Rect2(right - w, foot - step * up, w + 8.0, step * up))
+
+
+## The older rows start a place low and ride up.
+func row_push(i: int) -> float:
+	return (1.0 - Kit.ease_out(_snap)) * _step() * Kit.motion if _rolls and i > 0 else 0.0
+
+
+## How strongly row i is printed. A new trick shows only once the one before it has moved out of its place, and the
+## row that rolls off the top is gone at once: no two are ever printed over each other.
+func row_ink(i: int) -> float:
+	var a := pow(row_alpha(i), 2.0) # leaving, it is faint at once: never a second full line beside the ones staying
+	if i > 0 or not _rolls:
+		return a
+	return a * clampf((Kit.ease_out(_snap) - 0.93) / 0.07 if Kit.motion > 0.0 else 1.0, 0.0, 1.0)
 
 
 ## An older trick has been read after a moment: it goes, from the top down. The newest stays as long as the line runs.
 func row_alpha(i: int) -> float:
 	var a := clampf(_room - i, 0.0, 1.0)
-	return a if i == 0 or i >= _ages.size() else a * clampf((OLD_TIME - _ages[i]) / 0.3 + 1.0, 0.0, 1.0)
+	return a if i == 0 or i >= _ages.size() else a * clampf((OLD_TIME - _ages[i]) / 0.18 + 1.0, 0.0, 1.0)
 
 
 func _draw_row(row: Dictionary, r: Rect2, a: float, newest: bool) -> void:
@@ -336,9 +358,9 @@ func _draw_row(row: Dictionary, r: Rect2, a: float, newest: bool) -> void:
 	var ink := SPECIAL if row.special else (NEWEST if newest else Kit.WHITE)
 	var room := r.size.x - share_width() - 34.0
 	var wide := Kit.text_size(row.label, ROW_SIZE, Kit.NUM).x
-	draw_set_transform(Vector2(r.position.x + 24, base), 0.0, Vector2(minf(1.0, room / maxf(1.0, wide)), 1.0))
+	Kit.xform(self, Vector2(r.position.x + 24, base), 0.0, Vector2(minf(1.0, room / maxf(1.0, wide)), 1.0))
 	Kit.text(self, Vector2.ZERO, row.label, ROW_SIZE, Color(ink, a), Kit.NUM, 0, 0.5)
-	draw_set_transform(Vector2.ZERO)
+	Kit.xform(self)
 	Kit.text(self, Vector2(r.end.x - 14, base), "%d%%" % row.share, ROW_SIZE, Color(share_ink(row.share), a), Kit.NUM, 2, 0.5)
 
 
@@ -351,9 +373,9 @@ func _draw_cheer() -> void:
 	var plate := Rect2(c.x - w * 0.5, c.y - 48, w, 76.0 + (Kit.fs(24) + 18.0 if cheer_line != "" else 0.0))
 	bounds = plate
 	draw_colored_polygon(Kit.panel_points(plate, 14), Color(Kit.GLASS, 0.82))
-	draw_set_transform(c + Vector2(0, 8), 0.0, Vector2.ONE * lerpf(1.0 + 0.35 * Kit.motion, 1.0, k))
+	Kit.xform(self, c + Vector2(0, 8), 0.0, Vector2.ONE * lerpf(1.0 + 0.35 * Kit.motion, 1.0, k))
 	Kit.text(self, Vector2.ZERO, cheer_word, 66, CHEER_INK, Kit.NUM, 1)
-	draw_set_transform(Vector2.ZERO)
+	Kit.xform(self)
 	# an underline that runs out from the middle, like the board landing under it
 	var run := Kit.ease_out(clampf((_t - 0.1) / 0.3, 0.0, 1.0)) * word * 0.5
 	draw_colored_polygon(Kit.bar_points(Rect2(c.x - run - 6, c.y + 17, run * 2.0 + 12, 5)), Kit.BLUE)
@@ -361,35 +383,39 @@ func _draw_cheer() -> void:
 		Kit.text(self, Vector2(c.x, c.y + 28 + Kit.fs(24)), cheer_line, 24, Kit.WHITE, Kit.BODY, 1)
 
 
+## The score stays in its place and size; what it says about itself is a plate as wide as the trick list right above it,
+## so the landing stays in view. In a fight there is no plate, only the word beside the number.
 func _draw_bank() -> void:
-	modulate.a = 1.0
 	var slam := clampf(_t / 0.14, 0.0, 1.0)
-	# Leaves where it stands: a flying number crosses the people on screen.
 	var out := clampf((_t - BANK_TIME + 0.18) / 0.18, 0.0, 1.0)
 	modulate.a = 1.0 - out
-	var s := Kit.num_str(banked_total)
-	var half := Kit.digits(null, Vector2.ZERO, s, 84) * 0.5 + 100.0
-	var start := Vector2(size.x - 10.0 - half, _score_y() - 48.0)
-	var base := start + Vector2(0, 62)
-	var p := start + Vector2(0, out * 18.0 * Kit.motion)
-	var k := lerpf(1.0 + 0.3 * Kit.motion, 1.0, Kit.ease_out(slam))
-	draw_set_transform(p, 0.0, Vector2.ONE * k)
-	Kit.digits(self, Vector2(0, 24), s, 84, Kit.WHITE, 1)
-	draw_set_transform(Vector2.ZERO)
-	bounds = Rect2(start.x - half, start.y - 52, half * 2.0, 128)
-	if slam >= 1.0:
-		var w := Kit.digits(null, Vector2.ZERO, s, 84) * 0.5 + 40
-		var spread := clampf((_t - 0.18) / 0.3, 0.0, 1.0)
-		for side: float in [-1.0, 1.0]:
-			var x := base.x + side * (w + spread * 20.0)
-			draw_colored_polygon(Kit.bar_points(Rect2(x - 40, start.y - 4, 80, 10)), Color(Kit.BLUE, 1.0 - spread * 0.5))
-		# Upright letters with air between them: slanted and tight it was read as another word. And why: the line is over, this is safe.
-		var word := "B A N K E D"
-		var why := "LINE OVER, SCORE SAFE" + ("  ·  " + _sum if _sum != "" else "")
-		var small_size := Kit.fit(why, 20, half * 2.0 + 60.0 if half > 200.0 else 420.0, Kit.BOLD)
-		var tag := maxf(Kit.text_size(word, 34, Kit.BOLD).x, Kit.text_size(why, small_size, Kit.BOLD).x) + 44.0
-		var plate := Rect2(minf(base.x - tag * 0.5, size.x - 14.0 - tag), base.y - 22, tag, Kit.fs(34) + Kit.fs(small_size) + 18.0)
-		draw_colored_polygon(Kit.bar_points(plate), Color(0.008, 0.015, 0.035, 0.9))
-		Kit.text(self, Vector2(plate.get_center().x, plate.position.y + Kit.fs(34) + 1), word, 34, Kit.WHITE, Kit.BOLD, 1, 0.0)
-		Kit.text(self, Vector2(plate.get_center().x, plate.end.y - 9), why, small_size, Kit.SKY, Kit.BOLD, 1, 0.0)
-		bounds = bounds.merge(plate)
+	var right := size.x - EDGE
+	var cy := _score_y() + out * 18.0 * Kit.motion
+	var sum := Kit.num_str(banked_total)
+	var fs := 66
+	var pw := Kit.digits(null, Vector2.ZERO, sum, fs)
+	var word_w := Kit.text_size("BANKED", 26, Kit.BOLD).x + 20.0 if fight else 0.0
+	var slab := Rect2(right - 24.0 - pw * 1.16 - word_w - 34.0, cy - fs * 0.42, pw * 1.16 + word_w + 60.0, fs * 0.84) # room for the slam
+	draw_colored_polygon(Kit.bar_points(slab), Color(0.0, 0.01, 0.03, 0.55))
+	bounds = slab.grow_individual(0, 0, 18, 0)
+	var k := lerpf(1.0 + 0.16 * Kit.motion, 1.0, Kit.ease_out(slam))
+	Kit.xform(self, Vector2(right - 24.0, cy), 0.0, Vector2.ONE * k)
+	Kit.digits(self, Vector2(-pw, fs * 0.36), sum, fs, Kit.BLUE.lerp(Kit.WHITE, slam))
+	Kit.xform(self)
+	if fight:
+		Kit.text(self, Vector2(right - 24.0 - pw * k - 16.0, cy + Kit.fs(26) * 0.35), "BANKED", 26, Kit.SKY, Kit.BOLD, 2, 0.0)
+		return
+	var w := list_width()
+	var why := "LINE OVER, SCORE SAFE"
+	var h := Kit.fs(30) + Kit.fs(20) + 16.0
+	var plate := Rect2(right - w, _score_y() - SCORE_H * 0.5 - 2.0 - h, w, h)
+	draw_colored_polygon(Kit.bar_points(plate), Color(0.008, 0.015, 0.035, 0.9))
+	# the two strips run out from the left edge as it lands
+	var run := Kit.ease_out(clampf((_t - 0.05) / 0.25, 0.0, 1.0))
+	draw_colored_polygon(Kit.bar_points(Rect2(plate.position, Vector2(6, h))), Kit.BLUE)
+	draw_colored_polygon(Kit.bar_points(Rect2(plate.position.x, plate.position.y, w * run, 4)), Kit.BLUE)
+	Kit.text(self, Vector2(plate.position.x + 24, plate.position.y + Kit.fs(30) + 2), "B A N K E D", 30, Kit.WHITE, Kit.BOLD, 0, 0.0)
+	Kit.text(self, Vector2(plate.position.x + 24, plate.end.y - 9), why, Kit.fit(why, 20, w - 48.0, Kit.BOLD), Kit.SKY, Kit.BOLD, 0, 0.0)
+	if _sum != "":
+		Kit.text(self, Vector2(plate.end.x - 14, plate.position.y + Kit.fs(30) + 2), _sum, 24, Kit.WHITE, Kit.NUM, 2, 0.0)
+	bounds = bounds.merge(plate)

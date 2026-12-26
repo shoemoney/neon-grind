@@ -21,9 +21,17 @@ var _pool: SpotLight3D
 var _scan := 0.0
 
 var _share := 1.0
+var _face_k := 1.0 ## how much stronger a stage wants the face lamp, and where it hangs: see set_face()
+var _face_at := Vector2(0.35, 0.10) ## sideways of the lens line, metres over the head
 var _neon: OmniLight3D ## the strongest sign round him, brought near
 var _sign: Array = [Color.WHITE, Vector3.UP, 0.0]
 var _sign_wait := 0.0
+
+## The title hangs his own small lamp low, under his brow, and turns it up: it is for his eyes, not for more light.
+func set_face(k: float = 1.0, at: Vector2 = Vector2(0.35, 0.10)) -> void:
+	_face_k = k
+	_face_at = at
+	_face.light_energy = FACE * k * _share
 
 ## A film scene brings its own lamps: how much of these stays, 0..1.
 func set_share(k: float) -> void:
@@ -31,7 +39,7 @@ func set_share(k: float) -> void:
 	_key.light_energy = KEY * k
 	_bounce.light_energy = BOUNCE * k
 	_pool.light_energy = POOL * k
-	_face.light_energy = FACE * k
+	_face.light_energy = FACE * _face_k * k
 	for l: Light3D in [_key, _bounce, _pool, _rim, _neon, _face]:
 		l.visible = k > 0.01
 	set_overclock(_over, _kick)
@@ -117,7 +125,7 @@ func set_overclock(k: float, kick: float) -> void:
 
 ## Harder rim when the background is on fire.
 func set_heat(k: float) -> void:
-	_key.light_energy = KEY * (1.0 + 0.3 * k) * _share
+	_key.light_energy = KEY * (1.0 + 0.1 * k) * _share
 	_pool.light_energy = POOL * (1.0 + 1.6 * k) * _share # the arena floor is black: he carries his own patch of light
 	_edge.set_shader_parameter("fill", lerpf(0.012, 0.006, k)) # dark cloth against flame reads by its edge
 	_edge.set_shader_parameter("strength", lerpf(lerpf(0.5, 0.8, k), 0.9, _apart_now()) + 0.75 * _over + 0.8 * _kick)
@@ -165,7 +173,7 @@ func _tag(node: Node) -> void:
 	var mesh := node as MeshInstance3D
 	if mesh:
 		Look.set_layers(mesh, LAYER | (mesh.layers & Cinema.LAYER)) # only this layer, so ground decals skip the hero
-		if mesh.material_overlay == null:
+		if mesh.material_overlay == null and mesh.name != &"Stubble": # a lit edge on each hair of his beard
 			mesh.material_overlay = _edge
 		# the board's own lights must not outshine his face
 		for i in mesh.mesh.get_surface_count() if mesh.mesh else 0:
@@ -202,4 +210,4 @@ func _process(delta: float) -> void:
 	_pool.global_position = base - to_cam * 0.5 + Vector3(0.0, 4.6, 0.0)
 	_rim.global_position = base - to_cam * 1.7 + right * 0.7 + Vector3(0.0, 2.0, 0.0)
 	var head := Face.star if Face.star.is_finite() and Face.star.distance_squared_to(base) < 9.0 else base + Vector3(0.0, 1.62, 0.0)
-	_face.global_position = head + ((cam.global_position - head).normalized() + right * 0.35).normalized() * 0.75 + Vector3(0.0, 0.10, 0.0)
+	_face.global_position = head + ((cam.get_camera_transform().origin - head).normalized() + right * _face_at.x).normalized() * 0.75 + Vector3(0.0, _face_at.y, 0.0)

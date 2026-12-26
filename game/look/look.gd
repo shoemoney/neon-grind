@@ -5,6 +5,7 @@ extends Node3D
 
 const Plain := preload("res://look/plain.gd")
 const Mirror := preload("res://look/mirror.gd")
+const DryLines := preload("res://look/dry_lines.gd")
 const SHADERS := "res://look/shaders/"
 const TEX := "res://assets/tex/look/"
 const MATERIAL_IDS: PackedStringArray = ["asphalt_wet", "concrete", "concrete_dark", "metal_dark", "chrome", "plaza_tile", "brick", "container_blue", "container_rust", "facade_a", "facade_b", "facade_c", "facade_d", "glass", "gold", "neon_blue", "neon_magenta", "neon_amber", "neon_teal", "neon_red", "neon_white", "rail_metal", "ramp_ply", "ramp_steel", "water", "hazard", "curb"]
@@ -21,7 +22,7 @@ const MOODS: Dictionary = {
 		"bloom_at": 1.4, "protect": 0.4, "key_yaw": -38.0, "exposure": 1.3, "ambient": 0.72, "amb_c": Color(0.42, 0.42, 0.5), "glow": 0.5, "saturation": 1.12, "contrast": 1.08,
 		"moon": Color(0.74, 0.78, 0.94), "moon_e": 0.7, "rim": Color(1.0, 0.56, 0.36), "rim_e": 0.4,
 		"zenith": Color(0.026, 0.032, 0.06), "horizon": Color(0.13, 0.11, 0.18), "glow_a": Color(0.62, 0.2, 0.4), "glow_b": Color(0.18, 0.4, 0.62),
-		"fog": Color(0.085, 0.14, 0.27), "fog_d": 0.0058, "fog_near": 28.0, "fog_far": 210.0, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
+		"fog": Color(0.09, 0.15, 0.3), "fog_d": 0.0069, "fog_near": 22.0, "fog_far": 210.0, "haze": 0.015, "haze_c": Color(0.66, 0.64, 0.74), "haze_e": Color(0.06, 0.05, 0.08),
 		"overclock": 0.0, "chase": 0.0, "vignette": 0.42},
 	"overclock": {}, # no weather of its own: it keeps the mood it started in (see _refresh)
 	"chase": {
@@ -31,7 +32,7 @@ const MOODS: Dictionary = {
 		"fog": Color(0.09, 0.11, 0.24), "fog_d": 0.0062, "fog_near": 28.0, "fog_far": 210.0, "haze": 0.018, "haze_c": Color(0.62, 0.6, 0.72), "haze_e": Color(0.045, 0.03, 0.06),
 		"overclock": 0.0, "chase": 1.0, "vignette": 0.5},
 	"boss": {
-		"bloom_at": 1.8, "protect": 0.7, "key_yaw": -105.0, "exposure": 1.38, "ambient": 1.75, "amb_c": Color(0.47, 0.47, 0.49), "glow": 0.28, "saturation": 1.02, "contrast": 1.06,
+		"bloom_at": 1.8, "protect": 0.7, "key_yaw": -105.0, "exposure": 1.38, "ambient": 1.05, "amb_c": Color(0.4, 0.44, 0.54), "glow": 0.28, "saturation": 1.04, "contrast": 1.14,
 		"moon": Color(0.7, 0.8, 1.0), "moon_e": 0.95, "rim": Color(0.6, 0.72, 1.0), "rim_e": 0.45,
 		"zenith": Color(0.02, 0.008, 0.022), "horizon": Color(0.09, 0.04, 0.08), "glow_a": Color(0.75, 0.05, 0.1), "glow_b": Color(0.16, 0.2, 0.34),
 		"fog": Color(0.02, 0.026, 0.055), "fog_d": 0.0078, "fog_near": 20.0, "fog_far": 72.0, "haze": 0.009, "haze_c": Color(0.58, 0.57, 0.66), "haze_e": Color(0.012, 0.008, 0.012),
@@ -51,7 +52,7 @@ const DISTRICT_GRADES: Dictionary = {
 const DISTRICT_AIR: Dictionary = {
 	"Diamond Plaza": {"clear": 5.0, "haze": 0.7, "fog": 0.5, "rain": 0.6, "moon": 0.6, "ambient": 1.0, "tint": 0.22, "sat": 1.0, "contrast": 1.0}, # open, clean, cool
 	"Neon Row": {"clear": 0.0, "haze": 2.0, "fog": 1.15, "rain": 0.45, "moon": 0.75, "ambient": 1.12, "tint": 0.26, "sat": 1.06, "contrast": 1.0}, # steam and pink light
-	"The Cut": {"clear": 6.0, "haze": 1.7, "fog": 1.35, "rain": 1.0, "moon": 1.7, "ambient": 1.8, "tint": 0.14, "sat": 0.98, "contrast": 0.99}, # downpour in a drain: the green is in the mist and the tubes, not in the concrete
+	"The Cut": {"clear": 6.0, "haze": 1.7, "fog": 1.35, "rain": 1.0, "moon": 1.05, "ambient": 1.05, "tint": 0.14, "sat": 0.98, "contrast": 0.99}, # downpour in a drain: the green is in the mist and the tubes, not in the concrete
 	"Razorback Yard": {"clear": 13.0, "haze": 1.5, "fog": 1.2, "rain": 0.55, "moon": 1.5, "ambient": 1.45, "tint": 0.1, "sat": 0.96, "contrast": 1.03}, # sodium lamps and smoke over grey concrete
 	"Chrome Heights": {"clear": 5.0, "haze": 0.45, "fog": 0.65, "rain": 0.3, "moon": 1.0, "ambient": 0.95, "tint": 0.24, "sat": 0.9, "contrast": 1.07}, # cold, expensive, crisp
 }
@@ -210,7 +211,10 @@ static func shader_mat(shader: String, params: Dictionary = {}) -> ShaderMateria
 	m.set_shader_parameter("noise_tex", texture("noise.png"))
 	m.set_shader_parameter("soft_tex", texture("soft_n.png"))
 	if own[0] in ["asphalt", "solid", "stone"]:
-		m.set_shader_parameter("signs_tex", Mirror.texture())
+		m.set_shader_parameter("contacts_tex", Mirror.contacts())
+		m.set_shader_parameter("kerb_tex", Mirror.kerbs())
+		m.set_shader_parameter("smear_tex", Mirror.smear())
+		m.set_shader_parameter("dry_tex", DryLines.texture())
 	if shader == "slab" or shader == "asphalt":
 		m.set_shader_parameter("detail_tex", texture("detail.png"))
 		m.set_shader_parameter("agg_tex", texture("agg_n.png"))
@@ -766,6 +770,7 @@ func _process(delta: float) -> void:
 	if _hero and is_instance_valid(_hero):
 		_hero.call("set_overclock", over, _kick)
 		_hero.call("set_heat", clampf((float(_values.protect) - 0.5) / 0.4, 0.0, 1.0))
+		_edge_him()
 	_post.set_shader_parameter("damage", _damage)
 
 	var cam := get_viewport().get_camera_3d()
@@ -778,15 +783,24 @@ func _process(delta: float) -> void:
 func _city_once() -> void:
 	var g := get_node_or_null("/root/G")
 	var city: Variant = g.get("city") if g else null
-	if _city_done or not (city is Node and is_instance_valid(city)) or (city as Node).get_child_count() == 0:
+	if _city_done or not (city is Node and is_instance_valid(city)) or (city as Node).get_child_count() == 0 or half_built(city):
 		return
 	_city_done = true
 	(load("res://look/city_pass.gd") as GDScript).call("run", city)
 	_pieces.assign((load("res://look/city_pass.gd") as GDScript).call("drain_pieces", city))
-	_mirror.call("adopt", (load("res://look/city_pass.gd") as GDScript).get("signs"))
 	street.call("adopt", city)
 	floods.call("adopt", city)
+	# the lamps streak in the water as the signs do
+	var bright: Array = ((load("res://look/city_pass.gd") as GDScript).get("signs") as Array).duplicate()
+	for spot: SpotLight3D in floods.spots:
+		bright.append([spot.global_position, spot.light_color, 0.6])
+	_mirror.call("adopt", bright)
 	apply_quality()
+
+## On a start with a window the city is laid over many pictures: streets first, the parks handed over last. Swept in
+## between, it had no hover lamps, no signs for the wet floor and hardly a lamp from its neon.
+static func half_built(city: Node) -> bool:
+	return city.has_node("CityBlocks") and not city.has_node("SkateParks")
 
 ## Shader warm-up, behind the loading screen and without help from outside: the first frame with a rider
 ## and a camera draws every effect, tier-dependent pass and mood-bound light this folder owns; the frame
@@ -818,6 +832,17 @@ func _boot() -> void:
 		for child in get_children():
 			if child.has_method("cool"):
 				child.call("cool")
+
+## In a brawl the floor shines behind him: his own thin edge (hero_light.gd sets it anew every frame) goes warm and
+## stronger, so his outline holds. The gang have their back lights (characters.gd).
+func _edge_him() -> void:
+	var k: float = _mirror.get("fight_dim")
+	if k <= 0.0 or not _cine.is_empty() or _hero == null or not is_instance_valid(_hero):
+		return
+	var edge := _hero.get("_edge") as ShaderMaterial
+	edge.set_shader_parameter("color", (edge.get_shader_parameter("color") as Color).lerp(Color(1.0, 0.86, 0.62), 0.6 * k))
+	edge.set_shader_parameter("around", maxf(float(edge.get_shader_parameter("around")), k))
+	edge.set_shader_parameter("strength", float(edge.get_shader_parameter("strength")) + 0.7 * k)
 
 ## Living enemies close to the rider. In within a third of a second, out over two, so it never flickers.
 func _sense_fight(real: float) -> void:

@@ -114,18 +114,29 @@ func _draw_rim() -> void:
 	Kit.outline(_rim, shape(), Kit.BLUE, 2.5)
 
 
+var _pinned: Array[Vector2] = []
+
+## One sign to a spot: what would lie on another is left out. North is there first, then the next mission.
+func _pin(at: Vector2, symbol: String, fill: Color, ink: Color, r: float) -> void:
+	if _pinned.any(func(q: Vector2) -> bool: return q.distance_to(at) < 26.0):
+		return
+	_pinned.append(at)
+	Kit.pin(_marks, at, symbol, fill, ink, r)
+
+
 func _draw_marks() -> void:
 	var o := _origin()
-	for j: Dictionary in _jobs:
-		if j.has("pos") and not str(j.get("id", "")).begins_with("daily_") and not j.get("done", false) and (j.pos as Vector3).distance_to(o) < 90.0:
-			Kit.pin(_marks, _project(j.pos), "J", Color(0.62, 0.72, 0.86), Color(0.01, 0.03, 0.08), 10.0)
+	_pinned = [_project(o + Vector3(0, 0, -400))]
+	for m: Dictionary in _missions:
+		if m.get("unlocked", true) and not m.get("done", false) and m.has("pos"):
+			_pin(_project(m.pos), "!", Kit.BLUE, Color(0.01, 0.03, 0.08), 14.0)
 	if G.city:
 		var marks: Variant = G.city.get("marks")
 		if marks is Dictionary and (marks as Dictionary).has("shop"):
-			Kit.pin(_marks, _project(marks["shop"]), "$", Kit.WHITE, Kit.BLUE_DEEP, 13.0)
-	for m: Dictionary in _missions:
-		if m.get("unlocked", true) and not m.get("done", false) and m.has("pos"):
-			Kit.pin(_marks, _project(m.pos), "!", Kit.BLUE, Color(0.01, 0.03, 0.08), 14.0)
+			_pin(_project(marks["shop"]), "$", Kit.WHITE, Kit.BLUE_DEEP, 13.0)
+	for j: Dictionary in _jobs:
+		if j.has("pos") and not str(j.get("id", "")).begins_with("daily_") and not j.get("done", false) and (j.pos as Vector3).distance_to(o) < 90.0:
+			_pin(_project(j.pos), "J", Color(0.62, 0.72, 0.86), Color(0.01, 0.03, 0.08), 10.0)
 	for n in Kit.npcs(get_tree()):
 		var a := n as Node3D
 		if a == null:

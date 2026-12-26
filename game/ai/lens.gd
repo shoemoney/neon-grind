@@ -73,3 +73,70 @@ static func in_the_way(box: AABB, eye: Vector3, hero: Vector3) -> bool:
 	# stop short of him: what he stands on or grinds is not in his way
 	var stop := eye + (hero - eye) * maxf(0.0, 1.0 - 1.6 / maxf(1.6, eye.distance_to(hero)))
 	return box.grow(BY_LINE).intersects_segment(eye, stop) != null
+
+
+## The same for people, in any fight (the rig holds one). An enemy within CLOSE of the lens, or well in front of him on
+## the line to it, goes: all of him, shield and iron too, in a tenth of a second, dissolving as anybody does there
+## (look/characters.gd). Actors spare whoever is hitting him until the lens is all but inside, and that was the brute's
+## fist over a third of the picture: this has the last word, after them and before they are drawn.
+class Clear extends Node:
+	const CLOSE := 1.8 ## metres from the lens to his body
+	const BACK := 2.1 ## and this far before he returns, or he flickers on the edge
+	const BEFORE := 1.2 ## metres nearer the lens than the skater, to count as in front of him
+
+	var rig: Node3D
+	var _gone := {} ## actor id -> 0..1
+
+	func _init(rig_: Node3D = null) -> void:
+		rig = rig_
+		process_priority = 45 # after the camera and every actor, before look/characters.gd at 50
+
+	func _process(delta: float) -> void:
+		var cam: Camera3D = rig.get("camera")
+		var hero: Node3D = G.player
+		var crowd := get_tree().get_first_node_in_group("crowd")
+		var list: Variant = crowd.get("actors") if crowd else null
+		if not list is Array or cam == null or not cam.current or hero == null or not is_instance_valid(hero) or rig.get("mode") != 0:
+			_gone.clear()
+			return
+		var eye := cam.global_position
+		var chest := hero.global_position + Vector3.UP
+		var step_ := delta / maxf(Engine.time_scale, 0.05) * 10.0
+		for a: Variant in list:
+			if not is_instance_valid(a) or not a.has_method("_set_fade"):
+				continue
+			var id: int = a.get_instance_id()
+			var was: float = _gone.get(id, 0.0)
+			var want := 0.0
+			# (Voss is the scene and the dead clear away by themselves)
+			if a.get("alive") == true and a.get("hostile") == true and a.get("kind") != "boss":
+				want = float(blocks(eye, chest, (a as Node3D).global_position, a.get("radius"), a.get("height"), was > 0.0))
+			if want == 0.0 and was == 0.0:
+				continue
+			var now := move_toward(was, want, step_)
+			_gone[id] = now
+			if now <= 0.0:
+				_gone.erase(id)
+			if now > float(a.get("_fade")):
+				a.set("_melt", now)
+				a.call("_set_fade", now)
+			# the light on what he will hit with is a thing of its own: without him it hung in the air
+			var spark: Variant = a.get("_threat_light")
+			if now > 0.5 and is_instance_valid(spark):
+				spark.visible = false
+
+	## Is this man, feet at `at`, in the way of a lens at `eye` that looks at `chest`?
+	static func blocks(eye: Vector3, chest: Vector3, at: Vector3, radius: float, height: float, already: bool) -> bool:
+		var body := Vector3(at.x, clampf(eye.y, at.y, at.y + height), at.z)
+		if eye.distance_to(body) - radius < (BACK if already else CLOSE):
+			return true
+		var line := Vector2(chest.x - eye.x, chest.z - eye.z)
+		var far := line.length()
+		if far < 0.5:
+			return false
+		var rel := Vector2(at.x - eye.x, at.z - eye.z)
+		var along := rel.dot(line) / far
+		if along <= 0.0 or along > far - BEFORE or absf(rel.cross(line)) / far > radius + 0.25:
+			return false
+		var y := lerpf(eye.y, chest.y, along / far)
+		return y > at.y - 0.1 and y < at.y + height + 0.2

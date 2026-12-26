@@ -20,6 +20,13 @@ const KINDS: Dictionary = {
 ## Tallest each form may be; wide low forms next to thin tall ones make the roof line.
 const LIMIT: Dictionary = {"cooler": 58.0, "watertower": 50.0, "spillway": 66.0, "silos": 74.0, "furnace": 80.0, "pagoda": 92.0, "gasholder": 52.0, "liftgate": 88.0, "lantern": 96.0}
 const BAY: Array[Vector2] = [Vector2(1.7, 3.9), Vector2(3.0, 3.4), Vector2(4.0, 4.4), Vector2(3.6, 3.6), Vector2(1.5, 4.0)]
+## Height of a district's far towers against the others.
+const REACH: Dictionary = {"Diamond Plaza": 1.05, "Neon Row": 0.94, "The Cut": 0.68, "Razorback Yard": 0.78, "Chrome Heights": 1.18}
+## Colour of the lit air over each district, and how strong it is.
+const AIR: Dictionary = {"Diamond Plaza": "3a78c0", "Neon Row": "b0407c", "The Cut": "2a9a78", "Razorback Yard": "c06a2a", "Chrome Heights": "8a78b0"}
+const HAZE := 0.22
+## Share of rooms lit, on top of what each form asks for: the light of a tower comes out of its windows.
+const AWAKE := 1.35
 const GLASS := 0
 const SHUTTER := 1
 const SLOT := 2
@@ -32,6 +39,9 @@ var x: Transform3D
 var backed := false ## nobody can see the rear of what is being raised: leave it plain
 var _turn: Dictionary = {}
 var raised: Dictionary = {} ## form -> how many stand
+var deco := RandomNumberGenerator.new() ## roof plant and stairs roll their own dice, so the forms keep theirs
+var roofs := 0 ## how many roofs carry plant
+var stairs := 0 ## how many walls carry a fire stair
 
 func _init(blocks: CityBlocks) -> void:
 	b = blocks
@@ -48,12 +58,25 @@ func next(zone: String) -> String:
 func raise(kind: String, centre: Vector3, n: Vector3, w: float, d: float, y0: float, y1: float) -> void:
 	raised[kind] = int(raised.get(kind, 0)) + 1
 	x = Transform3D(Basis(Vector3.UP.cross(n), Vector3.UP, n), Vector3(centre.x, 0, centre.z))
+	deco.seed = hash(Vector3i(roundi(centre.x * 4.0), roundi(centre.z * 4.0), roundi(y1)))
+	# the horizon reads by direction: low wide waterworks to the west, tall stone to the east
+	if y0 < -7.0:
+		y1 = y0 + (y1 - y0) * float(REACH.get(b.zone, 1.0))
 	call("_" + kind, w, d, y0, minf(y1, y0 + float(LIMIT.get(kind, 500.0))))
+	if y0 < -7.0:
+		_air(w, d)
 
 # ------------------------------------------------------------------ tools
 
+## The air between here and there: each district's street light hanging at the foot of its far towers, so that
+## whatever stands nearer is cut out dark against it. One soft additive sheet a tower, very faint.
+func _air(w: float, d: float) -> void:
+	var half := w * 1.1
+	var z := d * 0.62
+	b.kit.add_quad("pool:%s:%.2f" % [AIR.get(b.zone, "4a5a90"), HAZE], x * Vector3(-half, -30.0, z), x * Vector3(half, -30.0, z), x * Vector3(half, 62.0, z), x * Vector3(-half, 62.0, z))
+
 func _face(lang: int, tint: String, lit: float) -> String:
-	return "w:%d:%s:%.2f" % [lang, tint, lit]
+	return "w:%d:%s:%.2f" % [lang, tint, minf(lit * AWAKE, 0.97)]
 
 func _pick(list: Array) -> Variant:
 	return list[rng.randi() % list.size()]
@@ -83,7 +106,16 @@ func _shell(mat: String, rings: Array[PackedVector3Array], cap := true) -> void:
 	b.kit.add_shell(mat, rings, bay, cap, float(rng.randi() % 400))
 
 func _slab(mat: String, c: Vector2, hx: float, hz: float, y: float, tall: float, cut := 0.0, yaw := 0.0) -> void:
+	var rooms := mat.begins_with("w:")
+	if rooms and cut == 0.0 and minf(hx, hz) > 2.0:
+		cut = minf(minf(hx, hz) * 0.2, 1.3) # no house has a knife's corner
 	_shell(mat, [_rect(c, hx, hz, y, cut, yaw), _rect(c, hx, hz, y + tall, cut, yaw)])
+	if rooms and tall > 22.0 and hx > 4.0:
+		# ledges break the wall into storeys that catch the light and throw a shadow
+		var v := y + deco.randf_range(11.0, 16.0)
+		while v < y + tall - 7.0:
+			_shell("t:marble:6f6a70", [_rect(c, hx + 0.55, hz + 0.55, v, cut, yaw), _rect(c, hx + 0.55, hz + 0.55, v + 0.55, cut, yaw)])
+			v += deco.randf_range(14.0, 21.0)
 
 func _drum(mat: String, c: Vector2, rx: float, rz: float, y: float, tall: float, seg := 24) -> void:
 	_shell(mat, [_round(c, rx, rz, y, seg), _round(c, rx, rz, y + tall, seg)])
@@ -112,6 +144,57 @@ func x_front(c: Vector2, hx: float, hz: float, y: float, side: float) -> Vector3
 func _tree(p: Vector3, size: float) -> void:
 	b._card(x * (p + Vector3(0, size * 0.5, 0)), size, rng.randf() * PI, Color("5a9a68"))
 
+## What lives on a flat roof: a rim to stand behind, a lit lift house, ducts, coolers, a tank and a mast.
+func _roof(c: Vector2, hx: float, hz: float, y: float, tone := "6a6a72") -> void:
+	roofs += 1
+	for s: float in [-1.0, 1.0]:
+		_slab("t:concrete:" + tone, c + Vector2(0, s * hz), hx + 0.2, 0.25, y, 1.2)
+		_slab("t:concrete:" + tone, c + Vector2(s * hx, 0), 0.25, hz, y, 1.2)
+	var side := 1.0 if deco.randf() < 0.5 else -1.0
+	var house := Vector2(hx * 0.52, hz * 0.55)
+	var at := c + Vector2(side * hx * 0.42, -hz * 0.25)
+	var tall := deco.randf_range(4.0, 9.0)
+	# a penthouse with the lights on: from the ground it is what says "somebody is up there"
+	_slab(_face(FIN if deco.randf() < 0.5 else GLASS, "8a8078", 0.95), at, house.x, house.y, y, tall, 0.5)
+	_slab("t:plate:3c3a40", at, house.x + 0.4, house.y + 0.4, y + tall, 0.35, 0.5)
+	_dot(Vector3(at.x - side * house.x, y + 2.4, at.y + house.y + 0.15), 0.5, "ffd9a0", 2.6)
+	# coolers in a row and the duct that feeds them
+	var z := c.y + hz * 0.55
+	for i in 3:
+		var u := c.x - side * hx * (0.72 - i * 0.28)
+		b._p(x, u, y + 0.9, z, minf(hx * 0.2, 2.2), 1.5, 1.6, Color("7c8088"), "gloss")
+		b._p(x, u, y + 1.75, z, minf(hx * 0.12, 1.3), 0.2, 1.1, Color("23252b"))
+	_bar(Vector3(c.x - side * hx * 0.8, y + 0.8, z - 1.4), Vector3(at.x, y + 0.8, z - 1.4), 0.75, "8a8e94", "gloss")
+	_bar(Vector3(at.x, y + 0.8, z - 1.4), Vector3(at.x, y + 0.8, at.y + house.y), 0.75, "8a8e94", "gloss")
+	if minf(hx, hz) > 2.4:
+		_tank(x_front(c, hx, -hz * 0.35, y, -side * 0.45), clampf(minf(hx, hz) * 0.28, 0.9, 2.6))
+	# mast with its cross arms and the red lamp aircraft steer by
+	var foot := Vector3(at.x, y + tall, at.y)
+	var mast := deco.randf_range(5.0, 13.0)
+	_bar(foot, foot + Vector3(0, mast, 0), 0.22, "55505a")
+	for v: float in [0.55, 0.78]:
+		_bar(foot + Vector3(-1.4, mast * v, 0), foot + Vector3(1.4, mast * v, 0), 0.1, "55505a")
+	_dot(foot + Vector3(0, mast + 0.3, 0), 0.55, "ff3040", 3.0)
+
+## Iron stair down a wall that faces +z (or -z): landings with rails, flights between them, a lamp on every other one.
+func _stair(c: Vector2, z: float, y0: float, y1: float, wide: float, face := 1.0) -> void:
+	stairs += 1
+	var y := y0 + 3.0
+	var side := 1.0
+	var i := 0
+	var out := z + face * 0.75
+	while y < y1 - 3.4:
+		_slab("t:sheet:5c5650", Vector2(c.x, out), wide, 0.75, y, 0.16)
+		_bar(Vector3(c.x - wide, y + 1.1, out + face * 0.7), Vector3(c.x + wide, y + 1.1, out + face * 0.7), 0.09, "9a7a50")
+		for q: float in [-1.0, 0.0, 1.0]:
+			_bar(Vector3(c.x + q * wide, y, out + face * 0.7), Vector3(c.x + q * wide, y + 1.1, out + face * 0.7), 0.07, "6a5440")
+		_bar(Vector3(c.x - side * wide * 0.75, y + 0.1, out), Vector3(c.x + side * wide * 0.75, y + 3.5, out), 0.3, "4a3e38")
+		if i % 2 == 0:
+			_dot(Vector3(c.x + side * wide * 0.8, y + 2.6, z + face * 0.2), 0.34, "ffc070", 2.6)
+		side = -side
+		y += 3.5
+		i += 1
+
 # ------------------------------------------------------------------ Diamond Plaza
 
 ## A lens in plan, cut off on a slant, swelling at the waist.
@@ -132,7 +215,9 @@ func _sail(w: float, d: float, y0: float, y1: float) -> void:
 				ring.append(x * Vector3(px, lerpf(y0, top, t), bow * side))
 		rings.append(ring)
 	_shell(mat, rings)
-	_loop(rings[8], 0.5, "6fd0ff", 1.7)
+	_loop(rings[8], 0.3, "6fd0ff", 1.2)
+	_bar(Vector3(lean * w * 0.3, y1 - 3.0, 0), Vector3(lean * w * 0.3, y1 + 11.0, 0), 0.3, "b8c8e0", "gloss")
+	_dot(Vector3(lean * w * 0.3, y1 + 11.4, 0), 0.6, "ff3040", 3.0)
 	for e: int in [0, seg]:
 		for l in 8:
 			b._strut(rings[l][e], rings[l + 1][e], 0.6, SignKit.wall("marble", Color("9fb0c8")))
@@ -159,8 +244,9 @@ func _discs(w: float, d: float, y0: float, y1: float) -> void:
 		_drum(_face(GLASS, ["5f7ea6", "88a0bc", "46648e"][i % 3], 0.42), c, w * s, d * s, y, tall, 26)
 		for v: float in [y - 0.2, y + tall - 0.2]:
 			_drum("t:marble:a4b4cc", c, w * s + 0.9, d * s + 0.9, v, 0.7, 26)
-		if i % 2 == 0:
-			_loop(_round(c, w * s + 0.95, d * s + 0.95, y + tall + 0.1, 26), 0.18, "8fdcff", 1.3)
+		if i == n - 1:
+			_loop(_round(c, w * s + 0.95, d * s + 0.95, y + tall + 0.1, 26), 0.18, "8fdcff", 1.0)
+			_roof(c, w * s * 0.6, d * s * 0.6, y + tall + 0.5, "8a94a8")
 		y += tall
 		if i < n - 1:
 			_drum("c:0c1420", c * 0.5, w * 0.2, d * 0.2, y, gap, 14)
@@ -189,7 +275,7 @@ func _blades(w: float, d: float, y0: float, y1: float) -> void:
 				ring.append(x * Vector3(s * w * (0.1 * flare + 0.06 * cos(a * 1.3)), lerpf(y0, top, t), a * d * 0.42))
 			rings.append(ring)
 		_shell(_face(GLASS, "5a78a2" if s > 0.0 else "8ca2be", 0.44), rings)
-		_loop(rings[5], 0.4, "8fdcff", 1.7)
+		_loop(rings[5], 0.25, "8fdcff", 1.1)
 	for v: float in [0.3, 0.5, 0.68]:
 		var y := lerpf(y0, y1, v)
 		_slab(_face(GLASS, "b4c4d8", 0.9), Vector2(0, 0), w * 0.2, 2.2, y, 3.9)
@@ -198,7 +284,7 @@ func _blades(w: float, d: float, y0: float, y1: float) -> void:
 	for i in 32:
 		var a := TAU * i / 32.0
 		halo.append(x * Vector3(cos(a) * w * 0.46, y1 * 0.93 + sin(a) * w * 0.2, d * 0.1 + sin(a) * d * 0.3))
-	_loop(halo, 0.7, "19b5ff", 1.8)
+	_loop(halo, 0.45, "19b5ff", 1.3)
 
 ## A slab with every other flat pushed out as a garden: trays at uneven heights, a tree or two on each, planted roof.
 func _gardens(w: float, d: float, y0: float, y1: float) -> void:
@@ -233,7 +319,7 @@ func _gardens(w: float, d: float, y0: float, y1: float) -> void:
 	_slab("t:marble:a8b6cc", Vector2(hx * 0.5, 0), hx * 0.48, hz * 0.96, top + 5.4, 0.35)
 	for s: Vector2 in [Vector2(0.08, -0.8), Vector2(0.92, -0.8), Vector2(0.92, 0.8), Vector2(0.08, 0.8)]:
 		_bar(Vector3(hx * s.x, top, hz * s.y), Vector3(hx * s.x, top + 5.4, hz * s.y), 0.4, "9fb0c8")
-	_loop(_rect(Vector2(-hx * 0.36, 0), hx * 0.5 + 0.1, hz * 0.9 + 0.1, y1, 1.2), 0.3, "8fdcff", 1.6)
+	_roof(Vector2(-hx * 0.36, 0), hx * 0.46, hz * 0.8, y1, "8a94a8")
 
 # ------------------------------------------------------------------ Neon Row
 
@@ -249,7 +335,7 @@ func _eave(c: Vector2, hx: float, hz: float, y: float, out: float, rise: float, 
 			low.append(x * Vector3(c.x + p.x * (hx + out), y + lift, c.y + p.y * (hz + out)))
 			high.append(x * Vector3(c.x + p.x * hx * 0.72, y + rise, c.y + p.y * hz * 0.72))
 	_shell("t:tile:" + tile, [low, high] as Array[PackedVector3Array])
-	_loop(low, 0.16, "ff6a30", 1.1)
+	_loop(low, 0.1, "ff6a30", 0.7)
 	for i in 4:
 		_dot(x.affine_inverse() * low[i * 4] + Vector3(0, -0.9, 0), 0.8, "ff3a2a", 2.2)
 
@@ -312,9 +398,10 @@ func _pile(w: float, d: float, y0: float, y1: float) -> void:
 						b._p(x, c.x + (q - 3) * hx * 0.22, y + h + 2.4, z, hx * 0.17, 1.6, 0.06, Color(_pick(["d8c8a8", "a02a3a", "2a6a8a", "e0a040"])))
 			_line(Vector3(c.x - hx, y + 0.3, c.y + hz + 0.2), Vector3(c.x + hx, y + 0.3, c.y + hz + 0.2), 0.16, _pick(["ff4a30", "ff8a30", "ff2e88"]), 1.4)
 		# stairs up the outside
-		_bar(Vector3(w * 0.42, y, d * 0.3), Vector3(w * 0.2, y + most, d * 0.36), 0.5, "3a2a26")
+		_stair(Vector2(-w * 0.28 if i % 2 == 0 else w * 0.26, 0), d * 0.4, y, y + most, 1.7)
 		y += most * 0.92
 		i += 1
+	_roof(Vector2.ZERO, w * 0.22, d * 0.24, y + 0.5, "6a5a52")
 	for k in 4:
 		_bar(Vector3((k - 1.5) * w * 0.12, y - 2.0, 0), Vector3((k - 1.5) * w * 0.12, y + 4.0 + (k * 7 % 5) * 1.6, 0), 0.16, "3a3038")
 
@@ -402,6 +489,12 @@ func _cliff(w: float, d: float, y0: float, y1: float) -> void:
 						for q in 3:
 							b._p(x, c.x + (q - 1) * hx * 0.55, y + 0.5, z + face * 0.3, 0.8, 0.55, 0.5, Color("5a5e60"))
 				y += rng.randf_range(3.6, 6.8)
+		if i % 3 == 1 and not backed:
+			_stair(Vector2(c.x, 0), c.y + hz, y0, top, minf(hx - 0.3, 1.8))
+		# a rim round every roof, a chimney and a vent on it
+		_slab("t:concrete:5a5248", c + Vector2(0, hz), hx + 0.2, 0.2, top + 0.6, 0.7)
+		b._p(x, c.x - hx * 0.55, top + 1.5, c.y - hz * 0.4, 0.8, 1.9, 0.8, Color("6a4438"))
+		_bar(Vector3(c.x + hx * 0.55, top + 0.6, c.y - hz * 0.2), Vector3(c.x + hx * 0.55, top + 2.8, c.y - hz * 0.2), 0.4, "8a8e94", "gloss")
 		match i % 4:
 			0:
 				_eave(c, hx, hz, top + 0.5, 1.2, 2.6, "2a7a62")
@@ -436,7 +529,7 @@ func _lantern(w: float, d: float, y0: float, y1: float) -> void:
 				for l in 8:
 					b._strut(rings[l][q], rings[l + 1][q], 0.4, SignKit.wall("tile", Color("3a1812")))
 		for l: int in [2, 6]:
-			_loop(rings[l], 0.22, "ff7a30", 1.5)
+			_loop(rings[l], 0.14, "ff7a30", 1.0)
 		_drum("t:tile:2a7a62", Vector2.ZERO, r * k * 0.72, r * k * 0.72, y + tall, 0.7, 20)
 		_drum("c:1c100e", Vector2.ZERO, r * k * 0.46, r * k * 0.46, y + tall + 0.7, 1.9, 14)
 		y += tall + 2.6
@@ -475,7 +568,16 @@ func _cooler(w: float, d: float, y0: float, y1: float) -> void:
 		var y := lerpf(foot, y1, t)
 		_drum("t:concrete:59645d", Vector2.ZERO, k, k, y - 0.5, 0.7, 30)
 		if t == 1.0:
-			_loop(_round(Vector2.ZERO, k + 0.1, k + 0.1, y - 0.2, 30), 0.24, "2effd0", 1.1)
+			_loop(_round(Vector2.ZERO, k + 0.1, k + 0.1, y - 0.2, 30), 0.14, "2effd0", 0.7)
+	# the service ladder in its cage, up one side, and a gallery half way
+	for q in 14:
+		var p := lerpf(foot, y1 - 4.0, q / 14.0)
+		var p2 := lerpf(foot, y1 - 4.0, (q + 1) / 14.0)
+		_bar(Vector3(0, p, r * _waist(q / 15.0) + 0.4), Vector3(0, p2, r * _waist((q + 1) / 15.0) + 0.4), 0.55, "aab0a6")
+		if q % 3 == 0:
+			_dot(Vector3(0.9, p, r * _waist(q / 15.0) + 0.6), 0.4, "ffe0a0", 2.4)
+	_drum("t:sheet:3c4843", Vector2.ZERO, r * _waist(0.3) + 1.3, r * _waist(0.3) + 1.3, lerpf(foot, y1, 0.3), 0.3, 30)
+	_loop(_round(Vector2.ZERO, r * _waist(0.3) + 1.3, r * _waist(0.3) + 1.3, lerpf(foot, y1, 0.3) + 1.2, 30), 0.1, "ffc070", 0.5)
 	for i in 4:
 		var a := PI * 0.25 + PI * 0.5 * i
 		_dot(Vector3(cos(a) * r * _waist(0.75), lerpf(foot, y1, 0.75), sin(a) * r * _waist(0.75)), 0.45, "ff3040", 3.0)
@@ -503,6 +605,7 @@ func _silos(w: float, d: float, y0: float, y1: float) -> void:
 		for q: float in [-1.0, 1.0]:
 			_bar(Vector3(-r + s * r * 2.0, hy - 14.0, q * r), Vector3(-r + s * r * 2.0, hy, q * r), 0.7, "46524c")
 	_slab("t:plate:4a5650", Vector2(-r, 0), r * 2.5, r * 1.3, y1, 0.6)
+	_roof(Vector2(-r, 0), r * 2.2, r * 1.1, y1 + 0.6, "59645d")
 	# conveyor
 	var foot := Vector3(w * 0.62, y0 + 4.0, d * 0.42)
 	var head := Vector3(r * 1.2, hy + 3.0, r * 0.4)
@@ -551,7 +654,8 @@ func _spillway(w: float, d: float, y0: float, y1: float) -> void:
 	_slab("t:concrete:59645d", Vector2(0, -d * 0.12), hx + 1.0, d * 0.13, crest + 9.0, 1.0)
 	_slab(_face(SLOT, "7a857e", 0.75), Vector2(-w * 0.12, -d * 0.2), w * 0.3, d * 0.16, crest + 10.0, (y1 - crest) * 0.45)
 	_slab(_face(SLOT, "6a756e", 0.6), Vector2(-w * 0.26, -d * 0.2), w * 0.12, d * 0.13, crest + 10.0, y1 - crest - 10.0)
-	_line(Vector3(-hx, crest + 9.5, d * 0.02), Vector3(hx, crest + 9.5, d * 0.02), 0.3, "2effd0", 1.3)
+	_line(Vector3(-hx, crest + 9.5, d * 0.02), Vector3(hx, crest + 9.5, d * 0.02), 0.18, "2effd0", 0.9)
+	_roof(Vector2(-w * 0.12, -d * 0.2), w * 0.28, d * 0.15, crest + 10.0 + (y1 - crest) * 0.45, "59645d")
 
 ## A lift gate: two shafts with the wheel house across their heads and tonnes of steel hanging between them.
 func _liftgate(w: float, d: float, y0: float, y1: float) -> void:
@@ -575,7 +679,7 @@ func _liftgate(w: float, d: float, y0: float, y1: float) -> void:
 			y += 5.0
 	_slab(_face(SLOT, "8a958d", 0.8), Vector2.ZERO, hx + 1.5, d * 0.3, house, (y1 - house) * 0.7, 1.0)
 	_slab("t:plate:3c4843", Vector2.ZERO, hx + 2.4, d * 0.34, house - 0.7, 0.8)
-	_loop(_rect(Vector2.ZERO, hx + 2.5, d * 0.34 + 0.1, house - 0.2), 0.24, "8dffc4", 1.2)
+	_roof(Vector2.ZERO, hx + 1.0, d * 0.27, house + (y1 - house) * 0.7, "59645d")
 	for i in 3: # sheaves on the roof
 		var u := (i - 1) * hx * 0.62
 		b.kit.add_cyl("t:plate:5f7a70", x * Transform3D(Basis(Vector3.RIGHT, PI * 0.5), Vector3(u, lerpf(house, y1, 0.86), 1.2)), 3.0, 3.0, 2.4, 16)
@@ -603,7 +707,7 @@ func _watertower(w: float, d: float, y0: float, y1: float) -> void:
 	_drum(_face(SLOT, "56625c", 0.9), Vector2.ZERO, r + 0.5, r + 0.5, lerpf(y0, y1, 0.69), 4.4, 24)
 	for v: float in [0.685, 0.79]:
 		_drum("t:plate:3c4843", Vector2.ZERO, r + 1.5, r + 1.5, lerpf(y0, y1, v), 0.4, 24)
-		_loop(_round(Vector2.ZERO, r + 1.5, r + 1.5, lerpf(y0, y1, v) + 1.0, 24), 0.16, "8dffc4", 1.2)
+		_loop(_round(Vector2.ZERO, r + 1.5, r + 1.5, lerpf(y0, y1, v) + 1.0, 24), 0.1, "8dffc4", 0.8)
 	_drum("t:ribbed:6c756f", Vector2.ZERO, r * 0.2, r * 0.2, y0, belly - y0, 14)
 	for i in 8:
 		var a := TAU * i / 8.0
@@ -687,7 +791,8 @@ func _furnace(w: float, d: float, y0: float, y1: float) -> void:
 	_shell(_face(PORT, "8a4a30", 0.75), [_rect(hop, w * 0.12, d * 0.18, hy, 1.0), _rect(hop, w * 0.24, d * 0.36, hy + 12.0, 1.0), _rect(hop, w * 0.24, d * 0.36, hy + 24.0, 1.0), _rect(hop, w * 0.16, d * 0.26, hy + 29.0, 1.0)])
 	for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 		_wallbar(Vector3(hop.x + s.x * w * 0.2, y0, s.y * d * 0.32), Vector3(hop.x + s.x * w * 0.2, hy + 11.0, s.y * d * 0.32), 0.8, "rust", STEEL)
-	_loop(_rect(hop, w * 0.245, d * 0.365, hy + 12.0, 1.0), 0.26, "ff2e88", 1.6)
+	_loop(_rect(hop, w * 0.245, d * 0.365, hy + 12.0, 1.0), 0.14, "ff2e88", 1.0)
+	_roof(hop, w * 0.15, d * 0.24, hy + 29.0, "6a5a50")
 	# gas sphere in front
 	var g := Vector3(-w * 0.2, y0 + 17.0, d * 0.3)
 	var gr := w * 0.19
@@ -729,7 +834,7 @@ func _gasholder(w: float, d: float, y0: float, y1: float) -> void:
 			_bar(q + Vector3(0, lerpf(y0, y1, v), 0), p + Vector3(0, lerpf(y0, y1, v + 0.29), 0), 0.2, "5a3424")
 		if i % 2 == 0:
 			_dot(p + Vector3(0, y1 + 0.8, 0), 0.8, "ffb060", 2.4)
-	_loop(_round(Vector2.ZERO, r * 0.95, r * 0.95, lerpf(y0, bell, 0.66) + 0.5, 30), 0.26, "ff2e88", 1.4)
+	_loop(_round(Vector2.ZERO, r * 0.95, r * 0.95, lerpf(y0, bell, 0.66) + 0.5, 30), 0.14, "ff2e88", 0.9)
 	# a stair winding up the bell, and the valve house at its foot
 	for i in 12:
 		var a := PI * 0.3 + i * 0.13
@@ -776,7 +881,14 @@ func _ziggurat(w: float, d: float, y0: float, y1: float) -> void:
 		var hz := d * k
 		_slab(_face(FIN, "1e1c22" if i % 2 == 0 else "2c2622", 0.42), Vector2.ZERO, hx, hz, y, tall, hx * 0.28)
 		_slab("t:marble:3a342e", Vector2.ZERO, hx + 0.4, hz + 0.4, y + tall - 0.8, 1.2, hx * 0.28)
-		_loop(_rect(Vector2.ZERO, hx + 0.45, hz + 0.45, y + tall + 0.5, hx * 0.28), 0.16, "ffc24a", 1.3)
+		if i == 4:
+			_loop(_rect(Vector2.ZERO, hx + 0.45, hz + 0.45, y + tall + 0.5, hx * 0.28), 0.14, "ffc24a", 1.1)
+		elif i < 3:
+			# a terrace on every step: trees behind a rail, lamps in the parapet
+			for q in 4:
+				var u := (q - 1.5) * hx * 0.45
+				_tree(Vector3(u, y + tall + 0.4, hz * 0.86), 2.6)
+				_dot(Vector3(u, y + tall - 0.1, hz + 0.55), 0.4, "ffd9a0", 2.4)
 		# piers run past the step and end in small lamps
 		for s: Vector2 in [Vector2(-1, -1), Vector2(1, -1), Vector2(1, 1), Vector2(-1, 1)]:
 			var p := Vector3(s.x * (hx - hx * 0.14), y, s.y * (hz - hz * 0.14))
@@ -809,8 +921,8 @@ func _organ(w: float, d: float, y0: float, y1: float) -> void:
 			var a := TAU * q / 8.0
 			cut.append(x * Vector3(c.x + cos(a) * r * 1.06, neck + 5.2 + sin(a) * 2.4, c.y + sin(a) * r * 1.06))
 		_shell("t:marble:6a5430", [lip, cut] as Array[PackedVector3Array])
-		_loop(lip, 0.24, "ffc24a", 1.7)
-		_loop(cut, 0.3, "ffc24a", 1.2)
+		_loop(lip, 0.16, "ffc24a", 1.2)
+		_loop(cut, 0.18, "ffc24a", 0.8)
 		for q in 8:
 			if q % 2 == i % 2:
 				b._strut(x * Vector3(c.x + cos(TAU * q / 8.0) * r * 1.02, y0, c.y + sin(TAU * q / 8.0) * r * 1.02), x * Vector3(c.x + cos(TAU * q / 8.0) * r * 1.02, neck, c.y + sin(TAU * q / 8.0) * r * 1.02), 0.5, Color("b08434"), "gloss")
@@ -832,7 +944,7 @@ func _obelisk(w: float, d: float, y0: float, y1: float) -> void:
 	_slab(_face(FIN, "3a2c18", 0.97), Vector2.ZERO, w * k * 0.62, d * k * 0.62, s - half, half * 2.0)
 	for v: float in [-half, half - 0.8]:
 		_slab("t:marble:4a3e2c", Vector2.ZERO, w * k + 1.0, d * k + 1.0, s + v, 0.8, w * k * 0.3)
-	_loop(_rect(Vector2.ZERO, w * k + 1.05, d * k + 1.05, s + half, w * k * 0.3), 0.26, "ffc24a", 1.8)
+	_loop(_rect(Vector2.ZERO, w * k + 1.05, d * k + 1.05, s + half, w * k * 0.3), 0.16, "ffc24a", 1.2)
 	var top: float = at.call(0.87)
 	var tip := lerpf(y0, y1, 0.87)
 	_shell(_face(FIN, "6a4c20", 0.95), [_rect(Vector2.ZERO, w * top, d * top, tip, w * top * 0.3), _rect(Vector2.ZERO, 0.4, 0.4, y1 + 6.0, 0.1)])
@@ -867,7 +979,7 @@ func _portal(w: float, d: float, y0: float, y1: float) -> void:
 	_slab(_face(FIN, "201e24", 0.5), Vector2.ZERO, w * 0.5, d * 0.32, lintel, (y1 - lintel) * 0.7)
 	_slab("t:marble:4a3e2c", Vector2.ZERO, w * 0.5 + 0.7, d * 0.32 + 0.7, lintel - 0.6, 1.2)
 	var roof := lerpf(lintel, y1, 0.7)
-	_loop(_rect(Vector2.ZERO, w * 0.5 + 0.5, d * 0.32 + 0.5, roof), 0.28, "ffc24a", 1.7)
+	_loop(_rect(Vector2.ZERO, w * 0.5 + 0.5, d * 0.32 + 0.5, roof), 0.16, "ffc24a", 1.0)
 	for i in 3:
 		# half discs standing one behind another
 		var r := w * (0.4 - i * 0.1)

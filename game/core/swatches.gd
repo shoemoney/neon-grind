@@ -37,9 +37,9 @@ static func done() -> void:
 
 ## The ones the city and the hero need, all at once. The rest (fights, police, Voss, anything fading) is for
 ## lay_rest(). Returns the node that holds them. Keep it: a shader nobody uses is thrown away again.
-## With `step` (done, all) they come in small batches, one a frame, and it is awaited after each: a Mac compiles for one
+## With `step` (done, all) they come `each` at a time, one batch a frame, and it is awaited after each: a Mac compiles for one
 ## to two minutes on its first launch, and draws nothing until everything that is laid is ready.
-static func lay_out(parent: Node, step := Callable()) -> Node3D:
+static func lay_out(parent: Node, step := Callable(), each := BATCH) -> Node3D:
 	var stage := Node3D.new()
 	stage.name = "Swatches"
 	parent.add_child(stage)
@@ -48,6 +48,7 @@ static func lay_out(parent: Node, step := Callable()) -> Node3D:
 		return stage
 	var book := load(BOOK) as Resource
 	LoadLog.mark("swatches read")
+	await parent.get_tree().process_frame # reading the book takes seconds: a picture before the next such step
 	var materials: Array = book.get_meta("materials")
 	var meshes: Array = book.get_meta("meshes")
 	var pairs: PackedInt32Array = book.get_meta("pairs")
@@ -70,7 +71,7 @@ static func lay_out(parent: Node, step := Callable()) -> Node3D:
 	for i in pairs.size() / 3:
 		if i < early:
 			_lay(stage, materials, meshes, pairs, i, false)
-			if step.is_valid() and i % BATCH == BATCH - 1:
+			if step.is_valid() and i % each == each - 1:
 				await step.call(i + 1, early)
 		else:
 			_rest.append([i, false])
@@ -88,14 +89,24 @@ static func drop() -> void:
 	_rest.clear()
 
 
+## Shaders in the cache by now.
+static func built(dir := "user://shader_cache") -> int:
+	var n := 0
+	for file in DirAccess.get_files_at(dir):
+		n += int(file.ends_with(".cache"))
+	for sub in DirAccess.get_directories_at(dir):
+		n += built(dir.path_join(sub))
+	return n
+
+
 ## How much of the rest is there, 0 to 1.
 static func progress() -> float:
 	return 1.0 - float(_rest.size()) / _total
 
 
-## Lays the rest, a few a frame: that part is the main thread's and belongs behind the bar (progress() says how far).
+## Lays the rest, `each` a frame: that part is the main thread's and belongs behind the bar (progress() says how far).
 ## Await it; true when all of them are compiled as well, which goes on by itself on the other cores.
-static func lay_rest(stage: Node3D) -> bool:
+static func lay_rest(stage: Node3D, each := 4) -> bool:
 	var book := load(BOOK) as Resource if ResourceLoader.exists(BOOK) else null
 	busy = true
 	while not _rest.is_empty():
@@ -105,7 +116,7 @@ static func lay_rest(stage: Node3D) -> bool:
 			return false
 		var next: Array = _rest.pop_front()
 		_lay(stage, book.get_meta("materials"), book.get_meta("meshes"), book.get_meta("pairs"), next[0], next[1])
-		if _rest.size() % 4 == 0:
+		if _rest.size() % each == 0:
 			await stage.get_tree().process_frame
 	# the last ones are still on the other cores: done when nothing new has come in for a while
 	var last := -1

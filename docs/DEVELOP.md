@@ -29,8 +29,8 @@ godot --path game
 | `game/core` | Shared state and signals (`G`), hit-stop and slow motion (`Juice`), `Rail`, the first-start rehearsal, benchmark |
 | `game/player` | Skating physics, tricks, falls, camera, characters, the crew and their animation |
 | `game/world` | City builder, buildings, shops, signs. `world/parks` has the skate parks, one file per place, and the secrets |
-| `game/look` | Shaders, lighting, rain, particles |
-| `game/ai` | Gangs, police heat, drones, traffic, boss, combat |
+| `game/look` | Shaders, lighting, rain, particles, the mirror in the wet streets |
+| `game/ai` | Gangs and their gear, police heat, drones, traffic, boss, combat, the crowd at the skate spots |
 | `game/story` | Missions, street jobs, runs, raids, dailies, Legend Lines, turf, shop goods, hot money, the ending, voice script |
 | `game/intro` | The opening film: `film.gd` is the machine, each `cut_*.gd` is one version of the film |
 | `game/ui` | HUD, menus, map, key bindings, hints, photo mode |
@@ -74,6 +74,9 @@ Every move starts on the ground. The seven states in `game/player/skater.gd`, ru
 | Secrets | `LIST` in `game/world/parks/secrets.gd` |
 | Shop prices | Upgrades: `shop_items()` in `game/story/missions.gd`. Boards, prints and HQ: `game/story/hustle_goods.gd` |
 | What a Razorback wears | `LOOKS` in `game/player/crew.gd` |
+| What tells a gunner from a brute | `ROLE` and the role functions (`_fists`, `_guns`, `_walls`, `_wheels`, `_police`) in `game/ai/gear.gd` |
+| Where the crowd stands, and what it does | `SPOTS`, `SIT`, `STAND` and `NEWS` in `game/ai/audience.gd` |
+| The riding tips while it loads | `HOW` in `game/ui/loader.gd` |
 | Default keys and buttons | The input map in `game/project.godot`. The menu lists them from `ROWS` in `game/ui/bindings.gd` |
 | The intro | Which cut plays: the `extends` line of `game/intro/intro.gd`. Its shots and words: `SHOTS` and `LINES` in that `cut_*.gd` |
 | What the police send | `RESPONSE` in `game/ai/combat.gd` |
@@ -98,7 +101,7 @@ JOBS=2 game/tools/test.sh   # kinder to a small machine
 ```
 
 
-There are 32 suites. Nearly all of them run on a fixed clock, so a slow machine gets the same answer as a fast one. GitHub runs them on every pull request and on `main`, in five groups side by side. It also makes a clean import and checks that nothing private or bought slipped into the repo. Merge only when they pass.
+There are 50 suites. Nearly all of them run on a fixed clock, so a slow machine gets the same answer as a fast one. GitHub runs them on every pull request and on `main`, in five groups side by side. It also makes a clean import and checks that nothing private or bought slipped into the repo. Merge only when they pass.
 
 <p align="center"><img src="images/diagrams/checks.png" width="400" alt="A pull request or a push to main gets Godot 4.7.2, imports twice, runs all suites in five groups, and is green only when all pass"></p>
 
@@ -110,7 +113,7 @@ Three folders are left out of this repo on purpose:
 |---|---|---|
 | `game/assets/mocap_skate` | Captured skate tricks, from a bought pack | The hero uses the poses in `game/player/poses.gd` |
 | `game/assets/props_skate` | Ramps, rails and boards, from a bought pack | The parks draw their own pieces. You skate on exactly the same shapes |
-| `game/assets/people_bought` | People for the street and the gang, and their gestures, from bought packs | The street and the gang use our own sculpts and clips |
+| `game/assets/people_bought` | People for the street, the gang and the crowd, their gestures and what they hold or sit on, from bought packs | They all use our own sculpts and clips, and the crowd stands |
 
 The licence lets us ship them inside the game but not hand them out. Everything runs without them. If you own the packs, `skate_import.py`, `parks_props.py`, `people.py` and `moves_import.py` in `game/tools` turn them into the files the game reads. The names of the packs are in the [Credits](MAKING-OF.md#-credits).
 
@@ -121,7 +124,7 @@ These need a display and a GPU.
 ```bash
 game/tools/shot.sh res://tests/play.gd x.png OUTDIR=/tmp/shots SCENES=plaza,yard
 game/tools/film.sh out.mp4 plaza,mega,boss 6
-game/tools/walkthrough/pictures.sh list         # every new picture in these docs
+game/tools/walkthrough/pictures.sh list         # the pictures it knows how to take
 game/tools/walkthrough/pictures.sh crown.jpg    # take one of them again
 game/tools/walkthrough/walkthrough.sh all       # film, narrate and cut the walkthrough
 ```
@@ -136,11 +139,14 @@ Install the Godot 4.7.2 export templates (editor: **Editor > Manage Export Templ
 PUBLIC=1 game/tools/build.sh                    # all three, without the bought files: what a clone can build
 PUBLIC=1 game/tools/build.sh linux              # only one of linux, windows, macos
 game/tools/smoke.sh build/dist/<package> 5      # start it five times, play, quit, count bad exits
+game/tools/starts.sh build/dist/<linux package>   # release day: 20 cold starts
 ```
 
 The packages land in `build/dist`, with a `SHA256SUMS.txt`. The version number comes from `config/version` in `game/project.godot` and from nowhere else. Leave `PUBLIC=1` out only if you have all three bought folders. The script stops and says so if you do not.
 
-🍎 **Mac packages:** set `MAC_ON=<ssh-host>` to export on a Mac with Xcode. That puts the prepared graphics into the package: about 780 MB, a first launch of 40 to 60 seconds, and macOS 14 or later on Apple Silicon. Without it the package is smaller and the first launch takes minutes.
+A full build also stops unless the bought files match `game/tools/licensed.txt`. After remaking one: `python3 game/tools/licensed.py write`.
+
+🍎 **Mac packages:** set `MAC_ON=<ssh-host>` to export on a Mac with Xcode. That puts the prepared graphics into the package: about 780 MB, a first launch of 19 to 37 seconds (the figures in the build script), and macOS 14 or later on Apple Silicon. Without it the package is smaller and the first launch takes 100 to 165 seconds.
 
 A few switches, set in the environment:
 

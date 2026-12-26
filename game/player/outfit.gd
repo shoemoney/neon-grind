@@ -254,23 +254,34 @@ static func worn(kind: String, look: Dictionary) -> Array:
 
 ## Build every hat, bag and collar now, about 0.3 s in all. For a loading screen: otherwise each is
 ## built when the first person wearing it appears (5 to 10 ms for a pack, the Baron's fur 65).
+static var breathe := Callable() ## main.gd, while the loading screen is up
+
+
 static func warm() -> void:
 	for kind: String in WORN:
 		for person in 24:
 			if not (People.CAST.has(kind) and People.ready()):
 				worn(kind, pick(kind, person))
+		if breathe.is_valid():
+			await breathe.call()
 	for who: String in (People.WHO if People.ready() else {}):
 		for person in 12:
 			worn(who, People.pick(who, person))
+		if breathe.is_valid():
+			await breathe.call()
 	for who: String in (People.COATS if People.ready() else {}): # what somebody in a coat has round his neck, in all four cloths
 		for person in 24:
 			worn(who, Crew.wear(who, person, People.coat(who, person), person))
+		if breathe.is_valid():
+			await breathe.call()
 	for kind: String in Crew.ROLES:
 		for person in (Crew.size(kind) if Crew.has(kind) else 0):
 			worn(kind, pick(kind, person))
 			var made := Crew.look(kind, person)
 			if not made.is_empty() and made.head != made.body:
 				Crew.head_mesh(made.head)
+			if breathe.is_valid():
+				await breathe.call()
 
 
 # ---------------------------------------------------------------- meshes

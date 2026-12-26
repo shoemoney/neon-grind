@@ -22,6 +22,10 @@ extends RefCounted
 ##   Moves.fight(person, "bat_over", 0.4)              strikes so that it lands 0.4 s from now
 ##   Moves.struck(person, way)                         takes a blow that travels along `way` (world)
 
+## Fights of two (a punch and the fall it causes, throws, dodges, arrests) are clips "<name>_a" and "<name>_b" of kind
+## "duet", played together by ai/duet.gd. Also on their own: riot shields, marches, a thrower's wind-up ("walk" clips say
+## their "speed", throws the second they let go, "at").
+
 const DIR := "res://assets/people_bought/moves/"
 const FREE := "res://assets/mocap_free/"
 const STEP := 1.0 / 30.0
@@ -73,6 +77,11 @@ static func ids() -> PackedStringArray:
 	return PackedStringArray(_index.keys()) if ready() else PackedStringArray()
 
 
+## What the index says of one clip ({} for none).
+static func about(id: String) -> Dictionary:
+	return _about(id)
+
+
 static func length(id: String) -> float:
 	var info := _about(id)
 	if info.is_empty():
@@ -109,11 +118,12 @@ static func clip(id: String, broad: bool) -> Dictionary:
 	hips.resize(frames)
 	var raw: PackedByteArray = load(path).get_meta("data")
 	var stride := raw.size() / 2 / frames
+	var span := float(info.get("span", 2.0)) / 32767.0 # metres the hips may be off: a man thrown across the floor goes further
 	for f in frames:
 		var o := f * stride * 2
 		for b in 17:
 			q[f * 17 + b] = _quat(raw, o + b * 8)
-		hips[f] = Vector3(raw.decode_s16(o + 136), raw.decode_s16(o + 138), raw.decode_s16(o + 140)) * (2.0 / 32767.0)
+		hips[f] = Vector3(raw.decode_s16(o + 136), raw.decode_s16(o + 138), raw.decode_s16(o + 140)) * span
 		if broad:
 			for n in 6:
 				q[f * 17 + int(ARMS[n])] = _quat(raw, o + STRIDE * 2 + n * 8)
@@ -130,10 +140,10 @@ static func _quat(raw: PackedByteArray, at: int) -> Quaternion:
 
 
 ## `opts`: "blend" seconds, "at" second to begin with (loops begin anywhere unless told), "rate", "times" of a loop (0 for ever),
-## "stay" true: walking does not end it.
+## "stay" true: walking does not end it, "hero" true: the hero too, when nobody is riding him.
 static func play(who: Node, id: String, opts: Dictionary = {}) -> bool:
 	var h := who as Humanoid
-	if h == null or h.manual or h.kind == "hero" or h.skeleton == null or h.downed or h.ragdolling:
+	if h == null or h.manual or h.kind == "hero" and not opts.get("hero", false) or h.skeleton == null or h.downed or h.ragdolling:
 		return false
 	var made := clip(id, h.model_kind in BROAD)
 	if made.is_empty():

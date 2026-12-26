@@ -258,11 +258,13 @@ func _rail(t: float, dt: float) -> void:
 		_sparks.emitting = true
 		_spray.emitting = true
 		var sway := sin((t - LOCK) * 7.0)
-		hero.call("act", "fs_5050", 2.881 + 0.25 * (t - LOCK), 0.14 * exp(-(t - LOCK) * 5.0) + 0.05, {1: Vector3(0, 0, 4.0 * sway), 5: Vector3(0, 0, 12.0 * sway), 11: Vector3(0, 0, 12.0 * sway)})
+		# down in his knees and over his front foot, as the game grinds now
+		hero.call("act", "fs_5050", 2.881 + 0.25 * (t - LOCK), 0.1 * exp(-(t - LOCK) * 5.0) + 0.17, {1: Vector3(9.0, 0, 4.0 * sway), 4: Vector3(-8.0, 0, 0), 5: Vector3(0, 0, 12.0 * sway), 11: Vector3(0, 0, 12.0 * sway)})
 		_loop("grind_neon", 1.3, 1.0)
 		_loop("grind", 1.1, 0.95)
 	else:
-		hero.call("act", "fs_5050", lerpf(TAKE_RAIL, 2.881, t / LOCK), 0.1 * (1.0 - t / LOCK))
+		var k := t / LOCK
+		hero.call("act", "fs_5050", lerpf(TAKE_RAIL, 2.881, k), lerpf(0.1, 0.17, k), {1: Vector3(9.0 * k, 0, 0), 4: Vector3(-8.0 * k, 0, 0)})
 	hero.call("go", at, Vector3.LEFT, Vector3.UP, dt)
 	hero.call("pose", dt)
 	_sparks.global_position = at + Vector3(0.24, 0.02, 0.0)

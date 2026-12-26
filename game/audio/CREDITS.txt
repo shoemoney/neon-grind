@@ -214,6 +214,8 @@ id | title | author | page | licence
 845524 | Skateboarding Rail Slide | C-V | https://freesound.org/people/C-V/sounds/845524/ | CC0 1.0
 871465 | ELECBuzz_Neon Fluorescent Light Hum with Pops and Crackles | harrisonlace | https://freesound.org/people/harrisonlace/sounds/871465/ | CC0 1.0
 
+SYNTHESISED for this game (tools/make_sfx.py, no recordings): the crowd's hand claps and whistles, the radio squelch.
+
 SAMPLE LAYERS by Kenney (www.kenney.nl), CC0 1.0
 - Impact Sounds (kenney-audio/impact.zip): drone_down, couple_short, rampage_*.
 - Sci-Fi Sounds (kenney-audio/sci-fi.zip): laser, explosion, overclock_on, boost, couple_short.

@@ -56,7 +56,7 @@ static func _plaza(k: Kit) -> void:
 	k.arc_ledge(Vector3(0, Y, -28), 14.6, -0.44, 0.1, 0.42, 0.7, "neon_teal")
 	table(k, Vector3(13.6, Y, -19.0), 0.95, "neon_teal")
 	barrier(k, Vector3(22.6, Y, -44.6), Vector3(16.6, Y, -44.0), "neon_teal", true)
-	for p: Vector3 in [Vector3(12.6, Y, 13.4), Vector3(22.6, Y, -12.8), Vector3(-13.4, Y, 23.6), Vector3(42.6, Y, 17.6), Vector3(-43.4, Y, 20.2)]:
+	for p: Vector3 in [Vector3(12.6, Y, 13.4), Vector3(22.6, Y, -12.8), Vector3(-13.4, Y, 23.6), Vector3(42.6, Y, 17.6), Vector3(-45.6, Y, 20.2)]:
 		tree(k, p)
 	Ground._wear(k, Rect2(-48, -46, 96, 90), 505, PLAZA_SKIP, false)
 

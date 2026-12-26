@@ -135,7 +135,7 @@ static func _cut(k: Kit) -> void:
 	for i: int in [2, 9, 14, 19, 24, 29]:
 		k.tube(PackedVector3Array([pipe[i], pipe[i].lerp(pipe[i + 1], 0.2)]), 0.15, "neon_teal" if i in [2, 29] else "metal_dark", false, 10)
 		if i in [9, 14, 19]: # hung from the deck
-			_strut(k, pipe[i], Vector3(-130.2 - 0.9, -0.62, pipe[i].z), 0.035)
+			_strut(k, pipe[i], Vector3(-130.2 - 4.0, -0.62, pipe[i].z), 0.035)
 	_star(k, "underpass")
 	# flood gauge above the west coping
 	var a := Vector3(-139.4, 2.1, 24.0)
@@ -164,7 +164,6 @@ static func _yard(k: Kit) -> void:
 	var run := k.kicker(Vector3(109.4, roof, 137.7), -PI / 2, 1.9, 0.5, 28.0, "ramp_steel", "neon_magenta")
 	var top := _run(k, [Vector3(108.0, 6.34, 136.15), Vector3(114.0, 6.34, 136.15), Vector3(119.4, 6.34, 136.1), Vector3(122.2, 6.05, 134.4), Vector3(123.2, 5.5, 130.6), Vector3(123.2, 4.86, 125.0)], "neon_magenta")
 	k.launcher(Vector3(109.4 + run, roof + 0.5, 137.7), Vector3(1, 0, 0), 1.0, Vector3.ZERO, top)
-	_strut(k, Vector3(122.2, 6.0, 134.4), Vector3(122.2, 4.3, 134.4))
 	_star(k, "sign_writer")
 	# bent rail off the north end of the west deck, up to the lid of the stacked boxes
 	_run(k, [Vector3(123.2, 4.78, 101.0), Vector3(123.2, 4.95, 96.5), Vector3(124.3, 5.35, 90.6), Vector3(126.6, 5.75, 85.6), Vector3(129.4, 5.86, 83.0)], "neon_amber")

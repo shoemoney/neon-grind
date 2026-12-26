@@ -1,6 +1,6 @@
 {
- "about": "Every picture of the 1.1 docs. shots are filmed by tests/film_walkthrough.gd; at is the moment of a still and span the part used in a GIF, both 0..1 of the shot. slot names the place that waits for it.",
- "folder": "docs/images/v11",
+ "about": "The pictures of the docs. shots are filmed by tests/film_walkthrough.gd; at is the moment of a still and span the part used in a GIF, both 0..1 of the shot. slot names the place that waits for it.",
+ "folder": "docs/images/v15",
  "pictures": [
   {"file": "grind.gif", "shots": ["longrail"], "span": [0.1, 0.8], "size": [560, 315], "slot": "README Proof", "alt": "ShoeMoney flips onto the chrome rail around the plaza statue and grinds it as the combo counter climbs"},
   {"file": "crown.jpg", "shots": ["crown_still"], "at": 0.5, "slot": "README Skate", "alt": "The Crown, a rail spiralling up round the Diamond Plaza statue"},

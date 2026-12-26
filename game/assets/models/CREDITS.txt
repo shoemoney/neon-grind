@@ -12,3 +12,4 @@ ped, ped2 ... ped13                                            tools/rig_cast.py
 throne.glb, arena_props.glb                                    tools/throne.py
 chars/heads.glb, crew.json, grain.png, boar.png                tools/crew.py, from the models above and the crew's own tag
 statue.glb                                                     made for this project
+gang_gear.glb, ../tex/gang/                                   tools/rig_cast.py gang_gear (shield, plates, pads, board and their paint)

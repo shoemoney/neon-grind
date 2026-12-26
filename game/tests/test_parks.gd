@@ -198,6 +198,8 @@ func _run() -> void:
 	_no_floating_floor()
 	_no_walled_rails(city)
 	parks.queue_free()
+	await physics_frame
+	await _clear_lines()
 	city.queue_free()
 	await process_frame
 	await _ride_lines()
@@ -606,3 +608,167 @@ func _ride_secrets(where: Callable) -> void:
 			return since[0] > 60 and int(sk.get("state")) == 0 or since[0] > 300 or not bails.is_empty())
 		check(ok and bails.is_empty(), "secret %s: %.1f m from its star, ridden out (%s)" % [e.name, near[0], where.call()])
 	check(rides.size() == list.size(), "every secret has a ride (%d of %d)" % [rides.size(), list.size()])
+
+
+## Trim lying against a wall, a container or a run of fence is no obstacle of its own: whoever reaches it has reached the wall.
+func _on_a_wall(air: PhysicsDirectSpaceState3D, b: AABB) -> bool:
+	var shape := BoxShape3D.new()
+	var lo := b.position.y + 0.5
+	shape.size = Vector3(b.size.x + 0.7, maxf(b.end.y - 0.1 - lo, 0.1), b.size.z + 0.7)
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.transform = Transform3D(Basis.IDENTITY, Vector3(b.get_center().x, (lo + b.end.y - 0.1) * 0.5, b.get_center().z))
+	q.collision_mask = 1
+	for h: Dictionary in air.intersect_shape(q, 16):
+		var body := h.collider as CollisionObject3D
+		var cs: CollisionShape3D = body.shape_owner_get_owner(body.shape_find_owner(h.shape))
+		if cs.shape is ConcavePolygonShape3D:
+			return true
+		if cs.shape is BoxShape3D:
+			var s := (cs.shape as BoxShape3D).size
+			if minf(s.x, s.z) > 0.45 or maxf(s.x, s.z) >= 2.5:
+				return true
+	return false
+
+## Trim a line may pass close by: [where, how far around, what it is].
+const ALLOWED: Array = []
+
+## Nothing thin and upright, drawn or solid, where a rider on a rail has his body, nor in the 4 m he flies on from its end.
+## Takes the whole city: the signs, shelters and lamps of the streets stand beside the same lines.
+func _clear_lines() -> void:
+	var city: Node3D = (load("res://world/city.gd") as GDScript).new()
+	root.add_child(city)
+	city.call("build")
+	for i in 4:
+		await physics_frame
+	var things: Array[AABB] = []
+	var who: PackedStringArray = []
+	var kit: RefCounted = city.get_node("SkateParks").get("kit")
+	var drawn: Array = kit.get("thin")
+	for i in drawn.size():
+		var u: PackedVector3Array = drawn[i]
+		var r := maxf(u[2].x, 0.02)
+		# stanchions and fittings are trim: hair thin and no taller than a rail's own post
+		# (a hairline stanchion no taller than a rail's own post, and the flat dressing on a wall's face, are trim)
+		if (r < 0.06 and u[1].y - u[0].y < 1.3) or String(kit.get("thin_of")[i]).begins_with("Walls"):
+			continue
+		things.append(AABB(u[0] - Vector3(r, 0, r), Vector3(r * 2.0, u[1].y - u[0].y, r * 2.0)))
+		who.append(kit.get("thin_of")[i])
+	for n: Node in city.find_children("*", "CollisionShape3D", true, false):
+		var cs := n as CollisionShape3D
+		var box := AABB()
+		if cs.shape is BoxShape3D:
+			box = cs.global_transform * AABB(-(cs.shape as BoxShape3D).size * 0.5, (cs.shape as BoxShape3D).size)
+		elif cs.shape is CylinderShape3D:
+			var c := cs.shape as CylinderShape3D
+			box = cs.global_transform * AABB(Vector3(-c.radius, -c.height * 0.5, -c.radius), Vector3(c.radius * 2.0, c.height, c.radius * 2.0))
+		else:
+			continue
+		if minf(box.size.x, box.size.z) <= 0.45 and maxf(box.size.x, box.size.z) <= 5.0 and box.size.y >= 0.7:
+			things.append(box)
+			who.append("solid:" + String(cs.get_parent().get_parent().name))
+	var cells: Dictionary = {}
+	for i in things.size():
+		var b := things[i].grow(0.8)
+		for x in range(floori(b.position.x * 0.5), floori(b.end.x * 0.5) + 1):
+			for z in range(floori(b.position.z * 0.5), floori(b.end.z * 0.5) + 1):
+				(cells.get_or_add(Vector2i(x, z), []) as Array).append(i)
+	var found: Dictionary = {} ## thing -> [rail index, metres past an end]
+	var samples := 0
+	var air := city.get_world_3d().direct_space_state
+	var rails: Array = city.get("rails")
+	for ri in rails.size():
+		var rail: Rail = rails[ri]
+		if rail.kind == "post" or rail.length < 2.0:
+			continue
+		var line: Array = []
+		var d := 0.0
+		while d <= rail.length:
+			line.append([rail.sample(d), 0.0])
+			d += 0.35
+		if not rail.closed:
+			for e: float in [0.0, rail.length]:
+				var out := rail.tangent(clampf(e, 0.3, rail.length - 0.3)) * (-1.0 if e == 0.0 else 1.0)
+				out = Vector3(out.x, 0, out.z).normalized()
+				# nobody flies through a wall: the four metres stop at the first one
+				var from := rail.sample(e) + Vector3(0, 1.1, 0)
+				var wall := air.intersect_ray(PhysicsRayQueryParameters3D.create(from, from + out * 4.0, 1))
+				var reach := 4.0
+				if not wall.is_empty() and absf((wall.normal as Vector3).y) < 0.4:
+					var at: Vector3 = wall.position
+					if from.distance_to(at) > 0.3:
+						reach = from.distance_to(at) - 0.9
+				var past := 0.35
+				while past <= reach:
+					line.append([rail.sample(e) + out * past, past])
+					past += 0.35
+		for s: Array in line:
+			var p: Vector3 = s[0]
+			samples += 1
+			for i: int in cells.get(Vector2i(floori(p.x * 0.5), floori(p.z * 0.5)), []):
+				var b := things[i]
+				if b.end.y > p.y + 0.6 and b.position.y < p.y + 1.6:
+					var near := Vector2(p.x, p.z).distance_to(Vector2(clampf(p.x, b.position.x, b.end.x), clampf(p.z, b.position.z, b.end.z)))
+					if near < 0.8 and not found.has(i) and not _on_a_wall(air, b):
+						found[i] = [ri, s[1]]
+	var bad := 0
+	for i: int in found:
+		var c := things[i].get_center()
+		var allowed := false
+		for a: Array in ALLOWED:
+			allowed = allowed or Vector2(c.x - (a[0] as Vector3).x, c.z - (a[0] as Vector3).z).length() < float(a[1]) and absf(c.y - (a[0] as Vector3).y) < 3.0
+		if not allowed:
+			bad += 1
+			print("      in a line: %s at %s size %s, rail %d %s, %.1f m past its end" % [who[i], str(c.snappedf(0.1)), str(things[i].size.snappedf(0.01)), found[i][0], (rails[found[i][0]] as Rail).kind, found[i][1]])
+			var rr: Rail = rails[found[i][0]]
+			print("      rail %d from %s to %s" % [found[i][0], str(rr.points[0].snappedf(0.1)), str(rr.points[rr.points.size() - 1].snappedf(0.1))])
+	check(bad == 0 and samples > 5000, "lines clear of posts and boards: %d things in %d places looked at, %d in the way" % [things.size(), samples, bad])
+	# ad panels and scaffolds are no thin posts, and a ray ahead of a line takes a panel for a wall: eight metres past every
+	# end, where he comes off at speed, and along the line itself
+	var ads: Array = city.get_node("CityBlocks").get("ads")
+	var members: Array = kit.get_meta("scaffold", [])
+	var walled: Dictionary = {}
+	for ri in rails.size():
+		var rail: Rail = rails[ri]
+		if rail.kind == "post" or rail.length < 2.0:
+			continue
+		var line: Array = [] ## [point, lowest his body can be there]
+		var d := 0.0
+		while d <= rail.length:
+			line.append([rail.sample(d), rail.sample(d).y + 0.2])
+			d += 0.5
+		if not rail.closed:
+			for e: float in [0.0, rail.length]:
+				var out := rail.tangent(clampf(e, 0.3, rail.length - 0.3)) * (-1.0 if e == 0.0 else 1.0)
+				out = Vector3(out.x, 0, out.z).normalized()
+				var past := 0.5
+				while past <= 8.0:
+					var at := rail.sample(e) + out * past
+					# off the end he sinks to whatever floor there is: a ramp or a deck under him holds him up
+					var under := city.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(at + Vector3.UP * 0.1, at + Vector3.DOWN * 30.0, 1))
+					var floor_y: float = (under.position as Vector3).y if not under.is_empty() else 0.0
+					line.append([at, maxf(at.y - past * 0.6, floor_y + 0.45)])
+					past += 0.5
+		for s: Array in line:
+			var p: Vector3 = s[0]
+			for a: Vector3 in ads:
+				if Vector2(p.x - a.x, p.z - a.z).length() < 1.1 and a.y + 0.85 > float(s[1]) and a.y - 0.85 < p.y + 1.6:
+					walled["panel at %s, rail %d" % [a.snappedf(0.1), ri]] = true
+			for m: Array in members:
+				var from: Vector3 = m[0]
+				var to: Vector3 = m[1]
+				var flat := Vector2(to.x - from.x, to.z - from.z)
+				var u := clampf(Vector2(p.x - from.x, p.z - from.z).dot(flat) / flat.length_squared(), 0.0, 1.0) if flat.length_squared() > 0.0001 else 0.0
+				var near := from.lerp(to, u)
+				var low := near.y if flat.length_squared() > 0.0001 else minf(from.y, to.y)
+				var high := near.y if flat.length_squared() > 0.0001 else maxf(from.y, to.y)
+				if Vector2(p.x - near.x, p.z - near.z).length() < 0.6 and high > float(s[1]) and low < p.y + 1.6:
+					# what holds up a floor he is riding over is under it: not in his way
+					var over := city.get_world_3d().direct_space_state.intersect_ray(PhysicsRayQueryParameters3D.create(Vector3(near.x, p.y + 0.3, near.z), Vector3(near.x, high - 0.05, near.z), 1))
+					if not over.is_empty() and p.y + 0.3 > high:
+						continue
+					walled["scaffold at x %.1f z %.1f, rail %d" % [near.x, near.z, ri]] = true
+	for what: String in walled.keys().slice(0, 40):
+		print("      in a line: ", what)
+	check(walled.is_empty() and ads.size() > 5 and members.size() > 100, "lines clear of panels and scaffolds: %d panels, %d scaffold members, %d in the way" % [ads.size(), members.size(), walled.size()])
+	city.queue_free()

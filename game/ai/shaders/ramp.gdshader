@@ -34,7 +34,7 @@ void fragment() {
 	float grime = noise(p * 2.3) * 0.6 + noise(p * 9.0) * 0.4;
 	// wheels have polished two tracks into it
 	float track = exp(-pow((abs(p.x) - 0.35) * 4.0, 2.0));
-	vec3 steel = mix(vec3(0.07, 0.08, 0.11), vec3(0.17, 0.19, 0.24), grime * 0.6 + h * 0.3 * near + track * 0.35);
+	vec3 steel = mix(vec3(0.025, 0.03, 0.042), vec3(0.07, 0.08, 0.105), grime * 0.6 + h * 0.3 * near + track * 0.35);
 	steel = mix(steel, vec3(0.20, 0.10, 0.05), smoothstep(0.62, 0.8, noise(p * 3.7 + 9.0)) * 0.25 * (1.0 - track));
 	// four chevrons pointing uphill, and a line down either side
 	float y = p.y + abs(p.x) * 0.62 - 0.42;
@@ -48,9 +48,9 @@ void fragment() {
 	float flake = noise(mat2(vec2(0.8, 0.6), vec2(-0.6, 0.8)) * p * 7.0) * 0.5 + noise(mat2(vec2(0.45, 0.89), vec2(-0.89, 0.45)) * p * 19.0) * 0.3 + noise(p * 47.0) * 0.2;
 	float worn = smoothstep(0.2, 0.34, flake + h * 0.05 * near - track * 0.12);
 	float ink = max(arm, side) * worn;
-	ALBEDO = mix(steel, paint.rgb * 0.7, ink);
-	METALLIC = mix(0.55, 0.0, ink);
-	ROUGHNESS = mix(mix(0.62, 0.34, track), 0.5, ink);
+	ALBEDO = mix(steel, paint.rgb * 0.4, ink);
+	METALLIC = mix(0.3, 0.0, ink);
+	ROUGHNESS = mix(mix(0.7, 0.5, track), 0.5, ink);
 	float run = pow(max(0.0, 1.0 - fract(TIME * 1.6 - floor(k) * 0.25)), 2.5);
-	EMISSION = paint.rgb * ink * mix(0.28, 0.5 + 2.2 * run, live);
+	EMISSION = paint.rgb * ink * mix(0.28, 0.3 + 0.9 * run, live);
 }

@@ -3,6 +3,8 @@ extends Node
 ## camera-side fill and a contact shadow for the ones nearby, breath in the cold rain, and keeping moving
 ## meshes out of the static global illumination.
 
+const DISSOLVE := 0.08 ## seconds a man near the lens takes to go or to come back
+const NEAR_LENS := 5.5 ## metres
 const NPC_LAYER := 1 << 11 ## set on NPC meshes within reach of the fill light
 const PEOPLE := 1 << 14 ## instead of the world's layer 1: shadows laid on the ground must not lie on shins
 const FILL := 1.25
@@ -23,7 +25,7 @@ const ROLE_RIM: Dictionary = {
 }
 const GLOW_CAP := 0.85 ## luminance an unshaded actor material may reach before it burns out to white
 const LAMP_CAP := 1.3
-const PERSON_SHADERS: PackedStringArray = ["res://player/character.gdshader", "res://player/people.gdshader", GEAR] ## everybody but the hero wears it
+const PERSON_SHADERS: PackedStringArray = ["res://player/character.gdshader", "res://player/people.gdshader", GEAR, "res://assets/tex/gang/gang_gear.gdshader"] ## everybody but the hero wears it
 const GEAR := "res://player/gear.gdshader"
 const NEAR_FADE := 0.86 ## how far things between the lens and the rider melt away
 
@@ -261,8 +263,18 @@ func _tame(found: Variant) -> void: # untyped: it may be freed before the deferr
 	var node := found as Node
 	var light := node as OmniLight3D
 	var mi := node as MeshInstance3D
-	var m := (mi.material_override if mi else null) as StandardMaterial3D
-	if light == null and (m == null or m.shading_mode != BaseMaterial3D.SHADING_MODE_UNSHADED or _capped.has(m.get_instance_id())):
+	var mats: Array[StandardMaterial3D] = []
+	if mi:
+		var over := mi.material_override as StandardMaterial3D
+		if over:
+			mats.append(over)
+		elif mi.mesh and mi.mesh.has_meta("welded"): # its parts' materials are on its surfaces (core/weld.gd)
+			for i in mi.mesh.get_surface_count():
+				var own := mi.mesh.surface_get_material(i) as StandardMaterial3D
+				if own:
+					mats.append(own)
+	mats = mats.filter(func(m: StandardMaterial3D) -> bool: return m.shading_mode == BaseMaterial3D.SHADING_MODE_UNSHADED and not _capped.has(m.get_instance_id()))
+	if light == null and mats.is_empty():
 		return
 	var owned := false
 	var up := node.get_parent()
@@ -275,9 +287,10 @@ func _tame(found: Variant) -> void: # untyped: it may be freed before the deferr
 	if light:
 		light.light_energy = minf(light.light_energy, LAMP_CAP)
 		return
-	_capped[m.get_instance_id()] = true
-	# added light stacks, so each layer gets a smaller share
-	m.albedo_color = Look.tame(m.albedo_color, GLOW_CAP * (0.5 if m.blend_mode == BaseMaterial3D.BLEND_MODE_ADD else 1.0))
+	for m in mats:
+		_capped[m.get_instance_id()] = true
+		# added light stacks, so each layer gets a smaller share
+		m.albedo_color = Look.tame(m.albedo_color, GLOW_CAP * (0.5 if m.blend_mode == BaseMaterial3D.BLEND_MODE_ADD else 1.0))
 
 ## Anything standing between the lens and the rider: actors, cars and whatever joins "look_fade".
 func _clear_view(cam: Camera3D, delta: float) -> void:
@@ -437,11 +450,12 @@ func _melt(person: Node3D, bodies: Array) -> void:
 			else:
 				person.remove_meta("melting")
 		return
+	var shown := _whole_or_gone(person, owner_, gone)
 	for m: Variant in bodies:
 		if not is_instance_valid(m) or (m as MeshInstance3D).mesh == null:
 			continue
 		var mi := m as MeshInstance3D
-		var gone_now: float = gone
+		var gone_now: float = shown
 		if not owner_.is_ancestor_of(mi): # knocked out of his hand: from now on a thing of its own
 			gone_now = 0.0
 		if mi.transparency == 0.0 and gone_now == 0.0 and not mi.has_meta("melting"):
@@ -457,6 +471,21 @@ func _melt(person: Node3D, bodies: Array) -> void:
 			mi.set_meta("melting", true)
 		else:
 			mi.remove_meta("melting")
+
+## A living man near the lens is drawn whole or not at all: whatever his owner asks for in between, he goes over to one
+## of the two in DISSOLVE seconds. A beaten man clears away at his own pace, and so does anybody further off.
+func _whole_or_gone(person: Node3D, owner_: Node, gone: float) -> float:
+	var cam := get_viewport().get_camera_3d()
+	if owner_.get("alive") != true or cam == null or cam.global_position.distance_to(person.global_position + Vector3.UP) > NEAR_LENS:
+		person.set_meta("melt_shown", gone)
+		person.set_meta("melt_out", gone > 0.5)
+		return gone
+	var out: bool = person.get_meta("melt_out", false)
+	out = gone > (0.25 if out else 0.45)
+	person.set_meta("melt_out", out)
+	var shown := move_toward(float(person.get_meta("melt_shown", gone)), 1.0 if out else 0.0, get_process_delta_time() / maxf(Engine.time_scale, 0.02) / DISSOLVE)
+	person.set_meta("melt_shown", shown)
+	return shown
 
 static func _melts(m: Material) -> bool:
 	var sm := m as ShaderMaterial
@@ -656,10 +685,11 @@ func _process(delta: float) -> void:
 			_melt(person, _bodies[person.get_instance_id()])
 		if not is_hero and d < 9.0 and _bodies.has(person.get_instance_id()):
 			var chest: Vector3 = person.global_transform * (person.call("bone_position", "chest") as Vector3) if person.has_method("bone_position") else person.global_position + Vector3.UP
-			var clear := not dissolves(eye, rider, chest)
+			# (nor on one whose body is gone for any other reason: ai/actor.gd fades from further off than the region above)
+			var clear := not dissolves(eye, rider, chest) and not person.has_meta("melting")
 			for m: Variant in _bodies[person.get_instance_id()]:
 				if is_instance_valid(m) and (m as MeshInstance3D).mesh and Look.cuts_away((m as MeshInstance3D).get_active_material(0)):
-					_outline(m, clear)
+					_outline(m, clear and not (m as Node).has_meta("melting")) # still on his way back: for one picture he stood there as a blob
 		if d < 22.0 or (d < BOSS_RANGE and _is_boss(person)):
 			if not is_hero:
 				near.append(person)

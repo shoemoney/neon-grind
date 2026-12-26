@@ -3,6 +3,7 @@ shader_type spatial;
 #include "res://look/shaders/common.gdshaderinc"
 #include "res://look/shaders/detail.gdshaderinc"
 #include "res://look/shaders/wet.gdshaderinc"
+#include "res://look/shaders/ground.gdshaderinc"
 uniform int kind = 0; // 0 slab, 1 brick
 uniform vec3 base_color : source_color = vec3(0.23, 0.23, 0.25);
 uniform sampler2D agg_tex : hint_default_white, filter_linear_mipmap_anisotropic, repeat_enable; // stone grain at board height
@@ -76,7 +77,8 @@ void fragment() {
 		}
 		rough = mix(rough, 0.22, max(dirt.gum, dirt.marks * 0.7) * floor_k);
 		// wet film: darker, glossier, pooling in patches
-		float here = wet * soak(wpos);
+		float dry = dry_ground(wpos, n);
+		float here = wet * soak(wpos) * (1.0 - dry);
 		float film = smoothstep(0.48, 0.68, big.r * 0.7 + mid.r * 0.3) * floor_k * here;
 		// small tiles are polished granite, big ones honed stone, everything else matte concrete
 		float polish = tile_size > 0.0 ? (tile_size < 1.0 ? 1.0 : 0.62) : 0.12;
@@ -87,11 +89,15 @@ void fragment() {
 		nx *= 1.0 - film * 0.9;
 		// pooled water is pushed towards a mirror so neon streaks across the stone
 		float mirror = clamp((film * 0.9 + polish * polish * 0.18 * floor_k) * polish, 0.0, 0.68);
+		col *= 1.0 + 0.3 * dry;
+		mirror *= 1.0 - dry;
+		rough = mix(rough, 0.8, dry);
 		// real puddles with a damp margin: near mirrors against the matte stone around them
 		float level_k = smoothstep(0.93, 0.995, n.y) * smoothstep(0.25, 0.5, here);
-		vec2 pool = pooling(uv, here * 0.75) * level_k;
+		float kerb = kerb_water(wpos, n) * (1.0 - dry);
+		vec2 pool = pooling(uv, here * 0.82 + kerb * 0.8) * max(level_k, smoothstep(0.0, 0.3, kerb));
 		nx = mix(nx, swell(uv) + rain_rings(uv, dist) * 0.24, pool.x);
-		nx += rain_rings(uv, dist) * (0.1 * pool.y + 0.05 * film * polish) * (1.0 - pool.x); // drops ring in the damp film too
+		nx += rain_rings(uv, dist) * (0.1 * pool.y + 0.05 * film * polish * smoothstep(0.97, 0.995, n.y)) * (1.0 - pool.x); // drops ring in the damp film too
 		rough = mix(rough + (mid.g - 0.5) * 0.22 * floor_k, min(rough, 0.2), pool.y);
 		rough = mix(max(rough, 0.2 * film), 0.13, sqrt(pool.x)); // smooth before it mirrors: the other way round every puddle wore a pale outline
 		col *= 1.0 - pool.y * 0.3;
@@ -108,10 +114,11 @@ void fragment() {
 		if (wpos.x < -108.0) {
 			EMISSION += col * bank_light(wpos, wn);
 		}
-		float shine = max(max(mirror, pool.x), pool.y * 0.25);
-		if (shine > 0.02 && dist < 60.0) {
-			EMISSION += sign_streaks(wpos, wn, CAMERA_POSITION_WORLD) * shine * 0.7;
-		}
+		float shine = max(max(pool.x * 1.55, pool.y * 0.85), 0.58 + 0.35 * film) * smoothstep(0.93, 0.995, n.y) * smoothstep(0.15, 0.35, wet) * (1.0 - 0.9 * dry);
+		shine = mix(shine, min(shine, 0.7), fight_ground(wpos));
+		ALBEDO *= 1.0 - 0.3 * min(shine, 1.0);
+		vec2 broken = (texture(noise_tex, wpos.xz * 0.61 + 0.2).rg - 0.47) * 2.2 * max(pool.y, film) * (1.0 - pool.x);
+		EMISSION += sign_smear(wpos, CAMERA_POSITION_WORLD, nx + broken) * shine * 2.0 * (1.0 - joint * 0.85);
 		NORMAL = normalize((VIEW_MATRIX * vec4(wn, 0.0)).xyz);
 	} else {
 		vec3 n = normalize(wnrm);
@@ -121,7 +128,8 @@ void fragment() {
 		brick_surface(uv, fwidth(uv), brick_a, brick_b, col, nx, rough);
 		float dist = length(wpos - CAMERA_POSITION_WORLD);
 		float floor_k = smoothstep(0.93, 0.995, n.y);
-		vec2 pool = pooling(uv, 0.6) * floor_k;
+		float dry = dry_ground(wpos, n);
+		vec2 pool = pooling(uv, 0.6 + kerb_water(wpos, n) * 0.8) * floor_k * (1.0 - dry);
 		nx = mix(nx * (1.0 - 0.6 * floor_k), swell(uv) + rain_rings(uv, dist) * 0.16, pool.x);
 		rough = mix(mix(rough, rough * 0.6, floor_k), 0.17, pool.y);
 		rough = mix(rough, 0.04, pool.x);
@@ -133,7 +141,27 @@ void fragment() {
 		AO = 1.0;
 		EMISSION = col * city_spill(wpos) * floor_k * 0.55 * (1.0 - mirror);
 		SPECULAR = 0.5;
-		ROUGHNESS = rough;
+		ROUGHNESS = mix(rough, 0.85, dry);
+		float shine = max(max(pool.x * 1.55, pool.y * 0.85), 0.55) * floor_k * (1.0 - 0.9 * dry);
+		shine = mix(shine, min(shine, 0.7), fight_ground(wpos));
+		ALBEDO *= 1.0 - 0.22 * min(shine, 1.0);
+		EMISSION += sign_smear(wpos, CAMERA_POSITION_WORLD, nx) * shine * 2.6;
 		NORMAL = normalize((VIEW_MATRIX * vec4(bump(n, t, b, nx), 0.0)).xyz);
+	}
+	float stage = fight_ground(wpos) * step(0.95, normalize(wnrm).y); // the flat he is fought on sits a step down
+	// greyer and darker than anybody on it, more so while they are at it: the men are the colour in the picture
+	ALBEDO = mix(ALBEDO, vec3(dot(ALBEDO, vec3(0.3, 0.55, 0.15))), 0.3 * stage) * (1.0 - (0.2 + 0.1 * (1.0 - mirror_kept()) / 0.55) * stage);
+	EMISSION = mix(EMISSION, vec3(dot(EMISSION, vec3(0.3, 0.55, 0.15))), 0.3 * stage) * (1.0 - 0.15 * stage);
+	float edge = arena_edge(wpos);
+	ALBEDO *= mix(vec3(1.0), vec3(0.42, 0.48, 0.66), edge);
+	EMISSION *= mix(vec3(1.0), vec3(0.3, 0.4, 0.62), edge);
+	float held = contact_dark(wpos, normalize(wnrm));
+	if (held > 0.0) { // under a wheel or a sole: no light of its own, no mirror
+		ALBEDO *= 1.0 - held * 0.75;
+		EMISSION *= 1.0 - held * 0.92;
+		METALLIC *= 1.0 - held;
+		SPECULAR *= 1.0 - held * 0.85;
+		ROUGHNESS = mix(ROUGHNESS, 0.95, held);
+		AO = 1.0 - held * 0.7;
 	}
 }

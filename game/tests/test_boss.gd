@@ -39,13 +39,161 @@ func _run() -> void:
 	await _cruiser_is_hit()
 	await _picture_and_voices()
 	await _duel_tools()
+	await _the_place()
+	await _nobody_falls_out()
+	await _after_the_blow()
+	await _current_and_payoff()
+	await _throne_gives_way()
 	await _idle_loses()
 	await _bot_wins()
 	await _last_stand()
+	await _open_and_harmless()
 	print("test_boss: %d failure(s), %.0f s wall" % [fails, Time.get_ticks_msec() / 1000.0])
 	main.queue_free()
 	await process_frame
 	quit(1 if fails > 0 else 0)
+
+
+## The fight is won with the skater rolling for the trophy stand and no key held: until the page he stands on the
+## terrace, inside nothing, and the lens is still on Voss.
+func _after_the_blow() -> void:
+	print("after the last blow")
+	await _clear()
+	_checkpoint(1)
+	put(center + Vector3(0, 0.2, 9))
+	spawn_boss()
+	await wait(1.0)
+	boss.call("_resume", 3)
+	boss.set("_show_on", false)
+	await wait(1.0)
+	put(center + Vector3(1.5, 0.2, -8), Vector3.FORWARD)
+	boss.global_position = center + Vector3(-1.5, 0, -13.0)
+	await wait(0.5, {"fwd": 1.0})
+	s.set("velocity", Vector3(0, 0, -11.0))
+	var arena: Node3D = boss.get("arena")
+	var space := arena.get_world_3d().direct_space_state
+	boss.set("_warned_finish", true)
+	boss.set("hp", 1.0)
+	boss.call("_set_mode", 7)
+	boss.set("knock", Vector3(0, 0, -1))
+	boss.call("_apply", 9999.0)
+	check(not boss.get("alive"), "the last blow lands")
+	await wait(2.0)
+	var rig: Node = root.get_node("G").get("camera").get_parent()
+	check(is_instance_valid(arena) and rig.get("_cine_left") > 0.0, "two seconds on, the place stands and the lens is still on his fall")
+	await wait(0.9)
+	var fallen := boss.global_position - center
+	check(Vector2(fallen.x, fallen.z).length() < 17.0 and fallen.y > -0.5, "he comes down on his own terrace, in sight (%s)" % fallen.snappedf(0.1))
+	var p := pos()
+	var speed: float = (s.get("velocity") as Vector3).length()
+	check(absf(p.y - center.y) < 0.4 and Vector2(p.x - center.x, p.z - center.z).length() < 17.0 and speed < 0.6, "at 3 s he stands on the terrace (%s, %.1f m/s)" % [p.snappedf(0.1), speed])
+	var ball := SphereShape3D.new()
+	ball.radius = 0.25
+	var at := PhysicsShapeQueryParameters3D.new()
+	at.shape = ball
+	at.collision_mask = 1
+	at.transform.origin = p + Vector3.UP * 0.6
+	check(space.intersect_shape(at, 1).is_empty(), "and inside nothing")
+	await wait(0.6)
+	check(not is_instance_valid(arena) and s.get("_input_enabled"), "then the place goes and his keys are his again")
+	var stand := PhysicsRayQueryParameters3D.create(center + Vector3(0, 0.8, -17.0), center + Vector3(0, 0.8, -23.0), 1)
+	check(not space.intersect_ray(stand).is_empty(), "the trophy stand is solid")
+	ball.radius = 0.3
+	var hits := 0
+	for i in 81: # the ledge on the north lip, past the whole stand
+		at.transform.origin = Vector3(center.x - 10.0 + i * 0.25, center.y + 0.38, center.z - 20.0)
+		hits += space.intersect_shape(at, 1).size()
+	check(hits == 0, "and the ledge in front of it stays free to grind (%d touches)" % hits)
+
+
+## Stood anywhere round the terrace, its steps and the streets, he ends on something solid: the fight's leash never
+## puts him into it or through it. Away from the floor he is fetched back, and under the world at once.
+func _nobody_falls_out() -> void:
+	print("nobody falls out of it")
+	await _clear()
+	_checkpoint(1)
+	put(center + Vector3(0, 0.2, 9))
+	spawn_boss()
+	await wait(1.0)
+	boss.process_mode = Node.PROCESS_MODE_DISABLED
+	var arena: Node3D = boss.get("arena")
+	var space := arena.get_world_3d().direct_space_state
+	var down := func(at: Vector3, far: float) -> Dictionary:
+		return space.intersect_ray(PhysicsRayQueryParameters3D.create(at, at + Vector3.DOWN * far, 1))
+	var tried := 0
+	var moved := 0
+	var bad: Array = []
+	for ix in range(-17, 18):
+		for iz in range(-18, 22):
+			var spot := center + Vector3(ix * 2.0, 0, iz * 2.0)
+			var hit: Dictionary = down.call(Vector3(spot.x, 30.0, spot.z), 34.0)
+			if hit.is_empty() or (hit.position as Vector3).y > center.y + 2.5: # no ground, or the top of a mast or a screen
+				continue
+			tried += 1
+			put((hit.position as Vector3) + Vector3.UP * 0.15)
+			var from := pos()
+			arena.call("leash", 1.0 / 120.0)
+			var to := pos()
+			if Vector2(to.x - from.x, to.z - from.z).length() < 0.05:
+				continue
+			moved += 1
+			var floor_under: Dictionary = down.call(to + Vector3.UP * 0.6, to.y - center.y + 1.0) # reaches this floor and no lower
+			var roof: Dictionary = down.call(to + Vector3.UP * 4.0, 3.2)
+			if to.y < center.y - 0.05 or floor_under.is_empty() or not roof.is_empty():
+				bad.append([from.snappedf(0.1), to.snappedf(0.1)])
+	check(tried > 900 and moved > 40, "%d places tried, the leash took hold at %d" % [tried, moved])
+	check(bad.is_empty(), "and never put him into or under anything (%d did: %s)" % [bad.size(), bad.slice(0, 3)])
+	var toasts: Array = []
+	var hear := func(text: String, _k: String) -> void: toasts.append(text)
+	root.get_node("G").connect("toast", hear)
+	var lowest := [99.0]
+	for at: Vector3 in [Vector3(98, 0.3, -158.6), Vector3(98, 3.2, -119.0), Vector3(116, 3.2, -119.0), Vector3(98, 0.3, -106)]:
+		put(at)
+		var until := t + 7.0
+		while t < until:
+			arena.call("leash", 1.0 / 120.0)
+			await step({})
+			lowest[0] = minf(lowest[0], pos().y)
+		check(absf(pos().y - center.y) < 1.0 and Vector2(pos().x - center.x, pos().z - center.z).length() < 17.0, "from %s he is back up by himself or fetched (%s)" % [at, pos().snappedf(0.1)])
+	check(lowest[0] > -0.5, "without ever going under the world (lowest %.1f)" % lowest[0])
+	check(toasts.has("BACK UP THE STEPS: VOSS IS WAITING") and toasts.has("BACK IN THE ARENA"), "and told why %s" % [toasts])
+	put(center + Vector3(4, -14.0, 3))
+	for i in 60:
+		arena.call("leash", 1.0 / 120.0)
+		await step({})
+	check(pos().y > center.y - 0.5, "whoever is under the world is back on the floor within a second (%.1f)" % pos().y)
+	root.get_node("G").disconnect("toast", hear)
+
+
+## The terrace keeps what the fight does to it, and shows it.
+func _the_place() -> void:
+	print("the place remembers")
+	await _clear()
+	_checkpoint(1)
+	put(center + Vector3(0, 0.2, 9))
+	spawn_boss()
+	await wait(1.0)
+	var arena: Node3D = boss.get("arena")
+	var scars: RefCounted = arena.get("scars")
+	var burnt := func(at: Vector3) -> float:
+		var p := Vector2i(((Vector2(at.x - center.x, at.z - center.z) / float(scars.get("half"))) * 0.5 + Vector2(0.5, 0.5)) * 384.0)
+		return (scars.get("_soot") as Image).get_pixelv(p).a
+	var at: Vector3 = arena.get("couplings")[0]
+	check(burnt.call(at) == 0.0, "a clean floor at the start")
+	arena.call("break_coupling", 0)
+	await wait(1.0)
+	check(burnt.call(at) > 0.4, "the cut coupling leaves a burn (%.2f)" % burnt.call(at))
+	var dressing: Node3D = arena.get("dressing")
+	var cable: MeshInstance3D = dressing.get("_cables")[0][0]
+	check(cable.get_instance_shader_parameter("live") == 0.0, "and its cables go dead")
+	var down: PackedFloat32Array = dressing.get("_down")
+	check(down.size() > 20 and Array(down).all(func(k: float) -> bool: return k == 0.0), "a barrier of %d lengths stands round the ring" % down.size())
+	var first: Transform3D = dressing.get("_fence_at")[0]
+	dressing.call("smash", first.origin, Vector3.RIGHT)
+	await wait(1.0)
+	check(absf((dressing.get("_down") as PackedFloat32Array)[0]) >= 1.0, "what drives through it knocks it flat")
+	var screens := arena.get_children().filter(func(n: Node) -> bool: return n.get("_view") != null)
+	check(screens.size() == 1 and screens[0].get_children().filter(func(n: Node) -> bool: return n is MeshInstance3D).size() == 4, "and four screens show him")
 
 
 ## Nobody stands between the lens and Voss, and nobody talks over anybody.
@@ -54,13 +202,23 @@ func _picture_and_voices() -> void:
 	var game: Node = root.get_node("G")
 	await _clear()
 	_checkpoint(1)
+	(load(Boss) as GDScript).call("reset_checkpoint")
 	var said: Array = []
 	var hear := func(who: String, text: String, _s: float) -> void: said.append([who, text, load("res://ai/ai_util.gd").get("clock")])
 	(game.get("subtitle") as Signal).connect(hear)
 	put(center + Vector3(0, 0.2, 9))
 	spawn_boss()
 	await wait(4.0)
-	check(said.any(func(e: Array) -> bool: return e[0] == "DELLA" and e[1].begins_with("Three couplings")), "Della explains the shield %s" % [said])
+	var told := func(start: String) -> int: return said.filter(func(e: Array) -> bool: return e[0] == "DELLA" and e[1].begins_with(start)).size()
+	check(told.call("Three couplings") == 0, "the picture teaches: nobody gives the answers away %s" % [said])
+	(load(Boss) as GDScript).call("reset_checkpoint") # whatever of his has really landed meanwhile does not count here
+	boss.call("_learn", "ram")
+	boss.call("_learn", "coins")
+	# read at once: he goes on throwing at a man who stands still, and a real coin would make two
+	check((load(Boss) as GDScript).get("_taught").is_empty(), "not for two different blows either")
+	boss.call("_learn", "ram")
+	await wait(4.0)
+	check(told.call("Three couplings") == 1, "caught twice by the same one, Della says what to do %s" % [said])
 	check(not said.any(func(e: Array) -> bool: return e[1] in load("res://ai/gangster.gd").BARKS), "his crew does not shout over her")
 	var lens := 0
 	var line := 0
@@ -75,7 +233,8 @@ func _picture_and_voices() -> void:
 		var sight := pos() - cam.global_position
 		var throne := boss.global_position - cam.global_position
 		var far := throne.dot(sight.normalized())
-		if far < sight.length() and far > 0.0 and (throne - sight.normalized() * far).length() < 2.0:
+		# (not the frames of its charge: that is aimed at him and has to cross him; this is about where it hangs and swings)
+		if int(boss.get("_ram")) != 2 and far < sight.length() and far > 0.0 and (throne - sight.normalized() * far).length() < 2.0:
 			hidden += 1
 		for a: Node3D in crowd.get("actors"):
 			if a.get("tag") != "boss_wave" or not a.get("alive") or float(a.get("_fade")) > 0.45:
@@ -100,8 +259,11 @@ func _picture_and_voices() -> void:
 	boss.call("_knock_down")
 	await wait(9.0)
 	var threat := said.filter(func(e: Array) -> bool: return e[0] == "VOSS")
-	var advice := said.filter(func(e: Array) -> bool: return e[0] == "DELLA" and e[1].begins_with("Leave the circle"))
-	check(threat.size() == 1 and advice.size() == 1 and advice[0][2] - threat[0][2] > 4.0, "off his throne he threatens, then she advises %s" % [said])
+	check(threat.size() == 1 and told.call("Leave the circle") == 0, "off his throne he threatens and she leaves the reading to the skater %s" % [said])
+	for i in 3:
+		boss.call("_learn", "ring")
+	await wait(4.0)
+	check(told.call("Leave the circle") == 1, "until the ring has had him twice, and then only once %s" % [said])
 	said.clear()
 	boss.set("_threat_next", 0.0)
 	for left: String in ["_voice_left", "_shout_left"]:
@@ -154,7 +316,7 @@ func _picture_and_voices() -> void:
 			await wait(0.02)
 		boss.call("_set_mode", M_LASER)
 		boss.set("mode_t", 1.0)
-		for i in 60: # the stop on the last blow may still hold the world: wait for his next step, not for a time
+		for i in 600: # the stop on the last blow may still hold the world: wait for his next step, not for a time
 			if boss.get("_humming"):
 				break
 			await wait(0.02)
@@ -409,6 +571,7 @@ func _duel_tools() -> void:
 			"slam":
 				boss.global_position = center + Vector3(6, 0, 2)
 				put(center + Vector3(6, 0.2, 7))
+				boss.set("_rang", false) # his opening ring may have come by now (he waits until nobody talks): it stands in for this one
 				boss.set("attack_i", 1)
 				boss.call("_next_attack", pos())
 				check(boss.get("mode") == 3, "close by he pounds the floor")
@@ -439,6 +602,95 @@ func _duel_tools() -> void:
 				check(near < 3.3, "and sixteen metres are gone in one attack (%.1f m)" % near)
 	await _clear()
 	(load("res://ai/boss.gd") as GDScript).call("reset_checkpoint")
+
+
+## A rail under current is a danger to roll over and a weapon to grind; the first blow of an opening is the big one.
+func _current_and_payoff() -> void:
+	print("live rails and the big hit")
+	(load(Boss) as GDScript).set("checkpoint", 2)
+	g.set("hp", g.get("max_hp"))
+	put(center + Vector3(0, 0.2, 12))
+	spawn_boss()
+	await wait(0.4)
+	boss.set("_ring_first", false)
+	var arena: Node3D = boss.get("arena")
+	for i in 900:
+		arena.call("current", 1.0 / 60.0, 1)
+		if arena.get("current_live"):
+			break
+	check(arena.get("current_live") and arena.get("hot_rails").size() == 1, "one of the low rails takes current")
+	var rail: Rail = arena.get("hot_rails")[0]
+	var on: Vector3 = rail.sample(rail.length * 0.5)
+	var far: Vector3 = on + flat(center - on).normalized() * 8.0
+	far.y = center.y
+	for how: int in [GROUND, GRIND]:
+		boss.call("_set_mode", M_IDLE)
+		boss.set("_rail_ready", 0.0)
+		boss.set("_rail_hurt", 0.0)
+		boss.global_position = far
+		for i in 600: # past the mercy that follows whatever hit him last
+			if load("res://ai/ai_util.gd").can_hurt() and s.get("state") != 6:
+				break
+			await wait(0.02)
+		g.set("hp", g.get("max_hp"))
+		put(Vector3(on.x, center.y + 0.05, on.z))
+		await step()
+		boss.set("_rail_hurt", 0.0)
+		boss.set("_rail_ready", 0.0)
+		g.set("hp", g.get("max_hp"))
+		s.set("state", how)
+		var at := Vector3(on.x, center.y + (0.05 if how == GROUND else on.y - center.y + 0.1), on.z)
+		boss.call("_rails_step", 0.0, at, at.distance_to(far), false)
+		if how == GROUND:
+			check(float(g.get("hp")) < float(g.get("max_hp")) and boss.get("mode") != M_STUNNED, "rolling over it bites the skater (%.0f left)" % g.get("hp"))
+		else:
+			check(boss.get("mode") == M_STUNNED and g.get("hp") == g.get("max_hp"), "grinding it throws the current into him from 8 m")
+		s.set("state", GROUND)
+	boss.call("_set_mode", M_IDLE)
+	boss.set("hp", 400.0)
+	boss.set("dash_dir", Vector3.FORWARD)
+	boss.set("_dash_hit", false)
+	boss.call("_crash")
+	var window: float = boss.get("_window")
+	boss.call("take_hit", 5.0, Vector3.FORWARD, "bash")
+	check(400.0 - float(boss.get("hp")) >= window * 0.64, "the first blow of an opening takes most of it (%.0f of %.0f)" % [400.0 - float(boss.get("hp")), window])
+	await _clear()
+	(load(Boss) as GDScript).call("reset_checkpoint")
+
+
+## Under the flying throne the skater sees through it by holes, not by glass: glass has no depth, and its surfaces
+## changed places from frame to frame.
+func _throne_gives_way() -> void:
+	print("the throne over the skater")
+	(load(Boss) as GDScript).set("checkpoint", 1)
+	g.set("hp", g.get("max_hp"))
+	put(center + Vector3(0, 0.2, 9))
+	spawn_boss()
+	await wait(0.6)
+	var near := get_nodes_in_group("crowd_stand").filter(func(st: Node3D) -> bool: return st.global_position.distance_to(center) < 40.0)
+	check(near.size() >= 2 and near.all(func(st: Node3D) -> bool: return not st.visible and st.find_children("*", "CollisionShape3D", true, false).all(func(c: CollisionShape3D) -> bool: return c.disabled)), "no stand of the crowd is in the way of the fight (%d)" % near.size())
+	var parts: Array = boss.get("_hull_parts")
+	var solid := func() -> bool: return parts.all(func(m: MeshInstance3D) -> bool: return m.transparency == 0.0)
+	var gap := func() -> float:
+		var skin := parts[0].get_active_material(0) as BaseMaterial3D
+		return smoothstep(skin.distance_fade_min_distance, skin.distance_fade_max_distance, 8.0) if skin.distance_fade_mode == BaseMaterial3D.DISTANCE_FADE_PIXEL_DITHER else -1.0
+	var own := func() -> bool: return parts.all(func(m: MeshInstance3D) -> bool: return (m.get_active_material(0) as BaseMaterial3D).distance_fade_mode == BaseMaterial3D.DISTANCE_FADE_DISABLED)
+	check(own.call(), "whole, it wears its own materials")
+	for i in 40:
+		put(Vector3(boss.global_position.x, center.y + 0.2, boss.global_position.z))
+		await step()
+		await process_frame
+	check(boss.get("_hull") > 0.55 and solid.call() and absf(float(gap.call()) - 0.4) < 0.02, "over him it gives way in holes and stays solid (%.2f stays)" % gap.call())
+	for i in 40:
+		put(boss.global_position + Vector3(7, -1.4, 0))
+		await step()
+		await process_frame
+	check(solid.call() and own.call(), "and is whole again once he is clear")
+	await _clear()
+	put(Vector3(0, 0.2, 40))
+	await wait(1.5)
+	check(near.all(func(st: Node3D) -> bool: return st.visible and st.find_children("*", "CollisionShape3D", true, false).all(func(c: CollisionShape3D) -> bool: return not c.disabled)), "and the stands are back once it is over and he is away")
+	(load(Boss) as GDScript).call("reset_checkpoint")
 
 
 ## Phase 1 must punish somebody who only cruises: round the ring at speed, never dodging, for 30 s.
@@ -591,6 +843,77 @@ func _bot_wins() -> void:
 
 ## Fired at without a pause from the start of the last phase, wherever the skater is and whatever happens to him: the
 ## beams and the limo come all the same, both soon, and then he can be beaten.
+## Open means in sight: the pillar he ran into is gone. And a beam that goes through the skater in the picture without
+## hurting him says why.
+func _open_and_harmless() -> void:
+	print("open and in sight, harmless and said so")
+	await _clear()
+	_checkpoint(1)
+	g.set("hp", g.get("max_hp"))
+	s.set("state", GROUND)
+	put(center + Vector3(0, 0.2, 9))
+	spawn_boss()
+	await wait(1.0)
+	boss.call("_resume", 2)
+	boss.set("_ring_first", false)
+	await wait(1.0)
+	var arena: Node3D = boss.get("arena")
+	var cam := root.get_camera_3d()
+	var toward := cam.global_position - boss.global_position
+	toward = Vector3(toward.x, 0, toward.z).normalized()
+	arena.call("raise_pillar", Vector3(boss.global_position.x, center.y, boss.global_position.z) + toward * 1.3)
+	await wait(0.6)
+	boss.call("_crash")
+	await wait(0.1)
+	var pillar: Variant = arena.get("pillar")
+	check(boss.get("mode") == M_STUNNED and (not is_instance_valid(pillar) or not (pillar as Node3D).visible), "he is open and no pillar stands between the lens and him")
+	await create_timer(1.0, true, false, true).timeout # on the clock on the wall, as the player sees it
+	check(get_nodes_in_group("pillar_rubble").is_empty(), "and its rubble is gone within the second")
+
+	await _clear()
+	_checkpoint(1)
+	g.set("hp", g.get("max_hp"))
+	s.set("state", GROUND)
+	var at := center + Vector3(0, 0.2, 9)
+	put(at)
+	spawn_boss()
+	boss.set("_attack_t", 60.0)
+	boss.set("_lob_cd", 60.0)
+	await wait(1.5)
+	var combat := get_first_node_in_group("combat")
+	cam = root.get_camera_3d()
+	var chest := pos() + Vector3.UP * 0.9
+	# across the line of sight, a metre and more behind him: through his waist in the picture, nowhere near him
+	var behind := cam.global_position.lerp(chest, 1.22)
+	var right := cam.global_basis.x
+	var hp: float = g.get("hp")
+	combat.call("fire_enemy", behind - right * 3.0 + right.cross(Vector3.UP) * 0.01, behind + right * 6.0, 6.0, 26.0, Color("ff2e88"), "test")
+	var said := ""
+	for i in 40:
+		await step()
+		var word: Variant = boss.get("_safe_word")
+		if word is Label3D and (word as Label3D).visible:
+			said = (word as Label3D).text
+	check(said == "DODGED" and g.get("hp") == hp, "a tracer across him that misses says so (%s)" % said)
+
+	await wait(1.2)
+	boss.call("_resume", 3)
+	boss.set("_show_on", false)
+	put(at)
+	await wait(1.2)
+	boss.call("_set_mode", M_LASER)
+	boss.set("sweep_high", false)
+	boss.set("mode_t", 1.5)
+	boss.set("_safe_rest", 0.0)
+	var a: float = boss.get("sweep") + 1.5 / 120.0
+	var over := Vector3(boss.global_position.x + cos(a) * 5.0, center.y + 1.0, boss.global_position.z + sin(a) * 5.0)
+	hp = g.get("hp")
+	boss.call("_laser_sweep", 1.0 / 120.0, over)
+	var word: Variant = boss.get("_safe_word")
+	said = (word as Label3D).text if word is Label3D and (word as Label3D).visible else ""
+	check(said == "JUMPED" and g.get("hp") == hp, "a blade he is over says so (%s)" % said)
+
+
 func _last_stand() -> void:
 	print("the last phase cannot be held off")
 	var shakes := [0]

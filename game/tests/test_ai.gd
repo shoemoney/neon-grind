@@ -112,6 +112,7 @@ func _run() -> void:
 	await _test_pressure()
 	await _test_places()
 	await _test_falling()
+	await _test_bodies()
 	await _test_no_orphans()
 
 	print("test_ai: %d checks, %d failed" % [checks, fails])
@@ -138,7 +139,11 @@ func _test_contact() -> void:
 	var chests := {}
 	var chest := func(sk: Skeleton3D) -> Vector3: return (sk.global_transform * sk.get_bone_global_pose(sk.find_bone("chest"))).origin * Vector3(1, 0, 1)
 	hero.skeleton.skeleton_updated.connect(func() -> void: drawn["fist"] = fist.call(hero.skeleton, "L"))
-	for how: String in ["light", "heavy", "air", "beside", "far"]:
+	# the jab on six men: how one of them happens to stand decides it, and one lucky draw hid a fist 16 cm short
+	for run: String in ["light", "light3", "light6", "light11", "light12", "light14", "heavy", "air", "beside", "far"]:
+		var how := run.rstrip("0123456789")
+		if run.length() > how.length():
+			seed(int(run.substr(how.length())) * 977)
 		_reset_player()
 		combat._swing_ms = -10000
 		combat._chain_n = 0
@@ -149,11 +154,11 @@ func _test_contact() -> void:
 		man.cool = 30.0
 		var side := man.vis.skeleton as Skeleton3D
 		recoil.on(man.vis)
-		chests[how] = 9.0
+		chests[run] = 9.0
 		var pressed := [false]
 		side.skeleton_updated.connect(func() -> void:
 			if pressed[0]:
-				chests[how] = minf(chests[how], (chest.call(side) as Vector3).distance_to(chest.call(hero.skeleton))))
+				chests[run] = minf(chests[run], (chest.call(side) as Vector3).distance_to(chest.call(hero.skeleton))))
 		side.skeleton_updated.connect(func() -> void: drawn["skin"] = man.mark(combat.hitting, U.skin(hero, "upper_arm.L", 0.0, 0.0, Vector3.ZERO))) # as drawn too: he has given way already
 		man.alert(false)
 		await wait(0.7)
@@ -175,13 +180,14 @@ func _test_contact() -> void:
 		for i in 3:
 			await process_frame
 		var skin: Vector3 = drawn.skin
-		gaps[how] = snappedf((drawn.fist as Vector3).distance_to(skin), 0.001)
+		gaps[run] = snappedf((drawn.fist as Vector3).distance_to(skin), 0.001)
 		Engine.time_scale = was
-		check(man.hp < hp and give > 0.5, "%s: he gives in the tick it lands (%.2f)" % [how, give])
+		check(man.hp < hp and give > 0.5, "%s: he gives in the tick it lands (%.2f)" % [run, give])
 		player.state = 0
 		await wait(0.35)
 		crowd.clear("")
 		await wait(0.05)
+	seed(20891) # what follows rolls its dice from a known place
 	print("      chest to chest from the wind-up to the end of the reaction, metres: %s" % chests)
 	check(chests.values().min() > 0.7, "and never stands in him: %.2f m between their chests at least" % chests.values().min())
 	print("      his fist off their skin, metres: %s" % gaps)
@@ -234,6 +240,11 @@ func _test_contact() -> void:
 			off[0] = maxf(off[0], (l - r - way * (l - r).dot(way)).length())
 			off[1] += 1)
 	await wait(5.0)
+	# how much of the time he simply stands on guard is up to the dice (bits, gestures): look until there is enough to judge
+	for i in 30:
+		if off[1] > 150:
+			break
+		await wait(0.5)
 	check(off[1] > 30 and off[0] < 0.08, "both his hands stay on the pipe (%.1f cm off at worst, %d frames)" % [off[0] * 100.0, off[1]])
 	crowd.clear("")
 	hero.queue_free()
@@ -349,6 +360,7 @@ func _test_downs() -> void:
 		man.cool = 60.0
 		men.append(man)
 	await wait(0.1)
+	seed(2089) # how each of them rises is rolled here, and hung before on everything the run had rolled until now
 	for man: Node3D in men:
 		man.take_hit(50.0, Vector3(0, 4, -8), "bash")
 	check(men.all(func(m: Node3D) -> bool: return m.mode == 11), "a heavy blow puts whoever survives it on the floor")
@@ -701,6 +713,46 @@ func _test_police() -> void:
 	g.hp = g.max_hp
 
 
+## A car looks like it is being driven: wheels that roll and steer, a nose that dives, stop lamps, an indicator, spray.
+func _test_car_looks() -> void:
+	var car: Node3D = (load("res://ai/car.gd") as GDScript).new()
+	car.call("setup", "car_muscle")
+	root.add_child(car)
+	car.call("set_pose", Vector3(0, 0, 500), Vector3.FORWARD)
+	var wheels: MultiMesh = car.get("wheels")
+	var body: Node3D = car.get("body")
+	car.set("speed", 11.0)
+	for i in 90:
+		car.call("animate", 1.0 / 60.0)
+	var a: Transform3D = car.get("wheel_at")[0]
+	car.call("animate", 1.0 / 60.0)
+	check(wheels.instance_count == 4 and not a.basis.is_equal_approx((car.get("wheel_at")[0] as Transform3D).basis), "its wheels roll")
+	check(car.get("spray").visible and not car.get("braking"), "at speed it throws spray and shows no stop lamps")
+	check((car.get("driver") as Node3D).get_child_count() == 3, "somebody sits behind the windscreen and both side windows")
+	var dive := 0.0
+	var lamps := false
+	var back := 0.0
+	for i in 200:
+		car.set("speed", maxf(0.0, float(car.get("speed")) - 13.0 / 60.0))
+		car.call("animate", 1.0 / 60.0)
+		lamps = lamps or bool(car.get("braking")) and car.get("_brake").visible
+		dive = minf(dive, body.rotation.x)
+		back = maxf(back, body.rotation.x)
+	check(lamps and car.get("_brake").visible, "braking lights the stop lamps, and they stay lit standing")
+	check(dive < -0.03 and back > 0.004 and absf(body.rotation.x) < 0.005, "the nose dives %.1f deg, comes back %.1f past level and settles" % [rad_to_deg(-dive), rad_to_deg(back)])
+	check(absf((car.get("wheel_at")[0] as Transform3D).origin.y - 0.365) < 0.03, "and the wheels stay on the road")
+	car.set("speed", 8.0)
+	car.set("blink", 1)
+	var left := false
+	var right := false
+	for i in 60:
+		car.call("set_pose", Vector3(0, 0, 500), Vector3.FORWARD.rotated(Vector3.UP, i * 0.01))
+		car.call("animate", 1.0 / 60.0)
+		left = left or (car.get("_turn")[0] as Node3D).visible
+		right = right or (car.get("_turn")[1] as Node3D).visible
+	check(left and not right and float(car.get("steer")) > 0.1, "turning left it indicates left and steers there (%.2f rad)" % car.get("steer"))
+	car.free()
+
 func _test_traffic() -> void:
 	print("traffic")
 	_reset_player(Vector3(0, 0, 0))
@@ -731,16 +783,23 @@ func _test_traffic() -> void:
 	var shortest := INF
 	var still := true
 	for trial in 16:
-		car = traffic.cars[(trial * 5) % traffic.cars.size()]
-		var rail: Rail = city.lanes[car.lane]
 		player.global_position = Vector3(0, 0, 0)
 		for step in 120:
 			traffic._physics_process(1.0 / 60.0)
+		# one with a clear stretch in front of it: with another car a few metres ahead the only free spot is on its bumper,
+		# nearer than anybody can stop from 36 km/h
+		var rail: Rail
+		var room := 0.0
+		for k in traffic.cars.size():
+			car = traffic.cars[(trial * 5 + k) % traffic.cars.size()]
+			rail = city.lanes[car.lane]
+			room = rail.length
+			for o: Node3D in traffic.cars:
+				if o != car and o.lane == car.lane:
+					room = minf(room, fposmod(o.dist - car.dist, rail.length))
+			if room >= 13.0:
+				break
 		car.speed = 10.0
-		var room := rail.length
-		for o: Node3D in traffic.cars:
-			if o != car and o.lane == car.lane:
-				room = minf(room, fposmod(o.dist - car.dist, rail.length))
 		# in the clear stretch ahead, not on top of the car in front
 		player.global_position = rail.sample(car.dist + minf(22.0, room * 0.75))
 		for step in 360:
@@ -782,6 +841,14 @@ func _test_traffic() -> void:
 	var far_car: Node3D = traffic.cars[3]
 	for step in 240:
 		traffic._physics_process(1.0 / 120.0)
+	# and it cruises: a car pulling away covers more with every step, as it should, and says nothing about evenness
+	var was_speed := -1.0
+	for half_second in 40:
+		if far_car.speed > 5.0 and absf(far_car.speed - was_speed) < 0.1:
+			break
+		was_speed = far_car.speed
+		for step in 60:
+			traffic._physics_process(1.0 / 120.0)
 	var before_ := far_car.global_position
 	var least := INF
 	var most_ := 0.0
@@ -850,6 +917,7 @@ func _test_traffic() -> void:
 		car.take_hit(14.0, Vector3.RIGHT, "coin")
 	check(car.wreck and g.heat >= heat + 0.99, "five hits blow it up (+1 heat)")
 	traffic.set_physics_process(true)
+	_test_car_looks()
 	g.heat = 0.0
 	g.hp = g.max_hp
 
@@ -940,6 +1008,7 @@ func _test_crowd() -> void:
 		one.set("walk_dir", 1.0)
 		one.set("_habit", 0)
 		one.set("pace", 1.5 - 0.05 * i)
+		one.set("_pause_in", 1000.0) # this measures one overtake: a stop for a look would have them pass each other again and again
 		pair.append(one)
 	apart = 99.0
 	var beside := 0.0
@@ -951,6 +1020,40 @@ func _test_crowd() -> void:
 		if pair[0].global_position.x > 9.0:
 			break
 	check(apart > 0.5 and beside < 2.6, "overtaking is brisk (%.1f s side by side, closest %.2f m)" % [beside, apart])
+	crowd.clear("")
+	# and past somebody who has stopped for a look: he walks on, he does not crawl by as if it were he who is being passed
+	pair.clear()
+	for i in 2:
+		var one: Node3D = crowd.spawn("ped", Vector3(-10 + 4 * i, 0.1, 0), {"tag": "civ"})
+		one.set("walk", line)
+		one.set("dist", 2.0 + 4.0 * i)
+		one.set("walk_dir", 1.0)
+		one.set("_habit", 0)
+		one.set("pace", 1.45 + 0.05 * i) # the one who stands is the quicker walker of the two: by pace alone he would be "overtaking"
+		one.set("_pause_in", 1000.0)
+		pair.append(one)
+	pair[1].set("_pause", 20.0)
+	beside = 0.0
+	for i in 1200:
+		await physics_frame
+		if absf(pair[0].global_position.x - pair[1].global_position.x) < 0.7:
+			beside += Engine.time_scale / Engine.physics_ticks_per_second
+		if pair[0].global_position.x > pair[1].global_position.x + 1.0:
+			break
+	check(beside > 0.0 and beside < 1.0, "and past one who has stopped he walks on (%.1f s beside him)" % beside)
+	crowd.clear("")
+	# a look about that ends is not a wall in the way: he goes on where he was going
+	var looker: Node3D = crowd.spawn("ped", Vector3(-6, 0.1, 0), {"tag": "civ"})
+	looker.set("walk", line)
+	looker.set("dist", 6.0)
+	looker.set("walk_dir", 1.0)
+	looker.set("_pause_in", 1000.0)
+	await wait(2.0)
+	looker.set("_mark_t", 0.0)
+	looker.set("_mark", looker.global_position)
+	looker.set("_pause", 1.9)
+	await wait(4.0)
+	check(looker.walk_dir == 1.0, "after a look about he walks on the way he was going")
 	crowd.clear("")
 	# trouble: the near ones run
 	_reset_player(Vector3(20, 0, 0))
@@ -1357,7 +1460,7 @@ func _beat_a_crew() -> Node:
 	crowd.auto_variants = true
 	var book: Node = player.get_node("Tricks")
 	var crew: Array = crowd.spawn_wave("thug", 6, Vector3(0, 0, -15), 12.0, "purse")
-	for foe: Node3D in crew:
+	for foe: Variant in crew: # a man who went down with his mate may be gone before his own turn
 		var tries := 0
 		while is_instance_valid(foe) and foe.alive and tries < 12:
 			tries += 1
@@ -1545,7 +1648,9 @@ func _test_weight() -> void:
 					continue
 				pairs += 1
 				var gap: float = crew[i].global_position.distance_to(crew[j].global_position)
-				close += 1 if gap < 1.3 else 0
+				var two: GDScript = load("res://ai/duet.gd")
+				var sparring: bool = crew[i].pal == crew[j] or two.call("of", crew[i]) != null and two.call("of", crew[i]) == two.call("of", crew[j])
+				close += 1 if gap < 1.3 and not sparring else 0 # two in one move touch by design
 				twins += 1 if gap < 1.8 and crew[i].model == crew[j].model else 0
 	check(close < pairs * 0.02, "they stand in a loose ring (%.1f %% of pairs shoulder to shoulder)" % (100.0 * close / maxi(1, pairs)))
 	check(twins < pairs * 0.01, "and no twins side by side (%.1f %%)" % (100.0 * twins / maxi(1, pairs)))
@@ -1605,7 +1710,9 @@ func _test_readable() -> void:
 				near += 1
 			for b: Node3D in gang:
 				if a.get_instance_id() < b.get_instance_id() and a.global_position.distance_to(b.global_position) < 0.7:
-					piles += 1
+					var two: GDScript = load("res://ai/duet.gd")
+					if two.call("of", a) == null or two.call("of", a) != two.call("of", b): # two in one move touch by design
+						piles += 1
 		most_lit = maxi(most_lit, lit)
 		inside += near
 		n += 1
@@ -1662,7 +1769,8 @@ func _test_readable() -> void:
 	check(tight > 0.6, "never on one spot (%.2f m apart)" % tight)
 	for m: Node3D in men:
 		m.take_hit(100.0, Vector3(0, 4, -6), "bash")
-	check(up.call().is_empty() and Fx._ko.visible and Fx._ko.text == "KO", "a last blow says KO, once for all three (%s)" % Fx._ko.text)
+	check(up.call().is_empty() and not (is_instance_valid(Fx._ko) and Fx._ko.visible), "a last blow takes the figures away and says nothing while they still stand")
+	check(await until(func() -> bool: return is_instance_valid(Fx._ko) and Fx._ko.visible and Fx._ko.text == "KO", 1.0), "and says KO, once for all three, when they are down")
 	await wait(0.4)
 	# one body through a crowd: two go down with it, the rest are knocked aside and live
 	crowd.clear("")
@@ -1700,6 +1808,12 @@ func _test_readable() -> void:
 	check(target_.hp < 5000.0, "hammering the button lands blows too (%.0f)" % (5000.0 - target_.hp))
 	crowd.clear("")
 	# a man hit at speed is thrown clear of the board, not carried along on the front of it
+	# (on an open road: the cars of _test_traffic still drive here, between z -56 and -64, and where each one has got to by
+	# now hangs on every hit-stop before this; a man thrown into one can go no further)
+	traffic.set_physics_process(false)
+	traffic.position.y = -300.0
+	for c: AnimatableBody3D in root.find_children("*", "AnimatableBody3D", true, false):
+		c.collision_layer = 0 # a passing car must not stop the thrown man
 	for speed: float in [7.0, 10.0, 14.0]:
 		_reset_player(Vector3(0, 0, -60))
 		combat.set("_finish_ms", U.now_ms())
@@ -1710,6 +1824,7 @@ func _test_readable() -> void:
 		await wait(0.05)
 		hit_.set_physics_process(true)
 		player.velocity = Vector3(0, 0, -speed)
+		seed(int(speed)) # which way off the board he is thrown is rolled with the blow
 		player.attacked.emit()
 		var reach := 99.0
 		t = 0.0
@@ -1732,6 +1847,8 @@ func _test_readable() -> void:
 		var sideways := absf(hit_.global_position.x - player.global_position.x)
 		check(sideways > 1.5, "and out of the way 0.45 s later (%.1f m to the side; %s, he is at %s, %d others)" % [sideways, combat.get("strike"), hit_.global_position.snappedf(0.1), crowd.actors.size()])
 		crowd.clear("")
+	traffic.position.y = 0.0
+	traffic.set_physics_process(true)
 	# bodies: head away from the blow whatever way he faced, varied, apart, and gone soon
 	var falls := {}
 	seed(4711)
@@ -1799,8 +1916,18 @@ func _test_readable() -> void:
 		U.clock += 10.0
 		crowd.spawn("thug", Vector3(0, 0.1, -42), {"tag": "boss_wave"}).alert(false)
 		check(said.is_empty(), "Voss's crew leaves the talking to him")
+		sfx.set("_said", {}) # this long run may have used up all four shouts
 		crowd.spawn("thug", Vector3(0, 0.1, -44), {"tag": "talk"}).alert(false)
 		check(said == ["RAZORBACK"], "and otherwise they shout %s" % [said])
+		# and all four said just now: no words without a voice to them
+		for id: String in ["bark_1", "bark_2", "bark_3", "bark_4"]:
+			sfx.get("_said")[id] = sfx.get("_clock")
+		sfx.set("_voice_left", 0.0)
+		sfx.set("_shout_left", 0.0)
+		said.clear()
+		U.clock += 10.0
+		crowd.spawn("thug", Vector3(0, 0.1, -46), {"tag": "talk"}).alert(false)
+		check(said.is_empty(), "no words for a shout that would not be heard %s" % [said])
 	g.subtitle.disconnect(hear)
 	crowd.clear("")
 
@@ -2130,5 +2257,71 @@ func _test_pressure() -> void:
 		if player.hits > hits:
 			hit = t
 	check(seen >= 0.0 and seen < 0.3 and hit > 0.0 and hit - seen > 0.9, "he gets up: one of them swings, %.2f s of warning" % (hit - seen))
+	crowd.clear("")
+	await wait(0.2)
+
+
+## Half a minute of a yard fight with a crew that arrives in a heap: no two men on their feet share a place for more than
+## a few frames (a move made for two apart), and only the man whose turn it is stands with his iron up.
+func _test_bodies() -> void:
+	crowd.clear("")
+	await wait(0.2)
+	_reset_player()
+	combat.police_enabled = false
+	for i in 9:
+		var man: Node3D = crowd.spawn("thug", Vector3(-1.0 + (i % 3) * 0.35, 0.05, -9.0 - (i / 3) * 0.3), {"tag": "heap", "hp": 1e6, "variant": "brute" if i == 8 else ""})
+		if i % 2 == 0:
+			man.alert(false) # the others stand where they are until they see him
+	# and two of theirs who have not seen him yet, standing on the same spot
+	for i in 2:
+		crowd.spawn("thug", Vector3(14.0 + i * 0.1, 0.05, -14.0), {"tag": "heap", "hp": 1e6, "guard": true, "radius": 4.0, "variant": ""})
+	var t := 0.0
+	var tick := 0
+	var runs := {}
+	var longest := 0
+	var closest := INF
+	var under := 0
+	var waited := 0
+	var up := 0
+	var next_bash := 4.0
+	while t < 32.0:
+		await physics_frame
+		t += Engine.time_scale / Engine.physics_ticks_per_second
+		tick += 1
+		g.hp = g.max_hp
+		# he stands a while, then carves about among them
+		var roll := fmod(t, 12.0) > 6.0
+		var to := Vector3(sin(t * 0.9) * 5.0, 0, -5.0 + cos(t * 0.9) * 4.0) if roll else player.global_position
+		player.velocity = (to - player.global_position).limit_length(6.0)
+		player.global_position += player.velocity * (Engine.time_scale / Engine.physics_ticks_per_second)
+		if t > next_bash:
+			next_bash += 2.5
+			player.attacked.emit()
+		var men: Array = crowd.actors.filter(func(a: Node3D) -> bool: return a.alive and a.tag == "heap" and a.mode != 11)
+		var now := {}
+		var any := false
+		for i in men.size():
+			var man: Node3D = men[i]
+			if tick % 30 == 0 and man.mode == 2 and man.engage_t < 0.0 and man.bit == "" and man.pal == null and not crowd.has_turn(man) and not man._low.is_empty() and t > man._raised_until + 0.5:
+				waited += 1
+				up += 1 if str(man.vis.get("_base")[0].get("id", "")).begins_with("guard") else 0
+			for j in range(i + 1, men.size()):
+				var other: Node3D = men[j]
+				var d: Vector3 = man.global_position - other.global_position
+				if t < 1.0 or absf(d.y) > 1.2 or Duet.of(man) != null and Duet.of(man) == Duet.of(other):
+					continue
+				var l := Vector2(d.x, d.z).length()
+				closest = minf(closest, l)
+				if l < 0.7:
+					any = true
+					var key := [man.get_instance_id(), other.get_instance_id()]
+					now[key] = int(runs.get(key, 0)) + 1
+					longest = maxi(longest, now[key])
+		runs = now
+		under += int(any)
+	print("      a yard fight of %.0f s: closest two standing men %.2f m, nearer than 0.7 m in %d of %d frames, longest %d" % [t, closest, under, tick, longest])
+	check(longest <= 12 and under <= tick / 100, "no two men stand through each other (closest %.2f m, %d frames on end)" % [closest, longest])
+	if waited > 0:
+		check(up == 0, "those who wait let their arms down (%d of %d looks on guard)" % [up, waited])
 	crowd.clear("")
 	await wait(0.2)

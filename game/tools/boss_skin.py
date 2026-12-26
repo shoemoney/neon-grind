@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Baron Voss close by and from across the arena: skin with pores, creases and red where blood is near, combed silver hair,
-a heavy velvet coat with folds that fall and shade in them, worn at the edges. All of it is worked out on his body in metres
+a heavy damask velvet coat with folds that fall and shade in them, worn at the edges,
+hammered and chased gold, a scar. All of it is worked out on his body in metres
 (the fields of tools/hero_skin.py and tools/hero_cloth.py), so nothing jumps at the seams of his picture; the features and the
 cut of the coat stay as sculpted.   RIG_SRC=/folder/with/the/originals tools/boss_skin.py [out.glb]   (needs Blender for the shade)"""
 import os
@@ -136,11 +137,39 @@ def main(out):
     shadow = cloth * np.clip(1 - sky - 0.15, 0, 1) * 0.55
     col *= (1 - shadow)[:, None]
 
+    # ---------------------------------------------------------------- what reads across the arena
+    # gold that has been worked: hammer dimples, a chased lattice, tarnish where the cloth keeps it from being rubbed
+    a_, b_ = cells(p, 0.0075, 240)
+    dimple = np.clip(a_ / 0.75, 0, 1) ** 2
+    u, v = (x + z) / 0.026, y / 0.026
+    chase = np.maximum(smoothstep(0.13, 0.04, np.abs((u + v) % 1 - 0.5)), smoothstep(0.13, 0.04, np.abs((u - v) % 1 - 0.5)))
+    scratch = smoothstep(0.10, 0.0, np.abs(noise(p * np.array([1.0, 0.12, 1.0]), 0.0035, 241) - 0.5))
+    tarnish = np.clip(noise(p, 0.035, 242) * 1.7 - 0.55 + 0.8 * (1 - sky) - 0.15, 0, 1) * gold
+    col *= (1 + gold * (0.16 * (1 - dimple) - 0.10 - 0.30 * chase + 0.18 * scratch))[:, None]
+    col += (col * np.array([0.34, 0.27, 0.22]) - col) * (0.75 * tarnish)[:, None]
+    # a damask woven into the velvet: a V in a diamond, satin on matte, as big as a hand so it reads from the floor
+    du, dv = (np.arctan2(x, -z) * 0.19 + 0.3 * z) / 0.13, y / 0.17
+    cu, cv = np.abs(du % 1 - 0.5), (dv + 0.5 * (np.floor(du) % 2)) % 1 - 0.5
+    ring = smoothstep(0.09, 0.03, np.abs(cu + np.abs(cv) - 0.40))
+    mark = smoothstep(0.08, 0.03, np.abs(cv - (cu * 1.1 - 0.16))) * (cu < 0.24)
+    damask = np.clip(ring + mark, 0, 1) * red
+    col *= (1 + 0.8 * damask - 0.11 * red)[:, None]
+    col += (np.array([0.50, 0.20, 0.08]) - col) * (0.32 * damask)[:, None]
+    stripe = smoothstep(0.16, 0.05, np.abs((x + 0.15 * z) / 0.021 % 1 - 0.5)) * black * (1 - head) * (y < 1.12)
+    col += (np.array([0.20, 0.19, 0.22]) - col) * (0.55 * stripe)[:, None]
+    # an old cut through the left brow and down the cheek
+    line = x - 0.047 - (y - 1.80) * 0.22 - 0.004 * (noise(p, 0.012, 243) - 0.5)
+    scar = np.exp(-(line / 0.0024) ** 2) * smoothstep(1.755, 1.775, y) * smoothstep(1.862, 1.845, y) * front * skin * (1 - eyes)
+    col += (np.array([0.80, 0.47, 0.42]) - col) * (0.75 * scar)[:, None]
+    col *= (1 - 0.20 * free * crease)[:, None]
+
     # ---------------------------------------------------------------- relief
     texel = np.median(np.linalg.norm(np.diff(p, axis=0)[np.diff(rows * W + cols) == 1], axis=1))
     print("a texel is %.2f mm" % (texel * 1000))
     fine = free * (net * 0.16 - pit * 0.50 - crease * 0.9) * 0.0004 + silver * ((strand - 0.5) * 0.0011 + comb * 0.002) + cloth * (weave * 0.00010 + nap * 0.0006)
     fine -= free * 0.0005 * (noise(p, 0.012, 219) - 0.5)
+    fine += gold * (0.0009 * dimple - 0.0011 * chase - 0.00025 * scratch) + 0.0007 * damask + 0.00035 * stripe + 0.0006 * scar
+    fine -= free * (pit * 0.00018 + crease * 0.00045)
     lift = blur(spread(field(rows, cols, h)[..., None], on)[..., 0], 2) + spread(field(rows, cols, fine)[..., None], on)[..., 0]
     n = src["normal"] * 2.0 - 1.0
     n[..., 0] -= (np.roll(lift, -1, 1) - np.roll(lift, 1, 1)) * 0.5 / texel
@@ -153,7 +182,10 @@ def main(out):
     r = r * (1 - free) + face * free
     r = r * (1 - silver) + (0.56 + (0.5 - strand) * 0.3) * silver
     r += red * (0.10 - 0.12 * proud + 0.16 * deep - nap * 0.12) + black * (0.10 * deep - 0.10 * proud)
-    orm[:, 1] = np.clip(r, 0.25, 0.97)
+    r = r * (1 - gold) + (0.24 + 0.30 * chase + 0.34 * tarnish + 0.12 * dimple - 0.10 * scratch) * gold
+    r = r * (1 - damask) + 0.34 * damask - 0.20 * stripe
+    orm[:, 1] = np.clip(r, 0.22, 0.97)
+    orm[:, 0] = np.clip(orm[:, 0] * (1 - 0.35 * gold * np.maximum(chase, tarnish)), 0, 1)
     glb_orm, picture = src["orm"].copy(), src["albedo"].copy()
     glb_orm[rows, cols] = orm
     picture[rows, cols] = np.clip(col, 0, 1)

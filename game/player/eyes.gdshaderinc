@@ -15,6 +15,9 @@ uniform vec3 eye_white : source_color = vec3(0.6);
 instance uniform vec4 eyes = vec4(0.0); // yaw to his left, pitch up (radians), lids 0 open .. 1 shut, lower lid 0..1
 instance uniform vec4 head_turn = vec4(0.0); // how the head is turned in the world, a quaternion
 
+uniform float lid_shade = 0.0028; // metres under the upper lid that its shadow reaches down the ball
+uniform float lid_dark = 0.45; // what is left of the light right under the lid
+
 const float BALL = 0.0125;
 
 vec3 turned(vec4 q, vec3 v) {
@@ -91,7 +94,7 @@ float draw_eyes(vec2 uv2, inout vec3 base, out vec3 n, out float flat_) {
 	vec3 white = eye_white * mix(vec3(1.0), vec3(0.78, 0.5, 0.46), corner);
 	vec3 ball = mix(ring, white, smoothstep(1.0 - rim_soft * 1.5, 1.0 + rim_soft * 1.5, d));
 	// the lids and lashes throw a shadow on it
-	ball *= mix(0.45, 1.0, smoothstep(0.0, 0.0028, now_up - y)) * mix(0.7, 1.0, smoothstep(0.0, 0.0009, y - now_low));
+	ball *= mix(lid_dark, 1.0, smoothstep(0.0, lid_shade, now_up - y)) * mix(0.7, 1.0, smoothstep(0.0, 0.0009, y - now_low));
 	base = mix(base, ball, open);
 	n = normalize(mix(dir, look, 0.0) + (right * e.x + over * e.y) * 0.22 * smoothstep(1.05, 0.85, d));
 	return open;

@@ -24,7 +24,7 @@ func _run() -> void:
 		var row := Image.create(640 * 3, 360, false, Image.FORMAT_RGB8)
 		var ahead := phone.global_basis.z
 		var i := 0
-		for from: Vector3 in [ahead.rotated(Vector3.UP, 0.5) * 3.0 + Vector3.UP * 1.7, -ahead.rotated(Vector3.UP, 0.4) * 3.0 + Vector3.UP * 1.7, ahead * 12.0 + Vector3.UP * 3.0]:
+		for from: Vector3 in [ahead.rotated(Vector3.UP, 0.5) * 3.0 + Vector3.UP * 1.7, -ahead.rotated(Vector3.UP, 0.4) * 3.0 + Vector3.UP * 1.7, ahead * 24.0 + Vector3.UP * 3.0]:
 			cam.look_at_from_position(phone.global_position + from, phone.global_position + Vector3.UP * 1.1)
 			cam.make_current()
 			main.get("skater").call("teleport", phone.global_position + ahead * 1.6 + Vector3.UP * 0.2, -ahead)

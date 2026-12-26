@@ -4,7 +4,7 @@
 
 # 🎮 How to Play
 
-🕹️ [Controls](#-controls) · 🩹 [Known issues](#-known-issues-in-11) · 🛹 [Tricks](#-tricks) · 🔁 [Combos](#-combos-and-money) · 👊 [Fighting](#-fighting) · 🚓 [Heat](#-heat) · 🌃 [Districts](#-districts) · 📖 [Missions](#-missions) · 💰 [Side hustles](#-side-hustles) · 🤫 [Secrets](#-secrets) · 📅 [Dailies](#-dailies) · 🛒 [Shop](#-the-shop) · 🔤 [Settings](#-settings-worth-knowing)
+🕹️ [Controls](#-controls) · 🩹 [Known issues](#-known-issues-in-15) · 🛹 [Tricks](#-tricks) · 🤕 [Falls](#-falls-and-getting-up) · 🔁 [Combos](#-combos-and-money) · 👊 [Fighting](#-fighting) · 🥊 [Street wars](#-street-wars) · 💥 [Blasts](#-blasts-and-bottles) · 🚓 [Heat](#-heat) · 📣 [The crowd](#-the-crowd) · 🌃 [Districts](#-districts) · 📖 [Missions](#-missions) · 💰 [Side hustles](#-side-hustles) · 🤫 [Secrets](#-secrets) · 📅 [Dailies](#-dailies) · 🛒 [Shop](#-the-shop) · 🔤 [Settings](#-settings-worth-knowing)
 
 ## 🎮 Controls
 
@@ -33,16 +33,17 @@
 
 **Hate my buttons?** Pause > **Settings** > **Controls** > **Change Keys and Buttons**. Pick a move, press the key you want. If two moves want the same key, they trade places, so nothing ends up without one. On the same page you can swap the sticks and turn boost, grab and skitch into press-once buttons.
 
-## 🩹 Known issues in 1.1
+## 🩹 Known issues in 1.5
 
 - 🧑 **No person has play-tested it by hand from start to finish yet.** Bots and tests have, and bots have very low standards.
-- ⏳ **The first start is slow.** It takes 40 to 60 seconds, once, while the game builds its shaders. It has not crashed.
-- 🖥️ **Not tested yet:** a Windows PC with a real graphics card, graphics cards by AMD and Intel, Macs with an Intel chip, and PCs with few processor threads. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card.
+- ⏳ **The first start is slow.** It takes about a minute, once, while the game builds its shaders. On Windows it took about 2¼ minutes on 8 threads and about 4 on 4 threads, measured on 1.1.0. The screen tells you how long is left and stops for a few seconds at most. It has not crashed.
+- 🖥️ **Not tested yet:** graphics cards by AMD and Intel, Macs with an Intel chip, and Linux PCs with few processor threads. On a Windows Server machine at GitHub the public 1.1.0 package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card.
 - 🐢 **An ordinary gaming PC has not been measured.** If it stutters: Pause > Settings > Display > Quality > **Medium** (recommended), then Low.
-- 🕺 **He still looks odd now and then.** Some moves are stiff, and a hard fall can end in a silly pose.
-- 🎥 **In a crowded fight** a wall can fill part of the picture for a second or two.
+- 🕺 **People still look odd now and then.** Faces close up are not their best side, some of the gang look alike, and some falls and hits are stiff.
+- 🎥 **In a crowded fight** a wall, or one very large man, can fill part of the picture for a second or two.
+- 📣 **The crowd stands where most people skate.** Go somewhere odd and you may be alone there.
 
-Found something else? [Tell us](https://github.com/shoemoney/neon-grind/issues), with what you were doing. The three from 1.0 are fixed: the mouse turns the camera, Bash is on the gamepad, and enemies show on the minimap.
+Found something else? [Tell us](https://github.com/shoemoney/neon-grind/issues), with what you were doing. Fixed since 1.1: the back leg no longer tries to push about fifty times a second, and the loading picture no longer stands still for a quarter of a minute.
 
 ## 🛹 Tricks
 
@@ -50,12 +51,12 @@ Found something else? [Tell us](https://github.com/shoemoney/neon-grind/issues),
 
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/kickflip.jpg" alt="A kickflip, the board spinning under his shoes in front of the Chrome Heights towers"><br><b>Kickflip.</b> Tap flip up there.</td>
-    <td width="50%"><img src="images/v11/boneless.jpg" alt="A Boneless just off the ground, with the board in his hand and one foot still behind it"><br><b>Boneless.</b> One foot down, board in hand, up you go.</td>
+    <td width="50%"><img src="images/v15/kickflip.jpg" alt="A kickflip high over the plaza, the board turning under his shoes"><br><b>Kickflip.</b> Tap flip up there.</td>
+    <td width="50%"><img src="images/v15/boneless.jpg" alt="A Boneless in the air over a wet road"><br><b>Boneless.</b> One foot down, board in hand, up you go.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="images/v11/melon.jpg" alt="A Melon grab over the edge of a bowl, chrome hand on the board"><br><b>Melon.</b> Just grab. Then remember to let go.</td>
-    <td width="50%"><img src="images/v11/grind.jpg" alt="A 50-50 on the curved plaza rail with sparks under the truck"><br><b>50-50.</b> Steer against the tilt.</td>
+    <td width="50%"><img src="images/v15/melon.jpg" alt="A Melon grab high over a rail in Diamond Plaza"><br><b>Melon.</b> Just grab. Then remember to let go.</td>
+    <td width="50%"><img src="images/v15/grind.jpg" alt="A 50-50 on the curved plaza rail with sparks under the truck"><br><b>50-50.</b> Steer against the tilt.</td>
   </tr>
 </table>
 
@@ -72,9 +73,9 @@ For a Nosegrind, tap forward just before you catch the rail. Hit the rail from t
 ### 🌶️ The good stuff
 
 <details>
-<summary><b>21 more moves</b> (eight of them new in 1.1)</summary>
+<summary><b>21 more moves</b> (eight of them came with 1.1)</summary>
 
-**New in 1.1**
+**The 1.1 gang**
 
 | Trick | How |
 |---|---|
@@ -111,7 +112,7 @@ Riding switch, left and right swap for the FS Pop Shove-It and the Bigspins. You
 
 🧾 Forgot one? Pause > **Trick List** shows them all with your own buttons.
 
-🤕 **Falling** takes about a second and a half. Tap ollie to get up sooner. In the middle of a brawl, a wall is only a stumble.
+🤕 **Falling** has its own section: [Falls and getting up](#-falls-and-getting-up). In the middle of a brawl, a wall is only a stumble.
 
 ### 💎 Specials
 
@@ -123,6 +124,34 @@ The **special** meter is the blue bar under your health. Landing tricks fills it
 | 💎 Diamond Drop | Hold grab + flip in the air | 4,000 |
 | 💵 Payday Slide | Hold grab as you catch a rail | 3,000 |
 
+## 🤕 Falls and getting up
+
+How you go down depends on what hit you and how fast you were going. A bail carries your speed into the fall:
+
+- **Hands first**, over the shoulder or on to the side, then a slide that keeps you moving.
+- **Sitting down** puts you on the floor.
+- A **stumble** keeps you up. Only a real bail puts you down.
+
+<table>
+  <tr>
+    <td width="50%"><img src="images/v15/fall.jpg" alt="ShoeMoney flat on the wet ground in front of a brute with a shield"><br><b>Down.</b> This was the brute.</td>
+    <td width="50%"><img src="images/v15/getup.jpg" alt="ShoeMoney with one hand on the ground, pushing himself back up beside the brute"><br><b>And up.</b> One hand first.</td>
+  </tr>
+</table>
+
+There are six ways to lie there, and each has its own way up:
+
+| Where you end up | How you get up |
+|---|---|
+| On one knee | Plant a hand, then stand |
+| On your front | Push up, plant a hand, then stand |
+| On your side | Prop on an arm, plant a hand, then stand |
+| Sitting | Sit up, plant a hand, then stand |
+| On your back | Sit up, plant a hand, then stand |
+| Propped on an arm | Prop, plant a hand, then stand |
+
+🦘 **Kip-up:** tap ollie just as you land and you come up in one move. Otherwise you wait for the way up to finish.
+
 ## 🔁 Combos and money
 
 The loop in one picture is on the [front page](../README.md#-the-combo-loop).
@@ -130,6 +159,7 @@ The loop in one picture is on the [front page](../README.md#-the-combo-loop).
 - Keep moving from trick to trick. **Manuals and reverts** join one ramp or rail to the next.
 - Score is points times multiplier. Each trick raises the multiplier the first two times you use it, and every 180 of spin adds one more.
 - Repeats pay 100%, then 60%, 35% and 15%. The city has seen your kickflip.
+- The screen lists your last four tricks. Do more and it also counts them.
 - Touch the ground and you have 0.7 seconds of grace before the combo banks.
 - The first 10,000 points of a combo pay **$3** per 100. After that it is $0.50 per 100, so a monster combo is mostly for the glory.
 - Bail and the whole combo is gone. The camera will not look away.
@@ -139,7 +169,7 @@ The loop in one picture is on the [front page](../README.md#-the-combo-loop).
 
 **Overclock** slows the world while you stay fast, and doubles your points. It needs 35% of the special meter to start, and a full meter lasts about five seconds. Tricks you land while it runs give some back, so a good run gets seven and a half. Boost drinks from the same meter, so choose your vice.
 
-<p align="center"><img src="images/v11/loop.jpg" width="75%" alt="Grinding The Loop, the glowing rail high above the streets"><br><b>The Loop.</b> A good place for a long combo, and a bad place to look down.</p>
+<p align="center"><img src="images/v15/loop.jpg" width="75%" alt="Grinding The Loop, the glowing rail high above the streets"><br><b>The Loop.</b> A good place for a long combo, and a bad place to look down.</p>
 
 ## 👊 Fighting
 
@@ -147,8 +177,8 @@ You have a skateboard, a chrome arm and a gun that fires coins. The Razorbacks h
 
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/parry.jpg" alt="A Razorback in a cowboy hat pulls back his club, with a thin gold ring on the ground around him"><br>🟡 <b>Gold:</b> swing now.</td>
-    <td width="50%"><img src="images/v11/dodge.jpg" alt="A brute with a shield, a red X over his head and a red toothed ring at his feet. ShoeMoney is just outside it"><br>🔴 <b>Red:</b> leave.</td>
+    <td width="50%"><img src="images/v15/parry.jpg" alt="A Razorback swings in with a thin gold ring on the ground around him"><br>🟡 <b>Gold:</b> swing now.</td>
+    <td width="50%"><img src="images/v15/dodge.jpg" alt="A brute with a shield, a red X over his head and a red toothed ring at his feet. ShoeMoney is just outside it"><br>🔴 <b>Red:</b> leave.</td>
   </tr>
 </table>
 
@@ -160,14 +190,51 @@ You have a skateboard, a chrome arm and a gun that fires coins. The Razorbacks h
 | 🛡️ **BLOCKED** | A big one closed his front | Hit him from the air, from behind or right after he has swung. Your third bash in a row breaks the guard |
 | 💫 **He is off balance** | You parried or dodged him | Bash now. That is a **Counter** |
 
-- **Bash** is a swing of the chrome arm. It goes for whoever is nearest in front of you, and it counts as a trick, so fights fit inside combos. Hitting people also keeps the combo open for a moment.
+### 🐗 Who is who
+
+You can tell them apart by their outline, even in the dark. Especially in the dark.
+
+| Who | Looks like | What to do |
+|---|---|---|
+| **Brawler** | A hood, taped fists, sometimes a meat hook | Parry him. He is the rent |
+| **Gunner** | A long open coat and one glowing pink scope on the shoulder | Keep rolling, then send him coins |
+| **Brute** | Shoulders like truck tyres, an apron to the shins, a mask or horns | See **BLOCKED**, above |
+| **Rider** | A crested helmet, knee plates and a long lance, on a hover-board | Let him pass, then bash |
+| **Nova Security** | A flat helmet with an amber line, a baton. From four stars a big shield with a window | Bash. The shield only stops coins |
+
+### 🥊 The moves
+
+- **Bash** is a swing of the chrome arm. It goes for whoever is nearest in front of you. Each man you knock out raises the multiplier, up to four times, and keeps the combo open for a moment, so fights fit inside combos.
 - **Matador:** ollie or start a manual just before he swings. He misses. You look wonderful.
 - **Lights Out:** the last man of a crew goes flying, in slow motion. No button needed. It is a gift.
 - **Coin blaster:** 12 shots, for people who keep their distance. It refills by itself, four times faster while you grind.
-- **Bottles** come from the back row. The small red ring shows where one lands. Keep rolling and it is not your problem.
+- **Bottles and blasts** burn. See [Blasts and bottles](#-blasts-and-bottles).
 - **Standing still is the mistake.** While you roll fast, an ordinary swing only costs health. When you are slow, it takes you off the board.
 - **Big ones** are brutes. Treat them like traffic.
 - **Health** comes back by itself once nobody has hit you for four seconds and you have no stars.
+
+## 🥊 Street wars
+
+Nova is not the only trouble on the pavement.
+
+<p align="center"><img src="images/v15/streetwar.jpg" width="75%" alt="A small flag march with a red umbrella going past a bench on a wet pavement"><br><b>A flag march.</b> Let it go by.</p>
+
+- Razorbacks and Nova Security go for each other without you: punches, throws, a baton, and now and then an arrest down the road. Roll on past, or enjoy the show.
+- A flag march can come down the pavement. Let it go by.
+- At three stars and up, the crowd boos Nova.
+- A fight near the crowd sends them running. They stay away a while.
+
+## 💥 Blasts and bottles
+
+<table>
+  <tr>
+    <td width="50%"><img src="images/v15/blast.jpg" alt="A ball of fire going off beside the stairs while ShoeMoney stands close by"><br><b>Blast.</b> Not a place to stand.</td>
+    <td width="50%"><img src="images/v15/bottle.jpg" alt="A broken bottle burning on the wet ground inside a red ring"><br><b>Bottle.</b> The ring was the warning.</td>
+  </tr>
+</table>
+
+- **Blasts** throw fire, smoke, sparks and flying bits. The fire pools on the ground where it lands. Ride round it.
+- **Bottles** come from the back row. The rag at the neck burns all the way down, so you can see it coming. The small red ring shows where one will land. Where it breaks it leaves a fire pool. Keep rolling and it is not your problem.
 
 ## 🚓 Heat
 
@@ -184,43 +251,61 @@ This is what they send at each level. Units already on you stay when the heat dr
 | ⭐ 4 | 4 🛡️ | 2 | 2 | 0 |
 | ⭐ 5 | 4 🛡️ | 2 | 2 | 1 |
 
-🛡️ means they bring shields, which stop coins from the front. Bash those men instead. Cars are Nova patrol cars, and Heavy is a heavy drone. To lose them, get out of sight and stay there. After three seconds the stars start to go. Three stars are gone in about twelve seconds more.
+🛡️ means they bring riot shields, which stop coins from the front. Bash those men instead. Cars are Nova patrol cars, and Heavy is a heavy drone. To lose them, get out of sight and stay there. After three seconds the stars start to go. Three stars are gone in about twelve seconds more.
 
 🙈 **Good places to hide:** down in **The Cut**, and up on the roofs of **Neon Row**. Cars cannot follow, and a drone has to be right on top of you to see you.
 
 💸 **Hot money:** while they are after you, every combo of 500 points or more also fills a pot. More stars, faster pot. Lose them and it is yours. Get knocked out and it is theirs. Getting knocked out also costs you 5% of your cash, unless you are on a mission. Nova calls it a service.
 
+## 📣 The crowd
+
+Five places have an audience: **Diamond Plaza**, **The Cut**, **Neon Row**, the **Mega Ramp** and the terrace behind it. Ride up and people are there: 10 to 16 of them, depending on the spot, and fewer when the street is busy (never under six). They stand on the pavement, sit on folding chairs, and stand on raised ledges. Five lit stands with a **Shoe Crew** sign carry more of them, with flags and lamps on their ends. The happier they are, the more glow sticks, torches and sparklers go up.
+
+| You | They |
+|---|---|
+| Keep a combo going | Watch you, and film you |
+| Bank a small one | Clap, if they have a hand free |
+| Bank 3,000 or more | Stand up and cheer, some high-five. Every light goes up, and a **wave** runs along the row from the nearest person outward |
+| Drop a combo | Groan, one after another |
+| Fall | Wince |
+| Get up again | Clap you back onto your feet |
+| Bring a fight, or the police | Run off. Nobody gathers there for half a minute |
+
+They pay nothing. They are here for the falls.
+
+<p align="center"><img src="images/v15/crowd.jpg" width="75%" alt="People with glow sticks on a lit Shoe Crew stand"><br><b>One of the five stands.</b></p>
+
 ## 🌃 Districts
 
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/plaza.jpg" alt="Grinding towards the giant logo in Diamond Plaza"><br><b>Diamond Plaza.</b> You start here.</td>
-    <td width="50%"><img src="images/v11/cut.jpg" alt="Crouched at the foot of the storm drain wall, under a big blue SHOE painted on the concrete"><br><b>The Cut.</b> Pump the walls.</td>
+    <td width="50%"><img src="images/v15/plaza.jpg" alt="Grinding towards the giant logo in Diamond Plaza"><br><b>Diamond Plaza.</b> You start here.</td>
+    <td width="50%"><img src="images/v15/cut.jpg" alt="Crouched on the floor of the storm drain below a huge painted wall"><br><b>The Cut.</b> Pump the walls.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="images/v11/mega.jpg" alt="Landing the mega gap in Chrome Heights, right on the edge"><br><b>Chrome Heights.</b> That counts.</td>
-    <td width="50%"><img src="images/v11/shoe.jpg" alt="A skate shoe the size of a truck in front of Shoe HQ"><br><b>The Shoe.</b> One is enough.</td>
+    <td width="50%"><img src="images/v15/mega.jpg" alt="Landing the mega gap in Chrome Heights, right on the edge"><br><b>Chrome Heights.</b> That counts.</td>
+    <td width="50%"><img src="images/v15/shoe.jpg" alt="A skate shoe the size of a truck in front of Shoe HQ"><br><b>The Shoe.</b> One is enough.</td>
   </tr>
   <tr>
-    <td width="50%"><img src="images/v11/street.jpg" alt="ShoeMoney rolls past two people on a wet pavement, one with an umbrella"><br><b>The locals.</b> They will step aside. Probably.</td>
-    <td width="50%"><img src="images/v11/missions.jpg" alt="The Missions page of the map: the city on the left, the list of missions with their pay on the right"><br><b>The map.</b> Tab, or Back on a gamepad.</td>
+    <td width="50%"><img src="images/v15/street.jpg" alt="ShoeMoney lands in a crouch on the plaza among people out for a walk"><br><b>The locals.</b> They will step aside. Probably.</td>
+    <td width="50%"><img src="images/v15/missions.jpg" alt="The Missions page of the map: the city on the left, the list of missions with their pay on the right"><br><b>The map.</b> Tab, or Back on a gamepad.</td>
   </tr>
 </table>
 
-| District | What to do there |
-|---|---|
-| **Diamond Plaza** | Start here. Bowls, stairs, and **The Crown**, a rail that climbs round a giant logo |
-| **The Cut** | Follow the storm drain from end to end and pump the walls |
-| **Neon Row** | A night market below, rooftops above, and an alley to jump between them |
-| **Chrome Heights** | Drop the Mega Ramp, fly through **The Halo**. Voss lives up here |
-| **Razorback Yard** | Rust, orange rails, containers, a half pipe, **The Hog's Throat** and people who dislike you |
-| **Shoe HQ** | Yours, so nobody has to win it. The shop is here, and **The Shoe**, which you can grind |
+| District | How it looks, how to tell it apart | What to do there |
+|---|---|---|
+| **Diamond Plaza** | 🔵 Blue accent. Clean, open air and a light mist along the ground | Start here. Bowls, stairs, and **The Crown**, a rail that climbs round a giant logo |
+| **The Cut** | 🟢 Green in the mist and the tubes. A downpour in a storm drain, the heaviest rain of the five | Follow the storm drain from end to end and pump the walls |
+| **Neon Row** | 🩷 Pink. Steam, and a low mist that rises from the street | A night market below, rooftops above, and an alley to jump between them |
+| **Chrome Heights** | 🩵 Cold blue-grey and crisp. The least haze of the five | Drop the Mega Ramp, fly through **The Halo**. Voss lives up here |
+| **Razorback Yard** | 🟠 Orange sodium lamps and smoke over grey concrete. You can see furthest here | Rust, orange rails, containers, a half pipe, **The Hog's Throat** and people who dislike you |
+| **Shoe HQ** | Yours, so nobody has to win it | The shop is here, and **The Shoe**, which you can grind |
 
 **The Loop** is the glowing rail above the streets, 460 metres all the way round. Yes, you can ride the lot. The 1.0 page said 480. We got a longer tape measure.
 
 ## 📖 Missions
 
-1. Follow the marker to a mission, or press **Tab** (Back on a gamepad) and pick one on the map. The next one is already selected (recommended).
+1. Follow the marker to a mission, or press **Tab** (Back on a gamepad) and pick one on the map. The next one is marked **NEXT** and already selected (recommended).
 2. Click **Start Mission**.
 3. If you fail, you go back to the last checkpoint and keep the steps you finished. After three misses in a row you get a page with a way out. Miss a big-combo goal and the target comes down a step.
 
@@ -252,17 +337,21 @@ This is what they send at each level. Units already on you stay when the heat dr
 👑 **Baron Voss** has three phases, and you restart at the one that beat you.
 
 1. **The Throne.** Grind the three power couplings to cut his shield. Then come off a ramp and hit him in his chair.
-2. **The Duel.** Watch the floor, it shows where he will hit. Ollie the shockwave, sidestep the charge, then hit him while he is stuck.
+2. **The Duel.** Watch the floor, it shows where he will hit. Ollie the wall of fire, sidestep the charge, then hit him while he is stuck. Your first bash is the big one.
 3. **Everything Burns.** Red beam, jump. Gold beam, duck. Save Overclock for the end.
 
-🩹 Three more ways to hurt him: parry his fists, grind a rail right beside him, or bank a big combo in front of him. Lost twice in a row? Della tells you what to do and what to buy.
+⚡ **Live rails:** from the duel on, one low rail in the ring carries current, two in the last phase. Roll over it and it bites. **Grind it** and the current goes into Voss, from up to 11 metres away.
+
+🌊 The floor is wet, and it shows the fight back at you. A shockwave throws a wall of fire and rubble across the ring. Watch the floor for where it will land.
+
+🩹 More ways to hurt him: parry his fists, grind any rail right beside him, or bank a big combo in front of him. Lost twice in a row? Della tells you what to do and what to buy.
 
 He reads your shopping list. The more upgrades you own, the faster he is and the longer he lasts. His warnings stay just as long. There is an ending. Stay for it.
 
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/flood.jpg" alt="Skating down The Cut with a wall of water right behind"><br><b>Drainage.</b> Do not look back.</td>
-    <td width="50%"><img src="images/v11/boss.jpg" alt="Baron Voss sitting on his flying gold throne"><br><b>Baron Voss.</b> He had that jaw polished.</td>
+    <td width="50%"><img src="images/v15/flood.jpg" alt="Skating down The Cut in the Drainage mission with the flood meter filling"><br><b>Drainage.</b> Do not look back.</td>
+    <td width="50%"><img src="images/v15/boss.jpg" alt="Baron Voss sitting on his flying gold throne"><br><b>Baron Voss.</b> He had that jaw polished.</td>
   </tr>
 </table>
 
@@ -270,8 +359,8 @@ He reads your shopping list. The more upgrades you own, the faster he is and the
 
 <table>
   <tr>
-    <td width="50%"><img src="images/v11/phone.jpg" alt="Rolling up to a glowing green phone at the edge of Diamond Plaza, with a new job on the screen"><br><b>The phone rings.</b> It is never your mother.</td>
-    <td width="50%"><img src="images/v11/paint.jpg" alt="A Razorback wall in Neon Row freshly painted over with the word SHOE"><br><b>Turf.</b> You only have to roll past and hold a button.</td>
+    <td width="50%"><img src="images/v15/phone.jpg" alt="Rolling up to a glowing green phone at the edge of Diamond Plaza, with a new job on the screen"><br><b>The phone rings.</b> It is never your mother.</td>
+    <td width="50%"><img src="images/v15/paint.jpg" alt="A Razorback wall in Neon Row freshly painted over with the word SHOE"><br><b>Turf.</b> You only have to roll past and hold a button.</td>
   </tr>
 </table>
 
@@ -306,7 +395,7 @@ Three small challenges a day, on the Jobs page of the map. They pay $400 to $700
 2. Pick a page: **Upgrades** make you better. **Style** makes you prettier.
 3. Click what you want. The one marked as recommended is a good first buy.
 
-<p align="center"><img src="images/v11/shop.jpg" width="75%" alt="The Style page of the shop, with ShoeMoney showing the goods"><br><b>Style.</b> It does nothing. You need it.</p>
+<p align="center"><img src="images/v15/shop.jpg" width="75%" alt="The Style page of the shop, with ShoeMoney trying on a solid gold board"><br><b>Style.</b> It does nothing. You need it.</p>
 
 ### 🔧 Upgrades
 

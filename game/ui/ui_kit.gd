@@ -189,6 +189,29 @@ static func fit(s: String, size: int, width: float, font: Font = BOLD) -> int:
 	return size
 
 
+## Set by tests/play_overlap.gd: every word drawn is noted here, {ci id: [[rect, alpha, word]]}. Null in the game.
+static var probe: Variant = null
+static var _xf := {}
+
+
+## draw_set_transform that the probe knows about.
+static func xform(ci: CanvasItem, at: Vector2 = Vector2.ZERO, rot: float = 0.0, scale: Vector2 = Vector2.ONE) -> void:
+	ci.draw_set_transform(at, rot, scale)
+	if probe != null:
+		_xf[ci.get_instance_id()] = Transform2D(rot, scale, 0.0, at)
+
+
+static func _note(ci: CanvasItem, p: Vector2, s: String, size: int, font: Font, alpha: float) -> void:
+	var id := ci.get_instance_id()
+	var w := font.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
+	# the ink of the letters, not the line box with its air above and below
+	var r := Rect2(p.x, p.y - size * 0.72, w, size * 0.9)
+	r = (_xf.get(id, Transform2D.IDENTITY) as Transform2D) * r
+	if not (probe as Dictionary).has(id):
+		probe[id] = []
+	(probe[id] as Array).append([r, alpha, s])
+
+
 ## `pos` is the baseline. align: 0 left, 1 centre, 2 right. Returns the drawn width.
 static func text(ci: CanvasItem, pos: Vector2, s: String, size: int, color: Color = WHITE, font: Font = BOLD, align: int = 0, shadow: float = 0.7) -> float:
 	var w := text_size(s, size, font).x
@@ -197,6 +220,8 @@ static func text(ci: CanvasItem, pos: Vector2, s: String, size: int, color: Colo
 	if shadow > 0.0:
 		ci.draw_string_outline(font, p + Vector2(0, maf(size)), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, maxi(4, size / 7), Color(0, 0.01, 0.03, shadow * color.a))
 	ci.draw_string(font, p, s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	if probe != null and not s.strip_edges().is_empty():
+		_note(ci, p, s, size, font, color.a)
 	return w
 
 
@@ -459,6 +484,8 @@ static func token(ci: CanvasItem, pos: Vector2, label: String, h: float = 30.0, 
 static func _letter(ci: CanvasItem, c: Vector2, s: String, size: int, color: Color) -> void:
 	var w := BOLD.get_string_size(s, HORIZONTAL_ALIGNMENT_LEFT, -1, size).x
 	ci.draw_string(BOLD, c + Vector2(-w * 0.5, size * 0.355), s, HORIZONTAL_ALIGNMENT_LEFT, -1, size, color)
+	if probe != null:
+		_note(ci, c + Vector2(-w * 0.5, size * 0.355), s, size, BOLD, color.a)
 
 
 ## Quick start, soft stop.

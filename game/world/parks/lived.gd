@@ -108,13 +108,19 @@ static func oil(k: Kit, at: Vector3, r: float, rng: RandomNumberGenerator) -> vo
 	blob.call(at, r * 1.7, "tint_dark", 0.0044)
 	blob.call(at, r * 1.3, "tint_dark", 0.0048)
 	blob.call(at, r * 1.0, "tint_dark", 0.0052)
-	# what still lies there shines, in lobes: one round black disc read as a hole
+	# what still lies there is darker, in lobes: one round black disc read as a hole, and black metal drips as pebbles
 	for i in 4:
 		var a := i * 1.9 + rng.randf()
-		blob.call(at + Vector3(cos(a), 0, sin(a)) * r * rng.randf_range(0.25, 0.75), r * rng.randf_range(0.07, 0.2), "wax", 0.0058 + i * 0.0001)
+		var c := at + Vector3(cos(a), 0, sin(a)) * r * rng.randf_range(0.25, 0.75)
+		var rad := r * rng.randf_range(0.07, 0.2)
+		blob.call(c, rad * 1.6, "tint_dark", 0.0058 + i * 0.0001)
+		blob.call(c, rad, "tint_dark", 0.0063 + i * 0.0001)
 	var way := Vector3(1, 0, 0).rotated(Vector3.UP, rng.randf() * TAU)
 	for i in 6:
-		blob.call(at + way * (r * 1.3 + i * 0.34) + Vector3(rng.randf_range(-0.1, 0.1), 0, rng.randf_range(-0.1, 0.1)), rng.randf_range(0.03, 0.09), "wax", 0.0058)
+		var c := at + way * (r * 1.3 + i * 0.34) + Vector3(rng.randf_range(-0.1, 0.1), 0, rng.randf_range(-0.1, 0.1))
+		var rad := rng.randf_range(0.03, 0.09)
+		blob.call(c, rad * 1.5, "tint_dark", 0.0058)
+		blob.call(c, rad * 0.8, "tint_dark", 0.0062)
 
 
 ## A floor grille over a lit shaft: frame, bars, something burning a long way down.
