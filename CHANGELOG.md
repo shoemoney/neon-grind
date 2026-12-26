@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Docs: the Mac download button says which Mac you need, and no longer a size from an old version.
+
 ## 1.5.0 (2026-12-26)
 
 - Crowd: people gather at the five skate spots, on folding chairs, raised ledges and five lit stands with their own sign, with flags, glow sticks, torches and thunder sticks. They clap, cheer, wince and groan at what you do, louder the more excited they are, clap you back onto your feet after a fall, dodge you and run from a fight.
