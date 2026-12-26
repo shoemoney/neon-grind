@@ -33,6 +33,7 @@
 - Recordings: the packages use real recordings for board, blows, guns, glass and blasts. Bullets smack where they hit, a far blast sounds far away, brass drops after a shot, and a crowd boos Nova when the heat is high.
 - The opening film and the director's cut fit the new game: his poses hold, the steel hand and the eyes read up close, the hoop is gold again, and he grinds low on the neon rail.
 - Lighter frames: cars, phone booths and calm spectators cost less, and the new paints are mixed at loading.
+- Tested on Windows with a real graphics card for the first time: 20 good starts out of 20, as on Linux and the Mac.
 - Packages: they leave out the sounds that the recordings replace, and a full build stops if a bought file is missing, changed or old.
 - Docs: the trailer and the TV interview are on YouTube, the pictures are all new from 1.5, and the diagrams are pictures, so the GitHub phone app shows them too.
 - Fixed: people walking the street get out from against walls and walk past someone who stopped; idle thugs no longer stand frozen in pairs; Voss's throne lifts and darts aside, so it hardly ever hides you; trophy wall and screen masts are out of the grind lines.

@@ -10,23 +10,23 @@ Four steps, whatever you have: download, unpack, start, wait a minute. There is 
 
 <p align="center">
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-windows.zip"><img src="images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 780 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip"><img src="images/dl-mac.svg" width="31%" alt="Download for Mac, about 970 MB"></a>
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-linux.tar.xz"><img src="images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
 | You have | Click this file | You need |
 |---|---|---|
 | 🪟 Windows, 64‑bit | [`NeonGrind-windows.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-windows.zip) | A graphics card with DirectX 12 or Vulkan |
-| 🍎 Mac | [`NeonGrind-macos.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip), about 780 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
+| 🍎 Mac | [`NeonGrind-macos.zip`](https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip), about 970 MB | macOS 14 or later on Apple Silicon (M1 or newer) |
 | 🐧 Linux, 64‑bit | [`NeonGrind-linux.tar.xz`](https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-linux.tar.xz) | A graphics card with Vulkan |
 
 Everything else, checksums and older versions included, is on the [Releases page](https://github.com/shoemoney/neon-grind/releases).
 
 Not sure which Mac you have? Apple menu > **About This Mac**. If it says M1, M2 or any other M, you are fine.
 
-> 🧪 **Not tested yet:** graphics cards by AMD and Intel, Macs with an Intel chip, and Linux PCs with few processor threads. We tested on Linux with NVIDIA cards, on Apple Silicon Macs, and the Windows version on Linux with Wine. On a Windows Server machine at GitHub the public package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card. If yours is on that list, please [tell us](https://github.com/shoemoney/neon-grind/issues) how it goes.
+> 🧪 **Not tested yet:** graphics cards by AMD and Intel, Macs with an Intel chip, and Linux PCs with few processor threads. Each 1.5 download was started and played 20 times in a row, every time as if it were the first: 20 out of 20 on Linux with an NVIDIA card, on an Apple Silicon Mac, and on a rented Windows Server 2022 PC with an NVIDIA T4. Not yet on an ordinary gaming PC at home. If yours is on that list, please [tell us](https://github.com/shoemoney/neon-grind/issues) how it goes.
 >
-> 🪟 **Windows, measured on 1.1.0** (the loading screen changed in 1.5, so 1.5 has not been timed on Windows yet): on an 8-thread PC the first start took about 2¼ minutes. On 4 threads it took about 4 minutes. The starts after that are short.
+> 🪟 **Windows, measured on 1.5** on that rented PC (8 threads, a freshly copied and slow disk): the very first start took about 4½ minutes, later ones about a minute. It ran at about 43 frames a second on the T4, an older card made for servers.
 
 ## 🪟 Windows
 
@@ -82,7 +82,7 @@ Hands on the board: **W** pushes, **Space** jumps, the **mouse** looks around. T
 
 | Problem | Do this |
 |---|---|
-| The first start takes ages | About a minute is normal, once. Windows, measured on 1.1.0: about 2¼ minutes on 8 threads, about 4 on 4 threads. Give it that long |
+| The first start takes ages | About a minute is normal, once. On Windows it can be up to five minutes the very first time. Give it that long |
 | It runs slowly | Pause > Settings > Display > Quality. High is the start setting. Try Medium first (recommended), then Low |
 | The mouse turns the camera too fast | Pause > Settings > Camera > Camera Sensitivity |
 | The camera shakes too much | Pause > Settings > Camera > Camera Shake |

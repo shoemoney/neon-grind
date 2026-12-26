@@ -15,7 +15,7 @@ Skate a big wet city, bash the Razorbacks, lose the drones. All in one combo.
 
 <p align="center">
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-windows.zip"><img src="docs/images/dl-windows.svg" width="31%" alt="Download for Windows, 64-bit"></a>
-  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip"><img src="docs/images/dl-mac.svg" width="31%" alt="Download for Mac, about 780 MB"></a>
+  <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-macos.zip"><img src="docs/images/dl-mac.svg" width="31%" alt="Download for Mac, about 970 MB"></a>
   <a href="https://github.com/shoemoney/neon-grind/releases/download/v1.5.0/NeonGrind-linux.tar.xz"><img src="docs/images/dl-linux.svg" width="31%" alt="Download for Linux, 64-bit"></a>
 </p>
 
@@ -282,7 +282,7 @@ The full trick list and mission guide are in [How to Play](docs/PLAY.md).
 | ✅ Done | **1.0:** five districts, 12 missions, combat, police heat and a boss, on Windows, macOS and Linux |
 | ✅ Done | **1.1:** captured moves, a new cast, rebuilt parks, eight new tricks, better fights, new sound, mouse camera, your own keys, secrets, dailies, an intro and an ending |
 | ✅ Done | **1.5:** a live crowd, a better ShoeMoney, a gang you can tell apart, heavier fights, a meaner boss, wet streets that mirror the city, new sound |
-| ⬜ Planned | **No person has play-tested it by hand from start to finish yet.** That comes first. Then a measurement on an ordinary gaming PC, and a run on a Windows PC with a real graphics card, and on AMD and Intel cards |
+| ⬜ Planned | **No person has play-tested it by hand from start to finish yet.** That comes first. Then a measurement on an ordinary gaming PC at home, and a run on AMD and Intel cards |
 
 ## 🔧 Build from source
 

@@ -36,8 +36,8 @@
 ## 🩹 Known issues in 1.5
 
 - 🧑 **No person has play-tested it by hand from start to finish yet.** Bots and tests have, and bots have very low standards.
-- ⏳ **The first start is slow.** It takes about a minute, once, while the game builds its shaders. On Windows it took about 2¼ minutes on 8 threads and about 4 on 4 threads, measured on 1.1.0. The screen tells you how long is left and stops for a few seconds at most. It has not crashed.
-- 🖥️ **Not tested yet:** graphics cards by AMD and Intel, Macs with an Intel chip, and Linux PCs with few processor threads. On a Windows Server machine at GitHub the public 1.1.0 package started and played 20 out of 20 times without a picture, and once with a picture on Windows' own software Direct3D 12, without a graphics card.
+- ⏳ **The first start is slow.** It takes about a minute, once, while the game builds its shaders. On a rented Windows PC with 8 threads and a slow disk the very first start took about 4½ minutes, later ones about a minute. The screen tells you how long is left and stops for a few seconds at most. It has not crashed.
+- 🖥️ **Not tested yet:** graphics cards by AMD and Intel, Macs with an Intel chip, and Linux PCs with few processor threads. Windows was tested on one machine: a rented server PC with an NVIDIA T4, 20 good starts out of 20, about 43 frames a second.
 - 🐢 **An ordinary gaming PC has not been measured.** If it stutters: Pause > Settings > Display > Quality > **Medium** (recommended), then Low.
 - 🕺 **People still look odd now and then.** Faces close up are not their best side, some of the gang look alike, and some falls and hits are stiff.
 - 🎥 **In a crowded fight** a wall, or one very large man, can fill part of the picture for a second or two.
