@@ -44,6 +44,9 @@ const CREST_ANGLE := 25.0
 # Walls
 const HEAD_ON := 0.82
 const HEAD_ON_BAIL := 12.5
+const HEAD_ON_STUMBLE := 7.0 ## m/s square into a flat wall from which he stumbles off it instead of bouncing
+const SMACK_LAND := 0.8 ## seconds after such a blow in the air within which the landing is that stumble
+const STALL_TIME := 0.4 ## seconds left standing against something before he pushes himself off it
 const AIR_REBOUND := 3.0
 const SPIN_COUNTS := 45.0 ## degrees of player spin before a crooked landing can bail
 const MAGNET_APEX := 0.9
@@ -151,6 +154,8 @@ const BAIL_DRAG := 2.5 ## a body on the road brakes by this share of its speed a
 const BAIL_GRIP := 4.0 ## ... and by this much besides, so it does come to rest
 const BAIL_CARRY := 6.0 ## what he would still have had rolling on: that, not the body's speed, is what he gets up with
 const BAIL_CLEAR := 0.7 ## the sprawled body's radius: keep that far off walls
+const BAIL_PAST := 0.75 ## how far to one side of a pole ahead a fall is sent
+const BAIL_POLE := 0.55 ## and this far off the middle of a pole, which stops nobody on a board
 const INVULN := 0.8
 const OVERCLOCK_COST_MIN := 0.35
 const OVERCLOCK_DRAIN := 0.2 ## a full meter lasts 5 s
@@ -331,6 +336,11 @@ var step_lag := 0.0 ## metres he is shown under where he stands, dying away: a l
 var _swing := 0.0 ## radians the board is shown behind his path, dying away
 var _tick := 1.0 / 120.0
 var _wall_used := false
+var _smack_at := -9.0 ## when he last met a flat wall square and fast in the air
+var _smack_n := Vector3.ZERO
+var _still_t := 0.0 ## standing against something with nothing to do
+var _off_t := 0.0 ## pushing off it, for this much longer
+var _off_way := Vector3.ZERO
 var _last_wall_n := Vector3.ZERO
 var _stuck_t := 0.0
 var _invuln := 0.0
@@ -541,6 +551,7 @@ func force_bail(reason: String) -> void:
 	bail_t = BAIL_TIME
 	_bail_elapsed = 0.0
 	_bail_steered = false
+	_choose_side()
 	_bail_carry = Vector3(velocity.x, 0.0, velocity.z)
 	crouch = 0.0
 	balance = 0.0
@@ -865,6 +876,7 @@ func _ground(dt: float) -> void:
 
 	_unstick(dt, fwd > 0.2 or absf(steer) > 0.2, braking)
 	_unpin(dt, fwd > 0.2 and not braking)
+	_push_off(dt, braking)
 	if not boosting and not braking and not _held("interact"):
 		_peel(dt, steer)
 
@@ -1007,6 +1019,8 @@ func _peel(dt: float, steer: float) -> void:
 	var n: Vector3 = hit.normal
 	if absf(n.y) > 0.25 or -dir.dot(n) < 0.5 or _is_post(hit.position, n):
 		return
+	if _clock - _landed_at < 0.45 and -dir.dot(n) > HEAD_ON and -velocity.dot(n) > HEAD_ON_STUMBLE:
+		return # dropped out of the air square at it: that is a stumble, not a neat turn
 	if _held("ollie"): # about to pop: over it if it is low, a wallride if he comes at an angle
 		var high := global_position + Vector3.UP * 1.8
 		if -dir.dot(n) < 0.77 or _cast(high, high + dir * (spd * PEEL_TIME + 0.8)).is_empty():
@@ -1603,6 +1617,7 @@ func _move(motion: Vector3) -> void:
 		if state == State.GROUND or state == State.MANUAL or state == State.SKITCH:
 			if sine > HEAD_ON:
 				# a wall right behind the landing is nobody's fault: bounce, do not slam
+				var down := false
 				if into > HEAD_ON_BAIL and _clock - _landed_at > 0.35:
 					var combat := get_tree().get_first_node_in_group("combat")
 					var saved: bool = combat != null and combat.call("brawling") and (sine < 0.91 or attacking_t > 0.0 or combat.call("since_swing") < 0.6) and _clock - _stumble_at > STUMBLE_EVERY
@@ -1611,12 +1626,16 @@ func _move(motion: Vector3) -> void:
 						force_bail("wall")
 						return
 					# in a brawl his own blow took him there, or he hit it at a slant: a stumble and half the line, not the floor
-					_stumble_at = _clock
-					stumble_t = 1.0
+					down = true
+				elif into > HEAD_ON_STUMBLE and absf(n.y) < 0.25 and _clock - _stumble_at > STUMBLE_EVERY:
+					down = true
+				if down: # half the line, and round off the face instead of back and forth against it
+					_wall_stumble()
 					tricks.halve(0)
-					G.toast.emit("Stumble: hit the wall", "bad")
-					stumbled.emit("wall")
-					_sfx("land_hard")
+					heading = _tangent(_off_face(n), up_normal)
+					velocity = heading * maxf(4.5, spd * 0.45)
+					motion = Vector3.ZERO
+					continue
 				var again := _clock - _bounce_t < 4.0 and global_position.distance_squared_to(_bounce_at) < 9.0
 				_bounce_t = _clock
 				_bounce_at = global_position
@@ -1640,6 +1659,10 @@ func _move(motion: Vector3) -> void:
 				Juice.shake(sine * 0.25)
 				_sfx("bash")
 		else:
+			var flat_spd := Vector2(velocity.x, velocity.z).length()
+			if state == State.AIR and not vert and absf(n.y) < 0.25 and into > HEAD_ON_STUMBLE and into > HEAD_ON * flat_spd:
+				_smack_at = _clock
+				_smack_n = n
 			velocity = velocity.slide(n)
 			# Kick off a wall met square in the air instead of hanging on it.
 			if state == State.AIR and into > 4.0 and not vert:
@@ -1654,6 +1677,58 @@ func _move(motion: Vector3) -> void:
 		var out := (along + touched * 0.6).normalized() * maxf(3.0, _recent_speed * 0.35)
 		velocity = Vector3(out.x, velocity.y, out.z)
 		heading = _tangent(out, up_normal)
+
+
+func _wall_stumble() -> void:
+	_stumble_at = _clock
+	stumble_t = 1.0
+	G.toast.emit("Stumble: hit the wall", "bad")
+	stumbled.emit("wall")
+	Juice.shake(0.3)
+	_sfx("land_hard")
+
+
+## The way off a face he has met square: along it, to the side he was already going or that has more room, and out.
+func _off_face(n: Vector3) -> Vector3:
+	var out := _flat(n, -heading)
+	var along := out.cross(Vector3.UP)
+	var bias := along.dot(velocity)
+	if absf(bias) < 0.8:
+		var from := global_position + out * 0.6 + Vector3.UP * 0.5
+		bias = _room(from, along) - _room(from, -along) + 0.01
+	return (along * signf(bias) + out * 0.6).normalized()
+
+
+## Run into a corner and left standing there: a kick turn and a push toward the most open side, nobody's button needed.
+func _push_off(dt: float, braking: bool) -> void:
+	if _off_t > 0.0:
+		_off_t = 0.0 if absf(turn_input) > 0.25 or braking else _off_t - dt
+		var turn := clampf(heading.signed_angle_to(_off_way, up_normal), -8.0 * dt, 8.0 * dt)
+		heading = _rot(heading, up_normal, turn).normalized()
+		velocity = heading * move_toward(velocity.length(), 4.0, 14.0 * dt)
+		return
+	var idle := velocity.length() < 1.2 and _wall_age < 3.0 and _input_enabled and not braking and attacking_t <= 0.0 \
+			and not _held("ollie") and not _held("interact") and up_normal.y > 0.9
+	_still_t = _still_t + dt if idle else 0.0
+	if _still_t < STALL_TIME:
+		return
+	_still_t = 0.0
+	var from := global_position + Vector3.UP * 0.4
+	var best := Vector3.ZERO
+	var most := -INF
+	var near := INF
+	for i in 8:
+		var dir := Vector3.FORWARD.rotated(Vector3.UP, TAU * i / 8.0)
+		var room := _room(from, dir)
+		near = minf(near, room)
+		var worth := minf(room, _room(from + dir.cross(Vector3.UP) * 0.3, dir)) + dir.dot(_last_wall_n)
+		if worth > most:
+			most = worth
+			best = dir
+	if near < 1.0:
+		_off_way = best
+		_off_t = 0.45
+		_wall_age = 9.0 # once for each time he runs into something
 
 
 ## Two faces at once: come out along the new one, away from the old one, with speed in hand.
@@ -1732,6 +1807,9 @@ func _start_air() -> void:
 	_spin_held_over = _held("left") or _held("right")
 	_air_trick_index = -1
 	_wall_used = false
+	_smack_at = -9.0
+	_off_t = 0.0
+	_still_t = 0.0
 	_magnet = false
 	_magnet_rail = null
 	_rolled = false
@@ -2055,6 +2133,12 @@ func _land(n: Vector3) -> void:
 		Juice.shake(0.3)
 		_sfx("land_hard")
 		reason = ""
+	var smacked := reason == "" and _clock - _smack_at < SMACK_LAND and _clock - _stumble_at > STUMBLE_EVERY
+	if smacked:
+		_wall_stumble()
+		travel = _off_face(_smack_n).slide(n).normalized() * maxf(4.5, travel.length() * 0.55)
+		reversed = false
+	_smack_at = -9.0
 	if reason != "":
 		_rotate_frame(up_normal, n)
 		velocity = travel * 0.7
@@ -2086,7 +2170,11 @@ func _land(n: Vector3) -> void:
 		trick_started.emit("Acid Drop")
 	if sketchy:
 		_flow_run = flow * FLOW_STEP
-		if _air_trick_index >= 0:
+		if smacked:
+			if _air_trick_index >= 0:
+				_credit()
+			tricks.halve(0)
+		elif _air_trick_index >= 0:
 			tricks.halve(_air_trick_index)
 	elif _air_trick_index >= 0:
 		_credit()
@@ -2921,6 +3009,7 @@ func _bail(dt: float) -> void:
 		_bail_carry = _bail_carry.move_toward(Vector3.ZERO, BAIL_CARRY * dt)
 		_rotate_frame(up_normal, _blend_up(up_normal, n, 1.0 - exp(-12.0 * dt)))
 	_clear_walls(dt)
+	_clear_poles(dt)
 	_steer_get_up()
 	if bail_t <= 0.0:
 		bail_t = 0.0
@@ -2957,6 +3046,43 @@ func _clear_walls(dt: float) -> void:
 			_bail_carry = _bail_carry.slide(n)
 	if push != Vector3.ZERO:
 		_move_clear(push.limit_length(6.0 * dt))
+
+
+## A pole ahead of a fall: it goes down past one side of it, its line bent just enough before anything is drawn.
+func _choose_side() -> void:
+	var city: Node = G.city
+	var posts: Variant = city.get("posts") if city != null else null
+	var flat := Vector3(velocity.x, 0.0, velocity.z)
+	if not posts is Array or flat.length() < 1.0:
+		return
+	var dir := flat.normalized()
+	var right := dir.cross(Vector3.UP)
+	for post: Vector4 in posts:
+		var off := Vector3(post.x - global_position.x, 0.0, post.z - global_position.z)
+		var along := off.dot(dir)
+		var aside := off.dot(right)
+		if absf(global_position.y - post.y) > 1.5 or along < 0.1 or along > 0.5 + flat.length() * 0.5 or absf(aside) >= BAIL_PAST:
+			continue
+		var out := (dir * along - right * (BAIL_PAST - absf(aside)) * (1.0 if aside >= 0.0 else -1.0)).normalized()
+		var turned := dir.signed_angle_to(out, Vector3.UP)
+		flat = flat.rotated(Vector3.UP, clampf(turned, -0.7, 0.7))
+		velocity = Vector3(flat.x, velocity.y, flat.z)
+		return
+
+
+## He does not lie or get up with a pole through him: eased off to one side of it, the side he is on or going past.
+func _clear_poles(dt: float) -> void:
+	var city: Node = G.city
+	var posts: Variant = city.get("posts") if city != null else null
+	if not posts is Array:
+		return
+	for post: Vector4 in posts:
+		var off := Vector3(global_position.x - post.x, 0.0, global_position.z - post.z)
+		if absf(global_position.y - post.y) > 1.5 or off.length() >= BAIL_POLE:
+			continue
+		var across := _flat(velocity, heading).cross(Vector3.UP)
+		var way := across * (1.0 if across.dot(off) >= 0.0 else -1.0)
+		_move_clear(way * minf(BAIL_POLE - off.length(), 6.0 * dt))
 
 
 func _move_clear(offset: Vector3) -> void:

@@ -207,7 +207,7 @@ func _watch(_name: String, seconds: float, _finish: float = 0.0) -> void:
 			turns.append(turned)
 			turn_most = maxf(turn_most, turned)
 			move_most = maxf(move_most, arm.distance_to(out) * 60.0)
-			if OS.has_environment("TRACE") and (turned > TURN_MOST or arm.distance_to(out) * 60.0 > MOVE_MOST):
+			if turned > TURN_MOST * 1.1 or arm.distance_to(out) * 60.0 > MOVE_MOST: # always said: it is rare and hard to call back
 				var r: Node = main.get("rig")
 				print("JUMP %s %d turn %.1f move %.1f st %d lens %s was %s brawl %s ring %s wallw %.2f vertw %.2f vert %s moment %.2f cut %.2f mode %d hero %s scale %.2f orbit %.2f struck %.2f ringtight %s aside %.2f" % [_name, i, turned, arm.distance_to(out) * 60.0, st(), out.snappedf(0.01), arm.snappedf(0.01),
 						r.get("_in_brawl"), r.get("_ring_on"), r.get("_wall_w"), r.get("_vert_w"), s.get("vert"), r.get("_moment"), r.get("_cut_t"), r.get("mode"), pos().snappedf(0.1), Engine.time_scale, r.get("_orbit_idle"), r.get("_struck_t"), r.get("_ring_tight"), r.get("_aside")])

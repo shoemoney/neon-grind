@@ -137,6 +137,7 @@ const PUNCH_FOV := 12.0 ## degrees the picture closes in on a big hit,
 const PUNCH_IN := 0.07 ## real seconds to get there,
 const PUNCH_HOLD := 0.4 ## share of the whole it stays, before it eases out
 const PUNCH_TURN := 0.09 ## radians at most that the view turns toward the point of contact
+const FIGHT_GLIDE := 27.0 ## m/s, when no step is free and it has to go through something
 const BLIND_MOST := 0.25 ## seconds a fight's lens may be behind something before it hops out
 const HELD_MOST := 0.5 ## seconds at most on a half blind way past a corner
 const HERO_LEAST := 0.232 ## and whatever else is to be shown, the picture never gets so wide or so far off that he is less than this
@@ -1576,12 +1577,12 @@ func _chase(player: Node3D, dt: float) -> void:
 			# (from here the spot it was going to was aimed at: keep him in this one)
 			basis = _keep_rider(want_pos, basis, pos + Vector3.UP * 0.9, 0.62)
 	# Whatever chose the spot, and whether or not a good step was found: in a fight it gets one step of it a picture. Only
-	# where that step would be inside something does it still hop.
+	# where every step would be inside something does it glide through.
 	if _capped and _rel.distance_to(want_pos - pos) > FIGHT_MOVE * dt * 1.1:
 		var long := FIGHT_MOVE * dt
 		var way := _rel.move_toward(want_pos - pos, long)
 		# Behind a wall no short step may lead out, and staying put was taken for one: the lens sat there for good, two
-		# metres from him on the wrong side. A quarter of a second of that and it hops after all.
+		# metres from him on the wrong side. A quarter of a second of that and it goes through after all.
 		_blind = _blind + dt if _lost(pos + _rel, pos) else 0.0
 		# straight, or nearer to him, or a step round him, or where it is: the first that is not inside anything.
 		# Where none has the usual room round it, one with a little less, and then with hardly any, before the lens jumps.
@@ -1595,6 +1596,9 @@ func _chase(player: Node3D, dt: float) -> void:
 					break
 			if stepped:
 				break
+		if not stepped: # through the brick then, in a few pictures and not in one: behind it he is not seen anyway
+			want_pos = pos + _rel.move_toward(want_pos - pos, FIGHT_GLIDE * dt)
+			basis = _keep_rider(want_pos, basis, pos + Vector3.UP * 0.9, 0.62)
 	_rel = want_pos - pos
 	if _capped: # next picture it travels from where it is, not from where it was headed
 		_arm = _rel - Vector3.UP * over

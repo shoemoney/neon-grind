@@ -188,6 +188,12 @@ const WAYS: Dictionary = {
 const REST_HIPS: Dictionary = {"kneel": 0.34, "sit": 0.17}
 const SLIDE := 0.47 ## seconds from the hit to the end of the plan, when there is time: he is never done moving while he still slides
 
+## Bone, its parent, and how far the middle of it stays from a pole's steel: hips to head, hips to toes and out to the shoulders
+const SOLID: Array = [[0, 1, 0.13], [1, 2, 0.13], [2, 3, 0.11], [3, 4, 0.11], [0, 8, 0.12], [8, 9, 0.11], [9, 10, 0.09], [0, 14, 0.12], [14, 15, 0.11], [15, 16, 0.09], [2, 5, 0.13], [2, 11, 0.13]]
+const DODGE_RATE := 9.0 ## m/s at the most that he is moved off a pole
+const HIPS_STEP := 0.097 ## metres his hips may move in one picture, the fall's own motion and the move off a pole together
+const LOOK_AHEAD := 0.12 ## seconds before he gets to it that he begins to move over
+
 ## Captured takes: falls.res beside the skate clips. 17 quaternions and where the hips are, 60 a second.
 const STRIDE := 71
 const SWAP: PackedInt32Array = [0, 1, 2, 3, 4, 11, 12, 13, 14, 15, 16, 5, 6, 7, 8, 9, 10] ## left for right
@@ -251,6 +257,8 @@ var aloft := 0.0 ## 1 while he runs on over nothing
 var runs := false ## he came off something high, slowly, and nobody hit him: the only one who has time to run. Set by whoever starts it
 var wait := 0.0 ## seconds until there is road under him again
 var _shove := Vector3.ZERO ## out of the way of all that
+var _hips_were := Vector3.INF ## where the fall had his hips a picture ago, from the ground point
+var dodge := Vector3.ZERO ## how far the drawn body stands off where the fall has it, so that no pole is in him
 var _veer := 0.0 ## radians the whole fall is turned along a wall
 var _passing: Dictionary = {} ## post -> the side he passes it on
 var _passed_on: Dictionary = {} ## post -> away from it
@@ -294,6 +302,8 @@ func begin(man: Humanoid, how: String, on_side: float, yaw: float, standing: Pac
 	posts = []
 	walls = []
 	_shove = Vector3.ZERO
+	dodge = Vector3.ZERO
+	_hips_were = Vector3.INF
 	_veer = 0.0
 	_passing.clear()
 	_passed_on.clear()
@@ -540,6 +550,7 @@ func _play(delta: float, ground: Vector3, normal: Vector3, drift: Vector3) -> vo
 				_touch = _t
 	_lying = 0.0
 	_round_posts()
+	_hold_off(delta, ground)
 	base = ground
 	_drift = drift
 
@@ -600,6 +611,7 @@ func _kip(delta: float, up: float, ground: Vector3, normal: Vector3, stand: Tran
 	var spin := _turn0.slerp(yaw * raw[0], gone).slerp(stand.basis.get_rotation_quaternion(), home)
 	var want := _pose_at(spin, yaw * off, ground, ground, normal)
 	_carry(delta, (ground + _at0).lerp(want, gone).lerp(stand.origin, smoothstep(0.55, 1.0, up)), ground, normal)
+	_hold_off(delta, ground)
 	base = ground
 
 
@@ -774,6 +786,7 @@ func step(delta: float, down: float, up: float, ground: Vector3, high: float, no
 		var k := float(n + 1) / ticks
 		_tick(h, start.lerp(ground, k), normal, drift, spin, ahead, high, float(row[1]), firm, steady, feet, up, stand)
 	_round_posts()
+	_hold_off(delta, ground)
 	base = ground
 	_drift = drift
 
@@ -794,6 +807,79 @@ func _round_posts() -> void:
 				var side_of := (near - foot).dot(Vector2(out.x, out.z))
 				if near.distance_to(foot) < room or side_of < 0.0 and near.distance_to(foot) < 0.25:
 					joints[b] += out * minf(room - side_of, 0.35)
+
+
+## Whatever the springs and the takes make of him, a pole is solid: what is drawn is all of him moved aside by as little
+## as clears every bone of his trunk and legs, to the side he was already moved to while that will do.
+func _hold_off(delta: float, ground: Vector3) -> void:
+	var own := Vector3.ZERO if _hips_were == Vector3.INF else joints[0] - ground - _hips_were
+	_hips_were = joints[0] - ground
+	var near: Array[Vector4] = []
+	for post in posts:
+		if Vector2(post.x - joints[0].x, post.z - joints[0].z).length() < 2.5:
+			near.append(post)
+	if near.is_empty() and dodge == Vector3.ZERO:
+		return
+	var seen := _as_drawn()
+	var want := dodge * exp(-3.0 * delta) # back to where the fall has him, as soon as there is room
+	if _inside(seen, near, want):
+		want = dodge
+		if _inside(seen, near, want):
+			var first := dodge.normalized() if dodge.length() > 0.01 else Vector3.ZERO
+			if first == Vector3.ZERO and not near.is_empty() and _passed_on.has(near[0]):
+				first = _passed_on[near[0]]
+			if first == Vector3.ZERO:
+				first = Vector3(joints[0].x - near[0].x, 0.0, joints[0].z - near[0].z).normalized()
+			var found := false
+			for far in range(1, 36):
+				for turned: int in [0, 1, -1, 2, -2, 3, -3, 4, -4, 5, -5, 6, -6, 7, -7, 8]:
+					var there := dodge + first.rotated(Vector3.UP, turned * PI / 8.0) * (far * 0.035)
+					if not _inside(seen, near, there):
+						want = there
+						found = true
+						break
+				if found:
+					break
+	var step := (want - dodge).limit_length(DODGE_RATE * delta)
+	var both := own + step
+	var most := maxf(HIPS_STEP, own.length())
+	if both.length() > most:
+		step = both.limit_length(most) - own
+	dodge += step
+
+
+## The joints as they will be drawn: a leg is solved from hip to foot with its own lengths, so a knee that was nudged
+## about here may come out somewhere else.
+func _as_drawn() -> PackedVector3Array:
+	var out := joints.duplicate()
+	for chain: Array in [LIMBS[2], LIMBS[3]]:
+		var from := joints[chain[0]]
+		var l1 := _man.rest_position(chain[1]).distance_to(_man.rest_position(chain[0]))
+		var l2 := _man.rest_position(chain[2]).distance_to(_man.rest_position(chain[1]))
+		var line := joints[chain[2]] - from
+		var long := clampf(line.length(), absf(l1 - l2) + 0.01, l1 + l2 - 0.001)
+		line = line.normalized()
+		var way := joints[chain[1]] - (from + joints[chain[2]]) * 0.5
+		way -= line * way.dot(line)
+		var along := (l1 * l1 - l2 * l2 + long * long) / (2.0 * long)
+		out[chain[1]] = from + line * along + way.normalized() * sqrt(maxf(l1 * l1 - along * along, 0.0))
+		out[chain[2]] = from + line * long
+	return out
+
+
+## Would any of his trunk or legs be in one of these with all of him moved `by`?
+func _inside(seen: PackedVector3Array, near: Array[Vector4], by: Vector3) -> bool:
+	var coming := Vector2(_hips_v.x, _hips_v.z) * LOOK_AHEAD
+	for post in near:
+		var foot := Vector2(post.x - by.x, post.z - by.z)
+		for bone: Array in SOLID:
+			var a := Vector2(seen[bone[0]].x, seen[bone[0]].z)
+			var b := Vector2(seen[bone[1]].x, seen[bone[1]].z)
+			var room := post.w + float(bone[2])
+			# where he is, and where he is about to be
+			if Geometry2D.get_closest_point_to_segment(foot, a, b).distance_to(foot) < room or Geometry2D.get_closest_point_to_segment(foot - coming, a, b).distance_to(foot - coming) < room:
+				return true
+	return false
 
 
 ## Past a post on one side of it, along a wall and not into it. A post has nothing to bump into, so he is moved over in time.

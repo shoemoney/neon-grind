@@ -2266,7 +2266,7 @@ func _clear_board(velocity: Vector3) -> void:
 	for again in 4:
 		for bone: Array in [[8, 9], [9, 10], [14, 15], [15, 16], [0, 2], [2, 4], [6, 7], [12, 13]]:
 			var along := _board_loose.basis.z.normalized() * (Board.HALF_LENGTH - 0.06)
-			var two := Geometry3D.get_closest_points_between_segments(_board_loose.origin - along, _board_loose.origin + along, _faller.joints[bone[0]], _faller.joints[bone[1]])
+			var two := Geometry3D.get_closest_points_between_segments(_board_loose.origin - along, _board_loose.origin + along, _faller.joints[bone[0]] + _faller.dodge, _faller.joints[bone[1]] + _faller.dodge)
 			var off := two[0] - two[1]
 			if off.length() >= room:
 				continue
@@ -3257,7 +3257,7 @@ func _wear_fall(from: Transform3D, state: int, delta: float) -> Transform3D:
 		_faller.step(delta, _fall_down, _fall_up, ground, _fall_high, _up, _vec("velocity", Vector3.ZERO), home)
 		_fell_at = global_position
 	# every frame, not only while he falls: stood up, the frame turns to where he will ride and the fall must not turn with it
-	var gone := global_position - _fell_at # rolling off, it comes with him
+	var gone := global_position - _fell_at + _faller.dodge # rolling off, it comes with him; and clear of any pole
 	_hero_fly = world.affine_inverse() * Transform3D(Basis(_faller.turn), _faller.at - _faller.turn * stand_at + gone)
 	for i in 17:
 		_fallen[i] = world.affine_inverse() * (_faller.joints[i] + gone)
